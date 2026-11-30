@@ -39,6 +39,7 @@ import { JobsSection } from '../../components/settings/JobsSection';
 import { PlacesSection } from '../../components/settings/PlacesSection';
 import { ChargingSection } from '../../components/settings/ChargingSection';
 import { AppearanceSection } from './AppearanceSection';
+import { InstallAppCard } from './InstallAppCard';
 import { UnitsSection } from './UnitsSection';
 import { ApiAccessSection } from './ApiAccessSection';
 import { VehiclesSection } from './VehiclesSection';
@@ -686,7 +687,12 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
               </div>
             )}
 
-            {activeSection === 'appearance' && <AppearanceSection preferencesQuery={unitPreferencesQuery} />}
+            {activeSection === 'appearance' && (
+              <div className="grid gap-6">
+                <AppearanceSection preferencesQuery={unitPreferencesQuery} />
+                <InstallAppCard />
+              </div>
+            )}
 
             {activeSection === 'account' && (
               <Card>

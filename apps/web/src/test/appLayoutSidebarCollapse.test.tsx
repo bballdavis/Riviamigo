@@ -50,6 +50,7 @@ vi.mock('@riviamigo/hooks', () => ({
     vehicles: [{ id: 'vehicle-1', model: 'R1S' }],
   }),
   useOwnershipEnabled: () => appLayoutOwnership.enabled,
+  useServerReachability: (selector: (state: { reachable: boolean }) => unknown) => selector({ reachable: true }),
   useMe: () => ({
     data: { role: 'user' },
   }),

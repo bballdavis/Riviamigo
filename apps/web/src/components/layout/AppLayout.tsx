@@ -25,6 +25,7 @@ import { useThemePreferenceController } from '../../hooks/useThemePreferenceCont
 import { useGithubReleaseCheck } from '../../hooks/useGithubReleaseCheck';
 import { getRivianCredentialRenewalNotice } from '../../lib/rivianCredentialRenewal';
 import { AppSidebarFooter, type AppReleaseSummary } from './AppSidebarFooter';
+import { AppStatusBanner } from './AppStatusBanner';
 import {
   getFeedHealthIssue,
   resolveVehicleOnlineState,
@@ -202,7 +203,8 @@ export function AppLayout({ children, activeKey }: AppLayoutProps) {
         className={`rm-app-main transition-all duration-200 ${sidebarCollapsed ? 'lg:pl-[72px]' : 'lg:pl-64'}`}
         style={{ '--rm-content-inset-left': sidebarCollapsed ? '72px' : '16rem' } as React.CSSProperties}
       >
-        <div className="rm-app-content p-4 pt-14 sm:p-6 sm:pt-14 lg:p-6 max-w-7xl mx-auto">
+        <div className="rm-app-content p-4 pt-[calc(3.5rem+env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:p-6 sm:pt-[calc(3.5rem+env(safe-area-inset-top,0px))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] lg:p-6 max-w-7xl mx-auto">
+          <AppStatusBanner />
           {children}
         </div>
       </main>

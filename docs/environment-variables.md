@@ -221,3 +221,4 @@ These values do not change the standard production topology.
 | `VITE_RIVIAMIGO_RUN_LIVE_CONTRACT` | `0` | Enables explicitly requested live frontend contract tests. |
 | `VITE_API_URL` | Unset | Legacy frontend API URL compatibility override. |
 | `VITE_WS_URL` | Unset | Legacy frontend websocket URL compatibility override. |
+| `VITE_PWA_DISABLED` | Unset | Build-time escape hatch. `true` produces a web build that unregisters the installed-app service worker instead of registering it. See [Installable app and offline browsing](./frontend/pwa.md). |

@@ -1,7 +1,18 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { useAuth } from '@riviamigo/hooks';
-import { hydrateQueryCacheForUser, clearQueryCacheForUser } from '../../queryClient';
+import { api, useAuth, useServerReachability } from '@riviamigo/hooks';
+import {
+  queryClient,
+  hydrateQueryCacheForUser,
+  clearQueryCacheForUser,
+  hasUsableQueryCacheForUser,
+} from '../../queryClient';
+
+/** Reconnect probe backoff while the server is unreachable. */
+const RECONNECT_PROBE_DELAYS_MS = [5_000, 10_000, 20_000, 30_000, 60_000];
+/** Event the offline banner dispatches for an immediate reconnect attempt. */
+export const RETRY_CONNECTION_EVENT = 'riviamigo:retry-connection';
+
 
 type LoginLocation = Pick<Location, 'pathname' | 'replace'>;
 type LoginRedirectScheduler = (callback: () => void, delayMs: number) => unknown;
@@ -91,7 +102,15 @@ export function forceLoginRedirect(
  * This replaces the old approach of persisting the access token in localStorage.
  */
 export function AuthGuard({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isBootstrapping, accessToken, resumeSession, clearSession } = useAuth();
+  const {
+    isAuthenticated,
+    isBootstrapping,
+    accessToken,
+    offlineUserId,
+    resumeSessionOutcome,
+    clearSession,
+  } = useAuth();
+  const serverReachable = useServerReachability((state) => state.reachable);
   const navigate = useNavigate();
   const hydratedForRef = useRef<string | null>(null);
   const bootstrapStartedRef = useRef(false);
@@ -105,15 +124,28 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     forceLoginRedirect(navigate);
   }, [navigate]);
 
+  /**
+   * Resume the session, falling back to read-only browsing of this device's
+   * saved data when the server cannot be reached and a fresh cache exists.
+   * The store applies the fallback atomically with the end of bootstrapping.
+   */
+  const resumeOrBrowseOffline = useCallback(
+    () => resumeSessionOutcome({ allowOffline: hasUsableQueryCacheForUser }),
+    [resumeSessionOutcome]
+  );
+
   // On mount, bootstrap the session from the HttpOnly cookie if not yet authenticated.
   useEffect(() => {
-    if (isAuthenticated || bootstrapStartedRef.current) return;
+    // Offline browsing already knows the server is unreachable; the reconnect
+    // probe below owns resuming, so route changes do not re-bootstrap.
+    if (isAuthenticated || offlineUserId || bootstrapStartedRef.current) return;
     bootstrapStartedRef.current = true;
     let cancelled = false;
 
     const bootstrap = async () => {
-      const ok = await resumeSession();
-      if (!ok && !cancelled) clearSession();
+      const outcome = await resumeOrBrowseOffline();
+      if (cancelled || outcome === 'resumed' || useAuth.getState().offlineUserId) return;
+      clearSession();
     };
 
     void bootstrap();
@@ -124,17 +156,22 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // run once on mount only
 
-  // Hydrate per-user query cache after auth is established.
+  // Hydrate per-user query cache after auth is established, or for the saved
+  // user while browsing offline.
   useEffect(() => {
-    if (!isAuthenticated || !accessToken) return;
-    const userId = jwtUserId(accessToken);
+    const userId = isAuthenticated && accessToken ? jwtUserId(accessToken) : offlineUserId;
     if (!userId || hydratedForRef.current === userId) return;
+    if (hydratedForRef.current && hydratedForRef.current !== userId) {
+      // A different account resumed after offline browsing: drop the previous
+      // account's in-memory data before loading this one's.
+      queryClient.clear();
+    }
     hydratedForRef.current = userId;
     hydrateQueryCacheForUser(userId);
-  }, [isAuthenticated, accessToken]);
+  }, [isAuthenticated, accessToken, offlineUserId]);
 
   useEffect(() => {
-    if (!isBootstrapping && !isAuthenticated && !authExpiredRecoveryRef.current) {
+    if (!isBootstrapping && !isAuthenticated && !offlineUserId && !authExpiredRecoveryRef.current) {
       // Clear stale cache when user is no longer authenticated.
       if (hydratedForRef.current) {
         clearQueryCacheForUser(hydratedForRef.current);
@@ -142,12 +179,80 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
       }
       redirectToLogin();
     }
-  }, [isAuthenticated, isBootstrapping, redirectToLogin]);
+  }, [isAuthenticated, isBootstrapping, offlineUserId, redirectToLogin]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
+
+  // While unreachable, probe the server with backoff. Once it answers, an
+  // offline session resumes for real (or ends at sign-in), and an online
+  // session refetches whatever failed during the outage.
+  useEffect(() => {
+    if (serverReachable && !offlineUserId) return;
+    let cancelled = false;
+    let attempt = 0;
+    let timer: number | undefined;
+    let inFlight = false;
+
+    const reconnected = async () => {
+      if (!useAuth.getState().offlineUserId) {
+        await queryClient.invalidateQueries({ predicate: (query) => query.state.status === 'error' });
+        return;
+      }
+      const outcome = await resumeSessionOutcome();
+      if (cancelled || !mountedRef.current) return;
+      if (outcome === 'resumed') {
+        await queryClient.invalidateQueries();
+      } else if (outcome === 'signed-out') {
+        clearSession();
+      }
+    };
+
+    const probe = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        const reachable = typeof navigator !== 'undefined' && navigator.onLine === false
+          ? false
+          : await api.probeServer();
+        if (cancelled) return;
+        if (reachable) {
+          await reconnected();
+          if (useAuth.getState().offlineUserId === null) return;
+        }
+      } finally {
+        inFlight = false;
+      }
+      if (cancelled) return;
+      const delay = RECONNECT_PROBE_DELAYS_MS[Math.min(attempt, RECONNECT_PROBE_DELAYS_MS.length - 1)];
+      attempt += 1;
+      timer = window.setTimeout(() => void probe(), delay);
+    };
+
+    const probeNow = () => {
+      attempt = 0;
+      if (timer !== undefined) window.clearTimeout(timer);
+      void probe();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') probeNow();
+    };
+
+    window.addEventListener('online', probeNow);
+    window.addEventListener(RETRY_CONNECTION_EVENT, probeNow);
+    document.addEventListener('visibilitychange', onVisible);
+    timer = window.setTimeout(() => void probe(), RECONNECT_PROBE_DELAYS_MS[0]);
+
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      window.removeEventListener('online', probeNow);
+      window.removeEventListener(RETRY_CONNECTION_EVENT, probeNow);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [serverReachable, offlineUserId, resumeSessionOutcome, clearSession]);
 
   useEffect(() => {
     function handleAuthExpired() {
@@ -165,8 +270,9 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
       const recovery = (async () => {
         try {
-          const resumed = await resumeSession();
-          if (!resumed) finishExpiredSession();
+          const outcome = await resumeOrBrowseOffline();
+          if (outcome === 'resumed' || useAuth.getState().offlineUserId) return;
+          finishExpiredSession();
         } catch {
           finishExpiredSession();
         } finally {
@@ -178,9 +284,9 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
     window.addEventListener('riviamigo:auth-expired', handleAuthExpired);
     return () => window.removeEventListener('riviamigo:auth-expired', handleAuthExpired);
-  }, [clearSession, redirectToLogin, resumeSession]);
+  }, [clearSession, redirectToLogin, resumeOrBrowseOffline]);
 
   if (isBootstrapping) return null;
-  if (!isAuthenticated) return null;
+  if (!isAuthenticated && !offlineUserId) return null;
   return <>{children}</>;
 }

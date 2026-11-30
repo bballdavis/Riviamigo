@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { clientLog } from '@riviamigo/ui/lib/clientDiagnostics';
 import { api } from './api';
+import { isServerUnreachableError, reportServerUnreachable } from './serverReachability';
 
 const EXPLICIT_LOGOUT_INTENT_KEY = 'rm-explicit-logout-intent';
 let fallbackExplicitLogoutIntent = false;
@@ -49,6 +50,24 @@ function userIdFromToken(token: string): string | null {
   }
 }
 
+/**
+ * How a session resume attempt ended.
+ * - `resumed`: the refresh cookie produced a fresh access token.
+ * - `signed-out`: the server answered and there is no session to resume.
+ * - `unreachable`: the server could not be reached, so the session state is unknown.
+ */
+export type SessionResumeOutcome = 'resumed' | 'signed-out' | 'unreachable';
+
+export interface ResumeSessionOptions {
+  /**
+   * Called with the device's saved user id when the server is unreachable.
+   * Returning true switches to read-only offline browsing in the same state
+   * update that ends bootstrapping, so no observer ever sees a signed-out
+   * moment in between.
+   */
+  allowOffline?: (userId: string) => boolean;
+}
+
 interface AuthState {
   // Access token is kept in-memory only — never written to localStorage.
   // This prevents XSS from exfiltrating long-lived credentials.
@@ -59,12 +78,20 @@ interface AuthState {
   isAuthenticated: boolean;
   // True while an initial bootstrap session resume is in flight on page load.
   isBootstrapping: boolean;
+  /**
+   * Set while the server is unreachable and the app is showing this user's
+   * data saved on the device, read-only. There is no access token in this
+   * state, so authenticated queries stay idle and serve only their cache.
+   */
+  offlineUserId: string | null;
 
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, setupToken?: string) => Promise<void>;
   acceptAccountInvitation: (token: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   resumeSession: () => Promise<boolean>;
+  resumeSessionOutcome: (options?: ResumeSessionOptions) => Promise<SessionResumeOutcome>;
+  enterOfflineSession: (userId: string) => void;
   setTokens: (accessToken: string, defaultVehicleId: string | null) => void;
   setDefaultVehicleId: (vehicleId: string | null) => void;
   setActiveVehicleId: (vehicleId: string | null) => void;
@@ -80,6 +107,7 @@ export const useAuth = create<AuthState>()(
       activeVehicleId: null,
       isAuthenticated: false,
       isBootstrapping: true,
+      offlineUserId: null,
 
       setTokens: (accessToken, defaultVehicleId) => {
         const userId = userIdFromToken(accessToken);
@@ -91,6 +119,7 @@ export const useAuth = create<AuthState>()(
           activeVehicleId: null,
           isAuthenticated: true,
           isBootstrapping: false,
+          offlineUserId: null,
         });
       },
 
@@ -111,6 +140,7 @@ export const useAuth = create<AuthState>()(
           activeVehicleId: null,
           isAuthenticated: false,
           isBootstrapping: false,
+          offlineUserId: null,
         });
         // Notify any listeners (e.g. queryClient) that the session has ended.
         if (typeof window !== 'undefined') {
@@ -130,6 +160,7 @@ export const useAuth = create<AuthState>()(
           activeVehicleId: null,
           isAuthenticated: true,
           isBootstrapping: false,
+          offlineUserId: null,
         });
       },
 
@@ -145,6 +176,7 @@ export const useAuth = create<AuthState>()(
           activeVehicleId: null,
           isAuthenticated: true,
           isBootstrapping: false,
+          offlineUserId: null,
         });
       },
 
@@ -160,6 +192,7 @@ export const useAuth = create<AuthState>()(
           activeVehicleId: null,
           isAuthenticated: true,
           isBootstrapping: false,
+          offlineUserId: null,
         });
       },
 
@@ -177,13 +210,15 @@ export const useAuth = create<AuthState>()(
         }
       },
 
-      resumeSession: async () => {
+      resumeSession: async () => (await get().resumeSessionOutcome()) === 'resumed',
+
+      resumeSessionOutcome: async (options = {}) => {
         try {
           const tokens = await api.resumeSession();
           if (!tokens) {
             clientLog.debug('auth', 'no session to resume');
             set({ isBootstrapping: false });
-            return false;
+            return 'signed-out';
           }
           const userId = userIdFromToken(tokens.access_token);
           clientLog.info('auth', 'session resumed', { user_id: userId });
@@ -199,18 +234,39 @@ export const useAuth = create<AuthState>()(
             activeVehicleId: get().activeVehicleId,
             isAuthenticated: true,
             isBootstrapping: false,
+            offlineUserId: null,
           });
-          return true;
+          return 'resumed';
         } catch (error) {
           // A failed bootstrap must finish the loading state so AuthGuard can
           // report the real session outcome rather than leaving a hard refresh
           // in a brittle half-authenticated state.
+          const unreachable = isServerUnreachableError(error);
           clientLog.warn('auth', 'session resume failed', {
             error: error instanceof Error ? error.message : 'unknown',
+            unreachable,
           });
+          const savedUserId = get().userId;
+          if (unreachable && savedUserId && options.allowOffline?.(savedUserId)) {
+            get().enterOfflineSession(savedUserId);
+            return 'unreachable';
+          }
           set({ isBootstrapping: false });
-          return false;
+          return unreachable ? 'unreachable' : 'signed-out';
         }
+      },
+
+      enterOfflineSession: (userId) => {
+        clientLog.info('auth', 'server unreachable; showing saved data', { user_id: userId });
+        api.setToken(null);
+        reportServerUnreachable();
+        set({
+          accessToken: null,
+          userId,
+          isAuthenticated: false,
+          isBootstrapping: false,
+          offlineUserId: userId,
+        });
       },
     }),
     {
@@ -234,6 +290,7 @@ api.onAuthChange((tokens) => {
       activeVehicleId: null,
       isAuthenticated: false,
       isBootstrapping: false,
+      offlineUserId: null,
     });
     return;
   }
@@ -247,5 +304,6 @@ api.onAuthChange((tokens) => {
     activeVehicleId: useAuth.getState().activeVehicleId,
     isAuthenticated: true,
     isBootstrapping: false,
+    offlineUserId: null,
   });
 });

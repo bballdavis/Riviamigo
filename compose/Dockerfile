@@ -93,6 +93,10 @@ COPY packages/hooks/ packages/hooks/
 COPY packages/themes/ packages/themes/
 COPY packages/types/ packages/types/
 COPY packages/ui/ packages/ui/
+# Release escape hatch: --build-arg VITE_PWA_DISABLED=true ships a web build
+# that unregisters the installed-app service worker (docs/frontend/pwa.md).
+ARG VITE_PWA_DISABLED=false
+ENV VITE_PWA_DISABLED=$VITE_PWA_DISABLED
 RUN pnpm --filter @riviamigo/web build
 
 FROM postgres:18.4-bookworm@sha256:1961f96e6029a02c3812d7cb329a3b03a3ac2bb067058dec17b0f5596aca9296 AS runtime

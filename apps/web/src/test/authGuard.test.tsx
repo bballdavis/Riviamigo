@@ -13,22 +13,35 @@ vi.mock('@tanstack/react-router', () => ({
 const mockHydrate = vi.fn();
 const mockClearQueryCache = vi.fn();
 
+const mockHasUsableCache = vi.fn().mockReturnValue(false);
+const mockQueryClient = vi.hoisted(() => ({
+  defaultOptions: {},
+  getQueryCache: () => ({ subscribe: () => undefined }),
+  clear: () => undefined,
+  cancelQueries: () => undefined,
+  invalidateQueries: () => Promise.resolve(),
+}));
+
 vi.mock('../queryClient', () => ({
   hydrateQueryCacheForUser: (...args: unknown[]) => mockHydrate(...args),
   clearQueryCacheForUser: (...args: unknown[]) => mockClearQueryCache(...args),
-  queryClient: {
-    defaultOptions: {},
-    getQueryCache: () => ({ subscribe: vi.fn() }),
-    clear: vi.fn(),
-    cancelQueries: vi.fn(),
-  },
+  hasUsableQueryCacheForUser: (...args: unknown[]) => mockHasUsableCache(...args),
+  queryClient: mockQueryClient,
 }));
+
+type SessionResumeOutcome = 'resumed' | 'signed-out' | 'unreachable';
 
 type AuthState = {
   isAuthenticated: boolean;
   isBootstrapping: boolean;
   accessToken: string | null;
+  userId?: string | null;
+  offlineUserId?: string | null;
+  /** Boolean shorthand: true resumes, false is signed out. */
   resumeSession: () => Promise<boolean>;
+  /** Overrides the outcome derived from `resumeSession`. */
+  outcome?: () => Promise<SessionResumeOutcome>;
+  enterOfflineSession?: (userId: string) => void;
   clearSession: () => void;
 };
 
@@ -40,14 +53,51 @@ let authState: AuthState = {
   clearSession: vi.fn(),
 };
 
-vi.mock('@riviamigo/hooks', () => ({
-  useAuth: (selector?: (state: AuthState) => unknown) => {
-    if (typeof selector === 'function') return selector(authState);
-    return authState;
-  },
-}));
+// Stable identities, like the real zustand actions.
+// Mirrors the store: an unreachable server with an allowed offline fallback
+// switches to offline browsing inside the same call.
+const resumeSessionOutcome = async (
+  options: { allowOffline?: (userId: string) => boolean } = {},
+): Promise<SessionResumeOutcome> => {
+  const outcome = authState.outcome
+    ? await authState.outcome()
+    : (await authState.resumeSession()) ? 'resumed' : 'signed-out';
+  if (outcome === 'unreachable' && authState.userId && options.allowOffline?.(authState.userId)) {
+    authState.enterOfflineSession?.(authState.userId);
+  }
+  return outcome;
+};
+const enterOfflineSession = (userId: string) => authState.enterOfflineSession?.(userId);
 
-import { AuthGuard, forceLoginRedirect, normalizeLoginRedirectTarget } from '../components/layout/AuthGuard';
+function fullAuthState() {
+  return {
+    userId: null,
+    offlineUserId: null,
+    ...authState,
+    resumeSessionOutcome,
+    enterOfflineSession,
+  };
+}
+
+const mockProbeServer = vi.fn().mockResolvedValue(false);
+let serverReachable = true;
+
+vi.mock('@riviamigo/hooks', () => {
+  const useAuth = (selector?: (state: ReturnType<typeof fullAuthState>) => unknown) => {
+    const state = fullAuthState();
+    if (typeof selector === 'function') return selector(state);
+    return state;
+  };
+  useAuth.getState = () => fullAuthState();
+  return {
+    useAuth,
+    useServerReachability: (selector: (state: { reachable: boolean }) => unknown) =>
+      selector({ reachable: serverReachable }),
+    api: { probeServer: () => mockProbeServer() },
+  };
+});
+
+import { AuthGuard, RETRY_CONNECTION_EVENT, forceLoginRedirect, normalizeLoginRedirectTarget } from '../components/layout/AuthGuard';
 
 function makeToken(sub: string) {
   const header = btoa(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
@@ -349,5 +399,169 @@ describe('normalizeLoginRedirectTarget', () => {
     expect(normalizeLoginRedirectTarget('//example.com')).toBeNull();
     expect(normalizeLoginRedirectTarget('charging')).toBeNull();
     expect(normalizeLoginRedirectTarget('/login?redirect=%2Fdashboard')).toBeNull();
+  });
+});
+
+describe('AuthGuard offline browsing', () => {
+  beforeEach(() => {
+    mockNavigate.mockClear();
+    mockHydrate.mockClear();
+    mockClearQueryCache.mockClear();
+    mockHasUsableCache.mockReset().mockReturnValue(false);
+    mockProbeServer.mockReset().mockResolvedValue(false);
+    serverReachable = true;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it('enters read-only offline browsing when the server is unreachable and saved data exists', async () => {
+    const enterOffline = vi.fn((userId: string) => {
+      setAuth({ isBootstrapping: false, offlineUserId: userId });
+    });
+    const clearSession = vi.fn();
+    mockHasUsableCache.mockReturnValue(true);
+    authState = {
+      isAuthenticated: false,
+      isBootstrapping: true,
+      accessToken: null,
+      userId: 'user-offline',
+      resumeSession: vi.fn(),
+      outcome: vi.fn().mockResolvedValue('unreachable'),
+      enterOfflineSession: enterOffline,
+      clearSession,
+    };
+
+    const view = render(<AuthGuard><span data-testid="protected">content</span></AuthGuard>);
+    await act(async () => {});
+    view.rerender(<AuthGuard><span data-testid="protected">content</span></AuthGuard>);
+    await act(async () => {});
+
+    expect(mockHasUsableCache).toHaveBeenCalledWith('user-offline');
+    expect(enterOffline).toHaveBeenCalledWith('user-offline');
+    expect(clearSession).not.toHaveBeenCalled();
+    expect(mockHydrate).toHaveBeenCalledWith('user-offline');
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByTestId('protected')).toBeInTheDocument();
+  });
+
+  it('falls back to sign-in when the server is unreachable and nothing is saved', async () => {
+    const enterOffline = vi.fn();
+    const clearSession = vi.fn();
+    authState = {
+      isAuthenticated: false,
+      isBootstrapping: true,
+      accessToken: null,
+      userId: 'user-empty',
+      resumeSession: vi.fn(),
+      outcome: vi.fn().mockResolvedValue('unreachable'),
+      enterOfflineSession: enterOffline,
+      clearSession,
+    };
+
+    render(<AuthGuard><span>content</span></AuthGuard>);
+    await act(async () => {});
+
+    expect(enterOffline).not.toHaveBeenCalled();
+    expect(clearSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('never offers offline browsing when the server says there is no session', async () => {
+    const enterOffline = vi.fn();
+    const clearSession = vi.fn();
+    mockHasUsableCache.mockReturnValue(true);
+    authState = {
+      isAuthenticated: false,
+      isBootstrapping: true,
+      accessToken: null,
+      userId: 'user-signed-out',
+      resumeSession: vi.fn(),
+      outcome: vi.fn().mockResolvedValue('signed-out'),
+      enterOfflineSession: enterOffline,
+      clearSession,
+    };
+
+    render(<AuthGuard><span>content</span></AuthGuard>);
+    await act(async () => {});
+
+    expect(enterOffline).not.toHaveBeenCalled();
+    expect(clearSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('resumes the real session once the server answers again', async () => {
+    vi.useFakeTimers();
+    const outcome = vi.fn().mockResolvedValue('resumed');
+    authState = {
+      isAuthenticated: false,
+      isBootstrapping: false,
+      accessToken: null,
+      userId: 'user-back',
+      offlineUserId: 'user-back',
+      resumeSession: vi.fn(),
+      outcome,
+      clearSession: vi.fn(),
+    };
+    serverReachable = false;
+    mockProbeServer.mockResolvedValue(true);
+
+    render(<AuthGuard><span data-testid="protected">content</span></AuthGuard>);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+
+    expect(mockProbeServer).toHaveBeenCalled();
+    expect(outcome).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('ends offline browsing at sign-in when the reconnected server has no session', async () => {
+    vi.useFakeTimers();
+    const clearSession = vi.fn();
+    authState = {
+      isAuthenticated: false,
+      isBootstrapping: false,
+      accessToken: null,
+      userId: 'user-expired',
+      offlineUserId: 'user-expired',
+      resumeSession: vi.fn(),
+      outcome: vi.fn().mockResolvedValue('signed-out'),
+      clearSession,
+    };
+    serverReachable = false;
+    mockProbeServer.mockResolvedValue(true);
+
+    render(<AuthGuard><span>content</span></AuthGuard>);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+
+    expect(clearSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries immediately when asked and keeps waiting while still unreachable', async () => {
+    vi.useFakeTimers();
+    const outcome = vi.fn();
+    authState = {
+      isAuthenticated: false,
+      isBootstrapping: false,
+      accessToken: null,
+      userId: 'user-wait',
+      offlineUserId: 'user-wait',
+      resumeSession: vi.fn(),
+      outcome,
+      clearSession: vi.fn(),
+    };
+    serverReachable = false;
+
+    render(<AuthGuard><span>content</span></AuthGuard>);
+    await act(async () => {
+      window.dispatchEvent(new Event(RETRY_CONNECTION_EVENT));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(mockProbeServer).toHaveBeenCalledTimes(1);
+    expect(outcome).not.toHaveBeenCalled();
   });
 });

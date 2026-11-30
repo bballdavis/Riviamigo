@@ -117,6 +117,13 @@ import {
   tripPowerSource,
 } from './normalizers';
 import { withSessionLock } from './sessionLock';
+import {
+  SERVER_UNREACHABLE_CODES,
+  isGatewayUnavailableResponse,
+  isServerUnreachableError,
+  reportServerReachable,
+  reportServerUnreachable,
+} from '../serverReachability';
 import { clientLog, redactPath, reportClientError } from '@riviamigo/ui/lib/clientDiagnostics';
 
 // ── Schedule & live-session types ─────────────────────────────────────────────
@@ -567,6 +574,8 @@ export class AuthenticatedTransport {
         throw error;
       }
 
+      // A caller cancelling its own request is not evidence about the server.
+      if (!(error instanceof Error && error.name === 'AbortError')) reportServerUnreachable();
       const detail: ApiFailureDetail = {
         code: 'NETWORK_ERROR',
         message: 'Unable to reach the server. Check your connection and try again.',
@@ -584,6 +593,9 @@ export class AuthenticatedTransport {
       throw networkError;
     }
 
+    // Gateway statuses are classified below, once the body shows whether the
+    // API itself answered.
+    if (res.ok || ![502, 503, 504].includes(res.status)) reportServerReachable();
     clientLog.debug('api', 'request completed', {
       method,
       path: logPath,
@@ -641,7 +653,13 @@ export class AuthenticatedTransport {
       }
 
       const responseBody = await res.json().catch(() => null);
-      const err: ApiError = responseBody?.error ?? { code: 'unknown', message: res.statusText };
+      const apiEnvelope = responseBody?.error as ApiError | undefined;
+      const gatewayUnavailable = isGatewayUnavailableResponse(res.status, Boolean(apiEnvelope));
+      if (gatewayUnavailable) reportServerUnreachable();
+      else reportServerReachable();
+      const err: ApiError = apiEnvelope ?? (gatewayUnavailable
+        ? { code: 'SERVER_UNAVAILABLE', message: 'The Riviamigo server is unavailable. It may be restarting.' }
+        : { code: 'unknown', message: res.statusText });
       const detail: ApiFailureDetail = {
         status: res.status,
         code: err.code,
@@ -732,6 +750,19 @@ export class AuthenticatedTransport {
 
   async resumeSession(): Promise<AuthTokens | null> {
     return this.renewSession(true);
+  }
+
+  /**
+   * Cheap reachability check against a public, unauthenticated endpoint.
+   * Resolves false only when the server could not be reached at all.
+   */
+  async probeServer(): Promise<boolean> {
+    try {
+      await this.requestResponse('GET', '/v1/auth/config', undefined, undefined, false, false);
+      return true;
+    } catch (error) {
+      return !isServerUnreachableError(error);
+    }
   }
 
   async me(): Promise<AuthMeResponse> {
@@ -2173,6 +2204,12 @@ export class AuthenticatedTransport {
     if (typeof window !== 'undefined') {
       const onLoginRoute = window.location.pathname === '/login';
       if (onLoginRoute && !isPublicAuthPath(detail.path)) {
+        return;
+      }
+      // Inside the app, a server outage is shown once by the persistent offline
+      // banner; a toast for every failed request would only repeat it. Sign-in
+      // and other public auth calls keep their toast.
+      if (SERVER_UNREACHABLE_CODES.has(detail.code) && !isPublicAuthPath(detail.path)) {
         return;
       }
 

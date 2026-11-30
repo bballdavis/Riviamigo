@@ -10,11 +10,18 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { clientLog, reportClientError } from '@riviamigo/ui/lib/clientDiagnostics';
+import { useServerReachability } from '@riviamigo/hooks';
 
 const QUERY_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_PERSISTED_CACHE_BYTES = 1_500_000;
 const QUERY_CACHE_SAVE_DELAY_MS = 750;
 const PERSISTED_QUERY_ROOTS = new Set([
+  // Account context the shell needs to render saved data offline.
+  'me',
+  'theme-preferences',
+  'app-timezone',
+  'unit-preferences',
+  // History and dashboard data.
   'vehicles',
   'stats',
   'battery',
@@ -87,14 +94,9 @@ installSessionClearedHandler(queryClient);
 export function hydrateQueryCacheForUser(userId: string) {
   if (typeof window === 'undefined') return;
   try {
-    const raw = window.localStorage.getItem(cacheKey(userId));
-    if (!raw) return;
-    const persisted = JSON.parse(raw) as PersistedQueryCache;
-    if (
-      !persisted?.timestamp ||
-      persisted.userId !== userId ||
-      Date.now() - persisted.timestamp > QUERY_CACHE_MAX_AGE_MS
-    ) {
+    if (!window.localStorage.getItem(cacheKey(userId))) return;
+    const persisted = readPersistedCache(userId);
+    if (!persisted) {
       window.localStorage.removeItem(cacheKey(userId));
       return;
     }
@@ -105,6 +107,33 @@ export function hydrateQueryCacheForUser(userId: string) {
     });
   } catch {
     if (typeof window !== 'undefined') window.localStorage.removeItem(cacheKey(userId));
+  }
+}
+
+function readPersistedCache(userId: string): PersistedQueryCache | null {
+  const raw = window.localStorage.getItem(cacheKey(userId));
+  if (!raw) return null;
+  const persisted = JSON.parse(raw) as PersistedQueryCache;
+  if (
+    !persisted?.timestamp ||
+    persisted.userId !== userId ||
+    Date.now() - persisted.timestamp > QUERY_CACHE_MAX_AGE_MS
+  ) {
+    return null;
+  }
+  return persisted;
+}
+
+/**
+ * Whether this device holds a fresh saved cache for the user, so the app can
+ * offer read-only browsing while the server is unreachable.
+ */
+export function hasUsableQueryCacheForUser(userId: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return (readPersistedCache(userId)?.state.queries.length ?? 0) > 0;
+  } catch {
+    return false;
   }
 }
 
@@ -140,6 +169,9 @@ function installQueryCachePersistence(client: QueryClient) {
       if (authRaw) userId = (JSON.parse(authRaw) as { state?: { userId?: string } })?.state?.userId ?? null;
     } catch { /* ignore */ }
     if (!userId) return;
+    // While the server is unreachable nothing new was fetched; re-saving would
+    // only push the saved cache's expiry further out.
+    if (!useServerReachability.getState().reachable) return;
 
     try {
       const state = dehydrate(client, { shouldDehydrateQuery });

@@ -195,8 +195,10 @@ export function Sidebar({
 
   return (
     <>
-      {/* Mobile header bar — full-width solid bar, stays on top while scrolling */}
-      {!mobileOpen && <div className="fixed inset-x-0 top-0 z-50 flex h-14 items-center gap-3 border-b border-border bg-bg-surface px-4 lg:hidden">
+      {/* Mobile header bar — full-width solid bar, stays on top while scrolling.
+          Safe-area padding keeps it clear of the notch/status bar and landscape
+          sensor housings when the installed app draws edge to edge. */}
+      {!mobileOpen && <div className="rm-mobile-header fixed inset-x-0 top-0 z-50 flex h-[calc(3.5rem+env(safe-area-inset-top,0px))] items-center gap-3 border-b border-border bg-bg-surface pt-[env(safe-area-inset-top,0px)] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] lg:hidden">
         <button
           ref={mobileMenuButtonRef}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-elevated text-fg-secondary transition-colors hover:text-fg"
@@ -235,7 +237,7 @@ export function Sidebar({
           }}
           className="fixed inset-0 z-[60] flex min-h-[100dvh] flex-col bg-bg-surface pt-[max(0.75rem,env(safe-area-inset-top))] lg:hidden"
         >
-          <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
+          <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))]">
             <button
               ref={mobileCloseButtonRef}
               type="button"

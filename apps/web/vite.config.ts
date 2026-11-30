@@ -3,6 +3,24 @@ import { defineConfig, mergeConfig } from 'vitest/config';
 import { sharedVitestConfig } from '@riviamigo/config/vitest';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import type { ServerResponse } from 'node:http';
+import { pwaServiceWorkerPlugin } from './tooling/pwaServiceWorkerPlugin';
+
+/**
+ * Production nginx answers 502 when the API is down; Vite's proxy would answer
+ * 500. Match production so the app's offline handling behaves the same in
+ * `vite dev` and `vite preview` (see docs/frontend/pwa.md).
+ */
+function answerUnreachableApiAsGateway(proxy: {
+  on: (event: 'error', listener: (error: Error, req: unknown, res: unknown) => void) => unknown;
+}) {
+  proxy.on('error', (_error, _req, res) => {
+    const response = res as Partial<ServerResponse> | undefined;
+    if (!response || typeof response.writeHead !== 'function' || response.headersSent) return;
+    response.writeHead(502, { 'Content-Type': 'text/plain' });
+    response.end?.('Bad gateway: the Riviamigo API is not reachable.');
+  });
+}
 
 export default mergeConfig(
   sharedVitestConfig,
@@ -37,7 +55,11 @@ export default mergeConfig(
         },
       },
     },
-    plugins: [react()],
+    plugins: [
+      react(),
+      // Production builds emit sw.js; see docs/frontend/pwa.md.
+      pwaServiceWorkerPlugin({ entry: path.resolve(__dirname, './sw/service-worker.ts') }),
+    ],
     // MapLibre v6 resolves its worker relative to the package module. Vite's
     // dependency optimizer moves the entry without the sibling worker, so keep
     // this package on the normal module path in development.
@@ -71,6 +93,7 @@ export default mergeConfig(
           changeOrigin: true,
           ws: true,
           configure: (proxy) => {
+            answerUnreachableApiAsGateway(proxy);
             proxy.on('error', (error) => {
               const code = (error as NodeJS.ErrnoException).code;
               // During refresh/reconnect churn, backend-closed sockets can
@@ -86,6 +109,7 @@ export default mergeConfig(
             process.env.VITE_RIVIAMIGO_API_BASE_URL ??
             'http://localhost:3001',
           changeOrigin: true,
+          configure: answerUnreachableApiAsGateway,
         },
       },
     },

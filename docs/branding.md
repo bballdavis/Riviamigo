@@ -181,6 +181,7 @@ Common usage:
 - The chart editor is curve-first. Its ordinary sections are Basics, Curves, Display, and Advanced; source bindings and raw domain fields are implementation details, not primary navigation. The editor derives a compatible shared domain from the chosen curves, keeps incompatible curves searchable with a plain explanation, and puts uncommon data controls in progressive disclosure inside the affected curve. Every curve uses the same card and offers independent mark, fill, color, axis, order, legend, removal, and data controls; changes must update the production preview immediately.
 - Chart settings use one centered, viewport-bounded modal on desktop and mobile. Keep its sections scrollable inside the dialog, keep the header visible, and group display/curve controls and per-axis range controls in collapsible sections. Lay paired numeric range fields out as two distinct columns. Entering Manual range mode seeds empty fields from the chart's currently rendered axis range.
 - Mobile primary navigation is a full-screen sheet, not a scaled-down desktop rail. Keep destination navigation at the top and vehicle/account utilities at the bottom; use an explicit close control, preserve focus on dismissal, and provide at least 44px touch targets (56px for primary destinations).
+- The app is installable and draws edge to edge (`viewport-fit=cover`). Anything fixed to a viewport edge — the mobile header, bottom bars, sheets, and full-screen dialogs — pads for the matching `env(safe-area-inset-*)` value, and page content offsets below the header by the header height plus the top inset. Do not hard-code a 56px header offset. `theme-color` follows the active `--rm-bg-surface` token so the status bar blends with the header; never set it to a literal color outside `index.html`'s pre-theme fallback.
 - In the collapsed desktop sidebar, center the vehicle connection indicator when no live battery indicator is available; use the two-column status layout only when both indicators are present.
 - The dashboard editor follows this rule as a bounded bottom panel on mobile and must reserve enough document space to keep widget controls scrollable above it.
 - Conditional dashboard previews use a compact labeled segmented control in the shared editor drawer. The selected state uses the existing accent treatment, while both choices remain readable and touch-safe on mobile.
@@ -255,6 +256,8 @@ Common usage:
 - Keep the transparent canvas and visible bounds consistent across models. Validate changes on both light and dark surfaces and run the artwork build in check mode before review.
 
 ### Empty, loading, and error states
+
+- App-wide connection and update notices use `AppStatusBanner` at the top of the page content: a bordered surface card with a tinted icon tile (warning tone for offline, accent tone for an available update), a one-line title, one sentence of consequence, and a single small action (**Retry now**, **Reload**). Offline outranks update; show one banner at a time. Do not use toasts for states that persist until the user acts or the connection returns.
 
 - Use `<EmptyState>` and `<Skeleton>` from shared primitives when they fit.
 - Error states should use the established inline treatment rather than plain text.

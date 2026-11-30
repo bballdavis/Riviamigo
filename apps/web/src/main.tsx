@@ -12,6 +12,9 @@ import {
   installGlobalClientErrorHandlers,
   redactPath,
 } from '@riviamigo/ui/lib/clientDiagnostics';
+import { registerServiceWorker } from './pwa/serviceWorkerRegistration';
+import { installInstallPromptCapture } from './pwa/installPrompt';
+import { installThemeColorSync } from './pwa/themeColor';
 import './index.css';
 
 const router = createRouter({
@@ -27,6 +30,12 @@ declare module '@tanstack/react-router' {
 }
 
 installGlobalClientErrorHandlers();
+installInstallPromptCapture();
+installThemeColorSync();
+void registerServiceWorker({
+  enabled: import.meta.env.PROD,
+  disabled: import.meta.env.VITE_PWA_DISABLED === 'true',
+});
 clientLog.info('app', 'starting', { log_level: getClientLogLevel() });
 router.subscribe('onResolved', ({ toLocation, fromLocation }) => {
   if (toLocation.pathname === fromLocation?.pathname) return;
