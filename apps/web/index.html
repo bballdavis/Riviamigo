@@ -2,8 +2,19 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Riviamigo â€” Rivian telemetry dashboard" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="Riviamigo — Rivian telemetry dashboard" />
+    <!-- Installable app metadata. theme-color is a pre-theme fallback; the app
+         keeps it in sync with the active theme's surface token at runtime. -->
+    <meta name="theme-color" content="#12121A" data-rm-theme-color />
+    <meta name="application-name" content="Riviamigo" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Riviamigo" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <!-- use-credentials keeps the manifest behind the same identity-aware proxy session as the app. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/pwa/apple-touch-icon-180x180.png" />
     <title>Riviamigo</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" data-rm-favicon />
     <!-- Theme FOUC prevention: account preferences apply after authentication; use a safe default first. -->

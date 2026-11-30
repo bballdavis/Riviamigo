@@ -60,6 +60,12 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
+      label: 'On your devices',
+      collapsed: false,
+      items: ['guides/install-app'],
+    },
+    {
+      type: 'category',
       label: 'Integrations',
       collapsed: false,
       items: ['guides/external-connections', 'guides/extended-vehicle-telemetry'],
@@ -104,7 +110,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Architecture',
       collapsed: false,
-      items: ['architecture/backend-data-flow', 'architecture/unification-baseline', 'architecture/theming', 'architecture/frontend-error-observability', 'architecture/logging', 'frontend/dashboard-architecture', 'frontend/chart-architecture', 'rivian-auth'],
+      items: ['architecture/backend-data-flow', 'architecture/unification-baseline', 'architecture/theming', 'architecture/frontend-error-observability', 'architecture/logging', 'frontend/dashboard-architecture', 'frontend/chart-architecture', 'frontend/pwa', 'rivian-auth'],
     },
     {
       type: 'category',

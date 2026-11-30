@@ -1,7 +1,17 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useAuth } from '@riviamigo/hooks';
-import { hydrateQueryCacheForUser, clearQueryCacheForUser } from '../../queryClient';
+import {
+  queryClient,
+  hydrateQueryCacheForUser,
+  clearQueryCacheForUser,
+  hasUsableQueryCacheForUser,
+  persistedQueryCacheExpiresAt,
+} from '../../queryClient';
+import { startReconnectProbe } from './reconnectProbe';
+
+export { RETRY_CONNECTION_EVENT } from './reconnectProbe';
+
 
 type LoginLocation = Pick<Location, 'pathname' | 'replace'>;
 type LoginRedirectScheduler = (callback: () => void, delayMs: number) => unknown;
@@ -91,13 +101,22 @@ export function forceLoginRedirect(
  * This replaces the old approach of persisting the access token in localStorage.
  */
 export function AuthGuard({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isBootstrapping, accessToken, resumeSession, clearSession } = useAuth();
+  const {
+    isAuthenticated,
+    isBootstrapping,
+    accessToken,
+    offlineUserId,
+    resumeSessionOutcome,
+    clearSession,
+  } = useAuth();
   const navigate = useNavigate();
   const hydratedForRef = useRef<string | null>(null);
   const bootstrapStartedRef = useRef(false);
   const loginRedirectStartedRef = useRef(false);
   const authExpiredRecoveryRef = useRef<Promise<void> | null>(null);
   const mountedRef = useRef(false);
+  const [, rerenderAfterAccountSwitch] = useReducer((count: number) => count + 1, 0);
+  const currentUserId = isAuthenticated && accessToken ? jwtUserId(accessToken) : offlineUserId;
 
   const redirectToLogin = useCallback(() => {
     if (loginRedirectStartedRef.current) return;
@@ -105,15 +124,28 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     forceLoginRedirect(navigate);
   }, [navigate]);
 
+  /**
+   * Resume the session, falling back to read-only browsing of this device's
+   * saved data when the server cannot be reached and a fresh cache exists.
+   * The store applies the fallback atomically with the end of bootstrapping.
+   */
+  const resumeOrBrowseOffline = useCallback(
+    () => resumeSessionOutcome({ allowOffline: hasUsableQueryCacheForUser }),
+    [resumeSessionOutcome]
+  );
+
   // On mount, bootstrap the session from the HttpOnly cookie if not yet authenticated.
   useEffect(() => {
-    if (isAuthenticated || bootstrapStartedRef.current) return;
+    // Offline browsing already knows the server is unreachable; the reconnect
+    // probe below owns resuming, so route changes do not re-bootstrap.
+    if (isAuthenticated || offlineUserId || bootstrapStartedRef.current) return;
     bootstrapStartedRef.current = true;
     let cancelled = false;
 
     const bootstrap = async () => {
-      const ok = await resumeSession();
-      if (!ok && !cancelled) clearSession();
+      const outcome = await resumeOrBrowseOffline();
+      if (cancelled || outcome === 'resumed' || useAuth.getState().offlineUserId) return;
+      clearSession();
     };
 
     void bootstrap();
@@ -124,17 +156,27 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // run once on mount only
 
-  // Hydrate per-user query cache after auth is established.
-  useEffect(() => {
-    if (!isAuthenticated || !accessToken) return;
-    const userId = jwtUserId(accessToken);
+  // Hydrate per-user query cache after auth is established, or for the saved
+  // user while browsing offline. A layout effect, so switching accounts clears
+  // the previous account's data before anything is painted.
+  useLayoutEffect(() => {
+    const userId = isAuthenticated && accessToken ? jwtUserId(accessToken) : offlineUserId;
     if (!userId || hydratedForRef.current === userId) return;
+    const switchingAccounts = Boolean(hydratedForRef.current && hydratedForRef.current !== userId);
+    if (switchingAccounts) {
+      // A different account resumed after offline browsing: drop the previous
+      // account's in-memory data before loading this one's.
+      queryClient.clear();
+    }
     hydratedForRef.current = userId;
     hydrateQueryCacheForUser(userId);
-  }, [isAuthenticated, accessToken]);
+    // Children rendered nothing while the accounts differed (below); show
+    // them now that only this account's data is loaded.
+    if (switchingAccounts) rerenderAfterAccountSwitch();
+  }, [isAuthenticated, accessToken, offlineUserId]);
 
   useEffect(() => {
-    if (!isBootstrapping && !isAuthenticated && !authExpiredRecoveryRef.current) {
+    if (!isBootstrapping && !isAuthenticated && !offlineUserId && !authExpiredRecoveryRef.current) {
       // Clear stale cache when user is no longer authenticated.
       if (hydratedForRef.current) {
         clearQueryCacheForUser(hydratedForRef.current);
@@ -142,12 +184,33 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
       }
       redirectToLogin();
     }
-  }, [isAuthenticated, isBootstrapping, redirectToLogin]);
+  }, [isAuthenticated, isBootstrapping, offlineUserId, redirectToLogin]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
+
+  // Probe for the server while it is unreachable or while browsing offline.
+  useEffect(() => startReconnectProbe(), []);
+
+  // Offline browsing ends when the saved data it shows reaches its 24-hour
+  // limit, exactly as the saved cache itself would have expired.
+  useEffect(() => {
+    if (!offlineUserId) return;
+    const expiresAt = persistedQueryCacheExpiresAt(offlineUserId);
+    const end = () => {
+      clearQueryCacheForUser(offlineUserId);
+      hydratedForRef.current = null;
+      clearSession();
+    };
+    if (expiresAt === null || expiresAt <= Date.now()) {
+      end();
+      return;
+    }
+    const timer = window.setTimeout(end, expiresAt - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [offlineUserId, clearSession]);
 
   useEffect(() => {
     function handleAuthExpired() {
@@ -165,8 +228,9 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
       const recovery = (async () => {
         try {
-          const resumed = await resumeSession();
-          if (!resumed) finishExpiredSession();
+          const outcome = await resumeOrBrowseOffline();
+          if (outcome === 'resumed' || useAuth.getState().offlineUserId) return;
+          finishExpiredSession();
         } catch {
           finishExpiredSession();
         } finally {
@@ -178,9 +242,11 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
     window.addEventListener('riviamigo:auth-expired', handleAuthExpired);
     return () => window.removeEventListener('riviamigo:auth-expired', handleAuthExpired);
-  }, [clearSession, redirectToLogin, resumeSession]);
+  }, [clearSession, redirectToLogin, resumeOrBrowseOffline]);
 
   if (isBootstrapping) return null;
-  if (!isAuthenticated) return null;
+  if (!isAuthenticated && !offlineUserId) return null;
+  // Never render one account's in-memory data under another account's session.
+  if (hydratedForRef.current && currentUserId && hydratedForRef.current !== currentUserId) return null;
   return <>{children}</>;
 }

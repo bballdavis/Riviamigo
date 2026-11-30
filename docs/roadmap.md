@@ -67,12 +67,24 @@ Every command must have capability discovery, permission checks, explicit confir
 - Multi-vehicle views with per-vehicle permissions, retention, and export controls.
 - A guided diagnostics page that exposes field coverage, last-seen timestamps, upstream errors, and safe recovery actions.
 
+### Installable app and offline browsing
+
+Implemented. Riviamigo installs as a progressive web app on Android, iOS/iPadOS,
+and desktop Chromium and Safari, with a standalone safe-area layout, an update
+prompt, and read-only browsing of the last 24 hours of saved pages when the
+server is unreachable. Scope, caching policy, security boundaries, and test
+evidence are in [Installable app and offline browsing](./frontend/pwa.md); the
+user guide is [Install Riviamigo as an app](./guides/install-app.md). The
+service worker never caches API responses, and offline browsing reuses the
+existing per-user, 24-hour device cache rather than storing more data.
+Notifications remain a later item.
+
 ## Later: ecosystem and automation
 
 - First-class Home Assistant integration for sensors, diagnostics, and carefully gated commands.
 - Prometheus metrics, Grafana-friendly exports, webhooks, and a documented versioned API for local integrations.
 - User-defined alerts and schedules with dry-run previews, rate limits, audit history, and an emergency disable switch.
-- Better mobile/PWA behavior, offline-friendly history browsing, and optional installable notifications.
+- Optional notifications from the installed app (Web Push), built on the user-defined alerts above. The installable app and offline history browsing are implemented (see below); push needs a server-side alert source, VAPID key management, a subscription store, and per-device opt-in before it can follow.
 - Optional community comparisons or leaderboards only when they are opt-in, aggregate, and privacy-preserving.
 
 ## Contribution opportunities

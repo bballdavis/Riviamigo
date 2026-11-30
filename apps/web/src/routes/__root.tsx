@@ -19,6 +19,7 @@ function Root() {
   const authReady = useAuthReady();
   const accessToken = useAuth((state) => state.accessToken);
   const userId = useAuth((state) => state.userId);
+  const offlineUserId = useAuth((state) => state.offlineUserId);
   const queryClient = useQueryClient();
   const previousUserId = React.useRef(userId);
   const themePreferenceKey = queryKeys.themePreferences.forUser(userId ?? 'signed-out');
@@ -49,7 +50,10 @@ function Root() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.unitPreferences.current });
   }, [queryClient, userId]);
 
-  const themeBelongsToCurrentAccount = Boolean(authReady && accessToken && userId);
+  // Offline browsing keeps the saved account's theme from the device cache.
+  const themeBelongsToCurrentAccount = Boolean(
+    (authReady && accessToken && userId) || (offlineUserId && offlineUserId === userId)
+  );
   // Memoized so a root re-render keeps the same resolved theme identity; a new
   // object would make the runtime re-apply the saved theme over a live preview
   // staged in Settings > Appearance.
