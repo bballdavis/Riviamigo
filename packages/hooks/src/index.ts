@@ -6,6 +6,7 @@ export { consumeExplicitLogoutIntent, recordExplicitLogoutIntent, useAuth } from
 export type { ResumeSessionOptions, SessionResumeOutcome } from './useAuth';
 export {
   isServerUnreachableError,
+  reportGatewaySignInRequired,
   reportServerReachable,
   reportServerUnreachable,
   useServerReachability,

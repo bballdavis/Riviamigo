@@ -117,7 +117,7 @@ import {
   tripPowerSource,
 } from './normalizers';
 import { withSessionLock } from './sessionLock';
-import { settlePendingLogout } from '../pendingLogout';
+import { hasPendingLogout, settlePendingLogout } from '../pendingLogout';
 import { probeServerAt } from './probe';
 import {
   GATEWAY_TIMEOUT_CODE,
@@ -353,6 +353,8 @@ export class AuthenticatedTransport {
   }
 
   private renewSession(bootstrap = false): Promise<AuthTokens | null> {
+    // A sign-out is waiting for the server in another tab: never extend it.
+    if (!bootstrap && hasPendingLogout()) return Promise.resolve(null);
     if (!this.refreshPromise) {
       this.refreshPromise = withSessionLock(async () => {
         const abort = new AbortController();

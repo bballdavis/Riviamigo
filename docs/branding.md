@@ -257,7 +257,7 @@ Common usage:
 
 ### Empty, loading, and error states
 
-- App-wide connection and update notices use `AppStatusBanner` at the top of the page content: a bordered surface card with a tinted icon tile (warning tone for offline, accent tone for an available update), a one-line title, one sentence of consequence, and a single small action (**Retry now**, **Reload**). Offline outranks update; show one banner at a time. Do not use toasts for states that persist until the user acts or the connection returns.
+- App-wide connection and update notices use `AppStatusBanner` at the top of the page content: a bordered surface card with a tinted icon tile (warning tone for offline or an expired gateway sign-in, accent tone for an available update), a one-line title, one sentence of consequence, and a single small action (**Retry now**, **Reload**). Gateway sign-in outranks offline, which outranks update; show one banner at a time. Do not use toasts for states that persist until the user acts or the connection returns.
 
 - Use `<EmptyState>` and `<Skeleton>` from shared primitives when they fit.
 - Error states should use the established inline treatment rather than plain text.

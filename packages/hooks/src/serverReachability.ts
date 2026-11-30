@@ -11,16 +11,28 @@ interface ServerReachabilityState {
   reachable: boolean;
   /** Epoch ms of the failure that marked the server unreachable. */
   unreachableSince: number | null;
+  /**
+   * A gateway in front of Riviamigo (Cloudflare Access, Authentik, ...) is
+   * asking the user to sign in again; only a full page load can show it.
+   */
+  gatewaySignInRequired: boolean;
 }
 
 export const useServerReachability = create<ServerReachabilityState>()(() => ({
   reachable: true,
   unreachableSince: null,
+  gatewaySignInRequired: false,
 }));
 
 export function reportServerReachable(): void {
-  if (useServerReachability.getState().reachable) return;
-  useServerReachability.setState({ reachable: true, unreachableSince: null });
+  const state = useServerReachability.getState();
+  if (state.reachable && !state.gatewaySignInRequired) return;
+  useServerReachability.setState({ reachable: true, unreachableSince: null, gatewaySignInRequired: false });
+}
+
+export function reportGatewaySignInRequired(): void {
+  if (useServerReachability.getState().gatewaySignInRequired) return;
+  useServerReachability.setState({ gatewaySignInRequired: true });
 }
 
 export function reportServerUnreachable(now: number = Date.now()): void {

@@ -125,9 +125,12 @@ that cache; it does not add a second store.
 5. The probe bypasses the client rate-limit cooldown, times out after 10 s, and
    does not follow redirects. A redirect, 401, or 403 from this public
    endpoint means a gateway in front of Riviamigo wants the user to sign in
-   again, which only a full page load can show; the probe reloads the page, at
-   most once every two minutes per tab so a gateway that rejects background
-   requests cannot cause a loop.
+   again, which only a full page load can show. A live session may hold unsaved
+   edits, so the status banner asks the user to reload. Read-only offline
+   browsing reloads by itself, at most once every two minutes per tab so a
+   gateway that rejects background requests cannot cause a loop. If the server
+   answers the probe but the session still cannot resume, the probe keeps
+   backing off rather than retrying every five seconds.
 6. The cache is saved only for the in-memory signed-in account, with an access
    token, outside offline browsing, and while the server is reachable. Offline
    use therefore never extends the 24-hour limit, and another tab's sign-in
@@ -150,10 +153,15 @@ normal loading state until the connection returns.
   (`rm-pending-logout`) before calling `POST /v1/auth/logout`, which revokes the
   session from the refresh cookie alone. If that request fails, for example
   while offline, the next session resume calls it again instead of resuming,
-  and a new password, invitation, or SSO sign-in settles it first. A session
-  the user signed out of is therefore never silently resumed.
+  and a new password, invitation, or SSO sign-in settles it first. Settling
+  keeps the marker when the server still cannot be reached, so a sign-in
+  attempted offline cannot erase it. While it is pending, no tab refreshes
+  its access token, so another open tab cannot keep the session alive. A
+  session the user signed out of is therefore never silently resumed.
 - A different account resuming after offline browsing clears the previous
-  account's in-memory data in a layout effect, before anything is painted.
+  account's in-memory data in a layout effect, and the guard renders nothing
+  while the hydrated account differs from the session's, so one account's
+  data is never shown under another's session.
 
 ## Mobile standalone layout
 

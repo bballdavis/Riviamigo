@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useAuth } from '@riviamigo/hooks';
 import {
@@ -115,6 +115,8 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   const loginRedirectStartedRef = useRef(false);
   const authExpiredRecoveryRef = useRef<Promise<void> | null>(null);
   const mountedRef = useRef(false);
+  const [, rerenderAfterAccountSwitch] = useReducer((count: number) => count + 1, 0);
+  const currentUserId = isAuthenticated && accessToken ? jwtUserId(accessToken) : offlineUserId;
 
   const redirectToLogin = useCallback(() => {
     if (loginRedirectStartedRef.current) return;
@@ -160,13 +162,17 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   useLayoutEffect(() => {
     const userId = isAuthenticated && accessToken ? jwtUserId(accessToken) : offlineUserId;
     if (!userId || hydratedForRef.current === userId) return;
-    if (hydratedForRef.current && hydratedForRef.current !== userId) {
+    const switchingAccounts = Boolean(hydratedForRef.current && hydratedForRef.current !== userId);
+    if (switchingAccounts) {
       // A different account resumed after offline browsing: drop the previous
       // account's in-memory data before loading this one's.
       queryClient.clear();
     }
     hydratedForRef.current = userId;
     hydrateQueryCacheForUser(userId);
+    // Children rendered nothing while the accounts differed (below); show
+    // them now that only this account's data is loaded.
+    if (switchingAccounts) rerenderAfterAccountSwitch();
   }, [isAuthenticated, accessToken, offlineUserId]);
 
   useEffect(() => {
@@ -240,5 +246,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
   if (isBootstrapping) return null;
   if (!isAuthenticated && !offlineUserId) return null;
+  // Never render one account's in-memory data under another account's session.
+  if (hydratedForRef.current && currentUserId && hydratedForRef.current !== currentUserId) return null;
   return <>{children}</>;
 }

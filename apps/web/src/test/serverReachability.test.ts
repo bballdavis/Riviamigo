@@ -212,6 +212,34 @@ describe('server reachability', () => {
     useAuth.getState().clearSession();
   });
 
+  it('keeps a pending sign-out when a sign-in is attempted while still unreachable', async () => {
+    localStorage.setItem('rm-pending-logout', '1');
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    fetchMock.mockClear();
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(useAuth.getState().login('owner@example.test', 'test-password')).rejects.toMatchObject({
+      code: 'NETWORK_ERROR',
+    });
+    expect(localStorage.getItem('rm-pending-logout')).toBe('1');
+    // Nothing reached the login endpoint.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/v1/auth/logout');
+
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(api.startOidc('/')).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    expect(localStorage.getItem('rm-pending-logout')).toBe('1');
+  });
+
+  it('never refreshes a session another tab signed out of', async () => {
+    localStorage.setItem('rm-pending-logout', '1');
+    api.setToken('stale-token');
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: { code: 'UNAUTHORIZED', message: 'expired' } }, 401));
+    await expect(api.listVehicles()).rejects.toMatchObject({ code: 'AUTH_EXPIRED' });
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/v1/auth/refresh'))).toBe(false);
+  });
+
   it('enters an offline session without an access token', () => {
     useAuth.getState().enterOfflineSession('user-1');
     const state = useAuth.getState();

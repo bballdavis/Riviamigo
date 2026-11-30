@@ -1,4 +1,4 @@
-import { api, useAuth, useServerReachability } from '@riviamigo/hooks';
+import { api, reportGatewaySignInRequired, useAuth, useServerReachability } from '@riviamigo/hooks';
 import { queryClient } from '../../queryClient';
 
 /** Reconnect probe backoff while the server is unreachable. */
@@ -14,11 +14,15 @@ function needsProbe(): boolean {
 }
 
 /**
- * A gateway in front of Riviamigo wants the user to sign in again. Only a
- * full navigation can show its sign-in page. Guarded so a gateway that keeps
- * rejecting background requests cannot cause a reload loop.
+ * A gateway in front of Riviamigo wants the user to sign in again, and only a
+ * full navigation can show its sign-in page. Offline browsing is read-only,
+ * so it reloads straight away (at most once per cooldown, so a gateway that
+ * keeps rejecting background requests cannot cause a loop). A live session
+ * may hold unsaved edits, so it shows a banner and lets the user reload.
  */
-function reloadForGatewaySignIn(): boolean {
+function handleGatewaySignIn(): boolean {
+  reportGatewaySignInRequired();
+  if (!useAuth.getState().offlineUserId) return false;
   try {
     const last = Number(window.sessionStorage.getItem(REAUTH_RELOAD_KEY) ?? 0);
     if (Date.now() - last < REAUTH_RELOAD_COOLDOWN_MS) return false;
@@ -80,10 +84,12 @@ export function startReconnectProbe(): () => void {
         ? 'unreachable'
         : await api.probeServer();
       if (disposed) return;
-      if (result === 'reauthenticate' && reloadForGatewaySignIn()) return;
+      if (result === 'reauthenticate' && handleGatewaySignIn()) return;
       if (result === 'reachable') {
-        attempt = 0;
         await reconnected();
+        // Keep backing off if the server answers the probe but the session
+        // still cannot resume (for example a bootstrap that keeps timing out).
+        if (!needsProbe()) attempt = 0;
       }
     } finally {
       inFlight = false;

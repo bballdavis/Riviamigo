@@ -1,5 +1,5 @@
 import React from 'react';
-import { CloudOff, RefreshCw, Sparkles } from 'lucide-react';
+import { CloudOff, LogIn, RefreshCw, Sparkles } from 'lucide-react';
 import { Button } from '@riviamigo/ui/primitives';
 import { useAuth, useServerReachability } from '@riviamigo/hooks';
 import { applyServiceWorkerUpdate, useServiceWorkerState } from '../../pwa/serviceWorkerRegistration';
@@ -63,6 +63,7 @@ function Banner({ tone, icon, title, message, action }: BannerProps) {
 export function AppStatusBanner() {
   const offlineUserId = useAuth((state) => state.offlineUserId);
   const serverReachable = useServerReachability((state) => state.reachable);
+  const gatewaySignInRequired = useServerReachability((state) => state.gatewaySignInRequired);
   const browserOnline = useBrowserOnline();
   const { updateReady, applyingUpdate } = useServiceWorkerState();
   const [retrying, setRetrying] = React.useState(false);
@@ -74,6 +75,28 @@ export function AppStatusBanner() {
   }, [retrying]);
 
   const offline = Boolean(offlineUserId) || !serverReachable || !browserOnline;
+
+  if (gatewaySignInRequired && browserOnline) {
+    return (
+      <Banner
+        tone="warning"
+        icon={<LogIn className="h-4 w-4" />}
+        title="Sign in again to reach Riviamigo"
+        message="The sign-in for the gateway in front of Riviamigo has expired. Reload to sign in again. Unsaved changes on this page will be lost."
+        action={(
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            iconLeft={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
+            onClick={() => window.location.reload()}
+          >
+            Reload
+          </Button>
+        )}
+      />
+    );
+  }
 
   if (offline) {
     return (

@@ -20,7 +20,7 @@ export async function probeServerAt(base: string): Promise<ProbeResult> {
       credentials: 'include',
       cache: 'no-store',
       redirect: 'manual',
-      signal: AbortSignal.timeout(10_000),
+      signal: timeoutSignal(10_000),
     });
   } catch {
     return 'unreachable';
@@ -35,4 +35,12 @@ export async function probeServerAt(base: string): Promise<ProbeResult> {
   }
   reportServerReachable();
   return 'reachable';
+}
+
+/** `AbortSignal.timeout`, with a fallback for browsers without it (iOS 15 and earlier). */
+function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
 }

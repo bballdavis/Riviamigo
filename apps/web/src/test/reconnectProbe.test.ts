@@ -15,6 +15,7 @@ describe('reconnect probe', () => {
     vi.restoreAllMocks();
     reportServerReachable();
     useAuth.setState({ offlineUserId: null });
+    useServerReachability.setState({ gatewaySignInRequired: false });
     sessionStorage.clear();
   });
 
@@ -69,7 +70,7 @@ describe('reconnect probe', () => {
     expect(resume).toHaveBeenCalledTimes(1);
   });
 
-  it('reloads once for a gateway sign-in prompt, then waits instead of looping', async () => {
+  it('asks a live session to sign in to the gateway instead of reloading over unsaved work', async () => {
     const reload = vi.fn();
     vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, reload } as Location);
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('sign in', { status: 403 }));
@@ -77,9 +78,36 @@ describe('reconnect probe', () => {
     reportServerUnreachable();
 
     await vi.advanceTimersByTimeAsync(5_000);
+    expect(reload).not.toHaveBeenCalled();
+    expect(useServerReachability.getState().gatewaySignInRequired).toBe(true);
+  });
+
+  it('reloads read-only offline browsing once for a gateway sign-in, then waits instead of looping', async () => {
+    const reload = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, reload } as Location);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('sign in', { status: 403 }));
+    dispose = startReconnectProbe();
+    useAuth.setState({ offlineUserId: 'user-1' });
+
+    await vi.advanceTimersByTimeAsync(5_000);
     expect(reload).toHaveBeenCalledTimes(1);
     window.dispatchEvent(new Event(RETRY_CONNECTION_EVENT));
     await vi.advanceTimersByTimeAsync(0);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps backing off when the server answers but the session cannot resume yet', async () => {
+    const resume = vi.fn().mockResolvedValue('unreachable');
+    useAuth.setState({ resumeSessionOutcome: resume });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({}, 200));
+    dispose = startReconnectProbe();
+    useAuth.setState({ offlineUserId: 'user-1' });
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

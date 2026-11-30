@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const authState = vi.hoisted(() => ({ offlineUserId: null as string | null }));
-const reachability = vi.hoisted(() => ({ reachable: true }));
+const reachability = vi.hoisted(() => ({ reachable: true, gatewaySignInRequired: false }));
 const swState = vi.hoisted(() => ({ updateReady: false, applyingUpdate: false }));
 const applyUpdate = vi.hoisted(() => vi.fn());
 
@@ -25,6 +25,7 @@ describe('AppStatusBanner', () => {
   beforeEach(() => {
     authState.offlineUserId = null;
     reachability.reachable = true;
+    reachability.gatewaySignInRequired = false;
     swState.updateReady = false;
     swState.applyingUpdate = false;
   });
@@ -72,5 +73,14 @@ describe('AppStatusBanner', () => {
     reachability.reachable = false;
     render(<AppStatusBanner />);
     expect(screen.queryByText('A new version of Riviamigo is ready')).not.toBeInTheDocument();
+  });
+
+  it('asks for a gateway sign-in ahead of other notices', () => {
+    reachability.gatewaySignInRequired = true;
+    reachability.reachable = false;
+    swState.updateReady = true;
+    render(<AppStatusBanner />);
+    expect(screen.getByRole('status')).toHaveTextContent('Sign in again to reach Riviamigo');
+    expect(screen.getByRole('button', { name: /reload/i })).toBeInTheDocument();
   });
 });
