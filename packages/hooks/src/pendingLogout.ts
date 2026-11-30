@@ -28,3 +28,18 @@ export function hasPendingLogout(): boolean {
 export function clearPendingLogout(): void {
   storage()?.removeItem(PENDING_LOGOUT_KEY);
 }
+
+/**
+ * Finish a sign-out the server never confirmed before starting a new
+ * session, so the new sign-in is not undone by it. Best effort: a new
+ * session replaces the old refresh cookie either way.
+ */
+export async function settlePendingLogout(logout: () => Promise<void>): Promise<void> {
+  if (!hasPendingLogout()) return;
+  try {
+    await logout();
+  } catch {
+    // The new session's cookie supersedes the old one.
+  }
+  clearPendingLogout();
+}

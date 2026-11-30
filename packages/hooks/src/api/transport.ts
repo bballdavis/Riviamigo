@@ -117,7 +117,8 @@ import {
   tripPowerSource,
 } from './normalizers';
 import { withSessionLock } from './sessionLock';
-import { clearPendingLogout, hasPendingLogout } from '../pendingLogout';
+import { settlePendingLogout } from '../pendingLogout';
+import { probeServerAt } from './probe';
 import {
   GATEWAY_TIMEOUT_CODE,
   SERVER_UNREACHABLE_CODES,
@@ -758,54 +759,18 @@ export class AuthenticatedTransport {
     return this.request('POST', '/v1/auth/account-invitations/oidc/start', { token }, undefined, true, false);
   }
 
-  /**
-   * Finish a sign-out the server never confirmed before starting a new
-   * session, so the new sign-in is not undone by it. Best effort: a new
-   * session replaces the old refresh cookie either way.
-   */
-  async settlePendingLogout(): Promise<void> {
-    if (!hasPendingLogout()) return;
-    try {
-      await this.logout();
-    } catch {
-      // The new session's cookie supersedes the old one.
-    }
-    clearPendingLogout();
+  /** See `settlePendingLogout`: finish an unconfirmed sign-out before a new session. */
+  settlePendingLogout(): Promise<void> {
+    return settlePendingLogout(() => this.logout());
   }
 
   async resumeSession(): Promise<AuthTokens | null> {
     return this.renewSession(true);
   }
 
-  /**
-   * Cheap reachability check against the public, unauthenticated auth config
-   * endpoint. It bypasses the client-side rate-limit cooldown (which would
-   * otherwise answer without contacting the server), does not follow
-   * redirects, and gives up after ten seconds.
-   */
-  async probeServer(): Promise<ProbeResult> {
-    let res: Response;
-    try {
-      res = await fetch(`${getBase()}/v1/auth/config`, {
-        method: 'GET',
-        credentials: 'include',
-        cache: 'no-store',
-        redirect: 'manual',
-        signal: AbortSignal.timeout(10_000),
-      });
-    } catch {
-      return 'unreachable';
-    }
-    // This endpoint never redirects or rejects on its own. A redirect or an
-    // authentication failure comes from a gateway asking the user to sign in.
-    if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403) return 'reauthenticate';
-    const body = res.ok ? null : await res.json().catch(() => null);
-    if (classifyGatewayResponse(res.status, isApiErrorEnvelope(body)) !== null) {
-      reportServerUnreachable();
-      return 'unreachable';
-    }
-    reportServerReachable();
-    return 'reachable';
+  /** See `probeServerAt`: classifies whether the server can be reached. */
+  probeServer(): Promise<ProbeResult> {
+    return probeServerAt(getBase());
   }
 
   async me(): Promise<AuthMeResponse> {
