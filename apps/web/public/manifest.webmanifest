@@ -1,0 +1,28 @@
+{
+  "id": "/",
+  "name": "Riviamigo",
+  "short_name": "Riviamigo",
+  "description": "Self-hosted Rivian telemetry dashboard",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0A0A0F",
+  "theme_color": "#12121A",
+  "categories": ["utilities", "productivity", "travel"],
+  "prefer_related_applications": false,
+  "icons": [
+    { "src": "/pwa/pwa-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa/pwa-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa/pwa-maskable-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/pwa/pwa-maskable-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Charging", "url": "/charging", "icons": [{ "src": "/pwa/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Trips", "url": "/trips", "icons": [{ "src": "/pwa/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Battery", "url": "/battery", "icons": [{ "src": "/pwa/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }] }
+  ]
+}

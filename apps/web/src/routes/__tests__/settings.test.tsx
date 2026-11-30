@@ -580,6 +580,8 @@ vi.mock('lucide-react', () => ({
   ChevronRight: () => <svg data-testid="icon-chevron-right" />,
   Clock3: () => <svg data-testid="icon-clock" />,
   Download: () => <svg data-testid="icon-download" />,
+  Share: () => <svg data-testid="icon-share" />,
+  Smartphone: () => <svg data-testid="icon-smartphone" />,
   ExternalLink: () => <svg data-testid="icon-external-link" />,
   Globe2: () => <svg data-testid="icon-globe" />,
   HardDrive: () => <svg data-testid="icon-hard-drive" />,

@@ -3,6 +3,15 @@ export { authClient, vehicleClient, tripClient, chargingClient, telemetryClient,
 export { queryKeys } from './queryKeys';
 export type { ChargingSchedule, ChargingScheduleInput, DepartureSchedule, DepartureScheduleInput, DepartureOccurrence, DepartureComfortSettings, LiveSession, BackfillStatus, MaintenanceJobStatus } from './api';
 export { consumeExplicitLogoutIntent, recordExplicitLogoutIntent, useAuth } from './useAuth';
+export type { ResumeSessionOptions, SessionResumeOutcome } from './useAuth';
+export {
+  isServerUnreachableError,
+  reportGatewaySignInRequired,
+  reportServerReachable,
+  reportServerUnreachable,
+  useServerReachability,
+} from './serverReachability';
+export type { ProbeResult } from './serverReachability';
 export { useAuthReady, useResolvedVehicleSelection } from './useAuthState';
 export { useDashboardChartFavorites, useUpdateDashboardChartFavorite } from './useDashboardChartFavorites';
 export {

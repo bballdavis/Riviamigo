@@ -1,0 +1,9 @@
+{
+  "extends": "@riviamigo/config/typescript/base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2022", "WebWorker"],
+    "types": []
+  },
+  "include": ["service-worker.ts", "kill-switch-worker.ts", "../src/pwa/serviceWorkerRouting.ts"]
+}

@@ -117,6 +117,17 @@ import {
   tripPowerSource,
 } from './normalizers';
 import { withSessionLock } from './sessionLock';
+import { hasPendingLogout, settlePendingLogout } from '../pendingLogout';
+import { probeServerAt } from './probe';
+import {
+  GATEWAY_TIMEOUT_CODE,
+  SERVER_UNREACHABLE_CODES,
+  classifyGatewayResponse,
+  isApiErrorEnvelope,
+  reportServerReachable,
+  reportServerUnreachable,
+  type ProbeResult,
+} from '../serverReachability';
 import { clientLog, redactPath, reportClientError } from '@riviamigo/ui/lib/clientDiagnostics';
 
 // ── Schedule & live-session types ─────────────────────────────────────────────
@@ -342,6 +353,8 @@ export class AuthenticatedTransport {
   }
 
   private renewSession(bootstrap = false): Promise<AuthTokens | null> {
+    // A sign-out is waiting for the server in another tab: never extend it.
+    if (!bootstrap && hasPendingLogout()) return Promise.resolve(null);
     if (!this.refreshPromise) {
       this.refreshPromise = withSessionLock(async () => {
         const abort = new AbortController();
@@ -567,6 +580,8 @@ export class AuthenticatedTransport {
         throw error;
       }
 
+      // A caller cancelling its own request is not evidence about the server.
+      if (!(error instanceof Error && error.name === 'AbortError')) reportServerUnreachable();
       const detail: ApiFailureDetail = {
         code: 'NETWORK_ERROR',
         message: 'Unable to reach the server. Check your connection and try again.',
@@ -584,6 +599,9 @@ export class AuthenticatedTransport {
       throw networkError;
     }
 
+    // Gateway statuses are classified below, once the body shows whether the
+    // API itself answered.
+    if (res.ok || classifyGatewayResponse(res.status, false) === null) reportServerReachable();
     clientLog.debug('api', 'request completed', {
       method,
       path: logPath,
@@ -641,7 +659,19 @@ export class AuthenticatedTransport {
       }
 
       const responseBody = await res.json().catch(() => null);
-      const err: ApiError = responseBody?.error ?? { code: 'unknown', message: res.statusText };
+      const apiEnvelope = isApiErrorEnvelope(responseBody) ? (responseBody.error as ApiError) : undefined;
+      const gatewayFailure = classifyGatewayResponse(res.status, Boolean(apiEnvelope));
+      // A timeout is usually one slow request; it neither proves the server
+      // down nor up, so it leaves the reachability state alone.
+      if (gatewayFailure === 'unavailable') reportServerUnreachable();
+      else if (gatewayFailure === null) reportServerReachable();
+      const err: ApiError = apiEnvelope ?? (
+        gatewayFailure === 'unavailable'
+          ? { code: 'SERVER_UNAVAILABLE', message: 'The Riviamigo server is unavailable. It may be restarting.' }
+          : gatewayFailure === 'timeout'
+            ? { code: GATEWAY_TIMEOUT_CODE, message: 'The server took too long to answer. Please retry.' }
+            : { code: 'unknown', message: res.statusText }
+      );
       const detail: ApiFailureDetail = {
         status: res.status,
         code: err.code,
@@ -727,11 +757,22 @@ export class AuthenticatedTransport {
   }
 
   async startAccountInvitationOidc(token: string): Promise<{ authorization_url: string }> {
+    await this.settlePendingLogout();
     return this.request('POST', '/v1/auth/account-invitations/oidc/start', { token }, undefined, true, false);
+  }
+
+  /** See `settlePendingLogout`: finish an unconfirmed sign-out before a new session. */
+  settlePendingLogout(): Promise<void> {
+    return settlePendingLogout(() => this.logout());
   }
 
   async resumeSession(): Promise<AuthTokens | null> {
     return this.renewSession(true);
+  }
+
+  /** See `probeServerAt`: classifies whether the server can be reached. */
+  probeServer(): Promise<ProbeResult> {
+    return probeServerAt(getBase());
   }
 
   async me(): Promise<AuthMeResponse> {
@@ -759,6 +800,7 @@ export class AuthenticatedTransport {
   }
 
   async startOidc(returnTo?: string): Promise<{ authorization_url: string }> {
+    await this.settlePendingLogout();
     return this.request('POST', '/v1/auth/oidc/start', returnTo ? { return_to: returnTo } : {} , undefined, true, false);
   }
 
@@ -1679,6 +1721,7 @@ export class AuthenticatedTransport {
       power_kw: finiteNumber(row.power_kw) ?? finiteNumber(row.charge_rate_kw) ?? 0,
       ...(typeof row.sample_source === 'string' ? { sample_source: row.sample_source } : {}),
       ...(typeof row.power_method === 'string' ? { power_method: row.power_method } : {}),
+      ...(typeof row.soc_method === 'string' ? { soc_method: row.soc_method } : {}),
     })) satisfies ChargeCurvePoint[];
   }
 
@@ -1708,6 +1751,7 @@ export class AuthenticatedTransport {
           : null,
       sample_source: typeof row.sample_source === 'string' ? row.sample_source : 'telemetry',
       ...(typeof row.power_method === 'string' ? { power_method: row.power_method } : {}),
+      ...(typeof row.soc_method === 'string' ? { soc_method: row.soc_method } : {}),
     })) satisfies ChargeCurveAnalysisPoint[];
   }
 
@@ -2171,6 +2215,12 @@ export class AuthenticatedTransport {
     if (typeof window !== 'undefined') {
       const onLoginRoute = window.location.pathname === '/login';
       if (onLoginRoute && !isPublicAuthPath(detail.path)) {
+        return;
+      }
+      // Inside the app, a server outage is shown once by the persistent offline
+      // banner; a toast for every failed request would only repeat it. Sign-in
+      // and other public auth calls keep their toast.
+      if (SERVER_UNREACHABLE_CODES.has(detail.code) && !isPublicAuthPath(detail.path)) {
         return;
       }
 
