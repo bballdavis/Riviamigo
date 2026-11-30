@@ -117,12 +117,15 @@ import {
   tripPowerSource,
 } from './normalizers';
 import { withSessionLock } from './sessionLock';
+import { clearPendingLogout, hasPendingLogout } from '../pendingLogout';
 import {
+  GATEWAY_TIMEOUT_CODE,
   SERVER_UNREACHABLE_CODES,
-  isGatewayUnavailableResponse,
-  isServerUnreachableError,
+  classifyGatewayResponse,
+  isApiErrorEnvelope,
   reportServerReachable,
   reportServerUnreachable,
+  type ProbeResult,
 } from '../serverReachability';
 import { clientLog, redactPath, reportClientError } from '@riviamigo/ui/lib/clientDiagnostics';
 
@@ -595,7 +598,7 @@ export class AuthenticatedTransport {
 
     // Gateway statuses are classified below, once the body shows whether the
     // API itself answered.
-    if (res.ok || ![502, 503, 504].includes(res.status)) reportServerReachable();
+    if (res.ok || classifyGatewayResponse(res.status, false) === null) reportServerReachable();
     clientLog.debug('api', 'request completed', {
       method,
       path: logPath,
@@ -653,13 +656,19 @@ export class AuthenticatedTransport {
       }
 
       const responseBody = await res.json().catch(() => null);
-      const apiEnvelope = responseBody?.error as ApiError | undefined;
-      const gatewayUnavailable = isGatewayUnavailableResponse(res.status, Boolean(apiEnvelope));
-      if (gatewayUnavailable) reportServerUnreachable();
-      else reportServerReachable();
-      const err: ApiError = apiEnvelope ?? (gatewayUnavailable
-        ? { code: 'SERVER_UNAVAILABLE', message: 'The Riviamigo server is unavailable. It may be restarting.' }
-        : { code: 'unknown', message: res.statusText });
+      const apiEnvelope = isApiErrorEnvelope(responseBody) ? (responseBody.error as ApiError) : undefined;
+      const gatewayFailure = classifyGatewayResponse(res.status, Boolean(apiEnvelope));
+      // A timeout is usually one slow request; it neither proves the server
+      // down nor up, so it leaves the reachability state alone.
+      if (gatewayFailure === 'unavailable') reportServerUnreachable();
+      else if (gatewayFailure === null) reportServerReachable();
+      const err: ApiError = apiEnvelope ?? (
+        gatewayFailure === 'unavailable'
+          ? { code: 'SERVER_UNAVAILABLE', message: 'The Riviamigo server is unavailable. It may be restarting.' }
+          : gatewayFailure === 'timeout'
+            ? { code: GATEWAY_TIMEOUT_CODE, message: 'The server took too long to answer. Please retry.' }
+            : { code: 'unknown', message: res.statusText }
+      );
       const detail: ApiFailureDetail = {
         status: res.status,
         code: err.code,
@@ -745,7 +754,23 @@ export class AuthenticatedTransport {
   }
 
   async startAccountInvitationOidc(token: string): Promise<{ authorization_url: string }> {
+    await this.settlePendingLogout();
     return this.request('POST', '/v1/auth/account-invitations/oidc/start', { token }, undefined, true, false);
+  }
+
+  /**
+   * Finish a sign-out the server never confirmed before starting a new
+   * session, so the new sign-in is not undone by it. Best effort: a new
+   * session replaces the old refresh cookie either way.
+   */
+  async settlePendingLogout(): Promise<void> {
+    if (!hasPendingLogout()) return;
+    try {
+      await this.logout();
+    } catch {
+      // The new session's cookie supersedes the old one.
+    }
+    clearPendingLogout();
   }
 
   async resumeSession(): Promise<AuthTokens | null> {
@@ -753,16 +778,34 @@ export class AuthenticatedTransport {
   }
 
   /**
-   * Cheap reachability check against a public, unauthenticated endpoint.
-   * Resolves false only when the server could not be reached at all.
+   * Cheap reachability check against the public, unauthenticated auth config
+   * endpoint. It bypasses the client-side rate-limit cooldown (which would
+   * otherwise answer without contacting the server), does not follow
+   * redirects, and gives up after ten seconds.
    */
-  async probeServer(): Promise<boolean> {
+  async probeServer(): Promise<ProbeResult> {
+    let res: Response;
     try {
-      await this.requestResponse('GET', '/v1/auth/config', undefined, undefined, false, false);
-      return true;
-    } catch (error) {
-      return !isServerUnreachableError(error);
+      res = await fetch(`${getBase()}/v1/auth/config`, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      return 'unreachable';
     }
+    // This endpoint never redirects or rejects on its own. A redirect or an
+    // authentication failure comes from a gateway asking the user to sign in.
+    if (res.type === 'opaqueredirect' || res.status === 401 || res.status === 403) return 'reauthenticate';
+    const body = res.ok ? null : await res.json().catch(() => null);
+    if (classifyGatewayResponse(res.status, isApiErrorEnvelope(body)) !== null) {
+      reportServerUnreachable();
+      return 'unreachable';
+    }
+    reportServerReachable();
+    return 'reachable';
   }
 
   async me(): Promise<AuthMeResponse> {
@@ -790,6 +833,7 @@ export class AuthenticatedTransport {
   }
 
   async startOidc(returnTo?: string): Promise<{ authorization_url: string }> {
+    await this.settlePendingLogout();
     return this.request('POST', '/v1/auth/oidc/start', returnTo ? { return_to: returnTo } : {} , undefined, true, false);
   }
 

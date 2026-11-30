@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { clientLog } from '@riviamigo/ui/lib/clientDiagnostics';
 import { api } from './api';
 import { isServerUnreachableError, reportServerUnreachable } from './serverReachability';
+import { clearPendingLogout, hasPendingLogout, markPendingLogout } from './pendingLogout';
 
 const EXPLICIT_LOGOUT_INTENT_KEY = 'rm-explicit-logout-intent';
 let fallbackExplicitLogoutIntent = false;
@@ -149,7 +150,9 @@ export const useAuth = create<AuthState>()(
       },
 
       login: async (email, password) => {
+        await api.settlePendingLogout();
         const tokens = await api.login(email, password);
+        clearPendingLogout();
         const userId = userIdFromToken(tokens.access_token);
         clientLog.info('auth', 'signed in', { user_id: userId });
         api.setToken(tokens.access_token);
@@ -165,7 +168,9 @@ export const useAuth = create<AuthState>()(
       },
 
       register: async (email, password, setupToken) => {
+        await api.settlePendingLogout();
         const tokens = await api.register(email, password, setupToken);
+        clearPendingLogout();
         const userId = userIdFromToken(tokens.access_token);
         clientLog.info('auth', 'account registered', { user_id: userId });
         api.setToken(tokens.access_token);
@@ -181,7 +186,9 @@ export const useAuth = create<AuthState>()(
       },
 
       acceptAccountInvitation: async (token, password) => {
+        await api.settlePendingLogout();
         const tokens = await api.acceptAccountInvitation(token, password);
+        clearPendingLogout();
         const userId = userIdFromToken(tokens.access_token);
         clientLog.info('auth', 'invitation accepted', { user_id: userId });
         api.setToken(tokens.access_token);
@@ -199,12 +206,15 @@ export const useAuth = create<AuthState>()(
       logout: async () => {
         clientLog.info('auth', 'signing out');
         recordExplicitLogoutIntent();
+        // Recorded before the request so a failed or interrupted sign-out is
+        // finished by the next request that reaches the server.
+        markPendingLogout();
         get().clearSession();
         try {
           await api.logout();
+          clearPendingLogout();
         } catch (error) {
-          // Session state is already cleared; the server session may outlive it.
-          clientLog.warn('auth', 'server sign-out failed', {
+          clientLog.warn('auth', 'server sign-out pending until the server is reachable', {
             error: error instanceof Error ? error.message : 'unknown',
           });
         }
@@ -213,6 +223,19 @@ export const useAuth = create<AuthState>()(
       resumeSession: async () => (await get().resumeSessionOutcome()) === 'resumed',
 
       resumeSessionOutcome: async (options = {}) => {
+        if (hasPendingLogout()) {
+          // Never resume a session the user signed out of; finish revoking it.
+          try {
+            await api.logout();
+            clearPendingLogout();
+            clientLog.info('auth', 'pending sign-out completed');
+            set({ isBootstrapping: false });
+            return 'signed-out';
+          } catch (error) {
+            set({ isBootstrapping: false });
+            return isServerUnreachableError(error, { includeTimeouts: true }) ? 'unreachable' : 'signed-out';
+          }
+        }
         try {
           const tokens = await api.resumeSession();
           if (!tokens) {
@@ -241,7 +264,7 @@ export const useAuth = create<AuthState>()(
           // A failed bootstrap must finish the loading state so AuthGuard can
           // report the real session outcome rather than leaving a hard refresh
           // in a brittle half-authenticated state.
-          const unreachable = isServerUnreachableError(error);
+          const unreachable = isServerUnreachableError(error, { includeTimeouts: true });
           clientLog.warn('auth', 'session resume failed', {
             error: error instanceof Error ? error.message : 'unknown',
             unreachable,

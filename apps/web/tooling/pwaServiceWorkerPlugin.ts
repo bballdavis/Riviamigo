@@ -28,7 +28,7 @@ function listFiles(root: string, dir = ''): string[] {
   });
 }
 
-export function pwaServiceWorkerPlugin(options: { entry: string }): Plugin {
+export function pwaServiceWorkerPlugin(options: { entry: string; killSwitchEntry: string }): Plugin {
   let config: ResolvedConfig;
   return {
     name: 'riviamigo:pwa-service-worker',
@@ -65,30 +65,46 @@ export function pwaServiceWorkerPlugin(options: { entry: string }): Plugin {
         }
       }
 
+      // Escape hatch: ship a worker that removes itself and every Riviamigo
+      // cache, reaching browsers whose current worker still serves a shell.
+      if (config.env.VITE_PWA_DISABLED === 'true') {
+        const killSwitch = await bundleWorker(options.killSwitchEntry, {});
+        if (!killSwitch) this.error('PWA: esbuild produced no kill-switch worker output.');
+        this.emitFile({ type: 'asset', fileName: 'sw.js', source: killSwitch });
+        config.logger.info('[pwa] VITE_PWA_DISABLED=true: emitted the self-removing sw.js');
+        return;
+      }
+
       const manifest: PrecacheManifest = {
         version: hash.digest('hex').slice(0, 16),
         entry,
         urls,
       };
 
-      const result = await esbuild({
-        entryPoints: [options.entry],
-        bundle: true,
-        write: false,
-        format: 'iife',
-        platform: 'browser',
-        target: 'es2020',
-        minify: true,
-        legalComments: 'none',
-        define: { __RM_PRECACHE_MANIFEST__: JSON.stringify(manifest) },
+      const source = await bundleWorker(options.entry, {
+        __RM_PRECACHE_MANIFEST__: JSON.stringify(manifest),
       });
-      const output = result.outputFiles[0];
-      if (!output) this.error('PWA: esbuild produced no service worker output.');
+      if (!source) this.error('PWA: esbuild produced no service worker output.');
 
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: output.text });
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source });
       config.logger.info(
         `[pwa] sw.js ${manifest.version}: ${urls.length} precached files, entry ${entry}`
       );
     },
   };
+}
+
+async function bundleWorker(entry: string, define: Record<string, string>): Promise<string | undefined> {
+  const result = await esbuild({
+    entryPoints: [entry],
+    bundle: true,
+    write: false,
+    format: 'iife',
+    platform: 'browser',
+    target: 'es2020',
+    minify: true,
+    legalComments: 'none',
+    define,
+  });
+  return result.outputFiles[0]?.text;
 }

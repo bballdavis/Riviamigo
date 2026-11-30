@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { clientLog } from '@riviamigo/ui/lib/clientDiagnostics';
-import { SKIP_WAITING_MESSAGE } from './serviceWorkerRouting';
+import { OWNED_CACHE_PREFIX, SKIP_WAITING_MESSAGE } from './serviceWorkerRouting';
 
 /** How often a long-lived tab asks the server for a newer worker. */
 const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
@@ -41,7 +41,9 @@ function trackWaiting(worker: ServiceWorker | null) {
  * it, so every module comes from the same build.
  */
 export function applyServiceWorkerUpdate() {
-  if (!waitingWorker) {
+  // Another tab may already have activated the new build; then this tab only
+  // needs to reload into it.
+  if (!waitingWorker || waitingWorker.state !== 'installed') {
     window.location.reload();
     return;
   }
@@ -62,6 +64,10 @@ export async function registerServiceWorker({ enabled, disabled = false }: Regis
   if (disabled) {
     const registrations = await container.getRegistrations();
     await Promise.all(registrations.map((registration) => registration.unregister()));
+    if ('caches' in window) {
+      const names = await caches.keys();
+      await Promise.all(names.filter((name) => name.startsWith(OWNED_CACHE_PREFIX)).map((name) => caches.delete(name)));
+    }
     if (registrations.length > 0) clientLog.info('pwa', 'service worker removed by configuration');
     return;
   }
@@ -69,11 +75,20 @@ export async function registerServiceWorker({ enabled, disabled = false }: Regis
   if (!enabled || !window.isSecureContext) return;
 
   let reloadRequested = false;
+  // A tab with no controller at load is on its first install; the worker
+  // claiming it is not an update.
+  const loadedUnderWorker = Boolean(container.controller);
   container.addEventListener('controllerchange', () => {
     // Only the tab that applied the update reloads itself. Other open tabs
-    // keep running their loaded build and pick up the new one on their next
-    // navigation, so unsaved work there is never discarded.
-    if (!state.applyingUpdate || reloadRequested) return;
+    // keep running their loaded build (the worker keeps that build's assets
+    // for them) and keep offering Reload, which now just reloads, so unsaved
+    // work there is never discarded.
+    if (!state.applyingUpdate) {
+      waitingWorker = null;
+      if (loadedUnderWorker) setState({ updateReady: true });
+      return;
+    }
+    if (reloadRequested) return;
     reloadRequested = true;
     window.location.reload();
   });

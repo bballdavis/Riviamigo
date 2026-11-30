@@ -22,10 +22,13 @@ const mockQueryClient = vi.hoisted(() => ({
   invalidateQueries: () => Promise.resolve(),
 }));
 
+const mockCacheExpiresAt = vi.fn((): number | null => Date.now() + 60 * 60 * 1000);
+
 vi.mock('../queryClient', () => ({
   hydrateQueryCacheForUser: (...args: unknown[]) => mockHydrate(...args),
   clearQueryCacheForUser: (...args: unknown[]) => mockClearQueryCache(...args),
   hasUsableQueryCacheForUser: (...args: unknown[]) => mockHasUsableCache(...args),
+  persistedQueryCacheExpiresAt: () => mockCacheExpiresAt(),
   queryClient: mockQueryClient,
 }));
 
@@ -79,7 +82,7 @@ function fullAuthState() {
   };
 }
 
-const mockProbeServer = vi.fn().mockResolvedValue(false);
+const mockProbeServer = vi.fn().mockResolvedValue('unreachable');
 let serverReachable = true;
 
 vi.mock('@riviamigo/hooks', () => {
@@ -89,10 +92,14 @@ vi.mock('@riviamigo/hooks', () => {
     return state;
   };
   useAuth.getState = () => fullAuthState();
+  useAuth.subscribe = () => () => undefined;
+  const useServerReachability = (selector: (state: { reachable: boolean }) => unknown) =>
+    selector({ reachable: serverReachable });
+  useServerReachability.getState = () => ({ reachable: serverReachable });
+  useServerReachability.subscribe = () => () => undefined;
   return {
     useAuth,
-    useServerReachability: (selector: (state: { reachable: boolean }) => unknown) =>
-      selector({ reachable: serverReachable }),
+    useServerReachability,
     api: { probeServer: () => mockProbeServer() },
   };
 });
@@ -408,7 +415,8 @@ describe('AuthGuard offline browsing', () => {
     mockHydrate.mockClear();
     mockClearQueryCache.mockClear();
     mockHasUsableCache.mockReset().mockReturnValue(false);
-    mockProbeServer.mockReset().mockResolvedValue(false);
+    mockProbeServer.mockReset().mockResolvedValue('unreachable');
+    mockCacheExpiresAt.mockReset().mockImplementation(() => Date.now() + 60 * 60 * 1000);
     serverReachable = true;
   });
 
@@ -504,7 +512,7 @@ describe('AuthGuard offline browsing', () => {
       clearSession: vi.fn(),
     };
     serverReachable = false;
-    mockProbeServer.mockResolvedValue(true);
+    mockProbeServer.mockResolvedValue('reachable');
 
     render(<AuthGuard><span data-testid="protected">content</span></AuthGuard>);
     await act(async () => {
@@ -530,7 +538,7 @@ describe('AuthGuard offline browsing', () => {
       clearSession,
     };
     serverReachable = false;
-    mockProbeServer.mockResolvedValue(true);
+    mockProbeServer.mockResolvedValue('reachable');
 
     render(<AuthGuard><span>content</span></AuthGuard>);
     await act(async () => {
@@ -563,5 +571,31 @@ describe('AuthGuard offline browsing', () => {
 
     expect(mockProbeServer).toHaveBeenCalledTimes(1);
     expect(outcome).not.toHaveBeenCalled();
+  });
+
+  it('ends offline browsing when the saved data reaches its 24-hour limit', async () => {
+    vi.useFakeTimers();
+    const clearSession = vi.fn();
+    mockCacheExpiresAt.mockImplementation(() => Date.now() + 30_000);
+    authState = {
+      isAuthenticated: false,
+      isBootstrapping: false,
+      accessToken: null,
+      userId: 'user-old',
+      offlineUserId: 'user-old',
+      resumeSession: vi.fn(),
+      clearSession,
+    };
+
+    render(<AuthGuard><span>content</span></AuthGuard>);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(29_000);
+    });
+    expect(clearSession).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(mockClearQueryCache).toHaveBeenCalledWith('user-old');
+    expect(clearSession).toHaveBeenCalledTimes(1);
   });
 });

@@ -10,7 +10,7 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { clientLog, reportClientError } from '@riviamigo/ui/lib/clientDiagnostics';
-import { useServerReachability } from '@riviamigo/hooks';
+import { useAuth, useServerReachability } from '@riviamigo/hooks';
 
 const QUERY_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_PERSISTED_CACHE_BYTES = 1_500_000;
@@ -137,6 +137,17 @@ export function hasUsableQueryCacheForUser(userId: string): boolean {
   }
 }
 
+/** When the saved cache for this user stops being usable, or null if there is none. */
+export function persistedQueryCacheExpiresAt(userId: string): number | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const persisted = readPersistedCache(userId);
+    return persisted ? persisted.timestamp + QUERY_CACHE_MAX_AGE_MS : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Call this on logout to wipe the persisted cache. */
 export function clearQueryCacheForUser(userId: string) {
   if (typeof window === 'undefined') return;
@@ -161,16 +172,13 @@ function installQueryCachePersistence(client: QueryClient) {
   const save = () => {
     saveTimer = undefined;
     idleHandle = undefined;
-    // Determine the current user id from the auth store without creating a
-    // circular dependency — read directly from localStorage.
-    let userId: string | null = null;
-    try {
-      const authRaw = window.localStorage.getItem('rm-auth');
-      if (authRaw) userId = (JSON.parse(authRaw) as { state?: { userId?: string } })?.state?.userId ?? null;
-    } catch { /* ignore */ }
+    // Save only what this tab fetched under a live session, keyed by the
+    // in-memory account. Offline browsing and outages fetch nothing new, so
+    // saving then would only push the saved data's 24-hour expiry further
+    // out; and another tab's sign-in can rewrite the persisted account id.
+    const auth = useAuth.getState();
+    const userId = auth.isAuthenticated && auth.accessToken && !auth.offlineUserId ? auth.userId : null;
     if (!userId) return;
-    // While the server is unreachable nothing new was fetched; re-saving would
-    // only push the saved cache's expiry further out.
     if (!useServerReachability.getState().reachable) return;
 
     try {

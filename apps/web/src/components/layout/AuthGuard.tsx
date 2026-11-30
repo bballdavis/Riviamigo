@@ -1,17 +1,16 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import { api, useAuth, useServerReachability } from '@riviamigo/hooks';
+import { useAuth } from '@riviamigo/hooks';
 import {
   queryClient,
   hydrateQueryCacheForUser,
   clearQueryCacheForUser,
   hasUsableQueryCacheForUser,
+  persistedQueryCacheExpiresAt,
 } from '../../queryClient';
+import { startReconnectProbe } from './reconnectProbe';
 
-/** Reconnect probe backoff while the server is unreachable. */
-const RECONNECT_PROBE_DELAYS_MS = [5_000, 10_000, 20_000, 30_000, 60_000];
-/** Event the offline banner dispatches for an immediate reconnect attempt. */
-export const RETRY_CONNECTION_EVENT = 'riviamigo:retry-connection';
+export { RETRY_CONNECTION_EVENT } from './reconnectProbe';
 
 
 type LoginLocation = Pick<Location, 'pathname' | 'replace'>;
@@ -110,7 +109,6 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     resumeSessionOutcome,
     clearSession,
   } = useAuth();
-  const serverReachable = useServerReachability((state) => state.reachable);
   const navigate = useNavigate();
   const hydratedForRef = useRef<string | null>(null);
   const bootstrapStartedRef = useRef(false);
@@ -157,8 +155,9 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   }, []); // run once on mount only
 
   // Hydrate per-user query cache after auth is established, or for the saved
-  // user while browsing offline.
-  useEffect(() => {
+  // user while browsing offline. A layout effect, so switching accounts clears
+  // the previous account's data before anything is painted.
+  useLayoutEffect(() => {
     const userId = isAuthenticated && accessToken ? jwtUserId(accessToken) : offlineUserId;
     if (!userId || hydratedForRef.current === userId) return;
     if (hydratedForRef.current && hydratedForRef.current !== userId) {
@@ -186,73 +185,26 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     return () => { mountedRef.current = false; };
   }, []);
 
-  // While unreachable, probe the server with backoff. Once it answers, an
-  // offline session resumes for real (or ends at sign-in), and an online
-  // session refetches whatever failed during the outage.
+  // Probe for the server while it is unreachable or while browsing offline.
+  useEffect(() => startReconnectProbe(), []);
+
+  // Offline browsing ends when the saved data it shows reaches its 24-hour
+  // limit, exactly as the saved cache itself would have expired.
   useEffect(() => {
-    if (serverReachable && !offlineUserId) return;
-    let cancelled = false;
-    let attempt = 0;
-    let timer: number | undefined;
-    let inFlight = false;
-
-    const reconnected = async () => {
-      if (!useAuth.getState().offlineUserId) {
-        await queryClient.invalidateQueries({ predicate: (query) => query.state.status === 'error' });
-        return;
-      }
-      const outcome = await resumeSessionOutcome();
-      if (cancelled || !mountedRef.current) return;
-      if (outcome === 'resumed') {
-        await queryClient.invalidateQueries();
-      } else if (outcome === 'signed-out') {
-        clearSession();
-      }
+    if (!offlineUserId) return;
+    const expiresAt = persistedQueryCacheExpiresAt(offlineUserId);
+    const end = () => {
+      clearQueryCacheForUser(offlineUserId);
+      hydratedForRef.current = null;
+      clearSession();
     };
-
-    const probe = async () => {
-      if (cancelled || inFlight) return;
-      inFlight = true;
-      try {
-        const reachable = typeof navigator !== 'undefined' && navigator.onLine === false
-          ? false
-          : await api.probeServer();
-        if (cancelled) return;
-        if (reachable) {
-          await reconnected();
-          if (useAuth.getState().offlineUserId === null) return;
-        }
-      } finally {
-        inFlight = false;
-      }
-      if (cancelled) return;
-      const delay = RECONNECT_PROBE_DELAYS_MS[Math.min(attempt, RECONNECT_PROBE_DELAYS_MS.length - 1)];
-      attempt += 1;
-      timer = window.setTimeout(() => void probe(), delay);
-    };
-
-    const probeNow = () => {
-      attempt = 0;
-      if (timer !== undefined) window.clearTimeout(timer);
-      void probe();
-    };
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') probeNow();
-    };
-
-    window.addEventListener('online', probeNow);
-    window.addEventListener(RETRY_CONNECTION_EVENT, probeNow);
-    document.addEventListener('visibilitychange', onVisible);
-    timer = window.setTimeout(() => void probe(), RECONNECT_PROBE_DELAYS_MS[0]);
-
-    return () => {
-      cancelled = true;
-      if (timer !== undefined) window.clearTimeout(timer);
-      window.removeEventListener('online', probeNow);
-      window.removeEventListener(RETRY_CONNECTION_EVENT, probeNow);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [serverReachable, offlineUserId, resumeSessionOutcome, clearSession]);
+    if (expiresAt === null || expiresAt <= Date.now()) {
+      end();
+      return;
+    }
+    const timer = window.setTimeout(end, expiresAt - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [offlineUserId, clearSession]);
 
   useEffect(() => {
     function handleAuthExpired() {

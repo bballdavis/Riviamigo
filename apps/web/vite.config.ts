@@ -58,7 +58,10 @@ export default mergeConfig(
     plugins: [
       react(),
       // Production builds emit sw.js; see docs/frontend/pwa.md.
-      pwaServiceWorkerPlugin({ entry: path.resolve(__dirname, './sw/service-worker.ts') }),
+      pwaServiceWorkerPlugin({
+        entry: path.resolve(__dirname, './sw/service-worker.ts'),
+        killSwitchEntry: path.resolve(__dirname, './sw/kill-switch-worker.ts'),
+      }),
     ],
     // MapLibre v6 resolves its worker relative to the package module. Vite's
     // dependency optimizer moves the entry without the sibling worker, so keep

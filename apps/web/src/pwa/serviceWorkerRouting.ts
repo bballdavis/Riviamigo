@@ -9,6 +9,15 @@
 
 export const PRECACHE_PREFIX = 'riviamigo-precache-';
 export const RUNTIME_CACHE = 'riviamigo-runtime-v1';
+/**
+ * Hashed assets of the build before the active one. Tabs still running that
+ * build after another tab applied an update keep loading their lazy chunks
+ * from here, even once a deploy has removed them from the server. Replaced on
+ * every activation, so it never holds more than one older build.
+ */
+export const PREVIOUS_ASSETS_CACHE = 'riviamigo-previous-assets';
+/** Every cache this worker owns; the kill-switch worker deletes these. */
+export const OWNED_CACHE_PREFIX = 'riviamigo-';
 export const SHELL_URL = '/index.html';
 
 export type ServiceWorkerRoute =
@@ -81,6 +90,26 @@ export function isUsableShellResponse(candidate: ShellCandidate, body: string, e
   if (candidate.type !== 'basic' && candidate.type !== 'default') return false;
   if (!candidate.contentType?.toLowerCase().includes('text/html')) return false;
   return entryPath.length > 0 && body.includes(entryPath);
+}
+
+const IMMUTABLE_ASSET_TYPES = /^(?:text\/css|(?:text|application)\/javascript|font\/|application\/font|application\/x-font|application\/octet-stream)/i;
+const STATIC_ASSET_TYPES = /^(?:image\/|application\/(?:manifest\+)?json)/i;
+
+/**
+ * Store a fetched asset only when it is the asset itself: a same-origin,
+ * unredirected 200 of the expected media type. A proxy's sign-in page or the
+ * SPA's HTML fallback for a missing file must never be cached as an asset.
+ */
+export function isCacheableAssetResponse(
+  candidate: ShellCandidate,
+  route: Extract<ServiceWorkerRoute, 'immutable-asset' | 'static-asset'>
+): boolean {
+  if (!candidate.ok || candidate.status !== 200 || candidate.redirected) return false;
+  if (candidate.type !== 'basic' && candidate.type !== 'default') return false;
+  const contentType = candidate.contentType ?? '';
+  return route === 'immutable-asset'
+    ? IMMUTABLE_ASSET_TYPES.test(contentType)
+    : STATIC_ASSET_TYPES.test(contentType);
 }
 
 /** Caches that belong to the worker but not to the active build. */

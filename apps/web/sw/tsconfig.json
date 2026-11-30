@@ -5,5 +5,5 @@
     "lib": ["ES2022", "WebWorker"],
     "types": []
   },
-  "include": ["service-worker.ts", "../src/pwa/serviceWorkerRouting.ts"]
+  "include": ["service-worker.ts", "kill-switch-worker.ts", "../src/pwa/serviceWorkerRouting.ts"]
 }

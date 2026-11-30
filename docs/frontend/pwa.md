@@ -34,10 +34,14 @@ caches or answers API traffic.
   the network request throws. A reachable server's response, including an
   identity-aware proxy's sign-in redirect, always reaches the page.
 - **`/assets/*` (content-hashed):** cache first from the precache, then the
-  runtime cache, then the network. Tabs still running an older build keep
-  loading their lazy chunks after a deploy removes them from the server.
+  previous build's assets (`riviamigo-previous-assets`), then the runtime cache,
+  then the network.
 - **Public icons, brand art, packaged vehicle fallbacks:** served from cache and
   revalidated in the background.
+- **What may be cached at runtime:** only a same-origin, unredirected `200` of
+  the expected media type (JS, CSS, or font for `/assets/*`; an image or JSON
+  manifest for public files). A proxy's sign-in page or the SPA's HTML
+  fallback for a missing file is passed through but never stored.
 
 ### Precache and versioning
 
@@ -50,25 +54,37 @@ new `sw.js`.
 On install the worker fetches `/index.html` with `cache: 'reload'` and stores it
 only when it is a same-origin, unredirected `200 text/html` response that
 references this build's entry chunk. A proxy sign-in page or error page aborts
-the install; the browser retries on a later visit. Activation deletes older
-`riviamigo-precache-*` caches.
+the install; the browser retries on a later visit.
+
+Activation copies the outgoing build's `/assets/*` entries into
+`riviamigo-previous-assets` (replacing whatever an earlier activation put
+there, so it holds one older build at most), deletes the older
+`riviamigo-precache-*` caches, and empties the runtime cache.
 
 ### Updates
 
 A new worker installs in the background and waits. When one is waiting and the
 page already has a controller, the status banner offers **Reload**. Accepting
 posts `riviamigo:skip-waiting`; the new worker activates and only the tab that
-asked reloads. Other open tabs keep their loaded build, so unsaved edits there
-are not discarded. Open tabs check for a newer worker hourly and whenever they
-become visible.
+asked reloads. Other open tabs are now controlled by the new worker but keep
+running their loaded build: their lazy chunks come from
+`riviamigo-previous-assets`, so they keep working even after the deploy removed
+those files from the server, and unsaved edits there are not discarded. Their
+banner keeps offering **Reload**, which then simply reloads. A tab whose first
+visit installs the worker is not told about an update. Open tabs check for a
+newer worker hourly and whenever they become visible.
 
 ### Turning the worker off
 
 A build made with `VITE_PWA_DISABLED=true` (for the image, `docker build
---build-arg VITE_PWA_DISABLED=true` against `compose/Dockerfile`) unregisters
-any existing worker on load instead of registering one. Use it only as a release-level escape hatch;
-because navigations are network first, a normal deploy already replaces the
-shell for every online client.
+--build-arg VITE_PWA_DISABLED=true` against `compose/Dockerfile`) ships
+`sw/kill-switch-worker.ts` as `sw.js`. Browsers fetch it on their next update
+check, even from a tab whose current worker is still serving a cached shell;
+it takes over at once, deletes every `riviamigo-*` cache, and unregisters
+itself. The page also unregisters workers and deletes those caches when it
+loads. Use it only as a release-level escape hatch; because navigations are
+network first, a normal deploy already replaces the shell for every online
+client.
 
 ## Offline browsing
 
@@ -77,26 +93,46 @@ user for up to 24 hours (`apps/web/src/queryClient.ts`). Offline browsing reuses
 that cache; it does not add a second store.
 
 1. The transport reports every response and connection failure to
-   `useServerReachability`. A request that never reaches the server is
-   `NETWORK_ERROR`. A 502, 503, or 504 **without** the API's JSON error envelope
-   is `SERVER_UNAVAILABLE` (the gateway answered, the API did not). The API's own
-   502/503/504 responses, such as an unavailable Rivian upstream, keep their
-   API code and count as reachable. Caller-cancelled requests are ignored.
-2. `resumeSessionOutcome()` returns `resumed`, `signed-out`, or `unreachable`.
+   `useServerReachability`:
+   - A request that never reaches the server is `NETWORK_ERROR`.
+   - 502, 503, 520–523, or 530 **without** the API's JSON error envelope
+     (`{"error": {"code": ...}}`) is `SERVER_UNAVAILABLE`: the gateway answered,
+     the API did not. 530 is Cloudflare's code for a down tunnel.
+   - 504 or 524 without the envelope is `GATEWAY_TIMEOUT`. One slow request
+     does not mean an outage, so it leaves reachability unchanged.
+   - The API's own 502/503/504 responses, such as an unavailable Rivian
+     upstream, keep their API code and count as reachable.
+   - Caller-cancelled requests are ignored.
+2. `resumeSessionOutcome()` returns `resumed`, `signed-out`, or `unreachable`
+   (the bootstrap is cheap, so a gateway timeout there counts as unreachable).
    `resumeSession()` remains the boolean wrapper.
 3. On bootstrap, an `unreachable` outcome with a persisted user id and a fresh
-   saved cache calls `enterOfflineSession(userId)`. There is no access token in
-   this state, so every `useAuthReady`-gated query stays idle and renders only
-   cached data. A `signed-out` outcome, or no saved cache, goes to sign-in as
-   before.
-4. While offline (or whenever the server is unreachable), `AuthGuard` probes
-   `GET /v1/auth/config` with backoff (5 s up to 60 s), immediately on the
-   browser `online` event, when the tab becomes visible, and when the banner's
-   **Retry now** is pressed. When the server answers, an offline session
-   resumes for real or ends at sign-in; an online session refetches queries
-   that failed during the outage.
-5. The cache is not re-saved while the server is unreachable, so offline use
-   does not extend the 24-hour limit. Signing out still clears it.
+   saved cache switches to offline browsing inside the same store update that
+   ends bootstrapping (`allowOffline`), so the guard never observes a signed-out
+   moment. There is no access token in this state, so every
+   `useAuthReady`-gated query stays idle and renders only cached data. A
+   `signed-out` outcome, or no saved cache, goes to sign-in as before.
+4. `startReconnectProbe()` (`apps/web/src/components/layout/reconnectProbe.ts`)
+   runs for as long as the guard is mounted. While the server is unreachable or
+   the app is browsing offline, it probes `GET /v1/auth/config` with backoff
+   (5 s up to 60 s), immediately on the browser `online` event, when the tab
+   becomes visible, and when the banner's **Retry now** is pressed. It reads
+   the stores directly rather than re-running on their changes, so the
+   reachability flip caused by a successful probe cannot cancel the reconnect
+   that follows. When the server answers, an offline session resumes for real
+   or ends at sign-in, and an online session refetches queries that failed
+   during the outage.
+5. The probe bypasses the client rate-limit cooldown, times out after 10 s, and
+   does not follow redirects. A redirect, 401, or 403 from this public
+   endpoint means a gateway in front of Riviamigo wants the user to sign in
+   again, which only a full page load can show; the probe reloads the page, at
+   most once every two minutes per tab so a gateway that rejects background
+   requests cannot cause a loop.
+6. The cache is saved only for the in-memory signed-in account, with an access
+   token, outside offline browsing, and while the server is reachable. Offline
+   use therefore never extends the 24-hour limit, and another tab's sign-in
+   cannot redirect one account's data to another's key. Offline browsing ends,
+   and the saved data is removed, when that data reaches its 24-hour limit.
 
 Offline browsing persists the account context the shell needs (`me`, theme,
 time zone, unit preferences) alongside the existing history roots. Full-density
@@ -110,8 +146,14 @@ normal loading state until the connection returns.
   before, and clears on sign-out.
 - An explicit sign-out removes the persisted user id, so offline mode cannot
   start for a signed-out browser.
+- Signing out clears the device at once and records a pending sign-out
+  (`rm-pending-logout`) before calling `POST /v1/auth/logout`, which revokes the
+  session from the refresh cookie alone. If that request fails, for example
+  while offline, the next session resume calls it again instead of resuming,
+  and a new password, invitation, or SSO sign-in settles it first. A session
+  the user signed out of is therefore never silently resumed.
 - A different account resuming after offline browsing clears the previous
-  account's in-memory data before hydrating its own.
+  account's in-memory data in a layout effect, before anything is painted.
 
 ## Mobile standalone layout
 
@@ -126,6 +168,7 @@ text over a light header.
 ## Verification
 
 - Unit tests: `apps/web/src/pwa/__tests__/`, `apps/web/src/test/serverReachability.test.ts`,
+  `apps/web/src/test/reconnectProbe.test.ts`, `apps/web/src/test/queryCachePersistence.test.ts`,
   `apps/web/src/test/appStatusBanner.test.tsx`, and the offline cases in
   `apps/web/src/test/authGuard.test.tsx`.
 - `pnpm --filter @riviamigo/web build` prints the precache summary

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   classifyRequest,
+  isCacheableAssetResponse,
   isUsableShellResponse,
   precacheName,
   staleCacheNames,
@@ -82,5 +83,24 @@ describe('cache housekeeping', () => {
     expect(
       staleCacheNames(['riviamigo-precache-old', active, 'riviamigo-runtime-v1', 'other-app'], active)
     ).toEqual(['riviamigo-precache-old']);
+  });
+});
+
+describe('runtime asset caching', () => {
+  const asset = { ok: true, status: 200, redirected: false, type: 'basic', contentType: 'text/javascript' };
+
+  it('stores real assets of the expected type', () => {
+    expect(isCacheableAssetResponse(asset, 'immutable-asset')).toBe(true);
+    expect(isCacheableAssetResponse({ ...asset, contentType: 'text/css; charset=utf-8' }, 'immutable-asset')).toBe(true);
+    expect(isCacheableAssetResponse({ ...asset, contentType: 'image/svg+xml' }, 'static-asset')).toBe(true);
+    expect(isCacheableAssetResponse({ ...asset, contentType: 'application/manifest+json' }, 'static-asset')).toBe(true);
+  });
+
+  it('refuses sign-in pages, SPA fallbacks, and redirects', () => {
+    expect(isCacheableAssetResponse({ ...asset, contentType: 'text/html' }, 'immutable-asset')).toBe(false);
+    expect(isCacheableAssetResponse({ ...asset, contentType: 'text/html' }, 'static-asset')).toBe(false);
+    expect(isCacheableAssetResponse({ ...asset, redirected: true }, 'immutable-asset')).toBe(false);
+    expect(isCacheableAssetResponse({ ...asset, ok: false, status: 404 }, 'immutable-asset')).toBe(false);
+    expect(isCacheableAssetResponse({ ...asset, contentType: null }, 'static-asset')).toBe(false);
   });
 });

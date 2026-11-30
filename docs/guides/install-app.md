@@ -47,8 +47,13 @@ notice at the top of the page:
 - Riviamigo retries automatically. Tap **Retry now** to try straight away.
 
 Saved data is kept for up to 24 hours on this device and is removed when you
-sign out. If your session ended while you were away, you're asked to sign in
-again once the server is reachable.
+sign out. Signing out while the server is out of reach works too: this device
+is cleared straight away, and your session on the server is ended as soon as
+Riviamigo next reaches it.
+
+If your session ended while you were away, you're asked to sign in again once
+the server is reachable. Offline browsing also ends once the saved data is 24
+hours old.
 
 ## Notes for identity-aware proxies
 
@@ -56,7 +61,9 @@ If Riviamigo sits behind Cloudflare Access, Authentik, or a similar gateway,
 the gateway must pass `/manifest.webmanifest`, `/sw.js`, and `/pwa/*` through
 to Riviamigo for signed-in users, the same as the rest of the app. On iPhone
 and iPad, the installed app has its own sign-in, separate from Safari, so you
-may need to sign in to the gateway and to Riviamigo once inside the app.
+may need to sign in to the gateway and to Riviamigo once inside the app. When
+the gateway's own sign-in expires while Riviamigo is open, the page reloads so
+the gateway can ask you to sign in again.
 
 ## Notifications
 

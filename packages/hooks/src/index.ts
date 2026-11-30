@@ -10,6 +10,7 @@ export {
   reportServerUnreachable,
   useServerReachability,
 } from './serverReachability';
+export type { ProbeResult } from './serverReachability';
 export { useAuthReady, useResolvedVehicleSelection } from './useAuthState';
 export { useDashboardChartFavorites, useUpdateDashboardChartFavorite } from './useDashboardChartFavorites';
 export {

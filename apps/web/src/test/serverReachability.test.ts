@@ -20,6 +20,7 @@ describe('server reachability', () => {
 
   afterEach(() => {
     reportServerReachable();
+    localStorage.removeItem('rm-pending-logout');
   });
 
   it('marks the server unreachable on a connection failure and reachable on the next response', async () => {
@@ -79,15 +80,52 @@ describe('server reachability', () => {
     expect(useServerReachability.getState().reachable).toBe(true);
   });
 
-  it('probes the public auth config endpoint without credentials', async () => {
+  it('probes the public auth config endpoint without a bearer token or redirects', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse({}, 200));
-    await expect(api.probeServer()).resolves.toBe(true);
+    await expect(api.probeServer()).resolves.toBe('reachable');
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(String(url)).toContain('/v1/auth/config');
-    expect((init?.headers as Record<string, string>).Authorization).toBeUndefined();
+    expect(init?.headers).toBeUndefined();
+    expect(init?.redirect).toBe('manual');
 
     vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    await expect(api.probeServer()).resolves.toBe(false);
+    await expect(api.probeServer()).resolves.toBe('unreachable');
+  });
+
+  it('tells a gateway sign-in prompt and gateway outages apart from a reachable API', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('<html>Sign in</html>', { status: 401 }));
+    await expect(api.probeServer()).resolves.toBe('reauthenticate');
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('origin down', { status: 530 }));
+    await expect(api.probeServer()).resolves.toBe('unreachable');
+    expect(useServerReachability.getState().reachable).toBe(false);
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('timeout', { status: 504 }));
+    await expect(api.probeServer()).resolves.toBe('unreachable');
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonResponse({ error: { code: 'DEPENDENCY_UNAVAILABLE', message: 'Rivian' } }, 503)
+    );
+    await expect(api.probeServer()).resolves.toBe('reachable');
+    expect(useServerReachability.getState().reachable).toBe(true);
+  });
+
+  it('does not take a slow request\u2019s gateway timeout as an outage', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('<html>504</html>', { status: 504 }));
+    const failure = await api.listVehicles().catch((error: unknown) => error);
+    expect(failure).toMatchObject({ status: 504, code: 'GATEWAY_TIMEOUT' });
+    expect(isServerUnreachableError(failure)).toBe(false);
+    expect(isServerUnreachableError(failure, { includeTimeouts: true })).toBe(true);
+    expect(useServerReachability.getState().reachable).toBe(true);
+  });
+
+  it('treats Cloudflare origin-down codes as outages and only real API envelopes as API errors', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('tunnel down', { status: 530 }));
+    await expect(api.listVehicles()).rejects.toMatchObject({ code: 'SERVER_UNAVAILABLE' });
+    reportServerReachable();
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(jsonResponse({ error: 'upstream timeout' }, 502));
+    await expect(api.listVehicles()).rejects.toMatchObject({ code: 'SERVER_UNAVAILABLE' });
   });
 
   it('classifies session resume outcomes for the auth guard', async () => {
@@ -130,6 +168,47 @@ describe('server reachability', () => {
     ).resolves.toBe('unreachable');
     expect(useAuth.getState().offlineUserId).toBeNull();
     expect(useAuth.getState().isBootstrapping).toBe(false);
+    useAuth.getState().clearSession();
+  });
+
+  it('finishes a sign-out the server never confirmed before any session can resume', async () => {
+    useAuth.setState({ accessToken: 'token', isAuthenticated: true, userId: 'user-out', isBootstrapping: false });
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await useAuth.getState().logout();
+    expect(localStorage.getItem('rm-pending-logout')).toBe('1');
+    expect(useAuth.getState().isAuthenticated).toBe(false);
+
+    // Still unreachable: no resume, no offline browsing.
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(
+      useAuth.getState().resumeSessionOutcome({ allowOffline: () => true })
+    ).resolves.toBe('unreachable');
+    expect(useAuth.getState().offlineUserId).toBeNull();
+
+    // Reachable: revoke the server session instead of resuming it.
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    fetchMock.mockClear();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await expect(useAuth.getState().resumeSessionOutcome()).resolves.toBe('signed-out');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/v1/auth/logout');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('rm-pending-logout')).toBeNull();
+    expect(useAuth.getState().isAuthenticated).toBe(false);
+  });
+
+  it('settles a pending sign-out before a new password sign-in', async () => {
+    localStorage.setItem('rm-pending-logout', '1');
+    const token = `h.${btoa(JSON.stringify({ sub: 'user-new' }))}.s`;
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    fetchMock.mockClear();
+    fetchMock
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(jsonResponse({ access_token: token, expires_in: 900, default_vehicle_id: null }, 200));
+    await useAuth.getState().login('owner@example.test', 'test-password');
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/v1/auth/logout');
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/v1/auth/login');
+    expect(localStorage.getItem('rm-pending-logout')).toBeNull();
+    expect(useAuth.getState().userId).toBe('user-new');
     useAuth.getState().clearSession();
   });
 
