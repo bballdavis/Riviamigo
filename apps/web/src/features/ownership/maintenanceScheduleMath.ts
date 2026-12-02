@@ -1,5 +1,6 @@
 /** Maintenance schedule math and wording: how often an item falls due, when it next does, and how its interval reads. */
 import type { OwnershipMaintenanceItem } from '@riviamigo/types';
+import { formatWholeDistance } from './ownershipUnits';
 
 /** How many times a year an item falls due at the given monthly mileage. */
 export function timesPerYear(item: OwnershipMaintenanceItem, milesPerMonth: number): number {
@@ -37,7 +38,7 @@ export function dueSoFarText(
 }
 
 export function describeInterval(item: OwnershipMaintenanceItem): string {
-  const miles = item.interval_mi ? `${Math.round(item.interval_mi).toLocaleString('en-US')} mi` : null;
+  const miles = item.interval_mi ? formatWholeDistance(item.interval_mi) : null;
   const months = item.interval_months
     ? item.interval_months % 12 === 0
       ? `${item.interval_months / 12} yr`

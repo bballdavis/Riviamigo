@@ -1,5 +1,7 @@
 import {
+  formatAltitude,
   formatCurrency,
+  formatDistanceKm,
   formatDuration,
   formatEfficiency,
   formatKwh,
@@ -119,6 +121,7 @@ export function resolveFormula(formula: string, values: Record<string, unknown>)
 export function formatMetricValue(value: number | null | undefined, unit: string | null | undefined) {
   if (value == null || !Number.isFinite(value)) return '-';
   if (unit === 'mi') return formatMiles(value);
+  if (unit === 'km') return formatDistanceKm(value);
   if (unit === 'kWh') return formatKwh(value);
   if (unit === 'USD') return formatCurrency(value);
   if (unit === 'Wh/mi') return formatEfficiency(value);
@@ -128,6 +131,7 @@ export function formatMetricValue(value: number | null | undefined, unit: string
   if (unit === 'mph') return formatMph(value);
   if (unit === 'kW') return `${value.toFixed(1)} kW`;
   if (unit === 'C') return formatTemp(value);
+  if (unit === 'm') return formatAltitude(value);
   if (!unit && Number.isInteger(value)) return value.toFixed(0);
   return Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(1);
 }

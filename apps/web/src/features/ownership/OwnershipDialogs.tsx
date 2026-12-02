@@ -5,6 +5,8 @@ import { api, useOwnershipVehicleLookupMenu } from '@riviamigo/hooks';
 import type { OwnershipCustomVehicle, OwnershipPowertrain } from '@riviamigo/types';
 import { Button, Input, ResponsiveDialog, SelectPicker, Switch } from '@riviamigo/ui/primitives';
 import { ownershipLabelError } from './ownershipLabels';
+import { displayLimit } from '@riviamigo/ui/lib/unitConversion';
+import { inputToKwhPerMi, kwhPerDistanceLabel, kwhPerMiToInput } from './ownershipUnits';
 
 const CLOSE_BUTTON_CLASS =
   'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-fg-tertiary transition-colors hover:bg-bg-elevated hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent';
@@ -66,9 +68,10 @@ function draftToVehicle(draft: VehicleDraft): { vehicle: OwnershipCustomVehicle 
   }
   const isEv = draft.powertrain === 'ev';
   const mpg = number(draft.mpg);
-  const kwhPerMi = number(draft.kwhPerMi);
+  // Typed per display distance unit; the 0.05 to 3 kWh/mi limits apply to the stored value.
+  const kwhPerMi = inputToKwhPerMi(number(draft.kwhPerMi));
   if (isEv && (!draft.kwhPerMi.trim() || !Number.isFinite(kwhPerMi) || kwhPerMi < 0.05 || kwhPerMi > 3)) {
-    errors.kwhPerMi = 'Enter a value between 0.05 and 3.';
+    errors.kwhPerMi = `Enter a value between ${displayLimit(0.05, 'Wh/mi', 'min', 3)} and ${displayLimit(3, 'Wh/mi', 'max', 3)}.`;
   }
   if (!isEv && (!draft.mpg.trim() || !Number.isFinite(mpg) || mpg < 1 || mpg > 250)) {
     errors.mpg = 'Enter a value between 1 and 250.';
@@ -131,7 +134,7 @@ export function AddVehicleDialog({ lookupEnabled, saving, saveFailed, onAdd, onC
         label: found.label,
         powertrain: found.powertrain,
         mpg: found.mpg != null ? String(Math.round(found.mpg * 10) / 10) : '',
-        kwhPerMi: found.kwh_per_mi != null ? String(Math.round(found.kwh_per_mi * 1000) / 1000) : '',
+        kwhPerMi: kwhPerMiToInput(found.kwh_per_mi),
         premiumFuel: found.premium_fuel,
       }));
       setFuelNote(found.fuel_description || null);
@@ -254,9 +257,9 @@ export function AddVehicleDialog({ lookupEnabled, saving, saveFailed, onAdd, onC
               {isEv ? (
                 <Input
                   id="ownership-add-kwh"
-                  label="Energy use (kWh per mile)"
+                  label={`Energy use (${kwhPerDistanceLabel()})`}
                   inputMode="decimal"
-                  placeholder="e.g. 0.30"
+                  placeholder={`e.g. ${kwhPerMiToInput(0.3)}`}
                   value={draft.kwhPerMi}
                   onChange={(event) => setDraft({ ...draft, kwhPerMi: event.target.value })}
                   {...(errors.kwhPerMi ? { error: errors.kwhPerMi } : {})}

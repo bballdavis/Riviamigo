@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChartColorToken, ChartDataset, ChartDefinitionV1 } from '@riviamigo/types';
 
@@ -12,6 +12,16 @@ vi.mock('@riviamigo/ui/charts', () => ({
 vi.mock('@riviamigo/ui/hooks', () => ({ useDocumentTheme: () => false }));
 
 import { ChartDefinitionRenderer } from '../../../../packages/dashboards/src/widgets/chart/ChartDefinitionRenderer';
+import { setUnitPreferences } from '@riviamigo/ui/lib/utils';
+
+const imperialUnits = {
+  mode: 'imperial' as const, distance_unit: 'miles' as const, speed_unit: 'mph' as const, temperature_unit: 'fahrenheit' as const,
+  pressure_unit: 'psi' as const, altitude_unit: 'feet' as const, place_radius_unit: 'feet' as const, efficiency_display: 'distance_per_energy' as const,
+};
+const metricUnits = {
+  ...imperialUnits, mode: 'metric' as const, distance_unit: 'kilometers' as const, speed_unit: 'kmh' as const, temperature_unit: 'celsius' as const,
+  pressure_unit: 'kpa' as const, altitude_unit: 'meters' as const, place_radius_unit: 'meters' as const,
+};
 
 const definition: ChartDefinitionV1 = {
   schemaVersion: 1,
@@ -41,7 +51,10 @@ const datasets: ChartDataset[] = [
 ];
 
 describe('ChartDefinitionRenderer', () => {
-  beforeEach(() => richChart.mockClear());
+  beforeEach(() => {
+    richChart.mockClear();
+    setUnitPreferences(imperialUnits, { suppressEvent: true });
+  });
 
   it('aligns sources by a sorted domain and forwards the saved display contract', () => {
     render(<ChartDefinitionRenderer definition={definition} datasets={datasets} height={280} />);
@@ -93,5 +106,55 @@ describe('ChartDefinitionRenderer', () => {
     const props = richChart.mock.calls[0]![0] as CapturedProps;
     expect(props.series[0]!.dash).toBeUndefined();
     expect(props.series[16]!.dash).toEqual([8, 4]);
+  });
+
+  describe('unit preferences', () => {
+    const rangeDefinition: ChartDefinitionV1 = {
+      ...definition,
+      series: [
+        { ...definition.series[0]!, y: { sourceBindingId: 'first', field: 'range_miles' } },
+        { ...definition.series[1]!, y: { sourceBindingId: 'second', field: 'outside_temp_c' } },
+      ],
+      axes: {
+        ...definition.axes,
+        y: { ...definition.axes.y, unit: 'mi', domain: { mode: 'fixed', min: 0, max: 100 } },
+        y2: { ...definition.axes.y2!, unit: 'C', domain: { mode: 'fixed', min: 0, max: 20 } },
+      },
+      annotations: [{ kind: 'horizontal_reference_line', value: 50, color: { mode: 'token', token: 'accent' } }],
+    };
+    const unitDatasets: ChartDataset[] = [
+      { ...datasets[0]!, fields: { range_miles: { kind: 'number', unit: 'mi', values: [100, 10] } } },
+      { ...datasets[1]!, fields: { ...datasets[1]!.fields, outside_temp_c: { kind: 'number', unit: 'C', values: [0, 10] } } },
+    ];
+
+    it('converts stored miles to kilometers and keeps Celsius for metric', () => {
+      setUnitPreferences(metricUnits, { suppressEvent: true });
+      render(<ChartDefinitionRenderer definition={rangeDefinition} datasets={unitDatasets} height={280} />);
+      const props = richChart.mock.calls[0]![0] as CapturedProps & { yRange: [number, number]; referenceLines: Array<{ value: number }> };
+      expect(props.yUnit).toBe('km');
+      expect(props.yRightUnit).toBe('°C');
+      expect(props.series[0]!.values[0]).toBeCloseTo(16.09344);
+      expect(props.series[0]!.values[2]).toBeCloseTo(160.9344);
+      expect(props.series[1]!.values).toEqual([null, 0, 10]);
+      expect(props.yRange[1]).toBeCloseTo(160.9344);
+      expect(props.referenceLines[0]!.value).toBeCloseTo(80.4672);
+    });
+
+    it('converts stored Celsius to Fahrenheit for imperial and keeps miles', () => {
+      render(<ChartDefinitionRenderer definition={rangeDefinition} datasets={unitDatasets} height={280} />);
+      const props = richChart.mock.calls[0]![0] as CapturedProps & { yRightRange: [number, number] };
+      expect(props.yUnit).toBe('mi');
+      expect(props.yRightUnit).toBe('°F');
+      expect(props.series[0]!.values).toEqual([10, null, 100]);
+      expect(props.series[1]!.values).toEqual([null, 32, 50]);
+      expect(props.yRightRange).toEqual([32, 68]);
+    });
+
+    it('re-renders when the preference changes', () => {
+      render(<ChartDefinitionRenderer definition={rangeDefinition} datasets={unitDatasets} height={280} />);
+      expect((richChart.mock.calls.at(-1)![0] as CapturedProps).yUnit).toBe('mi');
+      act(() => setUnitPreferences(metricUnits));
+      expect((richChart.mock.calls.at(-1)![0] as CapturedProps).yUnit).toBe('km');
+    });
   });
 });

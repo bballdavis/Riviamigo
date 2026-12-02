@@ -70,7 +70,9 @@ vi.mock('../../components/layout/AuthGuard',  () => ({ AuthGuard: ({ children }:
 vi.mock('../../components/layout/NoVehicleState', () => ({
   NoVehicleState: ({ title }: { title?: string }) => <div data-testid="no-vehicle">{title ?? 'No vehicle'}</div>,
 }));
-vi.mock('@riviamigo/ui/lib/utils', () => ({
+vi.mock('@riviamigo/ui/lib/utils', async (importOriginal) => ({
+  // Keep the real conversion constants; unitConversion reads them from this module.
+  ...(await importOriginal<typeof import('@riviamigo/ui/lib/utils')>()),
   formatMiles:      (v: number) => `${v} mi`,
   formatMph:        (v: number) => `${v.toFixed(1)} mph`,
   formatDuration:   (v: number) => `${v} min`,

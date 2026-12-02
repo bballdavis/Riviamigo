@@ -2,7 +2,7 @@ import React from 'react';
 import { AppIcon as Icon } from '../../icons/AppIcon';
 import { useBatteryHealth, useCurrentVehicleStatus } from '@riviamigo/hooks';
 import { Card } from '@riviamigo/ui/primitives';
-import { cn, formatKwh, formatNumber, formatPercent } from '@riviamigo/ui/lib/utils';
+import { cn, formatKwh, formatMiles, formatNumber, formatPercent } from '@riviamigo/ui/lib/utils';
 import type { BatteryHealthSummary } from '@riviamigo/types';
 import type { VehicleStatus } from '@riviamigo/types';
 import { registerWidget } from '../../registry';
@@ -57,7 +57,7 @@ const BATTERY_STAT_DEFINITIONS: BatteryStatDefinition[] = [
       const range = status?.range_miles ?? null;
       const level = status?.battery_level ?? null;
       if (range == null || level == null || level <= 0) return '—';
-      return `${formatNumber(range / level * 100, 0)} mi`;
+      return formatMiles(range / level * 100);
     },
     getInlineSecondary: ({ health, status }) => {
       const range = status?.range_miles ?? null;
@@ -66,7 +66,7 @@ const BATTERY_STAT_DEFINITIONS: BatteryStatDefinition[] = [
       const maxNow = range / level * 100;
       const healthPct = health.battery_health_pct;
       if (healthPct == null || healthPct <= 0) return undefined;
-      return `/${formatNumber(maxNow / healthPct * 100, 0)} mi`;
+      return `/${formatMiles(maxNow / healthPct * 100)}`;
     },
   },
   {

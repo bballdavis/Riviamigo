@@ -10,6 +10,7 @@ import {
 import type { OwnershipResponse, Vehicle } from '@riviamigo/types';
 import { CHART_COLORS } from '@riviamigo/ui/charts';
 import { Card, CardContent, CardHeader, SelectPicker, Switch } from '@riviamigo/ui/primitives';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { useSettingsDraft, useSettingsLeaveGuard } from '../settings/drafts/SettingsDraftProvider';
 import { useStagedValue } from '../settings/drafts/useStagedValue';
 import {
@@ -146,7 +147,9 @@ function VehicleOwnershipEditor({
   data: OwnershipResponse;
 }) {
   const update = useUpdateOwnershipSettings(vehicleId);
-  const savedForm = useMemo(() => settingsToForm(data.settings), [data.settings]);
+  // Distances and energy use show in the user's units; re-derive the saved form when they change.
+  const unitsVersion = useUnitPreferencesVersion();
+  const savedForm = useMemo(() => settingsToForm(data.settings), [data.settings, unitsVersion]);
   const costs = useStagedValue<OwnershipCostsForm>(savedForm);
   const [costErrors, setCostErrors] = useState<OwnershipCostsErrors>({});
   const [scheduleEdits, setScheduleEdits] = useState<ScheduleEdits>({});

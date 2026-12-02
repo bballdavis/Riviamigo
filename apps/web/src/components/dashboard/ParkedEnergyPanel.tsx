@@ -3,6 +3,8 @@ import { useParkedEnergy } from '@riviamigo/hooks';
 import type { ParkedEnergySample, ParkedEnergyWindow } from '@riviamigo/types';
 import { Badge, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@riviamigo/ui/primitives';
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
+import { formatDistanceKm } from '@riviamigo/ui/lib/utils';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 
 const WINDOWS: Array<{ value: ParkedEnergyWindow; label: string }> = [
   { value: 'since_parked', label: 'Since parked' },
@@ -26,6 +28,8 @@ export function ParkedEnergyPanel({
   from: string | null;
   to: string | null;
 }) {
+  // Range and other distances format at render time; re-render on unit changes.
+  useUnitPreferencesVersion();
   const { data, isLoading } = useParkedEnergy(vehicleId, from, to);
   const samples = data?.samples ?? [];
   const preferred = chooseDefaultWindow(samples);
@@ -155,7 +159,7 @@ function formatEnergy(value: number | null) {
 }
 
 function formatRange(value: number | null) {
-  return value == null ? '—' : `${(value * 0.621371).toFixed(1)} mi`;
+  return value == null ? '—' : formatDistanceKm(value);
 }
 
 function formatDuration(value: number | null) {

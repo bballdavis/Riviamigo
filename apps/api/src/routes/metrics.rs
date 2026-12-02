@@ -207,7 +207,7 @@ fn resolve_batch_density(
 const METRICS: &[MetricDef] = &[
     MetricDef {
         id: "total_miles",
-        label: "Total Miles",
+        label: "Total Distance",
         unit: Some("mi"),
         kind: "distance",
         source_label: "summary",
@@ -217,7 +217,7 @@ const METRICS: &[MetricDef] = &[
     },
     MetricDef {
         id: "trip_miles",
-        label: "Trip Miles",
+        label: "Trip Distance",
         unit: Some("mi"),
         kind: "distance",
         source_label: "trips",

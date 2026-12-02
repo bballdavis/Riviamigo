@@ -73,7 +73,9 @@ vi.mock('@riviamigo/hooks', () => ({
 
 vi.mock('../../components/layout/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('../../components/layout/AuthGuard', () => ({ AuthGuard: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock('@riviamigo/ui/lib/utils', () => ({
+vi.mock('@riviamigo/ui/lib/utils', async (importOriginal) => ({
+  // Keep the real conversion constants; unitConversion reads them from this module.
+  ...(await importOriginal<typeof import('@riviamigo/ui/lib/utils')>()),
   formatMiles: (v: number) => `${v} mi`,
   formatDuration: (v: number) => `${v} min`,
   formatMph: (v: number) => `${v.toFixed(1)} mph`,

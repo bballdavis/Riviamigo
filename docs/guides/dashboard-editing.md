@@ -19,7 +19,7 @@ The grid holds four kinds of widget:
 
 | Widget | What it is | Learn more |
 | --- | --- | --- |
-| **Sensor chips** | Compact cards with one value, such as Total Miles or Usable Capacity, optionally over a small background graph. | [Sensor chips](./sensor-chips.md) |
+| **Sensor chips** | Compact cards with one value, such as Total Distance or Usable Capacity, optionally over a small background graph. | [Sensor chips](./sensor-chips.md) |
 | **Vehicle Overview** | The large panel at the top of the Overview page: battery, vehicle image, tire pressures, locks, five stat rows, and the location map. | [Vehicle Overview](./vehicle-overview.md) |
 | **Charts** | A chart with a dropdown of related charts, such as the Battery or Charging charts. | [Chart widgets](#chart-widgets) below |
 | **Custom widgets** | Purpose-built panels such as Charging Connection, Charging Sessions, Trip Map, and Trip History. | [Add a widget](#add-a-widget) |

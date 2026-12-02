@@ -13,6 +13,7 @@ import {
 } from './maintenanceScheduleDrafts';
 import { describeInterval, dueSoFarText, timesPerYear } from './maintenanceScheduleMath';
 import { CATEGORY_OPTIONS, ITEM_COLORS, itemIcon } from './maintenanceScheduleVisuals';
+import { distanceUnit, formatWholeDistance } from './ownershipUnits';
 
 const MAX_ITEMS = 30;
 
@@ -73,7 +74,7 @@ export function ScheduleEditor({
         </div>
         <p className="text-sm text-fg-secondary">
           About <span className="font-mono font-semibold tabular-nums text-fg">{formatUsd(yearly)}</span> a year at
-          your {Math.round(milesPerMonth).toLocaleString('en-US')} mi a month
+          your {formatWholeDistance(milesPerMonth)} a month
         </p>
       </div>
 
@@ -121,7 +122,7 @@ export function ScheduleEditor({
                 <div className="grid grid-cols-2 gap-2 @min-[40rem]/item:contents">
                   <div className="@min-[40rem]/item:order-1">
                     <Input
-                      label="Every (miles)"
+                      label={`Every (${distanceUnit()})`}
                       inputMode="numeric"
                       placeholder="—"
                       value={draft.miles}

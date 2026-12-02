@@ -2,6 +2,7 @@ import React from 'react';
 import type { OwnershipSettings } from '@riviamigo/types';
 import { Input } from '@riviamigo/ui/primitives';
 import { DEFAULT_PROJECTION_YEARS, MAX_PROJECTION_YEARS } from './model';
+import { distanceUnit, inputToMiles, milesToInput } from './ownershipUnits';
 
 /** The purchase and running-cost inputs, held as text while they are edited. */
 export interface OwnershipCostsForm {
@@ -23,7 +24,7 @@ export function settingsToForm(settings: OwnershipSettings): OwnershipCostsForm 
   return {
     purchasePrice: text(settings.purchase_price_usd),
     purchaseDate: settings.purchase_date ?? '',
-    purchaseOdometer: text(settings.purchase_odometer_mi ?? null),
+    purchaseOdometer: milesToInput(settings.purchase_odometer_mi),
     resaleValue: text(settings.resale_value_usd),
     insuranceMonthly: text(settings.insurance_monthly_usd),
     tireSetCost: text(settings.tire_set_cost_usd),
@@ -89,11 +90,17 @@ export function formToSettings(
     }
   }
 
+  const purchaseOdometer = amount('purchaseOdometer', 2_000_000);
   const settings: OwnershipSettings = {
     ...base,
     purchase_price_usd: amount('purchasePrice', 10_000_000),
     purchase_date: purchaseDate,
-    purchase_odometer_mi: amount('purchaseOdometer', 2_000_000),
+    purchase_odometer_mi: purchaseOdometer == null
+      ? null
+      // An unchanged field keeps the stored miles; converting the rounded display value would drift them.
+      : form.purchaseOdometer.trim() === milesToInput(base.purchase_odometer_mi)
+        ? (base.purchase_odometer_mi ?? null)
+        : inputToMiles(purchaseOdometer),
     resale_value_usd: amount('resaleValue', 10_000_000),
     insurance_monthly_usd: amount('insuranceMonthly', 100_000),
     tire_set_cost_usd: amount('tireSetCost', 100_000),
@@ -158,7 +165,7 @@ export function OwnershipCostsFields({
     purchaseDate: <Input label="Purchase date" type="date" max={todayIso(new Date())} {...field('purchaseDate')} />,
     purchaseOdometer: (
       <Input
-        label="Odometer at purchase (mi)"
+        label={`Odometer at purchase (${distanceUnit()})`}
         placeholder="0 when blank"
         hint="Leave blank for a vehicle bought new. Your miles are the odometer today minus this."
         inputMode="decimal"

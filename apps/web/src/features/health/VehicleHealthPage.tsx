@@ -72,8 +72,10 @@ import {
   formatDistanceKm,
   formatEfficiencyFromWhPerKm,
   formatMassKg,
+  formatMiles,
   getUnitPreferences,
 } from '@riviamigo/ui/lib/utils';
+import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import {
   buildAvailabilityTooltip,
@@ -265,7 +267,7 @@ export function VehicleHealthContent() {
                               className="font-mono text-sm tabular-nums text-fg-tertiary"
                               data-testid="health-hero-odometer"
                             >
-                              {Math.round(status.odometer_miles).toLocaleString()} mi
+                              {formatMiles(status.odometer_miles)}
                             </p>
                           ) : null}
                         </div>
@@ -1126,12 +1128,14 @@ function summarizeTires(
   }
   if (health.tone === 'danger' || health.tone === 'warning')
     return { label: 'Check', detail: 'Attention needed', variant: health.tone };
-  if (health.readings.length === 4)
+  if (health.readings.length === 4) {
+    const pressure = resolveDisplayUnit('psi');
     return {
       label: 'Normal',
-      detail: `${Math.round(Math.min(...health.readings))}-${Math.round(Math.max(...health.readings))} psi`,
+      detail: `${Math.round(pressure.convert(Math.min(...health.readings)))}-${Math.round(pressure.convert(Math.max(...health.readings)))} ${pressure.unit}`,
       variant: 'success',
     };
+  }
   if (health.readings.length > 0)
     return { label: 'Partial', detail: `${health.readings.length}/4 wheels`, variant: 'info' };
   return { label: 'Unavailable', detail: 'No readings yet', variant: 'info' };

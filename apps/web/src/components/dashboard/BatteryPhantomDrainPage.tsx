@@ -3,7 +3,8 @@ import { DashboardChartWidget, SensorChipSummary, type WidgetInstance } from '@r
 import { usePhantomDrainPeriods, useVehicleHealth } from '@riviamigo/hooks';
 import type { PhantomDrainPeriod } from '@riviamigo/types';
 import { DataTable, TableControls, phantomDrainColumns } from '@riviamigo/ui/tables';
-import { formatPercent } from '@riviamigo/ui/lib/utils';
+import { formatMiles, formatPercent } from '@riviamigo/ui/lib/utils';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { DashboardPageShell, type DashboardPageShellRenderState } from './DashboardPageShell';
 import type { DashboardPageProps } from './DashboardPage';
 import { buildPhantomDrainSummaryCards, summarizePhantomDrainPeriods } from './phantomDrainSummary';
@@ -38,7 +39,7 @@ function formatPeriodSearchText(period: PhantomDrainPeriod) {
     period.soc_end == null ? null : formatPercent(period.soc_end, 0),
     period.soc_lost_pct == null ? null : `-${formatPercent(period.soc_lost_pct, 2)}`,
     period.drain_pct_per_hour == null ? null : `drain ${formatPercent(period.drain_pct_per_hour, 2)} / h`,
-    period.range_lost_mi == null ? null : `${period.range_lost_mi.toFixed(1)} mi`,
+    period.range_lost_mi == null ? null : formatMiles(period.range_lost_mi),
     period.energy_drained_kwh == null ? null : `${period.energy_drained_kwh.toFixed(2)} kWh`,
     period.avg_power_w == null ? null : `${period.avg_power_w.toFixed(0)} W`,
     period.has_reduced_range ? 'reduced range' : null,
@@ -50,6 +51,8 @@ function formatPeriodSearchText(period: PhantomDrainPeriod) {
 
 function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }) {
   const { vehicleId, ctx } = state;
+  // The search text includes formatted distances; re-filter when the units change.
+  const unitsVersion = useUnitPreferencesVersion();
   const { data: health } = useVehicleHealth(vehicleId);
   const { data, isLoading } = usePhantomDrainPeriods(vehicleId, ctx.from, ctx.to, 500, 6);
   const parallaxCollectorRunning =
@@ -68,7 +71,7 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
     const query = deferredSearch.trim().toLowerCase();
     if (!query) return periods;
     return periods.filter((period) => formatPeriodSearchText(period).includes(query));
-  }, [deferredSearch, periods]);
+  }, [deferredSearch, periods, unitsVersion]);
 
   const totalPages = Math.max(1, Math.ceil(filteredPeriods.length / pageSize));
 

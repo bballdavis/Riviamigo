@@ -53,7 +53,7 @@ vi.mock('@riviamigo/dashboards', () => ({
   }),
   DashboardRenderer: () => (
     <div>
-      <div>Total Miles</div>
+      <div>Total Distance</div>
       <div>Total Trips</div>
       <div>Energy Charged</div>
       <div>Avg Efficiency</div>
@@ -114,7 +114,7 @@ describe('Dashboard page', () => {
 
     expect(screen.getByTestId('app-layout')).toBeInTheDocument();
     expect(screen.getByText('Overview')).toBeInTheDocument();
-    expect(screen.getByText('Total Miles')).toBeInTheDocument();
+    expect(screen.getByText('Total Distance')).toBeInTheDocument();
     expect(screen.getByText('Total Trips')).toBeInTheDocument();
     expect(screen.getByText('Energy Charged')).toBeInTheDocument();
     expect(screen.getByText('Avg Efficiency')).toBeInTheDocument();

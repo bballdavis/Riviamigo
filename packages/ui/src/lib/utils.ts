@@ -25,10 +25,10 @@ export interface UnitPreferences {
 const UNIT_SYSTEM_STORAGE_KEY = 'rm-units';
 const EFFICIENCY_DISPLAY_STORAGE_KEY = 'rm-efficiency-display';
 const UNIT_PREFERENCES_STORAGE_KEY = 'rm-unit-preferences';
-const MILES_TO_KM = 1.609344;
-const MPH_TO_KMH = 1.609344;
-const METERS_TO_FEET = 3.28084;
-const PSI_TO_KPA = 6.894757293168361;
+export const MILES_TO_KM = 1.609344;
+export const MPH_TO_KMH = 1.609344;
+export const METERS_TO_FEET = 3.28084;
+export const PSI_TO_KPA = 6.894757293168361;
 
 const IMPERIAL_PREFS: UnitPreferences = {
   mode: 'imperial',

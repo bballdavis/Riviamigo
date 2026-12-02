@@ -1,4 +1,5 @@
 import { formatPressure } from './utils';
+import { resolveDisplayUnit } from './unitConversion';
 
 export const DEFAULT_TARGET_TIRE_PRESSURE_PSI = 40;
 
@@ -110,26 +111,35 @@ export function tireHealthBorderClass(tone: TireHealthTone) {
   return 'border-border';
 }
 
+/**
+ * Health bands around the target. Band edges are psi offsets from the target;
+ * the labels read in the user's pressure unit (psi or kPa).
+ */
 export function getTireHealthLegend(targetPsi?: number | null | undefined): TireHealthLegendEntry[] {
   const resolvedTarget = Math.round(targetPsi ?? DEFAULT_TARGET_TIRE_PRESSURE_PSI);
+  const pressure = resolveDisplayUnit('psi');
+  const unit = pressure.unit ?? 'psi';
+  // Rounded like the readings: a whole-psi reading shows the same edge in either unit.
+  const edge = (offsetPsi: number) => Math.round(pressure.convert(resolvedTarget + offsetPsi));
+  const amount = (psi: number) => Math.round(pressure.convert(psi) - pressure.convert(0));
   return [
     {
       tone: 'success',
       label: 'Green',
-      rangeLabel: `${Math.ceil(resolvedTarget - 2)}+ psi`,
-      detail: 'Within 2 PSI of target or above it',
+      rangeLabel: `${edge(-2)}+ ${unit}`,
+      detail: `Within ${amount(2)} ${unit} of target or above it`,
     },
     {
       tone: 'warning',
       label: 'Yellow',
-      rangeLabel: `${Math.ceil(resolvedTarget - 5)}-${Math.ceil(resolvedTarget - 3)} psi`,
-      detail: '3-5 PSI below target',
+      rangeLabel: `${edge(-5)}-${edge(-3)} ${unit}`,
+      detail: `${amount(3)}-${amount(5)} ${unit} below target`,
     },
     {
       tone: 'danger',
       label: 'Red',
-      rangeLabel: `<=${Math.ceil(resolvedTarget - 6)} psi`,
-      detail: '6+ PSI below target',
+      rangeLabel: `<=${edge(-6)} ${unit}`,
+      detail: `${amount(6)}+ ${unit} below target`,
     },
   ];
 }
