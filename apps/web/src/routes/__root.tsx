@@ -5,6 +5,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { api, queryKeys, themeClient, useAuth, useAuthReady } from '@riviamigo/hooks';
 import { resolveThemeRuntimeResponse, ThemeRuntimeProvider } from '@riviamigo/ui/lib/theme';
 import { APP_TIMEZONE_CHANGE_EVENT, setAppTimezone } from '@riviamigo/ui/lib/dateTime';
+import { useAccountUnitPreferences } from '../hooks/useAccountUnitPreferences';
 
 interface RouterContext {
   queryClient: QueryClient;
@@ -33,6 +34,9 @@ function Root() {
     queryFn: () => api.getAppTimezone(),
     enabled: authReady && !!accessToken,
   });
+
+  // Unit preferences follow the signed-in account on every device.
+  useAccountUnitPreferences();
 
   React.useEffect(() => {
     const refresh = () => setTimezoneVersion((version) => version + 1);

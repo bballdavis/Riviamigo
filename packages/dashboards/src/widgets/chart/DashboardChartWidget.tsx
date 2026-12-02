@@ -36,7 +36,6 @@ import {
   normalizeTimeFilter,
   normalizeCurveSmoothness,
   resolveChartSmoothingLevel,
-  RichTimeSeriesChart,
   TirePressureTripsChart,
   type ChartSmoothingLevel,
   type TimeFilterWindow,
@@ -52,7 +51,6 @@ import {
   formatTemp,
   getEfficiencyDisplay,
   getUnitSystem,
-  getUnitPreferences,
   whPerMileToKmPerKwh,
   whPerMileToMiPerKwh,
   whPerMileToWhPerKm,
@@ -78,6 +76,9 @@ import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
 import { PhantomDrainChart } from './PhantomDrainChart';
+import { convertFromDisplay, resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
+// Every dashboard chart draws through the unit-aware wrapper (stored units in, user's units out).
+import { UnitAwareRichTimeSeriesChart as RichTimeSeriesChart } from './UnitAwareRichTimeSeriesChart';
 import { MobileChartViewer } from './MobileChartViewer';
 import { useFavoriteChartSelection } from './useFavoriteChartSelection';
 
@@ -1409,9 +1410,9 @@ function TirePressureTripsSource({
   const { data: vehicles } = useVehicles();
   const navigate = useNavigate();
   const activeVehicle = vehicles?.find((vehicle) => vehicle.id === ctx.vehicleId);
-  const unitPreferences = getUnitPreferences();
-  const pressureFactor = unitPreferences.pressure_unit === 'kpa' ? 6.89476 : 1;
-  const pressureUnit = unitPreferences.pressure_unit === 'kpa' ? 'kPa' : 'psi';
+  const pressureDisplay = resolveDisplayUnit('psi');
+  const pressureFactor = pressureDisplay.convert(1);
+  const pressureUnit = pressureDisplay.unit ?? 'psi';
   const tireFields = {
     front_left_psi: { field: 'tire_fl_psi' as const, color: CHART_COLORS.accent, token: 'accent' },
     front_right_psi: { field: 'tire_fr_psi' as const, color: CHART_COLORS.sky, token: 'sky' },
@@ -1435,8 +1436,12 @@ function TirePressureTripsSource({
       },
     ];
   });
-  const configuredYRange =
+  // Manual and fixed ranges are saved in psi; the chart draws in the user's pressure unit.
+  const storedYRange =
     sourceAxisRanges(settings).yRange ?? fixedDefinitionRange(chartDefinition.axes.y);
+  const configuredYRange = storedYRange
+    ? ([pressureDisplay.convert(storedYRange[0]), pressureDisplay.convert(storedYRange[1])] as [number, number])
+    : undefined;
 
   return (
     <TirePressureTripsChart
@@ -2325,14 +2330,16 @@ function EfficiencyTemperatureChart({
 }) {
   const isDark = useDocumentTheme();
   const seriesColor = editedSeriesColor(chartDefinition, 'accent', isDark);
+  const distanceDisplay = resolveDisplayUnit('mi');
+  const speedDisplay = resolveDisplayUnit('mph');
   const points = data
     .filter((point) => point.avg_efficiency_wh_mi != null)
     .sort((left, right) => right.temp_c_low - left.temp_c_low)
     .map((point) => ({
       label: formatTemp(point.temp_c_low),
       value: convertEfficiency(point.avg_efficiency_wh_mi),
-      distance: typeof point.total_miles === 'number' ? Math.round(point.total_miles) : null,
-      speed: typeof point.avg_speed_mph === 'number' ? point.avg_speed_mph : null,
+      distance: typeof point.total_miles === 'number' ? Math.round(distanceDisplay.convert(point.total_miles)) : null,
+      speed: typeof point.avg_speed_mph === 'number' ? speedDisplay.convert(point.avg_speed_mph) : null,
     }));
 
   return (
@@ -2344,6 +2351,8 @@ function EfficiencyTemperatureChart({
       emptyTitle={definition.emptyTitle}
       height={height}
       valueUnit={getEfficiencyUnit()}
+      {...(distanceDisplay.unit ? { distanceUnit: distanceDisplay.unit } : {})}
+      {...(speedDisplay.unit ? { speedUnit: speedDisplay.unit } : {})}
       {...(seriesColor ? { seriesColor } : {})}
     />
   );
@@ -2411,13 +2420,14 @@ function EfficiencyTagsChart({
 }) {
   const isDark = useDocumentTheme();
   const seriesColor = editedSeriesColor(chartDefinition, 'accent', isDark);
+  const distanceDisplay = resolveDisplayUnit('mi');
   const rows = data
     .filter((point) => point.avg_efficiency_wh_mi != null)
     .map((point) => ({
       label: point.tag_name,
       value: convertEfficiency(point.avg_efficiency_wh_mi),
       count: point.trip_count,
-      distance: point.total_miles,
+      distance: distanceDisplay.convert(point.total_miles),
       coverage: point.coverage,
       tone: point.tag_id == null ? ('neutral' as const) : ('accent' as const),
     }))
@@ -2446,6 +2456,7 @@ function EfficiencyTagsChart({
       emptyTitle={emptyTitle}
       height={height}
       valueUnit={getEfficiencyUnit()}
+      {...(distanceDisplay.unit ? { distanceUnit: distanceDisplay.unit } : {})}
       wideLabels
       {...(seriesColor ? { seriesColor } : {})}
     />
@@ -2527,6 +2538,12 @@ function fixedDefinitionRange(
   return axis?.domain.mode === 'fixed'
     ? ([axis.domain.min, axis.domain.max] as [number, number])
     : undefined;
+}
+
+/** Mileage-based X fields are stored in miles even when the definition declares no unit. */
+function batteryMileageXUnit(chartDefinition: ChartDefinitionV1) {
+  if (chartDefinition.axes.x.unit || chartDefinition.x.kind === 'time') return chartDefinition.axes.x.unit;
+  return ['odometer_miles', 'range_mi', 'projected_max_range_mi'].includes(chartDefinition.x.field.field) ? 'mi' : undefined;
 }
 
 function batteryMileageDomainValue(
@@ -2682,7 +2699,7 @@ function BatteryCapacityMileageChart({
       yRightRange={yRightRange ?? fixedDefinitionRange(chartDefinition.axes.y2)}
       mode={definition.mode}
       xTime={useTime}
-      xUnit={chartDefinition.axes.x.unit}
+      xUnit={batteryMileageXUnit(chartDefinition)}
       xRange={xRange ?? fixedDefinitionRange(chartDefinition.axes.x)}
       xAxisLabel={chartDefinition.axes.x.label}
       yAxisLabel={chartDefinition.axes.y.label}
@@ -2802,7 +2819,7 @@ function ProjectedRangeMileageChart({
       yRightRange={yRightRange ?? fixedDefinitionRange(chartDefinition.axes.y2)}
       mode={definition.mode}
       xTime={useTime}
-      xUnit={chartDefinition.axes.x.unit}
+      xUnit={batteryMileageXUnit(chartDefinition)}
       xRange={xRange ?? fixedDefinitionRange(chartDefinition.axes.x)}
       xAxisLabel={chartDefinition.axes.x.label}
       yAxisLabel={chartDefinition.axes.y.label}
@@ -3281,14 +3298,22 @@ function ChartAxisRangeField({
 }) {
   const mode = setting?.mode === 'manual' ? 'manual' : 'auto';
   const hasValidRange = Boolean(getManualAxisRange(setting));
+  // Ranges are saved in the chart's stored unit; show and accept the user's unit.
+  const display = resolveDisplayUnit(capability.unit);
+  const shown = (value: number | undefined, digits: number) =>
+    value === undefined ? undefined : Number(display.convert(value).toFixed(digits));
+  const minValue = shown(setting?.min, 6) ?? shown(suggestedRange?.[0], 1) ?? '';
+  const maxValue = shown(setting?.max, 6) ?? shown(suggestedRange?.[1], 1) ?? '';
+  const toStored = (value: number | undefined) =>
+    value === undefined || !capability.unit ? value : convertFromDisplay(value, capability.unit);
 
   return (
     <div className="rounded-lg border border-border bg-bg-surface/70 p-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-fg">
           {capability.label}
-          {capability.unit ? (
-            <span className="ml-1 text-fg-tertiary">({capability.unit})</span>
+          {display.unit ? (
+            <span className="ml-1 text-fg-tertiary">({display.unit})</span>
           ) : null}
         </p>
         <div className="inline-flex rounded-lg border border-border bg-bg-elevated p-0.5">
@@ -3317,10 +3342,10 @@ function ChartAxisRangeField({
               aria-label={`${capability.label} minimum`}
               type="number"
               inputMode="decimal"
-              step={getAxisInputStep(capability.unit)}
-              value={setting?.min ?? suggestedRange?.[0] ?? ''}
+              step={getAxisInputStep(display.unit)}
+              value={minValue}
               onChange={(event) =>
-                onValueChange(axisId, 'min', parseAxisInputValue(event.target.value))
+                onValueChange(axisId, 'min', toStored(parseAxisInputValue(event.target.value)))
               }
               className="h-9 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
             />
@@ -3331,10 +3356,10 @@ function ChartAxisRangeField({
               aria-label={`${capability.label} maximum`}
               type="number"
               inputMode="decimal"
-              step={getAxisInputStep(capability.unit)}
-              value={setting?.max ?? suggestedRange?.[1] ?? ''}
+              step={getAxisInputStep(display.unit)}
+              value={maxValue}
               onChange={(event) =>
-                onValueChange(axisId, 'max', parseAxisInputValue(event.target.value))
+                onValueChange(axisId, 'max', toStored(parseAxisInputValue(event.target.value)))
               }
               className="h-9 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
             />
@@ -3351,7 +3376,7 @@ function ChartAxisRangeField({
 }
 
 function getAxisInputStep(unit: string | undefined) {
-  return unit === '%' || unit === 'mi' ? 1 : 0.1;
+  return unit === '%' || unit === 'mi' || unit === 'km' ? 1 : 0.1;
 }
 
 function parseAxisInputValue(value: string) {

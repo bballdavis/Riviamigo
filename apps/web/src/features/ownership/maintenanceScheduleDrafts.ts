@@ -1,7 +1,13 @@
 /** Maintenance schedule drafts: the text rows the editor holds, their validation, and the staged-edit bookkeeping. */
 import type { OwnershipMaintenanceCategory, OwnershipMaintenanceItem } from '@riviamigo/types';
+import { convertForDisplay } from '@riviamigo/ui/lib/unitConversion';
 import type { ScheduleTarget } from './model';
 import { ownershipLabelError } from './ownershipLabels';
+import { distanceWord, inputToMiles, milesToInput } from './ownershipUnits';
+
+/** Interval limits the API enforces, in miles. */
+const MIN_INTERVAL_MI = 100;
+const MAX_INTERVAL_MI = 500_000;
 
 /** One schedule row held as text while it is edited. */
 export interface ItemDraft {
@@ -19,7 +25,7 @@ export const toDraft = (item: OwnershipMaintenanceItem): ItemDraft => ({
   id: item.id,
   label: item.label,
   category: item.category,
-  miles: item.interval_mi == null ? '' : String(item.interval_mi),
+  miles: milesToInput(item.interval_mi),
   months: item.interval_months == null ? '' : String(item.interval_months),
   cost: String(item.cost_usd),
 });
@@ -69,19 +75,36 @@ export function applyScheduleEdits(
       delete maintenance[key];
       continue;
     }
-    const result = draftsToSchedule(edit.drafts);
+    const result = draftsToSchedule(edit.drafts, target?.schedule);
     if (result.schedule) maintenance[key] = result.schedule;
     else errors[key] = result.errors;
   }
   return { maintenance: Object.keys(errors).length ? null : maintenance, errors };
 }
 
-/** Validate drafts against the limits the API enforces. */
-export function draftsToSchedule(drafts: ItemDraft[]): {
+/**
+ * The stored interval in miles for a draft whose text is `text`. A row whose
+ * text still shows the saved interval keeps the saved value, so a save does not
+ * drift it through display rounding.
+ */
+function draftMiles(draft: ItemDraft, saved: OwnershipMaintenanceItem[], text: string): number {
+  const previous = saved.find((item) => item.id === draft.id);
+  if (previous?.interval_mi != null && text === milesToInput(previous.interval_mi)) return previous.interval_mi;
+  return inputToMiles(Number(text.replace(/[$,\s]/g, '')));
+}
+
+/**
+ * Validate drafts against the limits the API enforces. Intervals are typed in
+ * the user's distance unit and stored in miles; `saved` holds the stored items
+ * the drafts came from, so unchanged intervals are kept exactly.
+ */
+export function draftsToSchedule(drafts: ItemDraft[], saved: OwnershipMaintenanceItem[] = []): {
   schedule: OwnershipMaintenanceItem[] | null;
   errors: ItemErrors[];
 } {
   const number = (raw: string) => Number(raw.trim().replace(/[$,\s]/g, ''));
+  const minLabel = Math.round(convertForDisplay(MIN_INTERVAL_MI, 'mi') ?? MIN_INTERVAL_MI).toLocaleString('en-US');
+  const maxLabel = Math.round(convertForDisplay(MAX_INTERVAL_MI, 'mi') ?? MAX_INTERVAL_MI).toLocaleString('en-US');
   const errors = drafts.map((draft) => {
     const found: ItemErrors = {};
     const labelError = ownershipLabelError(draft.label, 60);
@@ -89,7 +112,12 @@ export function draftsToSchedule(drafts: ItemDraft[]): {
     const miles = draft.miles.trim();
     const months = draft.months.trim();
     if (!miles && !months) found.miles = 'Enter miles, months, or both.';
-    if (miles && !(number(miles) >= 100 && number(miles) <= 500_000)) found.miles = 'Enter 100 to 500,000 miles.';
+    if (miles) {
+      const stored = inputToMiles(number(miles));
+      if (!(stored >= MIN_INTERVAL_MI && stored <= MAX_INTERVAL_MI)) {
+        found.miles = `Enter ${minLabel} to ${maxLabel} ${distanceWord()}.`;
+      }
+    }
     if (months && !(Number.isInteger(number(months)) && number(months) >= 1 && number(months) <= 240)) {
       found.months = 'Enter 1 to 240 months.';
     }
@@ -103,7 +131,7 @@ export function draftsToSchedule(drafts: ItemDraft[]): {
       id: draft.id,
       label: draft.label.trim(),
       category: draft.category,
-      interval_mi: draft.miles.trim() ? number(draft.miles) : null,
+      interval_mi: draft.miles.trim() ? draftMiles(draft, saved, draft.miles.trim()) : null,
       interval_months: draft.months.trim() ? number(draft.months) : null,
       cost_usd: number(draft.cost),
     })),

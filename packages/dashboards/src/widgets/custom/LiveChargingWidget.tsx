@@ -2,6 +2,7 @@ import React from 'react';
 import { Zap, Clock, Battery, Plug, RouteIcon, TrendingUp } from 'lucide-react';
 import { useCurrentVehicleStatus, useLiveSession } from '@riviamigo/hooks';
 import { isVehicleCharging } from '@riviamigo/types';
+import { formatMiles } from '@riviamigo/ui/lib/utils';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 
@@ -69,7 +70,7 @@ function NotChargingPlaceholder({ soc, range }: { soc: number | null; range: num
       {range !== null && (
         <div className="flex items-center gap-1.5 text-sm">
           <RouteIcon className="h-4 w-4 text-fg-tertiary" />
-          <span className="font-mono font-medium text-fg">{Math.round(range)} mi</span>
+          <span className="font-mono font-medium text-fg">{formatMiles(range)}</span>
           <span className="text-fg-tertiary">range</span>
         </div>
       )}

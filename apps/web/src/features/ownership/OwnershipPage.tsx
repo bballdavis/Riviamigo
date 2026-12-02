@@ -22,6 +22,8 @@ import { OwnershipCompareCard } from './OwnershipCompareCard';
 import { CostTable } from './OwnershipCostTable';
 import { CONTROL_HEIGHT, Segmented } from './OwnershipPrimitives';
 import { SourcesCard } from './OwnershipSourcesCard';
+import { distanceUnit, formatWholeDistance, usdPerDistanceUnit } from './ownershipUnits';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import {
   buildLedger,
   comparisonVehicles,
@@ -106,6 +108,12 @@ const COMPARISON_COLORS = [
   CHART_COLORS.muted,
   CHART_COLORS.teal,
 ];
+/** Net cost per mile, restated per the user's distance unit. */
+function formatNetPerDistance(usdPerMile: number | null): string {
+  const perUnit = usdPerDistanceUnit(usdPerMile);
+  return perUnit == null ? 'N/A' : formatUsd(perUnit, { cents: true });
+}
+
 /** The comparison selection one save writes. The enabled ids are always resolved, never null. */
 interface ComparisonChange {
   enabled: string[];
@@ -113,6 +121,8 @@ interface ComparisonChange {
 }
 
 export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string; ownLabel: string }) {
+  // Every distance, price-per-distance and efficiency figure formats at render time; re-render on unit changes.
+  useUnitPreferencesVersion();
   const ownership = useOwnership(vehicleId);
   const { isLoading, isError } = ownership;
   const data = useMemo(() => (ownership.data ? normalizeOwnershipResponse(ownership.data) : undefined), [ownership.data]);
@@ -286,10 +296,10 @@ export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string;
           accentBorder
         />
         <SensorChipSummary
-          title="Net per Mile"
-          value={own.totals.netPerMile == null ? 'N/A' : formatUsd(own.totals.netPerMile, { cents: true })}
+          title={`Net per ${distanceUnit() === 'km' ? 'Kilometer' : 'Mile'}`}
+          value={formatNetPerDistance(own.totals.netPerMile)}
           icon="lucide:route"
-          secondary={`Over ${Math.round(own.totals.miles).toLocaleString('en-US')} mi`}
+          secondary={`Over ${formatWholeDistance(own.totals.miles)}`}
           dataAccent="series-04"
           valueColor="data"
         />
@@ -298,13 +308,13 @@ export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string;
           value={
             ledger.odometerAtEndMi == null
               ? 'N/A'
-              : `${Math.round(horizon === 'projected' ? ledger.odometerAtEndMi : (ledger.odometerMi ?? 0)).toLocaleString('en-US')} mi`
+              : formatWholeDistance(horizon === 'projected' ? ledger.odometerAtEndMi : (ledger.odometerMi ?? 0))
           }
           icon="lucide:gauge"
           secondary={
             horizon === 'projected'
-              ? `At ${Math.round(ledger.projectedMonthlyMiles).toLocaleString('en-US')} mi a month`
-              : `${Math.round(ledger.milesToDate).toLocaleString('en-US')} since purchase`
+              ? `At ${formatWholeDistance(ledger.projectedMonthlyMiles)} a month`
+              : `${formatWholeDistance(ledger.milesToDate)} since purchase`
           }
           dataAccent="series-05"
           valueColor="data"

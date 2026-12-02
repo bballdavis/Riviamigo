@@ -223,7 +223,7 @@ export const phantomDrainColumns = [
     },
   }),
   col.accessor('range_lost_per_hour_mi', {
-    header: () => infoHeader('Range / h', 'Estimated miles of range lost per hour over this validated parked session.'),
+    header: () => infoHeader('Range / h', 'Estimated range lost per hour over this validated parked session.'),
     meta: {
       headerClassName: 'w-[5.75rem] text-center',
       cellClassName: 'w-[5.75rem] whitespace-nowrap text-center',

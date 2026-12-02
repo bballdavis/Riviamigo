@@ -24,6 +24,8 @@ import {
   getEfficiencyUnitLabel,
   getUnitPreferences,
 } from '@riviamigo/ui/lib/utils';
+import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { resolveTripLocation, TRIP_LOCATION_UNAVAILABLE_COPY } from '@riviamigo/ui/lib/tripPresentation';
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { parseISO } from 'date-fns';
@@ -118,20 +120,28 @@ export function TripDetailContent() {
     [samples],
   );
 
+  // Formatters read preferences at render time; re-render (and recompute the
+  // display-unit memos below) whenever Settings > Units changes.
+  const unitsVersion = useUnitPreferencesVersion();
+  const unitPreferences = getUnitPreferences();
+  const speedDisplay = resolveDisplayUnit('mph', unitPreferences);
+  const altitudeDisplay = resolveDisplayUnit('m', unitPreferences);
+  const temperatureDisplay = resolveDisplayUnit('C', unitPreferences);
+  const pressureDisplay = resolveDisplayUnit('psi', unitPreferences);
+  // Histogram bins are 5 mph wide, or 10 km/h wide in metric (about the same count of bars).
+  const speedBinSize = unitPreferences.speed_unit === 'kmh' ? 10 : 5;
   const speedBins = React.useMemo(
-    () => buildSpeedHistogram(timeline, detailData?.sample_interval_seconds ?? 10),
-    [detailData?.sample_interval_seconds, timeline],
+    () => buildSpeedHistogram(timeline, detailData?.sample_interval_seconds ?? 10, speedDisplay.convert, speedBinSize),
+    [detailData?.sample_interval_seconds, speedBinSize, timeline, unitsVersion],
   );
   const chartPoints = React.useMemo(
     () => timeline.map((point) => ({ ts: point.elapsed_s })),
     [timeline],
   );
-  const unitPreferences = getUnitPreferences();
-  const temperatureFactor = unitPreferences.temperature_unit === 'fahrenheit' ? 9 / 5 : 1;
-  const temperatureOffset = unitPreferences.temperature_unit === 'fahrenheit' ? 32 : 0;
-  const pressureFactor = unitPreferences.pressure_unit === 'kpa' ? 6.89476 : 1;
-  const temperatureUnitLabel = unitPreferences.temperature_unit === 'fahrenheit' ? '°F' : '°C';
-  const pressureUnitLabel = unitPreferences.pressure_unit === 'kpa' ? 'kPa' : 'psi';
+  const temperatureUnitLabel = temperatureDisplay.unit ?? '°C';
+  const pressureUnitLabel = pressureDisplay.unit ?? 'psi';
+  const altitudeUnitLabel = altitudeDisplay.unit ?? 'ft';
+  const speedUnitLabel = speedDisplay.unit ?? 'mph';
   const outsideTemperatureLabel = detailData?.outside_temperature?.source === 'open_meteo'
     ? 'Outside (estimated)'
     : detailData?.outside_temperature?.source === 'mixed'
@@ -148,23 +158,23 @@ export function TripDetailContent() {
           { key: 'power', label: 'Power', color: CHART_COLORS.accent, values: timeline.map((point) => point.power_kw) },
           { key: 'regen', label: 'Regen', color: CHART_COLORS.success, values: timeline.map((point) => point.regen_kw) },
         ]),
-      { key: 'speed', label: 'Speed', color: CHART_COLORS.sky, yScale: 'y2' as const, values: timeline.map((point) => point.speed_mph) },
+      { key: 'speed', label: 'Speed', color: CHART_COLORS.sky, yScale: 'y2' as const, values: timeline.map((point) => point.speed_mph == null ? null : speedDisplay.convert(point.speed_mph)) },
     ],
     temperature: [
-      { key: 'outside', label: outsideTemperatureLabel, color: CHART_COLORS.sky, values: timeline.map((point) => point.outside_temp_c == null ? null : point.outside_temp_c * temperatureFactor + temperatureOffset) },
-      { key: 'cabin', label: 'Cabin', color: CHART_COLORS.emerald, values: timeline.map((point) => point.cabin_temp_c == null ? null : point.cabin_temp_c * temperatureFactor + temperatureOffset) },
-      { key: 'driver', label: 'Driver setpoint', color: CHART_COLORS.warning, values: timeline.map((point) => point.driver_temp_c == null ? null : point.driver_temp_c * temperatureFactor + temperatureOffset) },
+      { key: 'outside', label: outsideTemperatureLabel, color: CHART_COLORS.sky, values: timeline.map((point) => point.outside_temp_c == null ? null : temperatureDisplay.convert(point.outside_temp_c)) },
+      { key: 'cabin', label: 'Cabin', color: CHART_COLORS.emerald, values: timeline.map((point) => point.cabin_temp_c == null ? null : temperatureDisplay.convert(point.cabin_temp_c)) },
+      { key: 'driver', label: 'Driver setpoint', color: CHART_COLORS.warning, values: timeline.map((point) => point.driver_temp_c == null ? null : temperatureDisplay.convert(point.driver_temp_c)) },
     ],
     elevation: [
-      { key: 'elevation', label: 'Elevation', color: CHART_COLORS.teal, values: timeline.map((point) => point.altitude_m == null ? null : point.altitude_m * 3.28084) },
+      { key: 'elevation', label: 'Elevation', color: CHART_COLORS.teal, values: timeline.map((point) => point.altitude_m == null ? null : altitudeDisplay.convert(point.altitude_m)) },
     ],
     tires: [
-      { key: 'tire_fl', label: 'Front Left', color: CHART_COLORS.accent, values: timeline.map((point) => point.tire_fl_psi == null ? null : point.tire_fl_psi * pressureFactor) },
-      { key: 'tire_fr', label: 'Front Right', color: CHART_COLORS.sky, values: timeline.map((point) => point.tire_fr_psi == null ? null : point.tire_fr_psi * pressureFactor) },
-      { key: 'tire_rl', label: 'Rear Left', color: CHART_COLORS.success, values: timeline.map((point) => point.tire_rl_psi == null ? null : point.tire_rl_psi * pressureFactor) },
-      { key: 'tire_rr', label: 'Rear Right', color: CHART_COLORS.warning, values: timeline.map((point) => point.tire_rr_psi == null ? null : point.tire_rr_psi * pressureFactor) },
+      { key: 'tire_fl', label: 'Front Left', color: CHART_COLORS.accent, values: timeline.map((point) => point.tire_fl_psi == null ? null : pressureDisplay.convert(point.tire_fl_psi)) },
+      { key: 'tire_fr', label: 'Front Right', color: CHART_COLORS.sky, values: timeline.map((point) => point.tire_fr_psi == null ? null : pressureDisplay.convert(point.tire_fr_psi)) },
+      { key: 'tire_rl', label: 'Rear Left', color: CHART_COLORS.success, values: timeline.map((point) => point.tire_rl_psi == null ? null : pressureDisplay.convert(point.tire_rl_psi)) },
+      { key: 'tire_rr', label: 'Rear Right', color: CHART_COLORS.warning, values: timeline.map((point) => point.tire_rr_psi == null ? null : pressureDisplay.convert(point.tire_rr_psi)) },
     ],
-  }), [drivePowerIsEstimated, outsideTemperatureLabel, pressureFactor, temperatureFactor, temperatureOffset, timeline]);
+  }), [drivePowerIsEstimated, outsideTemperatureLabel, timeline, unitsVersion]);
 
   const metricCoverage = React.useMemo(() => {
     let powerSamples = 0;
@@ -203,9 +213,10 @@ export function TripDetailContent() {
 
   const activeSpeedBinLabel = React.useMemo(() => {
     if (activeTimelinePoint?.speed_mph == null) return null;
-    const found = speedBins.find((bin) => activeTimelinePoint.speed_mph! >= bin.min && activeTimelinePoint.speed_mph! < bin.max);
+    const activeSpeed = speedDisplay.convert(activeTimelinePoint.speed_mph);
+    const found = speedBins.find((bin) => activeSpeed >= bin.min && activeSpeed < bin.max);
     return found?.label ?? null;
-  }, [activeTimelinePoint, speedBins]);
+  }, [activeTimelinePoint, speedBins, unitsVersion]);
 
   const backButton = (
     <button
@@ -385,7 +396,7 @@ export function TripDetailContent() {
                     xUnit="s"
                     xValueFormatter={(value) => formatElapsed(value)}
                     yUnit="kW"
-                    yRightUnit="mph"
+                    yRightUnit={speedUnitLabel}
                     yValueFormatter={(value, unit) => value == null || !Number.isFinite(value) ? '—' : `${Math.round(value)} ${unit ?? ''}`}
                     cursorSyncKey={`trip-${tripId}`}
                     onCursorIndexChange={setActiveIndexThrottled}
@@ -405,7 +416,7 @@ export function TripDetailContent() {
                 <div className="rounded-xl border border-border bg-bg-surface p-4">
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-fg">Speed Histogram</h3>
-                    <p className="text-xs text-fg-tertiary">Approximate time across speed bands</p>
+                    <p className="text-xs text-fg-tertiary">Approximate time across speed bands ({speedUnitLabel})</p>
                   </div>
                   <SpeedHistogram
                     bins={speedBins}
@@ -468,7 +479,7 @@ export function TripDetailContent() {
                     xTime={false}
                     xUnit="s"
                     xValueFormatter={(value) => formatElapsed(value)}
-                    yUnit="ft"
+                    yUnit={altitudeUnitLabel}
                     yValueFormatter={(value, unit) => value == null || !Number.isFinite(value) ? '—' : `${Math.round(value)} ${unit ?? ''}`}
                     cursorSyncKey={`trip-${tripId}`}
                     onCursorIndexChange={setActiveIndexThrottled}
@@ -576,11 +587,22 @@ function buildTimeline(
   }));
 }
 
-function buildSpeedHistogram(timeline: TimelinePoint[], sampleIntervalSeconds = 10, binSize = 5): HistogramBin[] {
-  const speedRows = timeline.filter((point) => point.speed_mph != null && point.speed_mph >= 0);
+/**
+ * Bins trip speeds in the display speed unit. `toDisplaySpeed` converts the
+ * stored mph value, so bin edges and labels are whole numbers in mph or km/h.
+ */
+function buildSpeedHistogram(
+  timeline: TimelinePoint[],
+  sampleIntervalSeconds = 10,
+  toDisplaySpeed: (speedMph: number) => number = (speedMph) => speedMph,
+  binSize = 5,
+): HistogramBin[] {
+  const speedRows = timeline
+    .filter((point) => point.speed_mph != null && point.speed_mph >= 0)
+    .map((point) => ({ elapsed_s: point.elapsed_s, speed: toDisplaySpeed(point.speed_mph ?? 0) }));
   if (speedRows.length === 0) return [];
 
-  const maxSpeed = Math.max(...speedRows.map((point) => point.speed_mph ?? 0));
+  const maxSpeed = Math.max(...speedRows.map((row) => row.speed));
   const maxEdge = Math.ceil(maxSpeed / binSize) * binSize + binSize;
   const bins: HistogramBin[] = [];
 
@@ -596,8 +618,7 @@ function buildSpeedHistogram(timeline: TimelinePoint[], sampleIntervalSeconds = 
   }
 
   for (const row of speedRows) {
-    const speedMph = row.speed_mph ?? 0;
-    const index = Math.min(bins.length - 1, Math.floor(speedMph / binSize));
+    const index = Math.min(bins.length - 1, Math.floor(row.speed / binSize));
     const bin = bins[index];
     if (!bin) continue;
     bin.count += 1;

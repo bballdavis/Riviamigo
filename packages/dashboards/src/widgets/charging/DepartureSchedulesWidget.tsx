@@ -9,8 +9,11 @@ import {
 } from '@riviamigo/hooks';
 import type { DepartureSchedule, DepartureScheduleInput, DepartureComfortSettings } from '@riviamigo/hooks';
 import { Button, SelectPicker } from '@riviamigo/ui/primitives';
+import { formatTemp } from '@riviamigo/ui/lib/utils';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
+import { cabinTempInput, cabinTempToStoredC } from './departureCabinTemp';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -73,8 +76,9 @@ function formToInput(f: NewForm): DepartureScheduleInput {
   if (f.seatFlHeat > 0) comfortSettings.seat_fl_heat = f.seatFlHeat;
   if (f.seatFrHeat > 0) comfortSettings.seat_fr_heat = f.seatFrHeat;
   if (f.cabinTempC !== '') {
+    // Typed in the user's temperature unit; stored in °C.
     const parsed = parseFloat(f.cabinTempC);
-    if (!isNaN(parsed)) comfortSettings.cabin_temp_c = parsed;
+    if (!isNaN(parsed)) comfortSettings.cabin_temp_c = cabinTempToStoredC(parsed);
   }
   if (f.defrost) comfortSettings.defrost = true;
   return {
@@ -191,7 +195,7 @@ function ScheduleCard({
             <ComfortPill icon={<Thermometer className="h-3 w-3" />} label={`FR Seat: ${HEAT_LABELS[comfort!.seat_fr_heat ?? 0]}`} />
           )}
           {comfort!.cabin_temp_c !== undefined && (
-            <ComfortPill icon={<Thermometer className="h-3 w-3" />} label={`Cabin: ${comfort!.cabin_temp_c}°C`} />
+            <ComfortPill icon={<Thermometer className="h-3 w-3" />} label={`Cabin: ${formatTemp(comfort!.cabin_temp_c)}`} />
           )}
           {comfort!.defrost && (
             <ComfortPill icon={<Wind className="h-3 w-3" />} label="Defrost" />
@@ -224,6 +228,7 @@ function NewScheduleForm({
   onCancel: () => void;
   saving: boolean;
 }) {
+  const cabinTemp = cabinTempInput();
   function toggleDay(day: string) {
     setForm((prev) => ({
       ...prev,
@@ -296,15 +301,15 @@ function NewScheduleForm({
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div className="flex flex-col gap-1">
-            <label className="text-xs text-fg-tertiary">Cabin Temp (°C)</label>
+            <label className="text-xs text-fg-tertiary">Cabin Temp ({cabinTemp.unit})</label>
             <input
               type="number"
-              step="0.5"
-              min="15"
-              max="32"
+              step={cabinTemp.step}
+              min={cabinTemp.min}
+              max={cabinTemp.max}
               value={form.cabinTempC}
               onChange={(e) => setForm((p) => ({ ...p, cabinTempC: e.target.value }))}
-              placeholder="e.g. 21"
+              placeholder={cabinTemp.placeholder}
               className="h-8 w-full rounded-lg border border-border bg-bg-page px-3 text-sm text-fg focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
           </div>
@@ -357,6 +362,8 @@ function DepartureSchedulesWidget({
   instance: WidgetInstance;
   ctx: WidgetCtx;
 }) {
+  // Cabin temperatures format in the user's unit at render time; re-render on changes.
+  useUnitPreferencesVersion();
   const vehicleId = ctx.vehicleId ?? null;
   const { data: vehicles } = useVehicles();
   const { data: schedules = [], isLoading } = useDepartureSchedules(vehicleId);

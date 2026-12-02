@@ -4,6 +4,7 @@ import { CarFront, Fuel } from 'lucide-react';
 import { formatMonth, type ValueMode } from './OwnershipChart';
 import { Dot } from './OwnershipPrimitives';
 import { formatCents, formatUsd, type Ledger, type VehicleLedger } from './model';
+import { distanceUnit, formatWholeDistance } from './ownershipUnits';
 
 const PERIOD_KIND_LABEL = { estimated: 'Estimated', actual: 'Recorded', projected: 'Projected' } as const;
 
@@ -128,7 +129,7 @@ export function CursorReadout({
         <div className="grid content-start gap-1.5">
           <ReadoutHeading icon={<Fuel />}>Driving &amp; prices</ReadoutHeading>
           <dl className="grid gap-1.5 text-sm">
-          <ReadoutRow label="Miles" value={Math.round(period.miles).toLocaleString('en-US')} />
+          <ReadoutRow label={distanceUnit() === 'km' ? 'Kilometers' : 'Miles'} value={formatWholeDistance(period.miles)} />
           <ReadoutRow
             label={period.gasFromSeries ? 'Gas' : 'Gas, est.'}
             value={`${formatUsd(period.gasRegularUsd, { cents: true })}/gal`}

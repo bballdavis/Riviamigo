@@ -8,6 +8,8 @@ import type { RawEventDetail, RawTelemetrySample, Vehicle } from '@riviamigo/typ
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, SelectPicker } from '@riviamigo/ui/primitives';
 import { CHART_COLORS, RichTimeSeriesChart } from '@riviamigo/ui/charts';
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
+import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 
 type FieldGroup = 'Battery & charging' | 'Drive & location' | 'Climate' | 'Tires' | 'Closures & locks' | 'Software & health';
 
@@ -84,6 +86,8 @@ const TIMEFRAMES = [
 type Timeframe = typeof TIMEFRAMES[number]['value'];
 
 export function RawTelemetryExplorer({ vehicles, isAdmin }: { vehicles: Vehicle[]; isAdmin: boolean }) {
+  // Values and the speed series convert to the user's units at render time; re-render on changes.
+  const unitsVersion = useUnitPreferencesVersion();
   const [vehicleId, setVehicleId] = React.useState('');
   const [timeframe, setTimeframe] = React.useState<Timeframe>('24h');
   const [search, setSearch] = React.useState('');
@@ -160,12 +164,13 @@ export function RawTelemetryExplorer({ vehicles, isAdmin }: { vehicles: Vehicle[
   const lanePoints = laneQuery.data?.spine.map((ts) => ({ ts })) ?? [];
   const laneSeries = React.useMemo(() => {
     const frame = laneQuery.data;
+    const speed = resolveDisplayUnit('mph');
     return [
       { key: 'battery_level', label: 'State of charge', color: CHART_COLORS.emerald, values: frame?.lanes.battery?.numeric.battery_level ?? [], yScale: 'y' as const },
-      { key: 'speed_mph', label: 'Speed', color: CHART_COLORS.sky, values: frame?.lanes.drive?.numeric.speed_mph ?? [], yScale: 'y2' as const },
+      { key: 'speed_mph', label: 'Speed', color: CHART_COLORS.sky, values: (frame?.lanes.drive?.numeric.speed_mph ?? []).map((value) => value == null ? null : speed.convert(value)), yScale: 'y2' as const },
       { key: 'power_kw', label: 'Power', color: CHART_COLORS.violet, values: frame?.lanes.drive?.numeric.power_kw ?? [], yScale: 'y2' as const },
     ].filter((series) => series.values.some((value) => value !== null));
-  }, [laneQuery.data]);
+  }, [laneQuery.data, unitsVersion]);
 
   function resetPage() {
     setPage(1);
@@ -377,4 +382,5 @@ function fieldLabel(key: string) { return FIELD_DEFINITIONS.find((field) => fiel
 function hasValue(value: unknown) { return value !== null && value !== undefined; }
 function formatCount(value: number | undefined) { return typeof value === 'number' ? value.toLocaleString() : '0'; }
 function formatDate(value: string | null | undefined) { return value ? formatAppDateTime(value) : 'No data'; }
-function formatValue(value: unknown, unit?: string) { if (value === null || value === undefined) return '—'; if (typeof value === 'boolean') return value ? 'Yes' : 'No'; if (typeof value === 'number') return `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}${unit ? ` ${unit}` : ''}`; return String(value); }
+/** Numbers convert from their stored unit (mi, mph, psi, °C, m) to the user's units; other units pass through. */
+function formatValue(value: unknown, unit?: string) { if (value === null || value === undefined) return '—'; if (typeof value === 'boolean') return value ? 'Yes' : 'No'; if (typeof value === 'number') { const display = resolveDisplayUnit(unit); return `${display.convert(value).toLocaleString(undefined, { maximumFractionDigits: 2 })}${display.unit ? ` ${display.unit}` : ''}`; } return String(value); }

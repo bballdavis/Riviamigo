@@ -286,7 +286,7 @@ Common usage:
 - Precise, not marketing-heavy.
 - Technical but readable.
 - Prefer direct status language over celebratory or vague system messages.
-- Respect user unit preferences; never hard-code imperial-only wording.
+- Respect user unit preferences; never hard-code imperial-only wording. Data stays in stored units (miles, mph, Wh/mi, psi, °C, meters) and is converted only for display: format text with the `@riviamigo/ui/lib/utils` formatters, convert chart values and axis labels with `resolveDisplayUnit` from `@riviamigo/ui/lib/unitConversion`, and convert inputs back with `convertFromDisplay` so saved values stay in stored units. A surface outside `DashboardPageShell` calls `useUnitPreferencesVersion()` so it re-renders when the preference changes.
 
 ## Do And Do Not
 

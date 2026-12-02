@@ -57,7 +57,9 @@ vi.mock('../../components/layout/AuthGuard', () => ({ AuthGuard: ({ children }: 
 vi.mock('../../components/layout/NoVehicleState', () => ({
   NoVehicleState: ({ title }: { title?: string }) => <div data-testid="no-vehicle">{title ?? 'No vehicle'}</div>,
 }));
-vi.mock('@riviamigo/ui/lib/utils', () => ({
+vi.mock('@riviamigo/ui/lib/utils', async (importOriginal) => ({
+  // Keep the real helpers (for example getUnitPreferences) the page reads at render time.
+  ...(await importOriginal<typeof import('@riviamigo/ui/lib/utils')>()),
   formatKwh: (v: number) => `${v} kWh`,
   formatCurrency: (v: number) => `$${v.toFixed(2)}`,
   formatDistanceKm: (v: number) => `${v.toFixed(1)} km`,
