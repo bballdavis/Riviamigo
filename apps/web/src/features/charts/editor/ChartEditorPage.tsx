@@ -10,7 +10,9 @@ import {
   validateChartDefinitionAgainstSources,
   validateBundledRendererDefinition,
   buildCurveCatalog,
+  chartAxisStoredUnit,
   isMixedDomain,
+  manifestFieldUnitLookup,
   removeCurveAndUnusedSources,
   normalizeLegacyBundledChartRecord,
   supportsBundledRendererCurve,
@@ -52,6 +54,8 @@ import {
   CardTitle,
   Switch,
 } from '@riviamigo/ui/primitives';
+import { convertFromDisplay, resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import {
   ArrowLeft,
   Check,
@@ -425,6 +429,7 @@ export function ChartEditorPage({ mode, chartId }: { mode: 'new' | 'edit'; chart
           {section === 'display' && (
             <DisplaySection
               definition={draft.config}
+              manifests={manifests}
               onChange={updateDefinition}
               richEditing={supportsBundledRichEditing(draft.slug) !== false}
             />
@@ -928,13 +933,17 @@ function CurvesListSection({
 
 function DisplaySection({
   definition,
+  manifests,
   onChange,
   richEditing,
 }: {
   definition: ChartDefinitionV1;
+  manifests: ChartSourceManifest[];
   onChange: (mutator: (definition: ChartDefinitionV1) => ChartDefinitionV1) => void;
   richEditing: boolean;
 }) {
+  // Range inputs show the user's units; re-render when they change.
+  useUnitPreferencesVersion();
   if (!richEditing) {
     return (
       <EditorCard
@@ -1007,6 +1016,7 @@ function DisplaySection({
                   key={axis}
                   axis={axis}
                   definition={definition}
+                  manifests={manifests}
                   onChange={onChange}
                 />
               )
@@ -1515,20 +1525,31 @@ function SmoothingField({
 function AxisRangeEditor({
   axis,
   definition,
+  manifests,
   onChange,
 }: {
   axis: 'x' | 'y' | 'y2';
   definition: ChartDefinitionV1;
+  manifests: ChartSourceManifest[];
   onChange: (mutator: (definition: ChartDefinitionV1) => ChartDefinitionV1) => void;
 }) {
   const config = definition.axes[axis];
   if (!config) return null;
   const fixed = config.domain.mode === 'fixed';
   const fixedDomain = config.domain.mode === 'fixed' ? config.domain : null;
+  // Fixed ranges are saved in the axis's stored unit; show and accept the user's unit,
+  // as the preview draws it.
+  const storedUnit = chartAxisStoredUnit(definition, axis, manifestFieldUnitLookup(definition, manifests));
+  const display = resolveDisplayUnit(storedUnit);
+  const shown = (value: number) => Number(display.convert(value).toFixed(6));
+  const toStored = (value: number) => (storedUnit ? convertFromDisplay(value, storedUnit) : value);
   return (
     <div className="grid gap-3 rounded-lg border border-border p-3">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-medium uppercase text-fg">{axis} range</span>
+        <span className="text-sm font-medium uppercase text-fg">
+          {axis} range
+          {display.unit ? <span className="ml-1 normal-case text-fg-tertiary">({display.unit})</span> : null}
+        </span>
         <Switch
           checked={fixed}
           onChange={(checked) =>
@@ -1544,10 +1565,10 @@ function AxisRangeEditor({
           <EditorField label="Minimum">
             <input
               type="number"
-              value={fixedDomain.min}
+              value={shown(fixedDomain.min)}
               onChange={(event) =>
                 patchAxis(onChange, axis, {
-                  domain: { mode: 'fixed', min: Number(event.target.value), max: fixedDomain.max },
+                  domain: { mode: 'fixed', min: toStored(Number(event.target.value)), max: fixedDomain.max },
                 })
               }
               className="editor-input"
@@ -1556,10 +1577,10 @@ function AxisRangeEditor({
           <EditorField label="Maximum">
             <input
               type="number"
-              value={fixedDomain.max}
+              value={shown(fixedDomain.max)}
               onChange={(event) =>
                 patchAxis(onChange, axis, {
-                  domain: { mode: 'fixed', min: fixedDomain.min, max: Number(event.target.value) },
+                  domain: { mode: 'fixed', min: fixedDomain.min, max: toStored(Number(event.target.value)) },
                 })
               }
               className="editor-input"

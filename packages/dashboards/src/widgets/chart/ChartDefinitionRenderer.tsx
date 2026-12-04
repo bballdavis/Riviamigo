@@ -5,6 +5,7 @@ import { useDocumentTheme } from '@riviamigo/ui/hooks';
 import type { RichSeries } from '@riviamigo/ui/charts';
 import { resolveDisplayUnit, type DisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
+import { chartAxisStoredUnit } from '../../charts/axisUnit';
 
 export interface ChartDefinitionRendererProps {
   definition: ChartDefinitionV1;
@@ -53,39 +54,17 @@ function numericValuesForDomain(dataset: ChartDataset, fieldName: string, domain
   });
 }
 
-type AxisKey = 'x' | 'y' | 'y2';
-
-/**
- * Picks the stored unit for an axis: the axis's own unit, else the unit of the
- * first field plotted on it. Chart data and definitions use stored units
- * (mi, mph, Wh/mi, psi, C, m); the renderer converts them to the user's units.
- */
-function storedAxisUnit(definition: ChartDefinitionV1, datasets: ChartDataset[], axis: AxisKey): string | undefined {
-  const declared = definition.axes[axis]?.unit;
-  if (declared) return declared;
-  if (axis === 'x') {
-    if (definition.x.unit) return definition.x.unit;
-    const dataset = datasets.find((candidate) => candidate.sourceBindingId === definition.x.field.sourceBindingId);
-    return dataset?.fields[definition.x.field.field]?.unit;
-  }
-  for (const series of definition.series) {
-    if (series.yAxis !== axis) continue;
-    const dataset = datasets.find((candidate) => candidate.sourceBindingId === series.y.sourceBindingId);
-    const unit = dataset?.fields[series.y.field]?.unit;
-    if (unit) return unit;
-  }
-  return undefined;
-}
-
 export function ChartDefinitionRenderer({ definition, datasets, height, loading = false, partial = false, refreshing = false, error = false, presentation = 'embedded' }: ChartDefinitionRendererProps) {
   const isDark = useDocumentTheme();
   // Formatting reads unit preferences at render time; re-render when they change.
   useUnitPreferencesVersion();
   const primary = datasets[0];
+  const fieldUnit = (sourceBindingId: string, field: string) =>
+    datasets.find((candidate) => candidate.sourceBindingId === sourceBindingId)?.fields[field]?.unit;
   const axisDisplay = {
-    x: resolveDisplayUnit(storedAxisUnit(definition, datasets, 'x')),
-    y: resolveDisplayUnit(storedAxisUnit(definition, datasets, 'y')),
-    y2: resolveDisplayUnit(storedAxisUnit(definition, datasets, 'y2')),
+    x: resolveDisplayUnit(chartAxisStoredUnit(definition, 'x', fieldUnit)),
+    y: resolveDisplayUnit(chartAxisStoredUnit(definition, 'y', fieldUnit)),
+    y2: resolveDisplayUnit(chartAxisStoredUnit(definition, 'y2', fieldUnit)),
   };
   // Keep one shared X domain for uPlot, retaining samples from every source and
   // filling gaps rather than pairing values by array index.
