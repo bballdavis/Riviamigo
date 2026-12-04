@@ -8,7 +8,7 @@ sidebar_label: Sensor chips
 # Sensor chips
 
 Sensor chips are the compact cards across the top of most dashboards, such as
-**Total Miles**, **Usable Capacity**, and **Home Charging**. Each shows one
+**Total Distance**, **Usable Capacity**, and **Home Charging**. Each shows one
 main value. It can also carry a smaller value beside it, a line of text
 beneath it, and a small graph behind it. Every chip, built-in or new, is
 built from the same settings, so anything a built-in chip does, you can do
@@ -29,7 +29,7 @@ Using **Usable Capacity** (top row, third from left) as the example:
   `Home 43.5 kWh / Away 73.5 kWh` on the Charging dashboard's Home Charging
   chip.
 - **Background graph**, an optional line, area, or bar graph behind the value,
-  such as the bars behind Total Miles on the Overview.
+  such as the bars behind Total Distance on the Overview.
 - **Badges.** **Lifetime** marks a chip that counts your whole history instead
   of the dashboard's selected dates. A **?** beside a title opens an
   explanation of how that value is calculated.
@@ -80,12 +80,12 @@ The **Sensor** section decides which number the chip shows. Start with a
 ### Metric catalog
 
 Pick a **Metric**. Riviamigo calculates its value for the dashboard's selected
-dates. For example, Total Miles is the distance driven in that range, and
+dates. For example, Total Distance is the distance driven in that range, and
 Battery Level is the latest reading. The **Aggregation** choice (Latest, Sum,
 Average, or Count) is saved with the chip but doesn't currently change the
 value shown.
 
-The metrics are Total Miles, Trip Miles, Total Trips, Energy Charged, Charging
+The metrics are Total Distance, Trip Distance, Total Trips, Energy Charged, Charging
 Sessions, Total Cost, Avg Session Energy, Avg Efficiency, Avg Gross
 Efficiency, Avg Outside (estimated), Avg Trip Duration, Battery Level,
 Estimated Range, Odometer, Outside Temp, Speed, Power, and the pressure of
@@ -178,7 +178,7 @@ a chip never shows half a sentence.
 
 ## Background graph
 
-![The Background Graph and Appearance sections for Total Miles](../assets/guides/dashboards/drawer-sensor-graph.webp)
+![The Background Graph and Appearance sections for Total Distance](../assets/guides/dashboards/drawer-sensor-graph.webp)
 
 Turn on **Enable background graph** to draw the chip's metric behind its value,
 over the dashboard's selected dates. Graphs are drawn for **Metric catalog**
@@ -190,7 +190,7 @@ have no series to draw.
     area under it filled.
   - **Bar** draws one bar per reading or per time bin.
   - **Daily delta (per-day change)** draws one bar per day for how much the
-    value changed that day. It suits running totals: on Total Miles, each bar
+    value changed that day. It suits running totals: on Total Distance, each bar
     is the miles driven that day. **Show last N days** sets how many days to
     draw, from 1 to 365.
 - **Smoothing** (Line and Area): goes from **Off** (readings joined by
@@ -206,7 +206,7 @@ have no series to draw.
 ## Appearance
 
 **Orange accent border** outlines the chip in the accent color to make it
-stand out, like Total Miles on the Overview.
+stand out, like Total Distance on the Overview.
 
 ## Recipes
 

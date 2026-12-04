@@ -3,12 +3,13 @@ import React from 'react';
 import { Database } from 'lucide-react';
 import type { OwnershipResponse } from '@riviamigo/types';
 import { Card, CardContent, CardHeader } from '@riviamigo/ui/primitives';
+import { formatEfficiency } from '@riviamigo/ui/lib/utils';
 import { describeHomePlan, formatCents as cents, type Ledger } from './model';
+import { formatWholeDistance } from './ownershipUnits';
 import { formatMonth } from './OwnershipChart';
 import { ExternalConnectionsLink } from './OwnershipDialogs';
 import { SectionTitle } from './OwnershipPrimitives';
 
-const mi = (value: number) => `${Math.round(value).toLocaleString('en-US')} mi`;
 
 /** One source: what it is, the figure it gives, and a line on where that comes from. */
 function Source({ label, value, children }: { label: string; value: string; children: React.ReactNode }) {
@@ -48,17 +49,17 @@ export function SourcesCard({
           <Source
             label="Odometer"
             value={
-              ledger.odometerMi != null ? mi(ledger.odometerMi) : ledger.mileageAssumed ? 'No drives yet' : mi(ledger.milesToDate)
+              ledger.odometerMi != null ? formatWholeDistance(ledger.odometerMi) : ledger.mileageAssumed ? 'No drives yet' : formatWholeDistance(ledger.milesToDate)
             }
           >
             {ledger.mileageAssumed
-              ? `Every month assumes a typical ${mi(ledger.avgMonthlyMiles)}.`
+              ? `Every month assumes a typical ${formatWholeDistance(ledger.avgMonthlyMiles)}.`
               : ledger.mileageFromOdometer
-                ? `${mi(ledger.milesToDate)} since purchase, ${mi(ledger.avgMonthlyMiles)} a month on average.`
+                ? `${formatWholeDistance(ledger.milesToDate)} since purchase, ${formatWholeDistance(ledger.avgMonthlyMiles)} a month on average.`
                 : `Recorded drives since ${usage.tracked_from ? date(usage.tracked_from) : 'tracking began'}.`}
             {ledger.startAssumed ? ' Add a purchase date to count from the odometer.' : ''}
           </Source>
-          <Source label="Projected pace" value={`${mi(ledger.projectedMonthlyMiles)}/mo`}>
+          <Source label="Projected pace" value={`${formatWholeDistance(ledger.projectedMonthlyMiles)}/mo`}>
             {ledger.paceSource === 'recent' && paceMonths != null
               ? `Your last ${paceMonths} month${paceMonths === 1 ? '' : 's'} of odometer readings.`
               : ledger.paceSource === 'assumed'
@@ -81,9 +82,9 @@ export function SourcesCard({
               </Source>
             </>
           )}
-          <Source label="Efficiency" value={ledger.ownKwhPerMi != null ? `${ledger.ownKwhPerMi.toFixed(2)} kWh/mi` : 'Not yet'}>
+          <Source label="Efficiency" value={ledger.ownKwhPerMi != null ? formatEfficiency(ledger.ownKwhPerMi * 1000) : 'Not yet'}>
             {ledger.ownKwhPerMi != null && ledger.ownRatedKwhPerMi != null
-              ? `From the wall, against an EPA ${ledger.ownRatedKwhPerMi.toFixed(2)}. ${
+              ? `From the wall, against an EPA ${formatEfficiency(ledger.ownRatedKwhPerMi * 1000)}. ${
                   factorPercent
                     ? `Other EVs ${ledger.realWorldFactor > 1 ? 'up' : 'down'} ${factorPercent}% to match.`
                     : 'Other EVs use their ratings.'
@@ -120,7 +121,7 @@ export function SourcesCard({
         {ledger.impliedPurchaseOdometerMi != null ? (
           <p className="rounded-lg border border-status-warning/30 bg-status-warning/10 p-3 text-sm text-fg">
             Your charging before tracking began covers fewer miles than the odometer moved. If it read about{' '}
-            {mi(ledger.impliedPurchaseOdometerMi)} when you bought it, enter that as the odometer at purchase in{' '}
+            {formatWholeDistance(ledger.impliedPurchaseOdometerMi)} when you bought it, enter that as the odometer at purchase in{' '}
             {onOpenSettings ? (
               <button type="button" className="font-medium text-accent underline-offset-2 hover:underline" onClick={onOpenSettings}>
                 Ownership settings

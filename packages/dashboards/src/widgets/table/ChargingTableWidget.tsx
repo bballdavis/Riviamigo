@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useChargeSessions } from '@riviamigo/hooks';
 import { DataTable, chargingColumns, type ChargeSessionRow } from '@riviamigo/ui/tables';
 import { Badge, SelectPicker } from '@riviamigo/ui/primitives';
-import { formatKwh, formatDuration, formatCurrency, formatPercent } from '@riviamigo/ui/lib/utils';
+import { formatDistanceKm, formatKwh, formatDuration, formatCurrency, formatPercent } from '@riviamigo/ui/lib/utils';
 import { format, parseISO } from 'date-fns';
 import { registerWidget } from '../../registry';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
@@ -117,7 +117,7 @@ function ChargeSessionCard({ session, onClick }: { session: ChargeSessionRow; on
           </span>
         )}
         {range != null && (
-          <span className="font-mono text-fg-tertiary text-xs">+{range.toFixed(1)} km</span>
+          <span className="font-mono text-fg-tertiary text-xs">+{formatDistanceKm(range)}</span>
         )}
         {session.cost_usd != null ? (
           <span className="ml-auto font-mono text-accent text-xs">{formatCurrency(session.cost_usd)}</span>

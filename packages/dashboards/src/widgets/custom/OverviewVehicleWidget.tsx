@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Battery, Car, CheckCircle2, CircleAlert, Gauge, LocateFixed, Lock, Maximize2, Minimize2, Package, PackageOpen, Route, TriangleAlert, Unlock } from 'lucide-react';
 import { PiPlugsConnectedFill, PiPlugsFill } from 'react-icons/pi';
 import { AuthenticatedVehicleArtwork, resolveVehicleArtwork, useAuth, useCurrentVehicleStatus, useUpdateOverviewMapExpanded, useUpdateOverviewView, useUserPreferences, useVehicleNavigation, useVehicles, useVehicleArtwork } from '@riviamigo/hooks';
-import { formatMiles } from '@riviamigo/ui/lib/utils';
+import { formatMiles, formatPressure } from '@riviamigo/ui/lib/utils';
 import { DEFAULT_TARGET_TIRE_PRESSURE_PSI, formatTireLabel, getTireHealthLegend, getTireHealthTone, tireHealthBorderClass } from '@riviamigo/ui/lib/vehicleTires';
 import { AssistantWave, FrunkIcon, LiftgateIcon, Tooltip } from '@riviamigo/ui/primitives';
 import { isVehicleCharging } from '@riviamigo/types';
@@ -878,7 +878,7 @@ function TireHealthTooltipContent({ targetTirePressurePsi }: { targetTirePressur
     <div className="grid gap-2">
       <div className="grid gap-0.5">
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-fg-tertiary">Tire Pressure Health</p>
-        <p className="text-sm font-medium text-fg">Target: {targetTirePressurePsi ?? DEFAULT_TARGET_TIRE_PRESSURE_PSI} psi</p>
+        <p className="text-sm font-medium text-fg">Target: {formatPressure(targetTirePressurePsi ?? DEFAULT_TARGET_TIRE_PRESSURE_PSI)}</p>
       </div>
       {entries.map((entry) => (
         <div key={entry.tone} className="flex items-start gap-2 rounded-lg border border-border/70 bg-bg-surface/65 px-2.5 py-2">

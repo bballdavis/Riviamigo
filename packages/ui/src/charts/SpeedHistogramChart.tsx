@@ -15,6 +15,7 @@ import { formatDuration } from '../lib/utils';
 import { useDocumentPalette } from '../hooks/useDocumentPalette';
 import { useDocumentTheme } from '../hooks/useDocumentTheme';
 import { useThemeRevision } from '../lib/themeRuntime';
+import { resolveDisplayUnit } from '../lib/unitConversion';
 
 function blendColor(fromColor: string, toColor: string, ratio: number) {
   const t = Math.max(0, Math.min(1, ratio));
@@ -97,7 +98,7 @@ export function SpeedHistogramChart({
         <Tooltip
           content={<ChartTooltip
             formatter={(value) => [formatHistogramDuration(Number(value)), 'Time']}
-            labelFormatter={(value) => `${String(value)} mph`}
+            labelFormatter={(value) => `${String(value)} ${resolveDisplayUnit('mph').unit}`}
           />}
           cursor={TOOLTIP_CURSOR_STYLE}
         />

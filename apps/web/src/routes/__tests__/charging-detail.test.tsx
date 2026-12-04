@@ -90,7 +90,9 @@ vi.mock('@riviamigo/hooks', () => ({
 
 vi.mock('../../components/layout/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 vi.mock('../../components/layout/AuthGuard', () => ({ AuthGuard: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
-vi.mock('@riviamigo/ui/lib/utils', () => ({
+vi.mock('@riviamigo/ui/lib/utils', async (importOriginal) => ({
+  // Keep the real helpers (for example getUnitPreferences) the page reads at render time.
+  ...(await importOriginal<typeof import('@riviamigo/ui/lib/utils')>()),
   formatKwh: (v: number) => `${v} kWh`,
   formatDuration: (v: number) => `${v} min`,
   formatCurrency: (v: number) => `$${v}`,
@@ -188,7 +190,8 @@ describe('ChargeSessionContent', () => {
     expect(screen.getByText('30 min')).toBeInTheDocument();
     expect(screen.getByText('Pending')).toBeInTheDocument();
     expect(screen.getByText('11.2 kW')).toBeInTheDocument();
-    expect(screen.getByText('48 km/h')).toBeInTheDocument();
+    // The API reports km/h; the chip shows it in the user's speed unit (48 km/h is 30 mph under imperial).
+    expect(screen.getByText('30 mph')).toBeInTheDocument();
     expect(screen.getByText('42 min')).toBeInTheDocument();
     expect(screen.getByText('charging')).toBeInTheDocument();
   });

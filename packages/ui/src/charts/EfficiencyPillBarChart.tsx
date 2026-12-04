@@ -75,7 +75,7 @@ export function EfficiencyPillBarChart({
       <div className={`mb-2 hidden items-center gap-x-4 text-[10px] font-medium uppercase tracking-wider text-fg-tertiary sm:grid ${cols}`}>
         <div>Category</div>
         <div>Driving efficiency</div>
-        <div className="text-right">{valueUnit === 'mi/kWh' ? 'mi/kWh' : 'Wh/mi'}</div>
+        <div className="text-right">{valueUnit}</div>
         {(hasDistance || hasSpeed) && <div className="text-right">Distance</div>}
         {(hasDistance || hasSpeed) && <div className="text-right">{hasSpeed ? 'Avg speed' : hasCoverage ? 'Coverage' : ''}</div>}
       </div>

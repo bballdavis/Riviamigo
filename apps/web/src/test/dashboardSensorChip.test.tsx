@@ -7,7 +7,7 @@ const metricMocks = vi.hoisted(() => ({
     metric: 'total_miles',
     value: 12345 as number | null,
     unit: 'mi' as string | null,
-    label: 'Total Miles',
+    label: 'Total Distance',
     ts: '2026-05-07T00:00:00Z' as string | null,
   },
   series: [
@@ -123,7 +123,7 @@ function config(
   accentBorder = false,
   options: Record<string, unknown> = {},
   definitionId = 'total_miles',
-  title = 'Total Miles'
+  title = 'Total Distance'
 ): DashboardConfig {
   return {
     schemaVersion: 2,
@@ -162,7 +162,7 @@ describe('dashboard sensor chips', () => {
       metric: 'total_miles',
       value: 12345,
       unit: 'mi',
-      label: 'Total Miles',
+      label: 'Total Distance',
       ts: '2026-05-07T00:00:00Z',
     };
     metricMocks.series = [

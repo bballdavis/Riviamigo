@@ -4,6 +4,8 @@ import { api, invalidateVehicleCapacityData, queryKeys } from '@riviamigo/hooks'
 import { type Vehicle } from '@riviamigo/types';
 import { Button, SelectPicker } from '@riviamigo/ui/primitives';
 import { DEFAULT_TARGET_TIRE_PRESSURE_PSI } from '@riviamigo/ui/lib/vehicleTires';
+import { convertFromDisplay, displayLimit, resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { X } from 'lucide-react';
 import { useSettingsDraft, useSettingsLeaveGuard } from './drafts/SettingsDraftProvider';
 import { useStagedValue } from './drafts/useStagedValue';
@@ -74,6 +76,15 @@ interface VehicleBatteryForm {
 
 type VehicleBatteryErrors = Partial<Record<'name' | 'pack' | 'customKwh' | 'targetTirePressure', string>>;
 
+/** Target tire pressure limits the editor accepts, in psi. */
+const TARGET_PRESSURE_MIN_PSI = 20;
+const TARGET_PRESSURE_MAX_PSI = 80;
+
+/** A stored psi pressure as the whole number shown in the user's pressure unit (psi or kPa). */
+function pressureInUnit(psi: number): number {
+  return Math.round(resolveDisplayUnit('psi').convert(psi));
+}
+
 /** The editor's starting values for a vehicle, derived from its saved capacity and model year. */
 function vehicleBatteryForm(vehicle: Vehicle): VehicleBatteryForm {
   const currentKwh = vehicle.battery_capacity_kwh;
@@ -83,7 +94,7 @@ function vehicleBatteryForm(vehicle: Vehicle): VehicleBatteryForm {
   const base = {
     name: vehicle.display_name ?? '',
     gen,
-    targetTirePressure: String(vehicle.target_tire_pressure_psi ?? DEFAULT_TARGET_TIRE_PRESSURE_PSI),
+    targetTirePressure: String(pressureInUnit(vehicle.target_tire_pressure_psi ?? DEFAULT_TARGET_TIRE_PRESSURE_PSI)),
   };
 
   if (isR2Model(vehicle.model)) {
@@ -114,7 +125,9 @@ function vehicleBatteryForm(vehicle: Vehicle): VehicleBatteryForm {
 export function VehicleBatteryEditor({ vehicle, onDone }: { vehicle: Vehicle; onDone: () => void }) {
   const queryClient = useQueryClient();
   const requestLeave = useSettingsLeaveGuard();
-  const saved = React.useMemo(() => vehicleBatteryForm(vehicle), [vehicle]);
+  // The tire pressure field shows the user's pressure unit; re-derive the saved form when it changes.
+  const unitsVersion = useUnitPreferencesVersion();
+  const saved = React.useMemo(() => vehicleBatteryForm(vehicle), [vehicle, unitsVersion]);
   const { value, setValue, isDirty, reset, commit } = useStagedValue<VehicleBatteryForm>(saved);
   const [errors, setErrors] = React.useState<VehicleBatteryErrors>({});
   const capacityGenerationMismatch = savedCapacityGenerationMismatch(vehicle);
@@ -150,7 +163,11 @@ export function VehicleBatteryEditor({ vehicle, onDone }: { vehicle: Vehicle; on
     const name = snapshot.name.trim();
     const preset = batteryPresetFor(snapshot.gen, snapshot.preset);
     const customKwh = parseFloat(snapshot.customKwh);
-    const targetTirePressurePsi = parseFloat(snapshot.targetTirePressure);
+    const targetTirePressureInput = parseFloat(snapshot.targetTirePressure);
+    // An untouched field keeps the stored psi; converting the rounded display value would drift it.
+    const targetTirePressurePsi = snapshot.targetTirePressure === saved.targetTirePressure
+      ? (vehicle.target_tire_pressure_psi ?? DEFAULT_TARGET_TIRE_PRESSURE_PSI)
+      : convertFromDisplay(targetTirePressureInput, 'psi');
 
     const nextErrors: VehicleBatteryErrors = {};
     if (!name) nextErrors.name = 'Enter a vehicle name.';
@@ -158,8 +175,13 @@ export function VehicleBatteryEditor({ vehicle, onDone }: { vehicle: Vehicle; on
     else if (preset.key === 'custom' && (!Number.isFinite(customKwh) || customKwh <= 0)) {
       nextErrors.customKwh = 'Enter a battery capacity above 0 kWh.';
     }
-    if (!Number.isFinite(targetTirePressurePsi) || targetTirePressurePsi < 20 || targetTirePressurePsi > 80) {
-      nextErrors.targetTirePressure = 'Enter a target tire pressure between 20 and 80 psi.';
+    if (
+      !Number.isFinite(targetTirePressurePsi) ||
+      targetTirePressurePsi < TARGET_PRESSURE_MIN_PSI ||
+      targetTirePressurePsi > TARGET_PRESSURE_MAX_PSI
+    ) {
+      const pressureUnit = resolveDisplayUnit('psi').unit;
+      nextErrors.targetTirePressure = `Enter a target tire pressure between ${displayLimit(TARGET_PRESSURE_MIN_PSI, 'psi', 'min')} and ${displayLimit(TARGET_PRESSURE_MAX_PSI, 'psi', 'max')} ${pressureUnit}.`;
     }
     setErrors(nextErrors);
     const firstError = Object.values(nextErrors)[0];
@@ -271,21 +293,24 @@ export function VehicleBatteryEditor({ vehicle, onDone }: { vehicle: Vehicle; on
               {errors.customKwh && <span className={fieldErrorClass}>{errors.customKwh}</span>}
             </label>
           )}
-          <label className="grid gap-1">
-            <span className="text-xs text-fg-tertiary">Target Tire Pressure</span>
-            <input
-              type="number"
-              value={value.targetTirePressure}
-              onChange={(e) => edit({ targetTirePressure: e.target.value })}
-              placeholder="40"
-              min="20"
-              max="80"
-              step="1"
-              aria-invalid={errors.targetTirePressure ? true : undefined}
-              className="h-9 w-32 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
-            />
-            {errors.targetTirePressure && <span className={`${fieldErrorClass} max-w-[12rem]`}>{errors.targetTirePressure}</span>}
-          </label>
+          <div className="flex items-end gap-2">
+            <label className="grid gap-1">
+              <span className="text-xs text-fg-tertiary">Target Tire Pressure</span>
+              <input
+                type="number"
+                value={value.targetTirePressure}
+                onChange={(e) => edit({ targetTirePressure: e.target.value })}
+                placeholder={String(pressureInUnit(DEFAULT_TARGET_TIRE_PRESSURE_PSI))}
+                min={displayLimit(TARGET_PRESSURE_MIN_PSI, 'psi', 'min')}
+                max={displayLimit(TARGET_PRESSURE_MAX_PSI, 'psi', 'max')}
+                step="1"
+                aria-invalid={errors.targetTirePressure ? true : undefined}
+                className="h-9 w-32 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
+              />
+              {errors.targetTirePressure && <span className={`${fieldErrorClass} max-w-[12rem]`}>{errors.targetTirePressure}</span>}
+            </label>
+            <span className="pb-2 text-xs text-fg-tertiary">{resolveDisplayUnit('psi').unit}</span>
+          </div>
         </div>
         {capacityGenerationMismatch && (
           <p role="note" className="text-xs text-status-warning">

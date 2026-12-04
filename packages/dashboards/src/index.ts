@@ -57,6 +57,12 @@ export {
 } from './charts/defaults';
 export { normalizeLegacyBundledChartRecord } from './charts/legacyBaseline';
 export {
+  chartAxisStoredUnit,
+  manifestFieldUnitLookup,
+  type ChartAxisKey,
+  type ChartFieldUnitLookup,
+} from './charts/axisUnit';
+export {
   CHART_SOURCE_MANIFESTS,
   getChartSourceManifest,
   resolveChartSourceCapabilities,

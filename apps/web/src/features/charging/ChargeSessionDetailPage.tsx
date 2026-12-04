@@ -8,7 +8,8 @@ import {
 import { ChargeSessionCurveDetail, SensorChipSummary } from '@riviamigo/dashboards';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
-import { formatKwh, formatDuration, formatCurrency, formatDistanceKm, formatPercent } from '@riviamigo/ui/lib/utils';
+import { formatKwh, formatDuration, formatCurrency, formatDistanceKm, formatMph, formatPercent, MPH_TO_KMH } from '@riviamigo/ui/lib/utils';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { formatAppDate, formatAppTime } from '@riviamigo/ui/lib/dateTime';
 import { parseISO } from 'date-fns';
 import { ArrowLeft, ArrowRight, Edit2, Info, MapPin, RotateCcw, Save } from 'lucide-react';
@@ -20,6 +21,8 @@ export function ChargeSessionContent() {
 const SOURCE_DETAILS_ID = 'charge-session-source-details';
 
 function ChargeSessionContentInner() {
+  // Formatters read unit preferences at render time; re-render on any change.
+  useUnitPreferencesVersion();
   const { effectiveVehicleId, authReady, vehicleSelectionReady } = useResolvedVehicleSelection();
   const navigate = useNavigate();
   const { sessionId } = useParams({ from: '/charging/$sessionId' });
@@ -178,7 +181,7 @@ function ChargeSessionContentInner() {
             {session && isActiveSession ? (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="status" aria-label="Live charging status">
                 {livePower != null ? <SensorChipSummary title="Power" value={`${livePower.toFixed(1)} kW`} icon="lucide:activity" /> : null}
-                {liveRate != null ? <SensorChipSummary title="Charge rate" value={`${liveRate.toFixed(0)} km/h`} icon="lucide:gauge" /> : null}
+                {liveRate != null ? <SensorChipSummary title="Charge rate" value={formatMph(liveRate / MPH_TO_KMH)} icon="lucide:gauge" /> : null}
                 {session.live_time_remaining_min != null ? <SensorChipSummary title="Remaining" value={formatDuration(session.live_time_remaining_min)} icon="lucide:timer" /> : null}
                 {liveState ? <SensorChipSummary title="State" value={liveState.replaceAll('_', ' ')} icon="lucide:plug-zap" /> : null}
               </div>
