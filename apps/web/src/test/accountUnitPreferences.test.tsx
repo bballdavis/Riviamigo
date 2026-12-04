@@ -80,6 +80,26 @@ describe('account unit preferences', () => {
     window.removeEventListener('rm-units-change', changed);
   });
 
+  it('keeps the efficiency toggle on this device across reloads', async () => {
+    setUnitPreferences({ ...imperial, efficiency_display: 'energy_per_distance' }, { suppressEvent: true });
+    // Outside Custom mode the server always reports distance per energy.
+    mocks.getUnitPreferences.mockResolvedValue({ units: imperial });
+    renderRoot();
+    await waitFor(() => expect(mocks.getUnitPreferences).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(getUnitPreferences().efficiency_display).toBe('energy_per_distance');
+  });
+
+  it("takes the account's efficiency display when the device first loads the account", async () => {
+    window.localStorage.removeItem(UNIT_PREFERENCES_OWNER_KEY);
+    mocks.getUnitPreferences.mockResolvedValue({
+      units: { ...imperial, mode: 'custom', efficiency_display: 'energy_per_distance' },
+    });
+    renderRoot();
+    await waitFor(() => expect(getUnitPreferences().efficiency_display).toBe('energy_per_distance'));
+    expect(window.localStorage.getItem(UNIT_PREFERENCES_OWNER_KEY)).toBe('user-1');
+  });
+
   it('does not fetch while signed out', async () => {
     mocks.auth.accessToken = null;
     renderRoot();

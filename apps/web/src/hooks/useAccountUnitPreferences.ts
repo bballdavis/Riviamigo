@@ -38,6 +38,9 @@ function sameUnits(left: UnitPreferences, right: UnitPreferences) {
  * - When the account changes, the previous account's units are dropped at once
  *   (back to the defaults) until this account's units arrive, from its
  *   per-account offline cache or the server.
+ * - The efficiency display is the exception: the page toggle saves it on this
+ *   device only, so the account's value applies only when the device first takes
+ *   this account's units.
  */
 export function useAccountUnitPreferences() {
   const authReady = useAuthReady();
@@ -62,8 +65,13 @@ export function useAccountUnitPreferences() {
   React.useEffect(() => {
     const units = preferences.data?.units;
     if (!units || !accountId) return;
+    const current = getUnitPreferences();
+    // The efficiency toggle on pages saves only on this device, and outside Custom
+    // mode the server always reports distance per energy. Once this device holds
+    // this account's units, keep the device's efficiency choice.
+    const next = readOwner() === accountId ? { ...units, efficiency_display: current.efficiency_display } : units;
     // Only announce a real change: each announcement re-renders every unit-aware surface.
-    if (!sameUnits(units, getUnitPreferences())) setUnitPreferences(units);
+    if (!sameUnits(next, current)) setUnitPreferences(next);
     writeOwner(accountId);
     // The query cache is cleared and re-hydrated per account on a switch, so new
     // data always belongs to the current account.

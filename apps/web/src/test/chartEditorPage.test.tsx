@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getBundledChartDefinition } from '@riviamigo/dashboards';
+import { setUnitSystem } from '@riviamigo/ui/lib/utils';
 import type { ChartRecord } from '@riviamigo/types';
 import { ChartEditorPage } from '../features/charts/editor/ChartEditorPage';
 
@@ -93,6 +94,45 @@ describe('ChartEditorPage preview data flow', () => {
       fill: false,
       color: { mode: 'token', token: 'emerald' },
     }));
+  });
+
+  it('shows and saves fixed axis ranges in the user units', async () => {
+    const config = firstBaselineMileageConfig('range_mi', 'Range', 'mi', 'accent');
+    config.axes.y.domain = { mode: 'fixed', min: 0, max: 100 };
+    const chart = {
+      id: 'custom-range',
+      ownerId: 'user-1',
+      slug: 'custom-range',
+      name: 'Range',
+      isDefault: false,
+      isLocked: false,
+      isEnabled: true,
+      baselineRevision: null,
+      config,
+    };
+    managerDataMock.value = [{
+      effective: chart,
+      personalOverride: null,
+      systemBase: null,
+      origin: 'personal',
+      permissions: { read: true, edit: true, duplicate: true, reset: false, restore: false, delete: true, lock: false },
+    }];
+    setUnitSystem('metric');
+    try {
+      render(<ChartEditorPage mode="edit" chartId="custom-range" />);
+      fireEvent.click(await screen.findByRole('button', { name: 'display' }));
+
+      // Both the odometer X axis and the range Y axis are distances.
+      expect(screen.getAllByText('(km)')).toHaveLength(2);
+      const maximum = screen.getAllByLabelText('Maximum')[0] as HTMLInputElement;
+      expect(Number(maximum.value)).toBeCloseTo(160.9344, 3);
+
+      fireEvent.change(maximum, { target: { value: '200' } });
+      const preview = managedRuntimeMock.mock.calls.at(-1)?.[0].chart;
+      expect(preview.config.axes.y.domain.max).toBeCloseTo(124.274, 2);
+    } finally {
+      setUnitSystem('imperial');
+    }
   });
 
   it('renders the live preview at double height inside a 95 percent-width wrapper', () => {
