@@ -290,19 +290,39 @@ jobs:
       contents: read
       packages: write
     steps:
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Retain recent commit candidates
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ env.REGISTRY }}/${{ env.OWNER }}/riviamigo
         run: |
           set -euo pipefail
           versions=$(mktemp)
           gh api --paginate "/users/${GITHUB_REPOSITORY_OWNER}/packages/container/riviamigo/versions?per_page=100" \
-            --jq '.[] | [.created_at, .id, (.metadata.container.tags | join(","))] | @tsv' > "$versions"
+            --jq '.[] | [.created_at, .id, .name, (.metadata.container.tags | join(","))] | @tsv' > "$versions"
+          # Preview tags and the moving dev tag are indexes built straight from
+          # candidate manifests, so deleting those candidates would leave the
+          # tag unpullable (release 2026.10.1 lost its image this way). Collect
+          # the digests every published tag references before deleting anything.
+          referenced=$(mktemp)
+          echo "sha256:none" > "$referenced"
+          mapfile -t referencing_tags < <(
+            awk -F '\t' '{ n = split($4, tags, ","); for (i = 1; i <= n; i++) if (tags[i] == "dev" || tags[i] == "latest" || tags[i] ~ /^[0-9]{4}\.(0[1-9]|1[0-2])\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$/) print tags[i] }' "$versions"
+          )
+          for tag in "${referencing_tags[@]}"; do
+            docker buildx imagetools inspect --raw "$IMAGE:$tag" | jq -r '.manifests[]?.digest' >> "$referenced"
+          done
           deleted=0
           for platform in amd64 arm64; do
             keep=10
             mapfile -t stale_ids < <(
-              awk -F '\t' -v suffix="-$platform" '$3 ~ /^candidate-[0-9a-f]{40}-(amd64|arm64)$/ && $3 ~ suffix "$" { print $1 "\t" $2 }' "$versions" \
+              awk -F '\t' -v suffix="-$platform" 'NR == FNR { in_use[$1] = 1; next }
+                $4 ~ /^candidate-[0-9a-f]{40}-(amd64|arm64)$/ && $4 ~ suffix "$" && !($3 in in_use) { print $1 "\t" $2 }' \
+                "$referenced" "$versions" \
                 | sort -r \
                 | tail -n "+$((keep + 1))" \
                 | cut -f2
@@ -312,9 +332,13 @@ jobs:
               deleted=$((deleted + 1))
             done
           done
-          mapfile -t legacy_ids < <(awk -F '\t' '$3 ~ /^[0-9a-f]{7}-dev$/ { print $2 }' "$versions")
+          mapfile -t legacy_ids < <(
+            awk -F '\t' 'NR == FNR { in_use[$1] = 1; next } $4 ~ /^[0-9a-f]{7}-dev$/ && !($3 in in_use) { print $2 }' \
+              "$referenced" "$versions"
+          )
           for id in "${legacy_ids[@]}"; do
             gh api --method DELETE "/users/${GITHUB_REPOSITORY_OWNER}/packages/container/riviamigo/versions/$id"
             deleted=$((deleted + 1))
           done
           echo "- Stale candidates deleted: $deleted" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Image digests referenced by published or dev tags: $(( $(sort -u "$referenced" | wc -l) - 1 ))" >> "$GITHUB_STEP_SUMMARY"

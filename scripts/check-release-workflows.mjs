@@ -67,8 +67,16 @@ function checkPromotionWorkflow(relativePath, mode) {
     requireText(promote, /--tag "\$IMAGE:\$VERSION" --tag "\$IMAGE:latest"/, `${name} stable promotion must publish version and latest tags`);
     requireText(workflow, /git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/, `${name} must retain main ancestry validation`);
     requireText(workflow, /INCLUDE_ARM64: \$\{\{ github\.event_name == 'push' \|\| inputs\.include_arm64 \}\}/, `${name} must include ARM64 for a pushed release tag`);
+    const validate = jobBlock(workflow, 'validate-tag', 'promote-image');
+    requireText(validate, /refs\/tags\/\$version\^\{commit\}/, `${name} must require the release tag to exist`);
+    requireText(validate, /"\$tag_sha" == "\$\(git rev-parse HEAD\)"/, `${name} must require the release tag at the dispatched commit`);
+    requireText(validate, /"\$newest" == "\$version"/, `${name} must refuse to move latest to an older version`);
+    requireText(validate, /if gh api "repos\/\$GITHUB_REPOSITORY\/releases\/tags\/\$version" --silent[^\n]*\n[^\n]*already exists[^\n]*\n\s*exit 1/, `${name} must refuse to promote a version that already has a GitHub release`);
+    requireText(validate, /elif ! grep -q 'HTTP 404'/, `${name} must fail closed when it cannot read the GitHub release`);
+    requireText(workflow, /^concurrency:\n\s+group: publish-release-image\n\s+cancel-in-progress: false/m, `${name} must promote one release at a time`);
   } else {
     requireText(workflow, /INCLUDE_ARM64: \$\{\{ inputs\.include_arm64 \|\| false \}\}/, `${name} must take ARM64 inclusion from its input`);
+    requireText(workflow, /git rev-parse --verify --quiet "refs\/tags\/\$VERSION"/, `${name} must refuse a pre-release version that already exists`);
     requireText(promote, /--tag "\$IMAGE:\$VERSION" "\$\{sources\[@\]\}"/, `${name} preview promotion must publish only the version tag`);
     requireText(workflow, /ref: dev/, `${name} must retain dev source semantics`);
     requireText(workflow, /source_sha:/, `${name} must retain source SHA semantics`);
@@ -113,6 +121,17 @@ function checkCandidateWorkflow() {
   requireText(promote, /published_digest.*digest/s, 'dev promotion must compare the published digest to the promoted digest');
   requireText(promote, /attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373/, 'dev promotion must attest the promoted digest');
   const prune = jobBlock(workflow, 'prune-candidates', null);
+  requireText(prune, /set -euo pipefail/, 'candidate cleanup must stop when a referencing index cannot be read');
+  requireText(prune, /tags\[i\] == "dev"/, 'candidate cleanup must keep the candidates the moving dev tag references');
+  requireText(prune, /tags\[i\] == "latest"/, 'candidate cleanup must keep the candidates latest references');
+  requireText(prune, /\(-\(alpha\|beta\|rc\)\\\.\[0-9\]\+\)\?\$/, 'candidate cleanup must keep the candidates stable and preview tags reference');
+  requireText(prune, /imagetools inspect --raw "\$IMAGE:\$tag"/, 'candidate cleanup must read each referencing index');
+  requireCount(prune, /!\(\$3 in in_use\)/g, 2, 'candidate and legacy cleanup must both skip referenced digests');
+  const referenceRead = prune.indexOf('imagetools inspect --raw');
+  const firstDelete = prune.indexOf('gh api --method DELETE');
+  if (referenceRead < 0 || firstDelete < 0 || referenceRead > firstDelete) {
+    fail('candidate cleanup must collect referenced candidates before deleting any version');
+  }
   requireText(prune, /for platform in amd64 arm64[\s\S]*?keep=10/, 'candidate workflow must bound AMD64 and ARM64 candidate retention');
   requireCount(prune, /keep=/g, 1, 'candidate workflow must keep the same number of candidates for every platform');
   requireText(workflow, /gh api --method DELETE[^\n]*packages\/container\/riviamigo\/versions\/\$id/, 'candidate workflow must delete stale candidate versions by exact package version ID');

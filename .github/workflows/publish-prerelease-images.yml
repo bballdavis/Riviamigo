@@ -45,6 +45,12 @@ jobs:
             echo "Pre-release versions must use YYYY.MM.PATCH-(alpha|beta|rc).N; received $VERSION" >&2
             exit 1
           fi
+          # The pre-release tag is created last, with the GitHub pre-release, so
+          # an existing tag means this version is already published.
+          if git rev-parse --verify --quiet "refs/tags/$VERSION" >/dev/null; then
+            echo "Pre-release $VERSION already exists; choose the next number." >&2
+            exit 1
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "include_arm64=$INCLUDE_ARM64" >> "$GITHUB_OUTPUT"

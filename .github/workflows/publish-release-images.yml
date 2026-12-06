@@ -20,10 +20,18 @@ env:
   REGISTRY: ghcr.io
   OWNER: bballdavis
 
+# One promotion at a time, so a queued run validates only after the earlier
+# one has published (or failed) and cannot move latest backwards.
+concurrency:
+  group: publish-release-image
+  cancel-in-progress: false
+
 jobs:
   validate-tag:
     name: Validate
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       source_sha: ${{ steps.version.outputs.source_sha }}
@@ -37,6 +45,7 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INCLUDE_ARM64: ${{ github.event_name == 'push' || inputs.include_arm64 }}
         run: |
           set -euo pipefail
@@ -47,6 +56,30 @@ jobs:
           fi
           git fetch origin main
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          # Promotion moves :VERSION and :latest before the GitHub release is
+          # created, so only the newest tag at this exact commit, with no GitHub
+          # release yet, may be promoted.
+          tag_sha=$(git rev-parse --verify --quiet "refs/tags/$version^{commit}") || {
+            echo "Release tag $version does not exist; Release prep creates it." >&2
+            exit 1
+          }
+          [[ "$tag_sha" == "$(git rev-parse HEAD)" ]] || {
+            echo "Release tag $version is at $tag_sha, not the dispatched commit; dispatch with --ref $version." >&2
+            exit 1
+          }
+          newest=$(git tag --list | grep -E '^[0-9]{4}\.(0[1-9]|1[0-2])\.[0-9]+$' | sort -V | tail -n 1)
+          [[ "$newest" == "$version" ]] || {
+            echo "$version is older than $newest; promoting it would move latest backwards." >&2
+            exit 1
+          }
+          lookup_errors="$RUNNER_TEMP/release-lookup.err"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$version" --silent 2>"$lookup_errors"; then
+            echo "A GitHub release for $version already exists; a version is promoted only once." >&2
+            exit 1
+          elif ! grep -q 'HTTP 404' "$lookup_errors"; then
+            cat "$lookup_errors" >&2
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "include_arm64=$INCLUDE_ARM64" >> "$GITHUB_OUTPUT"
