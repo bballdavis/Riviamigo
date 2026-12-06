@@ -17,6 +17,8 @@ The full Lucide, Iconify, and React Icons catalogs remain available. Recharts, u
 
 Phase 2 standardizes Node 24.18.0, pnpm 11.15.1, Rust 1.97.1, PostgreSQL 18.4, TimescaleDB 2.28.3-pg18, Redis 8.8.0 Alpine, and Garage 2.3.0. Container inputs use immutable multi-architecture manifest digests.
 
+These were the July 2026 baselines. Node has since moved to 26.13.0; `config/dependency-baselines.json` holds the current baselines.
+
 | Release artifact              | Before (`2026.07.2`) | Final candidate | Change |
 | ----------------------------- | -------------------: | --------------: | -----: |
 | Production image content size |          203,535,829 |     189,374,299 |  -7.0% |
