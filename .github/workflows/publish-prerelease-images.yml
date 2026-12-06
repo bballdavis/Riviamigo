@@ -8,9 +8,9 @@ on:
         required: true
         type: string
       include_arm64:
-        description: Merge a prebuilt ARM64 candidate into this preview
+        description: Include the exact ARM64 candidate in this preview
         required: false
-        default: false
+        default: true
         type: boolean
 
 env:

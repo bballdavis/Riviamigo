@@ -29,16 +29,21 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify exact main candidate exists
+      - name: Verify exact main candidates exist
         env:
           IMAGE: ghcr.io/bballdavis/riviamigo
         shell: bash
         run: |
           set -euo pipefail
           source_sha=$(git rev-parse HEAD)
-          candidate="$IMAGE:candidate-${source_sha}-amd64"
-          docker buildx imagetools inspect "$candidate" >/dev/null
-          echo "Verified AMD64 candidate for main at $source_sha."
+          for arch in amd64 arm64; do
+            candidate="$IMAGE:candidate-${source_sha}-${arch}"
+            docker buildx imagetools inspect "$candidate" >/dev/null || {
+              echo "No $arch candidate for main at $source_sha. Run Candidate image with platform=both first." >&2
+              exit 1
+            }
+          done
+          echo "Verified AMD64 and ARM64 candidates for main at $source_sha."
 
       - name: Calculate and push the next Calendar Version
         id: version
@@ -58,7 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: gh workflow run publish-release-images.yml --repo "$GITHUB_REPOSITORY" --ref "$VERSION" --field version="$VERSION"
+        run: gh workflow run publish-release-images.yml --repo "$GITHUB_REPOSITORY" --ref "$VERSION" --field version="$VERSION" --field include_arm64=true
 
       - name: Report release tag
         run: echo "Created Calendar Version ${{ steps.version.outputs.version }} from main."

@@ -11,9 +11,9 @@ on:
         required: true
         type: string
       include_arm64:
-        description: Merge a prebuilt ARM64 candidate into this release
+        description: Include the exact ARM64 candidate in this release
         required: false
-        default: false
+        default: true
         type: boolean
 
 env:
@@ -36,7 +36,7 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
-          INCLUDE_ARM64: ${{ inputs.include_arm64 || false }}
+          INCLUDE_ARM64: ${{ github.event_name == 'push' || inputs.include_arm64 }}
         run: |
           set -euo pipefail
           version="$RELEASE_VERSION"

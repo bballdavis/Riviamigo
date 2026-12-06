@@ -9,9 +9,9 @@ on:
         default: dev
         type: string
       platform:
-        description: Native platform candidate to build
+        description: Native platform candidates to build (both unless qualifying one platform)
         required: true
-        default: amd64
+        default: both
         type: choice
         options: [amd64, arm64, both]
 
@@ -20,7 +20,7 @@ env:
   OWNER: bballdavis
 
 concurrency:
-  group: candidate-image-${{ github.ref }}-${{ inputs.platform || 'amd64' }}
+  group: candidate-image-${{ github.ref }}-${{ inputs.platform || 'both' }}
   cancel-in-progress: false
 
 jobs:
@@ -39,7 +39,7 @@ jobs:
           fetch-depth: 0
       - id: source
         env:
-          REQUESTED_PLATFORM: ${{ inputs.platform || 'amd64' }}
+          REQUESTED_PLATFORM: ${{ inputs.platform || 'both' }}
           REQUESTED_SOURCE_REF: ${{ inputs.source_ref || github.sha }}
         run: |
           set -euo pipefail
@@ -131,7 +131,7 @@ jobs:
           echo "- Build and cache export: ${duration}s" >> "$GITHUB_STEP_SUMMARY"
 
   build-arm64:
-    name: Build candidate (arm64, manual)
+    name: Build candidate (arm64)
     needs: resolve
     if: github.event_name == 'workflow_dispatch' && (needs.resolve.outputs.platform == 'arm64' || needs.resolve.outputs.platform == 'both')
     runs-on: ubuntu-24.04-arm
@@ -301,7 +301,6 @@ jobs:
           deleted=0
           for platform in amd64 arm64; do
             keep=10
-            [[ "$platform" == "arm64" ]] && keep=3
             mapfile -t stale_ids < <(
               awk -F '\t' -v suffix="-$platform" '$3 ~ /^candidate-[0-9a-f]{40}-(amd64|arm64)$/ && $3 ~ suffix "$" { print $1 "\t" $2 }' "$versions" \
                 | sort -r \

@@ -115,8 +115,8 @@ The local gate does not build the production container on every commit. Run
 `pnpm verify:image` after changing API, web, package, nginx, dependency-lock, or
 Dockerfile inputs; it builds the normal AMD64 release image locally with the
 same Dockerfile and production profile as GitHub. Use
-`pnpm verify:release-image -- --all-platforms` only for explicit ARM64
-qualification. The local gates do not replace GitHub-hosted security scans,
+`pnpm verify:release-image -- --all-platforms` to build ARM64 as well under
+emulation. The local gates do not replace GitHub-hosted security scans,
 real S3 backup drills, image publication/signing, or self-hosted release
 checkpoints. After the local gate passes, use `gh pr checks` or `gh run watch`
 to observe the authoritative remote result.
@@ -150,8 +150,8 @@ the evidence closest to their change:
 
 The fast validation gate runs on pull requests targeting `dev` or `main`, not
 on every push to either protected branch. Candidate image builds are manual;
-run **Candidate image** from Actions with the desired source ref and platform
-when a dev or release-candidate image is needed. Versioned container images are
+run **Candidate image** from Actions with the desired source ref when a dev or
+release-candidate image is needed. It builds AMD64 and ARM64 by default. Versioned container images are
 published only by intentional release workflows: stable images from a
 validated `main` tag and pre-release images from an approved `dev` candidate.
 
@@ -168,8 +168,9 @@ The runtime workflow proves fresh migration, idempotency, health, the exact
 commit-candidate contract, and the populated charge-identity upgrade. The populated gate
 creates its disposable database through migration 0006, seeds synthetic data,
 and proves health-first startup plus resumable, idempotent background completion.
-Release workflows repeat that gate against the promoted AMD64 digest. ARM64 is
-an explicit compatibility build rather than a release-default platform.
+Release workflows repeat that gate against the promoted AMD64 digest. Releases
+publish AMD64 and ARM64 together; the ARM64 image is built natively from the
+same source but is not run through the populated-upgrade gate.
 
 | Area        | Current checks                                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
