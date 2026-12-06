@@ -33,7 +33,9 @@ the release tag, record provenance, and run smoke and populated-upgrade checks
 against the promoted digest.
 The smoke and populated-upgrade gates both pull that exact digest rather than a
 mutable version tag, so release approval is bound to the manifest written to
-`images.lock`.
+`images.lock`. The smoke test runs once per published platform, each on its own
+native runner (`ubuntu-latest` and `ubuntu-24.04-arm`), and first confirms that
+the image it pulled is that runner's platform.
 
 Each platform has one durable GHCR BuildKit cache at
 `buildcache-amd64-v2` or `buildcache-arm64-v2`. Image builds do not use GitHub
@@ -91,7 +93,7 @@ docker pull ghcr.io/bballdavis/riviamigo:dev
 - Normal self-hosted deployments use `compose/docker-compose.yml` and pull published images.
 - Source candidates use the `compose/docker-compose.build.yml` overlay. Fresh-install acceptance passes `--source-build` so it tests the candidate rather than an older published image.
 - `pnpm verify:image` is the normal local production-image parity check. Pass `--cache-ref ghcr.io/bballdavis/riviamigo:buildcache-amd64-v2` to import the same public BuildKit cache used by GitHub.
-- Stable and preview images include ARM64 by default. **Release prep** refuses to tag a `main` commit without both candidates, and publication fails if the exact ARM64 candidate is absent. A tag pushed by hand also publishes both platforms. Clear `include_arm64` when dispatching **Release image** or **Preview image** only to publish an AMD64-only image deliberately, such as while an ARM64 build problem is being fixed.
+- Stable and preview images include ARM64 by default. **Release prep** refuses to tag a `main` commit without both candidates, and publication fails if the exact ARM64 candidate is absent. A tag pushed by hand also publishes both platforms. To publish an AMD64-only image deliberately, such as while an ARM64 build problem is being fixed, clear `include_arm64` when dispatching **Preview image**. A stable release cannot start AMD64-only, because **Release prep** requires both candidates; if a stable promotion fails after its tag was pushed, re-dispatch **Release image** for that existing tag with `include_arm64` cleared.
 - A published release must be checked by pulling its exact Calendar Version and verifying the image digest in the GitHub release asset before announcing it.
 
 ## Charge identity upgrade acceptance
@@ -109,7 +111,8 @@ CI-only `verify:populated-upgrade` harness and verifies that the commit's
 candidate image exists instead of rebuilding it. Stable and preview release
 workflows repeat the same check against the promoted `linux/amd64` image before
 creating the GitHub release. The ARM64 image is built natively from the same
-source and Dockerfile but is not run through the populated-upgrade check. A failure blocks release
+source and Dockerfile and passes the smoke test on an ARM64 runner, but is not
+run through the populated-upgrade check. A failure blocks release
 creation; do not emulate the check by adding another application container or
 by rewriting immutable migration files in the workflow.
 

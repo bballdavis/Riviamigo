@@ -29,6 +29,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       source_sha: ${{ steps.version.outputs.source_sha }}
       include_arm64: ${{ steps.version.outputs.include_arm64 }}
+      smoke_runners: ${{ steps.version.outputs.smoke_runners }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
@@ -47,6 +48,10 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "source_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "include_arm64=$INCLUDE_ARM64" >> "$GITHUB_OUTPUT"
+          # Each published platform is started on its own native runner.
+          smoke_runners='["ubuntu-latest"]'
+          if [[ "$INCLUDE_ARM64" == "true" ]]; then smoke_runners='["ubuntu-latest","ubuntu-24.04-arm"]'; fi
+          echo "smoke_runners=$smoke_runners" >> "$GITHUB_OUTPUT"
 
   promote-image:
     name: Promote commit candidate
@@ -100,9 +105,13 @@ jobs:
           push-to-registry: true
 
   release-smoke:
-    name: Smoke test
+    name: Smoke test (${{ matrix.runner == 'ubuntu-24.04-arm' && 'linux/arm64' || 'linux/amd64' }})
     needs: [validate, promote-image]
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(needs.validate.outputs.smoke_runners) }}
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: read
@@ -110,10 +119,25 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           ref: ${{ needs.validate.outputs.source_sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '26.13.0'
       - name: Authenticate preview smoke test to GHCR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Confirm the image matches this runner
+        env:
+          IMAGE_REF: ${{ env.REGISTRY }}/${{ env.OWNER }}/riviamigo@${{ needs.promote-image.outputs.digest }}
+          EXPECTED_ARCH: ${{ matrix.runner == 'ubuntu-24.04-arm' && 'arm64' || 'amd64' }}
+        run: |
+          set -euo pipefail
+          docker pull --quiet "$IMAGE_REF" >/dev/null
+          arch=$(docker image inspect --format '{{.Architecture}}' "$IMAGE_REF")
+          [[ "$arch" == "$EXPECTED_ARCH" ]] || {
+            echo "Pulled a $arch image on the $EXPECTED_ARCH smoke runner." >&2
+            exit 1
+          }
       - name: Create ephemeral production environment
         run: |
           smoke_env="$RUNNER_TEMP/prerelease-smoke.env"

@@ -51,7 +51,12 @@ function checkPromotionWorkflow(relativePath, mode) {
 
   checkPins(workflow, name);
   if (/docker\/build-push-action/.test(workflow)) fail(`${name} must promote a candidate instead of rebuilding the image`);
-  requireText(workflow, /include_arm64:[\s\S]*?default:\s*true/, `${name} must include ARM64 by default`);
+  requireText(workflow, /include_arm64:\n\s+description:[^\n]*\n\s+required: false\n\s+default: true\n/, `${name} must include ARM64 by default`);
+  const smoke = jobBlock(workflow, 'release-smoke', 'populated-upgrade');
+  requireText(workflow, /smoke_runners='\["ubuntu-latest","ubuntu-24\.04-arm"\]'/, `${name} must smoke-test ARM64 on a native ARM64 runner when it is published`);
+  requireText(smoke, /runner: \$\{\{ fromJSON\(needs\.validate(?:-tag)?\.outputs\.smoke_runners\) \}\}/, `${name} smoke test must run once per published platform`);
+  requireText(smoke, /runs-on: \$\{\{ matrix\.runner \}\}/, `${name} smoke test must run on the platform's own runner`);
+  requireText(smoke, /docker image inspect --format '\{\{\.Architecture\}\}'/, `${name} smoke test must confirm it pulled the runner's platform`);
   requireText(promote, /candidate-\$SOURCE_SHA-amd64/, `${name} must require the exact AMD64 commit candidate`);
   requireText(promote, /candidate-\$SOURCE_SHA-arm64/, `${name} must promote the exact ARM64 commit candidate`);
   requireText(promote, /imagetools create --metadata-file/, `${name} must promote candidates by immutable manifest`);
@@ -63,6 +68,7 @@ function checkPromotionWorkflow(relativePath, mode) {
     requireText(workflow, /git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/, `${name} must retain main ancestry validation`);
     requireText(workflow, /INCLUDE_ARM64: \$\{\{ github\.event_name == 'push' \|\| inputs\.include_arm64 \}\}/, `${name} must include ARM64 for a pushed release tag`);
   } else {
+    requireText(workflow, /INCLUDE_ARM64: \$\{\{ inputs\.include_arm64 \|\| false \}\}/, `${name} must take ARM64 inclusion from its input`);
     requireText(promote, /--tag "\$IMAGE:\$VERSION" "\$\{sources\[@\]\}"/, `${name} preview promotion must publish only the version tag`);
     requireText(workflow, /ref: dev/, `${name} must retain dev source semantics`);
     requireText(workflow, /source_sha:/, `${name} must retain source SHA semantics`);
@@ -106,7 +112,9 @@ function checkCandidateWorkflow() {
   requireText(promote, /imagetools inspect "\$IMAGE:dev" --format.*Manifest\.Digest/s, 'dev promotion must verify the mutable tag digest');
   requireText(promote, /published_digest.*digest/s, 'dev promotion must compare the published digest to the promoted digest');
   requireText(promote, /attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373/, 'dev promotion must attest the promoted digest');
-  requireText(workflow, /prune-candidates:[\s\S]*?for platform in amd64 arm64[\s\S]*?keep=10/, 'candidate workflow must bound AMD64 and ARM64 candidate retention');
+  const prune = jobBlock(workflow, 'prune-candidates', null);
+  requireText(prune, /for platform in amd64 arm64[\s\S]*?keep=10/, 'candidate workflow must bound AMD64 and ARM64 candidate retention');
+  requireCount(prune, /keep=/g, 1, 'candidate workflow must keep the same number of candidates for every platform');
   requireText(workflow, /gh api --method DELETE[^\n]*packages\/container\/riviamigo\/versions\/\$id/, 'candidate workflow must delete stale candidate versions by exact package version ID');
   requireText(workflow, /\^\[0-9a-f\]\{7\}-dev\$/, 'candidate workflow must remove orphaned legacy dev candidates without matching the moving dev tag');
   for (const [job, nextJob] of [['build-amd64', 'build-arm64'], ['build-arm64', 'prune-candidates']]) {

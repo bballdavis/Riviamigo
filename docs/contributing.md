@@ -169,8 +169,8 @@ commit-candidate contract, and the populated charge-identity upgrade. The popula
 creates its disposable database through migration 0006, seeds synthetic data,
 and proves health-first startup plus resumable, idempotent background completion.
 Release workflows repeat that gate against the promoted AMD64 digest. Releases
-publish AMD64 and ARM64 together; the ARM64 image is built natively from the
-same source but is not run through the populated-upgrade gate.
+publish AMD64 and ARM64 together; each platform's image passes the smoke test on
+its own native runner, and only the AMD64 image runs the populated-upgrade gate.
 
 | Area        | Current checks                                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
