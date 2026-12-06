@@ -1,7 +1,7 @@
 import type { ChargeCurvePoint, ChargeSessionReadings } from '@riviamigo/types';
 
 /**
- * Builds the session charging trace (issue #137): the power readings as
+ * Builds the session charging trace (GitHub issue 137): the power readings as
  * points, a trend drawn through them, and the battery level on the right
  * axis. Readings keep the measured shape visible; the trend is a weighted
  * local linear fit, so it follows ramps and the taper without the overshoot
