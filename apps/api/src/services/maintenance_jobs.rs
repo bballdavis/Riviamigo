@@ -24,8 +24,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::services::{
-    charge_session_recovery, cost, external_connections as connections, security_audit,
-    trip_energy, trip_enrichment, weather_enrichment,
+    charge_session_recovery, charge_window, cost, external_connections as connections,
+    security_audit, trip_energy, trip_enrichment, weather_enrichment,
 };
 
 /// A run still marked `running` after this long was interrupted (for
@@ -53,6 +53,7 @@ pub enum MaintenanceJobKind {
     RecomputeChargingCosts,
     RecomputeTripEnergy,
     RecoverMissedChargeSessions,
+    TrimChargingWindows,
 }
 
 impl MaintenanceJobKind {
@@ -62,6 +63,7 @@ impl MaintenanceJobKind {
         Self::RecomputeChargingCosts,
         Self::RecomputeTripEnergy,
         Self::RecoverMissedChargeSessions,
+        Self::TrimChargingWindows,
     ];
 
     pub fn slug(self) -> &'static str {
@@ -71,6 +73,7 @@ impl MaintenanceJobKind {
             Self::RecomputeChargingCosts => "recompute_charging_costs",
             Self::RecomputeTripEnergy => "recompute_trip_energy",
             Self::RecoverMissedChargeSessions => "recover_missed_charge_sessions",
+            Self::TrimChargingWindows => "trim_charging_windows",
         }
     }
 
@@ -113,6 +116,7 @@ impl MaintenanceJobKind {
             Self::RecomputeChargingCosts => "Recalculate charging costs",
             Self::RecomputeTripEnergy => "Recalculate trip energy",
             Self::RecoverMissedChargeSessions => "Recover missed charging sessions",
+            Self::TrimChargingWindows => "Trim charging sessions to active charging",
         }
     }
 
@@ -139,6 +143,13 @@ impl MaintenanceJobKind {
                 "Adds charging sessions that telemetry shows but Riviamigo never recorded, \
                  and closes sessions left open by a restart. Recorded sessions and your \
                  corrections are never changed or removed."
+            }
+            Self::TrimChargingWindows => {
+                "Checks every completed charging session again and moves its start and end \
+                 to when power was flowing, from measured power and battery-level rises, \
+                 then reprices the sessions that moved. Sessions are only ever shortened, \
+                 and each keeps the window first recorded. New sessions and older ones are \
+                 already checked automatically."
             }
         }
     }
@@ -239,6 +250,7 @@ pub async fn list_site(pool: &PgPool) -> Result<Vec<MaintenanceJobStatus>, Maint
         latest(MaintenanceJobKind::SecurityLogCleanup),
         latest(MaintenanceJobKind::RecomputeChargingCosts),
         latest(MaintenanceJobKind::RecomputeTripEnergy),
+        latest(MaintenanceJobKind::TrimChargingWindows),
     ])
 }
 
@@ -438,6 +450,16 @@ async fn run(
                 kind,
                 summary.processed,
                 summary.changed,
+                0,
+            ))
+        }
+        MaintenanceJobKind::TrimChargingWindows => {
+            let summary =
+                charge_window::trim_vehicle_sessions(pool, vehicle_id, false, None).await?;
+            Ok(JobOutcome::from_counts(
+                kind,
+                summary.checked,
+                summary.trimmed,
                 0,
             ))
         }
@@ -837,6 +859,10 @@ fn count_summary(
                 count(processed, "charging window", "charging windows")
             ),
             format!("{} recovered", group_digits(changed)),
+        ],
+        MaintenanceJobKind::TrimChargingWindows => vec![
+            format!("{} checked", count(processed, "session", "sessions")),
+            format!("{} trimmed", group_digits(changed)),
         ],
         MaintenanceJobKind::SecurityLogCleanup => {
             vec![format!(

@@ -27,6 +27,8 @@ export interface RichSeries {
   interpolation?: 'step';
   /** Marker diameter for scatter series. */
   pointSize?: number;
+  /** Marker fill opacity (0–1) so dense readings stay readable under a line. */
+  pointFillOpacity?: number;
   /** Stroke width for line and area series. */
   strokeWidth?: number;
   /** Dash pattern used to distinguish cycled colors in dense categorical charts. */
@@ -487,6 +489,13 @@ export function formatChartNumber(value: number | null | undefined, unit?: strin
   return unit ? `${formatted} ${unit}` : formatted;
 }
 
+/** Applies an opacity to a resolved `#rrggbb` color; other color forms are returned as is. */
+export function withHexAlpha(color: string, opacity: number) {
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return color;
+  const alpha = Math.round(Math.min(1, Math.max(0, opacity)) * 255);
+  return `${color}${alpha.toString(16).padStart(2, '0')}`;
+}
+
 /** Carry the most recent finite reading across missing samples for tooltip display. */
 export function carryForwardTooltipValues(values: Array<number | null | undefined>) {
   let lastValue: number | null = null;
@@ -637,7 +646,7 @@ export function buildRichTimeSeriesUPlotSeries(
           show: seriesMode === 'scatter' || showPoints,
           size: item.pointSize ?? 6,
           stroke: color,
-          fill: color,
+          fill: item.pointFillOpacity == null ? color : withHexAlpha(color, item.pointFillOpacity),
         },
       };
       if (item.dash) next.dash = item.dash;
@@ -828,6 +837,9 @@ export function RichTimeSeriesChart({
 
   const hasData = alignedData.length > 1 && (alignedData[0]?.length ?? 0) > 0;
   const legendSeries = series.filter((item) => !item.tooltipOnly && item.showInLegend !== false);
+  const legendMixesPointsAndLines =
+    legendSeries.some((item) => (item.mode ?? mode) === 'scatter')
+    && legendSeries.some((item) => ['line', 'area'].includes(item.mode ?? mode));
   const legendVisible = showLegend && legendSeries.length > 0;
   const chartHeight = Math.max(120, height - (legendVisible ? 34 : 0));
   const hiddenKeySignature = React.useMemo(() => [...hiddenKeys].sort().join('|'), [hiddenKeys]);
@@ -1393,6 +1405,8 @@ export function RichTimeSeriesChart({
           {legendSeries.map((item, index) => {
             const color = item.color ?? (index === 0 ? CHART_COLORS.accent : CHART_COLORS.emerald);
             const isHidden = hiddenKeys.has(item.key);
+            // When points and lines share a chart, a line swatch tells them apart.
+            const lineSwatch = legendMixesPointsAndLines && (item.mode ?? mode) !== 'scatter' && (item.mode ?? mode) !== 'bar';
             return (
               <button
                 key={item.key}
@@ -1410,7 +1424,11 @@ export function RichTimeSeriesChart({
                   isHidden && 'opacity-45',
                 )}
               >
-                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} />
+                <span
+                  className={lineSwatch ? 'h-0.5 w-3 rounded-full' : 'h-2 w-2 rounded-full'}
+                  data-legend-swatch={lineSwatch ? 'line' : 'point'}
+                  style={{ backgroundColor: color }}
+                />
                 <span>{item.label}</span>
               </button>
             );

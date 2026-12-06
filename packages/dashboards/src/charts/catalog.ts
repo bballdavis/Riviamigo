@@ -46,9 +46,16 @@ export interface DashboardChartAxisCapability {
   unit?: string;
 }
 
+/** A chart that draws individual readings as points can let viewers hide them. */
+export interface DashboardChartPointsCapability {
+  label: string;
+  description: string;
+}
+
 export interface DashboardChartSettingsCapabilities {
   timeFilter: boolean;
   smoothness?: boolean;
+  points?: DashboardChartPointsCapability;
   axes: Partial<Record<DashboardChartAxisId, DashboardChartAxisCapability>>;
   xDomainSource: DashboardChartXDomainSource;
 }
@@ -361,10 +368,15 @@ export function getChartSettingsCapabilities(
       };
     case 'charge_session_curve':
       return {
-        timeFilter: true,
+        timeFilter: false,
+        points: {
+          label: 'Show readings',
+          description:
+            'Draws each power reading as a point under the charge rate line. Turn off to see the line alone; hovering still shows the nearest reading.',
+        },
         axes: {
           y: { label: 'Charge rate', unit: 'kW' },
-          y2: { label: 'Energy added', unit: 'kWh' },
+          y2: { label: 'Battery', unit: '%' },
         },
         xDomainSource: 'chart-local',
       };

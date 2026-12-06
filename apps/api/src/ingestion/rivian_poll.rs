@@ -4733,4 +4733,40 @@ mod tests {
         assert_eq!(infer_is_rivian_network(Some("RIVIAN")), Some(true));
         assert_eq!(infer_is_rivian_network(Some("rivian")), Some(true));
     }
+
+    #[test]
+    fn vendor_matching_ignores_spacing_and_suffixes() {
+        for vendor in [
+            "ELECTRIFY_AMERICA",
+            "ElectrifyAmerica",
+            " Electrify America ",
+            "Rivian Adventure Network",
+            "Tesla Supercharger",
+            "EVgo Fast Charging",
+            "IONNA",
+        ] {
+            assert_eq!(
+                infer_is_rivian_network(Some(vendor)),
+                Some(true),
+                "{vendor}"
+            );
+        }
+        assert_eq!(infer_is_rivian_network(Some("   ")), None);
+    }
+
+    #[test]
+    fn charger_type_inference_keeps_level_2_networks_unknown() {
+        use crate::services::charge_sessions::infer_api_charger_type;
+        assert_eq!(infer_api_charger_type(Some("Rivian"), None), Some("dc"));
+        assert_eq!(
+            infer_api_charger_type(Some("RIVIAN_ADVENTURE_NETWORK"), None),
+            Some("dc")
+        );
+        assert_eq!(infer_api_charger_type(Some("Rivian Waypoints"), None), None);
+        assert_eq!(infer_api_charger_type(Some("ChargePoint"), None), None);
+        assert_eq!(
+            infer_api_charger_type(Some("Tesla"), Some(true)),
+            Some("ac")
+        );
+    }
 }

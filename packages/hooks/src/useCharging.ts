@@ -185,6 +185,22 @@ export function useChargeCurve(sessionId: string | null, vehicleId: string | nul
   });
 }
 
+/** The power and battery readings behind a session's curve. */
+export function useChargeSessionReadings(sessionId: string | null, vehicleId: string | null, active = false) {
+  const authReady = useAuthReady();
+  return useQuery({
+    queryKey: ['charging', 'readings', sessionId, vehicleId],
+    queryFn: () => api.getChargeSessionReadings(sessionId!, vehicleId!),
+    enabled: authReady && !!sessionId && !!vehicleId,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchOnMount: 'always',
+    refetchInterval: active ? 30 * 1000 : false,
+    placeholderData: (previous) => previous,
+  });
+}
+
 export function useChargeCurveAnalysis(vehicleId: string | null, from: string | null, to: string | null) {
   const authReady = useAuthReady();
   const lifetime = !from && !to;

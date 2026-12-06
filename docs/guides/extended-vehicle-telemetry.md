@@ -129,6 +129,11 @@ then a rate worked out from the running energy total, and only then a rate
 worked out from battery level. The two worked-out rates are marked as
 estimates.
 
+The session page plots the measured readings themselves as points, from one
+source (live power history first, then the energy-breakdown power, then
+telemetry power), with a trend line through them and battery level on the
+right axis.
+
 The curve is worked out each time it is shown, so improvements apply to past
 sessions too. While a session is still charging, its last few minutes can
 change on the next refresh as readings arrive. Where measured readings drop
@@ -138,7 +143,15 @@ reading that arrives just before the vehicle reports charging stopped can
 show up to about a minute of power after the stop.
 
 Charge sessions still start and end from the canonical connection, so there
-is one charge lifecycle. The R2's charge-port door is manual, so its door state is
+is one charge lifecycle. Once a session ends, its start moves to the first
+measured power reading (only when an idle reading comes before it, and never
+past the first rise in battery level) and its end to the last measured power
+or the last rise in battery level, whichever is later, so the session covers
+only the time power was flowing. Telemetry power logged in drive or reverse
+does not count. A later check reads the window first recorded, so checking a
+session again never shortens it further. Battery level
+for this check comes from telemetry; the charging-curve points round it to
+whole percent, so they are used only when telemetry has none. The R2's charge-port door is manual, so its door state is
 shown only as open or closed and never as plugged in.
 
 Parallax also reports when a door, gate, frunk, or window is moving. The

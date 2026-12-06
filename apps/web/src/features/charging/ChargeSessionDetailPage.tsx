@@ -164,7 +164,7 @@ function ChargeSessionContentInner() {
                 secondary={isActiveSession && liveSoc != null ? 'Live' : undefined}
               />
               <SensorChipSummary
-                title="Duration"
+                title="Charging time"
                 value={session ? displayedDuration != null ? formatDuration(displayedDuration) : isActiveSession ? 'Pending' : '-' : '-'}
                 icon="lucide:clock-3"
                 dataAccent="series-14"
@@ -192,7 +192,7 @@ function ChargeSessionContentInner() {
                 <div className="min-w-0">
                   <CardTitle>Session charging trace</CardTitle>
                   <p className="mt-1 text-sm text-fg-tertiary">
-                    Charge rate (kW) and cumulative energy (kWh) over time
+                    Power readings, charge rate (kW), and battery level (%) from when power started to when it stopped
                   </p>
                 </div>
               </CardHeader>

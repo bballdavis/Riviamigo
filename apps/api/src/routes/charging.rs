@@ -24,6 +24,10 @@ pub fn router() -> Router<AppState> {
         .route("/charging/summary", get(get_summary))
         .route("/charging/sessions", get(list_sessions))
         .route("/charging/sessions/{id}/curve", get(get_session_curve))
+        .route(
+            "/charging/sessions/{id}/readings",
+            get(get_session_readings),
+        )
         .route("/charging/sessions/{id}", get(get_session))
         .route("/charging/{id}/curve", get(get_session_curve))
         .route("/charging/{id}", get(get_session))
@@ -36,6 +40,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/vehicles/{vehicle_id}/charging-sessions/{id}/curve",
             get(get_session_curve_path),
+        )
+        .route(
+            "/vehicles/{vehicle_id}/charging-sessions/{id}/readings",
+            get(get_session_readings_path),
         )
         .route(
             "/vehicles/{vehicle_id}/charging-sessions/{id}",
@@ -451,6 +459,57 @@ async fn get_session_curve(
         .ok_or(AppError::Validation("vehicle_id required".into()))?;
     require_vehicle_access(&auth, vid)?;
     get_session_curve_response(&state, auth.user_id, vid, id).await
+}
+
+async fn get_session_readings(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<Uuid>,
+    Query(p): Query<VehicleParam>,
+) -> Result<Json<charge_curve::ChargeReadings>, AppError> {
+    let vid = p
+        .vehicle_id
+        .ok_or(AppError::Validation("vehicle_id required".into()))?;
+    require_vehicle_access(&auth, vid)?;
+    get_session_readings_response(&state, auth.user_id, vid, id).await
+}
+
+async fn get_session_readings_path(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((vehicle_id, id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<charge_curve::ChargeReadings>, AppError> {
+    require_vehicle_access(&auth, vehicle_id)?;
+    get_session_readings_response(&state, auth.user_id, vehicle_id, id).await
+}
+
+/// The power and battery readings behind a session's curve, for plotting as
+/// points under it.
+async fn get_session_readings_response(
+    state: &AppState,
+    user_id: Uuid,
+    vehicle_id: Uuid,
+    id: Uuid,
+) -> Result<Json<charge_curve::ChargeReadings>, AppError> {
+    require_vehicle_membership(&state.pool, user_id, vehicle_id).await?;
+    let session = sqlx::query_as::<_, SessionBoundsRow>(
+        "SELECT id, started_at, ended_at, charger_type, soc_start, soc_end FROM riviamigo.charge_sessions WHERE id=$1 AND vehicle_id=$2",
+    )
+    .bind(id)
+    .bind(vehicle_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    Ok(Json(
+        charge_curve::load_charge_readings(
+            &state.pool,
+            vehicle_id,
+            session.id,
+            session.started_at,
+            session.ended_at,
+        )
+        .await?,
+    ))
 }
 
 async fn update_session_location(
@@ -897,7 +956,7 @@ async fn list_sessions_response(
             cs.ended_at, cs.location_lat, cs.location_lng, \
                 cs.source_location_lat, cs.source_location_lng, cs.location_override_mode, \
                 cs.cost_override_mode, cs.cost_override_usd, \
-                COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END) AS location_name, \
+                COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', NULLIF(TRIM(cs.network_vendor), ''), NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name, \
                 cs.is_home, COALESCE(cs.charger_type, \
                     CASE \
                         WHEN lower(COALESCE(cs.network_vendor, '')) = ANY(ARRAY['tesla','rivian','electrify america','evgo']) THEN 'dc' \
@@ -974,7 +1033,7 @@ async fn get_chart_series_response(
             TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local,
             COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) AS energy_kwh,
             cs.cost_usd,
-            COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END) AS location_name,
+            COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', NULLIF(TRIM(cs.network_vendor), ''), NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name,
             cs.charger_type,
             cs.network_vendor,
             COALESCE(cs.max_charge_rate_kw, cs.avg_charge_rate_kw,
@@ -1125,7 +1184,7 @@ async fn get_session_response(
             cs.ended_at, cs.location_lat, cs.location_lng, \
                 cs.source_location_lat, cs.source_location_lng, cs.location_override_mode, \
                 cs.cost_override_mode, cs.cost_override_usd, \
-                COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END) AS location_name, \
+                COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', NULLIF(TRIM(cs.network_vendor), ''), NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name, \
                 cs.is_home, COALESCE(cs.charger_type, \
                     CASE \
                         WHEN lower(COALESCE(cs.network_vendor, '')) = ANY(ARRAY['tesla','rivian','electrify america','evgo']) THEN 'dc' \

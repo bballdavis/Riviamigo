@@ -26,7 +26,6 @@ use crate::{
         telemetry::{ChargerState, PowerState, TelemetryEvent},
     },
     services::{
-        cost::recompute_charge_session_cost,
         geofences::match_geofence,
         ingestion_capture::{self, Kind as CaptureKind},
         trip_enrichment::{resolve_trip_location, MatchedLocation},
@@ -412,6 +411,54 @@ pub async fn run_vehicle_worker(
         crate::services::charge_session_repair::heal_active_tail(&pool, vehicle_id).await
     {
         tracing::warn!(vehicle_id=%vehicle_id, error=%error, "active charge-session startup healing failed");
+    }
+
+    // Sessions recorded before charging windows were trimmed to measured
+    // power and battery rises are checked once, in small detached batches,
+    // after network sessions missing their Rivian-billed price are repriced.
+    {
+        let pool2 = pool.clone();
+        tokio::spawn(async move {
+            match crate::services::cost::reprice_unapplied_paid_totals(&pool2, vehicle_id).await {
+                Ok(0) => {}
+                Ok(repriced) => tracing::info!(
+                    vehicle_id=%vehicle_id,
+                    repriced,
+                    "network charge sessions repriced from their Rivian-billed totals"
+                ),
+                Err(error) => {
+                    tracing::warn!(vehicle_id=%vehicle_id, error=%error, "network charge-session repricing failed");
+                }
+            }
+            for _ in 0..20 {
+                match crate::services::charge_window::trim_vehicle_sessions(
+                    &pool2,
+                    Some(vehicle_id),
+                    true,
+                    Some(50),
+                )
+                .await
+                {
+                    Ok(summary) => {
+                        if summary.trimmed > 0 {
+                            tracing::info!(
+                                vehicle_id=%vehicle_id,
+                                checked = summary.checked,
+                                trimmed = summary.trimmed,
+                                "historical charge sessions trimmed to active charging"
+                            );
+                        }
+                        if summary.checked < 50 {
+                            break;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(vehicle_id=%vehicle_id, error=%error, "historical charge-window trim failed");
+                        break;
+                    }
+                }
+            }
+        });
     }
 
     let mut trip_det = TripDetectorState::new(vehicle_id);
@@ -3624,7 +3671,9 @@ async fn persist_charge_session(
         .await?;
     }
 
-    let _ = recompute_charge_session_cost(pool, session.session_id).await?;
+    // The detector's window runs from the first to the last charging status;
+    // trim it to when power actually flowed, then price it.
+    crate::services::charge_window::trim_and_price_session(pool, session.session_id).await?;
     Ok(())
 }
 
