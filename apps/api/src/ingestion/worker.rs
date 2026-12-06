@@ -448,7 +448,9 @@ pub async fn run_vehicle_worker(
                                 "historical charge sessions trimmed to active charging"
                             );
                         }
-                        if summary.checked < 50 {
+                        // A batch where every session failed would come back
+                        // the same next time.
+                        if summary.checked < 50 || summary.failed == summary.checked {
                             break;
                         }
                     }

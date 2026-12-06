@@ -21,7 +21,8 @@ const MIN_SOURCE_READINGS: usize = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PowerReadingSource {
-    /// `charging.session.power` from Parallax, about every 15 seconds.
+    /// `charging.session.power` from Parallax: at least every 15 seconds,
+    /// plus each change of 0.5 kW or more, so DC charging is near one a second.
     ParallaxPower,
     /// The power in Parallax's charge breakdown, about every 30 seconds.
     ParallaxBreakdown,

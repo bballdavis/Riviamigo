@@ -956,7 +956,7 @@ async fn list_sessions_response(
             cs.ended_at, cs.location_lat, cs.location_lng, \
                 cs.source_location_lat, cs.source_location_lng, cs.location_override_mode, \
                 cs.cost_override_mode, cs.cost_override_usd, \
-                COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', NULLIF(TRIM(cs.network_vendor), ''), NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name, \
+                COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', CASE WHEN cs.network_vendor ~ '_' AND cs.network_vendor !~ '[a-z]' THEN initcap(replace(TRIM(cs.network_vendor), '_', ' ')) ELSE NULLIF(TRIM(cs.network_vendor), '') END, NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name, \
                 cs.is_home, COALESCE(cs.charger_type, \
                     CASE \
                         WHEN lower(COALESCE(cs.network_vendor, '')) = ANY(ARRAY['tesla','rivian','electrify america','evgo']) THEN 'dc' \
@@ -1033,7 +1033,7 @@ async fn get_chart_series_response(
             TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local,
             COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) AS energy_kwh,
             cs.cost_usd,
-            COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', NULLIF(TRIM(cs.network_vendor), ''), NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name,
+            COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', CASE WHEN cs.network_vendor ~ '_' AND cs.network_vendor !~ '[a-z]' THEN initcap(replace(TRIM(cs.network_vendor), '_', ' ')) ELSE NULLIF(TRIM(cs.network_vendor), '') END, NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name,
             cs.charger_type,
             cs.network_vendor,
             COALESCE(cs.max_charge_rate_kw, cs.avg_charge_rate_kw,
@@ -1184,7 +1184,7 @@ async fn get_session_response(
             cs.ended_at, cs.location_lat, cs.location_lng, \
                 cs.source_location_lat, cs.source_location_lng, cs.location_override_mode, \
                 cs.cost_override_mode, cs.cost_override_usd, \
-                COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', NULLIF(TRIM(cs.network_vendor), ''), NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name, \
+                COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', CASE WHEN cs.network_vendor ~ '_' AND cs.network_vendor !~ '[a-z]' THEN initcap(replace(TRIM(cs.network_vendor), '_', ' ')) ELSE NULLIF(TRIM(cs.network_vendor), '') END, NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name, \
                 cs.is_home, COALESCE(cs.charger_type, \
                     CASE \
                         WHEN lower(COALESCE(cs.network_vendor, '')) = ANY(ARRAY['tesla','rivian','electrify america','evgo']) THEN 'dc' \
