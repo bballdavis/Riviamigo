@@ -612,6 +612,7 @@ vi.mock('lucide-react', () => ({
   Wallet: () => <svg data-testid="icon-wallet" />,
   Receipt: () => <svg data-testid="icon-receipt" />,
   CalendarClock: () => <svg data-testid="icon-calendarclock" />,
+  Palette: () => <svg data-testid="icon-palette" />,
   Pause: () => <svg data-testid="icon-pause" />,
   Pencil: () => <svg data-testid="icon-pencil" />,
   Play: () => <svg data-testid="icon-play" />,

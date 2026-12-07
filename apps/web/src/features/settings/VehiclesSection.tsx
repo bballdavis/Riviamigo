@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, clearVehicleArtworkCache, queryKeys, useAuth } from '@riviamigo/hooks';
 import type { Vehicle } from '@riviamigo/types';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Tooltip } from '@riviamigo/ui/primitives';
-import { Car, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Star, Trash2, Users } from 'lucide-react';
+import { Car, Palette, Pause, Pencil, Play, Plus, RefreshCw, RotateCcw, Star, Trash2, Users } from 'lucide-react';
 import { formatRivianRenewalDate, getRivianCredentialRenewalNotice } from '../../lib/rivianCredentialRenewal';
 import { useSettingsLeaveGuard } from './drafts/SettingsDraftProvider';
 import { saveFailure } from './drafts/saveFailure';
@@ -434,7 +434,7 @@ export function VehiclesSection({
                           loading={refreshVehicleArtwork.isPending && refreshVehicleArtwork.variables === v.id}
                           onClick={() => refreshVehicleArtwork.mutate(v.id)}
                         >
-                          <RefreshCw className="h-3.5 w-3.5" />
+                          <Palette className="h-3.5 w-3.5" />
                         </Button>
                       </Tooltip>
                     )}
