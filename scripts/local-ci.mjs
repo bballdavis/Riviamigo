@@ -19,10 +19,6 @@ const ciEnv = {
   // for the development stack's Redis on 6379 and fail when it is not running.
   RIVIAMIGO_TEST_REDIS_URL: 'redis://127.0.0.1:56379/',
   RIVIAMIGO_ENV: 'development',
-  // Each API integration test creates and migrates its own database. Unbounded
-  // parallelism exhausts connection pools against the local Docker database
-  // (PoolTimedOut during setup) even though the same tests pass on CI runners.
-  RUST_TEST_THREADS: process.env.RUST_TEST_THREADS ?? '4',
 };
 
 /** Minimum `pg_dump` major version; Backend checks installs postgresql-client-18. */
