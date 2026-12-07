@@ -26,7 +26,8 @@ to use the stable chart slug.
 - Built-in dashboard wrapper: `apps/web/src/components/dashboard/DashboardPage.tsx`
 - User dashboard route: `apps/web/src/routes/d.$slug.tsx`
 - Dashboard renderer: `packages/dashboards/src/DashboardRenderer.tsx`
-- View grid: `packages/dashboards/src/DashboardGrid.tsx`
+- View grid: `packages/dashboards/src/DashboardGrid.tsx` (stack, reflow, and
+  layout tiers chosen by the grid's own width; see `docs/branding.md`)
 - Shared widget chrome: `packages/dashboards/src/WidgetChrome.tsx`
 - Dashboard model helpers: `packages/dashboards/src/dashboardModel.ts`
 - Conditional visibility registry: `packages/dashboards/src/dashboardVisibility.ts`

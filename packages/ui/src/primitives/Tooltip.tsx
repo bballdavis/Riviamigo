@@ -8,6 +8,13 @@ export interface TooltipProps {
   side?: 'top' | 'bottom';
   align?: 'start' | 'center' | 'end';
   className?: string;
+  /**
+   * Classes for the element around `children`. It sizes to its content by
+   * default. When the child must fill the space instead, such as a card that
+   * is a size container and so has no content width of its own, pass
+   * `grid w-full min-w-0` here and `w-full min-w-0` as `className`.
+   */
+  triggerClassName?: string;
   contentClassName?: string;
 }
 
@@ -17,6 +24,7 @@ export function Tooltip({
   side = 'top',
   align = 'center',
   className,
+  triggerClassName,
   contentClassName,
 }: TooltipProps) {
   const [open, setOpen] = React.useState(false);
@@ -156,7 +164,7 @@ export function Tooltip({
         }
       }}
     >
-      <span ref={triggerRef} className="inline-flex">
+      <span ref={triggerRef} className={cn('inline-flex', triggerClassName)}>
         {describedChild}
       </span>
       {typeof document !== 'undefined' ? createPortal(tooltip, document.body) : tooltip}

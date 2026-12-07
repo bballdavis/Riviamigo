@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SensorChipValue, splitValueUnit, valueWidthEm } from '../../../../packages/dashboards/src/widgets/sensor/SensorChipCard';
 
 const metricMocks = vi.hoisted(() => ({
   value: {
@@ -691,7 +692,15 @@ describe('dashboard sensor chips', () => {
 
     expect(screen.getByText('Usable Capacity')).toBeInTheDocument();
     expect(screen.getByText('(now/new)')).toBeInTheDocument();
-    expect(screen.getByText('111.6 kWh')).toHaveClass('text-fg');
+    // The whole value is read as one phrase; the visible copy sets the unit
+    // smaller and muted beside the number.
+    const value = screen.getByText('111.6 kWh');
+    expect(value).toHaveClass('sr-only');
+    expect(value.parentElement).toHaveClass('text-fg', 'whitespace-nowrap');
+    const amount = screen.getByTestId('sensor-chip-amount');
+    expect(amount).toHaveAttribute('aria-hidden', 'true');
+    expect(amount.firstChild?.textContent).toBe('111.6');
+    expect(screen.getByText('kWh')).toHaveClass('text-fg-tertiary');
     expect(screen.getByText('/109.0 kWh')).toHaveClass('text-fg-tertiary');
   });
 
@@ -1008,5 +1017,56 @@ describe('dashboard sensor chips', () => {
       />
     );
     expect(screen.getByText('Closed')).toBeInTheDocument();
+  });
+});
+
+describe('splitValueUnit', () => {
+  it.each([
+    ['1,211.3 kWh', { amount: '1,211.3', unit: 'kWh' }],
+    ['2.4 mi/kWh', { amount: '2.4', unit: 'mi/kWh' }],
+    ['27 mi', { amount: '27', unit: 'mi' }],
+    ['62 °F', { amount: '62', unit: '°F' }],
+    ['-3.5 kW', { amount: '-3.5', unit: 'kW' }],
+  ])('splits %s into its amount and unit', (value, parts) => {
+    expect(splitValueUnit(value)).toEqual(parts);
+  });
+
+  it.each(['44%', '$202.90', '14h 6m', '23m', '—', 'Closed', 'Level 2', '2 of 3'])(
+    'keeps %s whole',
+    (value) => {
+      expect(splitValueUnit(value)).toBeNull();
+    },
+  );
+});
+
+describe('valueWidthEm', () => {
+  it('counts a figure at 0.6em a character and its smaller unit at 0.36em', () => {
+    // "1,211.3" is 7 characters; " kWh" is 4 at the unit's size.
+    expect(valueWidthEm('1,211.3 kWh')).toBeCloseTo(7 * 0.6 + 4 * 0.36);
+    expect(valueWidthEm('38 psi')).toBeCloseTo(2 * 0.6 + 4 * 0.36);
+  });
+
+  it('counts a value without a unit at full width', () => {
+    expect(valueWidthEm('$202.90')).toBeCloseTo(7 * 0.6);
+    expect(valueWidthEm('Invalid Sensor')).toBeCloseTo(14 * 0.6);
+  });
+
+  it('lets a short reading fit where a long one must shrink', () => {
+    // A 124px-wide chip holds "38 psi" at the 30px ceiling but not "1,211.3 kWh".
+    expect(124 / valueWidthEm('38 psi')).toBeGreaterThan(30);
+    expect(124 / valueWidthEm('1,211.3 kWh')).toBeLessThan(30);
+  });
+});
+
+describe('SensorChipValue', () => {
+  it('falls back to the default size for a stored size it does not know', () => {
+    // Widget options are stored untyped, so an imported dashboard can carry any size.
+    render(
+      <SensorChipValue toneClass="text-fg" size={'xl' as unknown as 'md'}>
+        38 psi
+      </SensorChipValue>,
+    );
+    const value = screen.getByText('38 psi');
+    expect(value.parentElement?.className).toContain('text-[clamp(1.125rem,15cqi,1.5rem)]');
   });
 });

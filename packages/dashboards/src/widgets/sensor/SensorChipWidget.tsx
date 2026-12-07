@@ -308,7 +308,7 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
             <Badge
               size="sm"
               variant="default"
-              className="shrink-0 rounded-md px-1.5 py-0.5 font-semibold"
+              className="shrink-0 rounded-md px-1.5 py-0.5 font-semibold @max-[15rem]/chip:px-1"
             >
               Lifetime
             </Badge>

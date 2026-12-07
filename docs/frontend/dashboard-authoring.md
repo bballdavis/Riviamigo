@@ -50,14 +50,28 @@ A widget should usually:
   (`@container/<name>` plus `@min-[…]/<name>:` variants), not viewport
   breakpoints
 
-From 640px up, `DashboardGrid` places widgets in fixed-height cells
-(`layout.h` rows of `DASHBOARD_ROW_HEIGHT`); only below 640px do cells grow with
-their content. A widget whose regions stack on viewport breakpoints therefore
-gets clipped at in-between widths, and the sidebar or a user-resized layout
-changes the available width without changing the viewport. Reserve stacked
-layouts for the narrowest container tier, give every wider tier a layout that
-fits the cell height, and let content scroll rather than clip when a custom
-layout is narrower still. `OverviewVehicleWidget` is the reference example.
+`DashboardGrid` picks one of three tiers from its own width (a `dashboard`
+container query), not the viewport, because the desktop sidebar takes width
+from it:
+
+- Under 34rem it stacks widgets in one column.
+- From 34rem it reflows them in reading order. Each cell starts at the saved
+  height; widgets other than charts grow with their content, and charts keep
+  that height.
+- From 58rem it uses the saved 12-column layout, with fixed-height cells
+  (`layout.h` rows of `DASHBOARD_ROW_HEIGHT`).
+
+Only the widest tier fixes a widget's height, but there a user can make it
+as narrow as its `minSize`. A widget whose regions stack on viewport
+breakpoints therefore gets clipped. Reserve stacked layouts for the narrowest
+container tier, give every wider tier a layout that fits the cell height, and
+let content scroll rather than clip when a custom layout is narrower still.
+`OverviewVehicleWidget` is the reference example.
+
+A table widget shows its card list instead of its columns whenever it is
+narrower than the table needs. Use `useTableFit` from `@riviamigo/ui/hooks`
+with that width in rem, and put its `ref` on the widget's root; page tables
+outside dashboards use it the same way.
 
 Do not use one widget to coordinate the rest of a page.
 

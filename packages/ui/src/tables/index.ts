@@ -6,5 +6,10 @@ export { tripColumns, createTripColumns, TripTagBadge, formatTripTagName } from 
 export type { TripRow } from './tripColumns';
 export { chargingColumns } from './chargingColumns';
 export type { ChargeSessionRow } from './chargingColumns';
-export { phantomDrainColumns } from './phantomDrainColumns';
+export {
+  phantomDrainColumns,
+  PhantomDrainPeriodCard,
+  PHANTOM_DRAIN_DEFAULT_HIDDEN_COLUMNS,
+  PHANTOM_DRAIN_TABLE_MIN_WIDTH_REM,
+} from './phantomDrainColumns';
 export type { PhantomDrainRow } from './phantomDrainColumns';

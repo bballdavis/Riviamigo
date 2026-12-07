@@ -2,7 +2,16 @@ import React from 'react';
 import { DashboardChartWidget, SensorChipSummary, type WidgetInstance } from '@riviamigo/dashboards';
 import { usePhantomDrainPeriods, useVehicleHealth } from '@riviamigo/hooks';
 import type { PhantomDrainPeriod } from '@riviamigo/types';
-import { DataTable, TableControls, phantomDrainColumns } from '@riviamigo/ui/tables';
+import {
+  DataTable,
+  PHANTOM_DRAIN_DEFAULT_HIDDEN_COLUMNS,
+  PHANTOM_DRAIN_TABLE_MIN_WIDTH_REM,
+  PhantomDrainPeriodCard,
+  TableControls,
+  phantomDrainColumns,
+} from '@riviamigo/ui/tables';
+import { useTableFit } from '@riviamigo/ui/hooks';
+import { EmptyState } from '@riviamigo/ui/primitives';
 import { formatMiles, formatPercent } from '@riviamigo/ui/lib/utils';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { DashboardPageShell, type DashboardPageShellRenderState } from './DashboardPageShell';
@@ -62,6 +71,7 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(15);
   const deferredSearch = React.useDeferredValue(search);
+  const { ref: periodsRef, showCards } = useTableFit(PHANTOM_DRAIN_TABLE_MIN_WIDTH_REM);
 
   React.useEffect(() => {
     setPage(1);
@@ -86,6 +96,10 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
 
   const summary = React.useMemo(() => summarizePhantomDrainPeriods(periods), [periods]);
   const summaryCards = React.useMemo(() => buildPhantomDrainSummaryCards(summary), [summary]);
+  const emptyTitle = search ? 'No matching phantom drain periods' : 'No phantom drain periods';
+  const emptyDescription = search
+    ? 'No parked periods match that search.'
+    : 'No qualifying parked periods were found in this date range.';
   return (
     <div className="grid gap-4 min-w-0">
       {parallaxCollectorRunning ? (
@@ -134,17 +148,39 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
           itemLabel="period"
         />
 
-        <DataTable
-          data={pagedPeriods}
-          columns={phantomDrainColumns}
-          loading={isLoading}
-          loadingRows={pageSize}
-          emptyTitle={search ? 'No matching phantom drain periods' : 'No phantom drain periods'}
-          emptyDescription={search ? 'No parked periods match that search.' : 'No qualifying parked periods were found in this date range.'}
-          columnVisibilityMenu
-          fixedLayout
-          defaultHiddenColumns={['range_lost_per_hour_mi', 'state_coverage_pct', 'validation_reason']}
-        />
+        <div ref={periodsRef} className="@container/periods min-w-0">
+          {showCards ? (
+            <div className="grid gap-2 @min-[40rem]/periods:grid-cols-2" data-testid="phantom-drain-period-cards">
+              {isLoading ? (
+                Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="h-24 animate-pulse rounded-xl border border-border bg-bg-elevated/60" />
+                ))
+              ) : pagedPeriods.length === 0 ? (
+                <EmptyState
+                  title={emptyTitle}
+                  description={emptyDescription}
+                  className="py-12 @min-[40rem]/periods:col-span-2"
+                />
+              ) : (
+                pagedPeriods.map((period, index) => (
+                  <PhantomDrainPeriodCard key={period.period_start ?? `period-${index}`} period={period} />
+                ))
+              )}
+            </div>
+          ) : (
+            <DataTable
+              data={pagedPeriods}
+              columns={phantomDrainColumns}
+              loading={isLoading}
+              loadingRows={pageSize}
+              emptyTitle={emptyTitle}
+              emptyDescription={emptyDescription}
+              columnVisibilityMenu
+              fixedLayout
+              defaultHiddenColumns={PHANTOM_DRAIN_DEFAULT_HIDDEN_COLUMNS}
+            />
+          )}
+        </div>
 
         <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">
           <p className="text-xs text-fg-tertiary">

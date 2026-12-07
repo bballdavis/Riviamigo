@@ -64,9 +64,21 @@ Each widget gets three controls in edit mode:
 
 The grid is 12 columns wide, and widgets snap to whole columns and rows.
 Widgets marked **Fixed** in the catalog, such as Charging Connection, keep
-their size and show a lock instead of a resize handle. On screens narrower
-than 640 pixels, the dashboard shows widgets in one column, in grid order, and
-each one grows to fit its content.
+their size and show a lock instead of a resize handle.
+
+The layout you arrange is what wide screens show. Where the dashboard has
+less room, such as a phone, a tablet, a foldable, or a narrow browser window,
+it rearranges the widgets in grid order (top to bottom, then left to right)
+so they stay readable:
+
+- On a phone, widgets stack in one column.
+- On a tablet or foldable, small widgets such as sensor chips sit two or
+  three to a row, and wider ones, such as most charts, maps, and tables, take
+  the full width.
+
+In both cases charts keep a fixed height (on a phone, no more than about 480
+pixels), other widgets grow taller if their content needs the room, and
+tables switch to a list of cards when they would not fit.
 
 To remove a widget, open its settings and press the trash button next to
 **Component** at the top of the drawer. You will be asked to confirm.
