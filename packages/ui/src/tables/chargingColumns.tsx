@@ -24,6 +24,7 @@ export interface ChargeSessionRow {
   is_free_session: boolean | null;
   is_rivian_network: boolean | null;
   rivian_paid_total: number | null;
+  cost_currency?: string | null;
   rivian_charger_type?: string | null;
   currency_code?: string | null;
   rivian_city?: string | null;
@@ -195,7 +196,7 @@ export const chargingColumns = [
       const row = info.row.original;
       const v = info.getValue();
       return v !== null ? (
-        <span className="font-mono text-accent">{formatCurrency(v)}</span>
+        <span className="font-mono text-accent">{formatCurrency(v, row.cost_currency)}</span>
       ) : row.ended_at == null ? <span className="text-fg-tertiary">Pending</span> : <span className="text-fg-tertiary">—</span>;
     },
   }),

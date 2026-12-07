@@ -130,6 +130,7 @@ export function normalizeChargeSession(raw: unknown): ChargeSession {
       null,
     cost_usd: finiteNumber(row.cost_usd) ?? null,
     cost_method: typeof row.cost_method === 'string' ? row.cost_method : null,
+    cost_currency: typeof row.cost_currency === 'string' ? row.cost_currency : null,
     duration_min: finiteNumber(row.duration_min) ?? finiteNumber(row.duration_minutes) ?? null,
     source: typeof row.source === 'string' ? row.source : null,
     api_started_at: row.api_started_at == null ? null : String(row.api_started_at),

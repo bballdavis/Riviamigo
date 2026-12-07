@@ -477,6 +477,8 @@ export interface ChargeSession {
   peak_power_kw: number | null;
   cost_usd: number | null;
   cost_method?: string | null;
+  /** The currency of `cost_usd`: Rivian's for its billed total, otherwise USD. */
+  cost_currency?: string | null;
   source?: string | null;
   api_started_at?: string | null;
   api_ended_at?: string | null;

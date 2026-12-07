@@ -289,8 +289,20 @@ export function formatAltitude(valueMeters: number | null | undefined): string {
   return `${formatNumber(valueMeters * METERS_TO_FEET, 0)} ft`;
 }
 
-export function formatCurrency(value: number | null | undefined): string {
+/**
+ * Format an amount of money. Amounts are US dollars unless `currency` names
+ * another ISO 4217 code, such as the currency Rivian billed a session in.
+ */
+export function formatCurrency(value: number | null | undefined, currency?: string | null): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '-';
+  const code = currency?.trim().toUpperCase();
+  if (code && code !== 'USD' && /^[A-Z]{3}$/.test(code)) {
+    try {
+      return value.toLocaleString('en-US', { style: 'currency', currency: code });
+    } catch {
+      // An unknown code falls back to US dollars.
+    }
+  }
   return value.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 }
 

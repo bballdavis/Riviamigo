@@ -102,7 +102,10 @@ remaining time, accumulated energy/range, and the latest charge estimate are
 returned alongside the canonical row. The session curve is readable during an
 open session and is bounded through the latest observed time. `cost_usd` remains
 `null` until canonical session finalization; `live_current_price` is the
-optional in-progress estimate.
+optional in-progress estimate. `cost_currency` is the ISO 4217 currency of
+`cost_usd`: the currency Rivian billed in when the cost is Rivian's billed total
+(`currency_code`), otherwise `USD`. Despite its name, `cost_usd` of a session
+Rivian billed in Canadian dollars is in Canadian dollars.
 
 Trip detail responses include a `power` metadata object. Its `source` is
 `direct`, `estimated_soc`, or `unavailable`; estimated samples are signed net
