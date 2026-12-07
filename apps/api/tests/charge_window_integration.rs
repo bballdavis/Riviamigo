@@ -1,14 +1,17 @@
 //! The work an upgrade runs on every install's charging history at first
 //! start: trimming finished sessions to active charging, repricing network
 //! sessions from their Rivian-billed totals, and the readings the session chart
-//! plots. The pure trim rules have unit tests; this runs their SQL against the
-//! migrated schema. Needs the local TimescaleDB.
+//! plots, plus the charging SQL that release changed: the currency kept with a
+//! Rivian-billed cost and Ownership's fast-charging share. The pure rules have
+//! unit tests; this runs their SQL against the migrated schema. Needs the local
+//! TimescaleDB.
 
 use chrono::{DateTime, Duration, Utc};
 use riviamigo_api::services::{
-    charge_curve::{load_charge_readings, PowerReadingSource},
+    charge_curve::{load_charge_readings, PowerReadingSource, MAX_READINGS},
     charge_window::trim_vehicle_sessions,
-    cost::reprice_unapplied_paid_totals,
+    cost::{recompute_charge_session_cost, reprice_unapplied_paid_totals},
+    ownership::load_usage,
 };
 use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
 use uuid::Uuid;
@@ -59,7 +62,7 @@ async fn insert_vehicle(pool: &PgPool) -> Uuid {
             .fetch_one(pool)
             .await
             .expect("insert user");
-    sqlx::query_scalar(
+    let vehicle_id: Uuid = sqlx::query_scalar(
         "INSERT INTO riviamigo.vehicles (user_id, rivian_vehicle_id, model, name, battery_capacity_wh)
          VALUES ($1, $2, 'R1T', 'Test truck', 135000)
          RETURNING id",
@@ -68,7 +71,17 @@ async fn insert_vehicle(pool: &PgPool) -> Uuid {
     .bind(Uuid::new_v4().to_string())
     .fetch_one(pool)
     .await
-    .expect("insert vehicle")
+    .expect("insert vehicle");
+    sqlx::query(
+        "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+         VALUES ($1, $2, 'owner', TRUE)",
+    )
+    .bind(vehicle_id)
+    .bind(user_id)
+    .execute(pool)
+    .await
+    .expect("insert vehicle membership");
+    vehicle_id
 }
 
 /// A finished telemetry session as the detector records it: from the first to
@@ -326,4 +339,120 @@ async fn network_sessions_are_repriced_once_and_user_prices_are_kept() {
         0,
         "repricing runs once per session"
     );
+}
+
+#[tokio::test]
+async fn a_long_series_is_thinned_in_the_database() {
+    let pool = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await;
+    let session_id = insert_ac_session(&pool, vehicle_id, 0).await;
+    // One power sample a second for 200 minutes: 12,001 readings.
+    sqlx::query(
+        "INSERT INTO timeseries.parallax_charge_power_samples (vehicle_id, source_at, power_kw)
+         SELECT $1, $2 + make_interval(secs => second), 7.0 + (second % 10)
+         FROM generate_series(0, 12000) AS second",
+    )
+    .bind(vehicle_id)
+    .bind(at(0))
+    .execute(&pool)
+    .await
+    .expect("insert power samples");
+
+    let readings = load_charge_readings(&pool, vehicle_id, session_id, at(0), Some(at(200)))
+        .await
+        .expect("session readings");
+    assert_eq!(
+        readings.power_source,
+        Some(PowerReadingSource::ParallaxPower)
+    );
+    assert!(readings.thinned);
+    assert_eq!(readings.power.len(), MAX_READINGS);
+    assert_eq!(readings.power.first().map(|point| point.ts), Some(at(0)));
+    assert_eq!(readings.power.last().map(|point| point.ts), Some(at(200)));
+    assert!(readings
+        .power
+        .windows(2)
+        .all(|pair| pair[0].ts < pair[1].ts));
+}
+
+#[tokio::test]
+async fn a_rivian_billed_cost_keeps_its_currency() {
+    let pool = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await;
+    let session_id: Uuid = sqlx::query_scalar(
+        r#"INSERT INTO riviamigo.charge_sessions
+           (vehicle_id, started_at, ended_at, source, kwh_added, energy_added_wh,
+            duration_minutes, network_vendor, is_rivian_network, rivian_paid_total, currency_code)
+           VALUES ($1, $2, $3, 'rivian_api', 40.0, 40000, 30, 'ELECTRIFY_CANADA', TRUE, 18.5, 'CAD')
+           RETURNING id"#,
+    )
+    .bind(vehicle_id)
+    .bind(at(0))
+    .bind(at(30))
+    .fetch_one(&pool)
+    .await
+    .expect("insert network session");
+
+    recompute_charge_session_cost(&pool, session_id)
+        .await
+        .expect("price session");
+    let (cost, method, currency): (Option<f64>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT a.cost_usd, a.cost_method, a.currency_code
+           FROM riviamigo.charge_session_user_annotations a
+          WHERE a.charge_session_id = $1",
+    )
+    .bind(session_id)
+    .fetch_one(&pool)
+    .await
+    .expect("cost annotation");
+    assert_eq!(cost, Some(18.5));
+    assert_eq!(method.as_deref(), Some("rivian_paid_total"));
+    assert_eq!(currency.as_deref(), Some("CAD"));
+}
+
+#[tokio::test]
+async fn ownership_counts_only_dc_charging_as_fast() {
+    let pool = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await;
+    // (start, vendor, charger type, cost method, kWh)
+    let sessions = [
+        // Rivian bills its Level 2 Waypoints chargers too.
+        (0, Some("Rivian Waypoints"), None, "rivian_paid_total", 10.0),
+        (
+            60,
+            Some("Rivian Adventure Network"),
+            None,
+            "rivian_paid_total",
+            40.0,
+        ),
+        // A billed session the tracker typed as Level 2 stays Level 2.
+        (120, Some("Tesla"), Some("ac_l2"), "rivian_paid_total", 5.0),
+        (180, None, Some("dc"), "profile", 30.0),
+    ];
+    for (start, vendor, charger_type, method, kwh) in sessions {
+        sqlx::query(
+            r#"INSERT INTO riviamigo.charge_sessions
+               (vehicle_id, started_at, ended_at, source, kwh_added, energy_added_wh,
+                duration_minutes, network_vendor, charger_type, cost_method, cost_usd)
+               VALUES ($1, $2, $3, 'rivian_api', $4, $4 * 1000, 30, $5, $6, $7, 1.0)"#,
+        )
+        .bind(vehicle_id)
+        .bind(at(start))
+        .bind(at(start + 30))
+        .bind(kwh)
+        .bind(vendor)
+        .bind(charger_type)
+        .bind(method)
+        .execute(&pool)
+        .await
+        .expect("insert session");
+    }
+
+    let usage = load_usage(&pool, vehicle_id)
+        .await
+        .expect("ownership usage");
+    let month = usage.months.first().expect("one month");
+    assert!((month.charged_kwh - 85.0).abs() < 1e-9, "{month:?}");
+    assert!((month.fast_kwh - 70.0).abs() < 1e-9, "{month:?}");
+    assert!((month.fast_cost_usd - 2.0).abs() < 1e-9, "{month:?}");
 }
