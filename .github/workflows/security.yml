@@ -43,18 +43,20 @@ jobs:
         working-directory: apps/api
         shell: bash
         run: |
-          # age 0.12.1 currently pulls the unmaintained proc-macro-error2 through
-          # i18n-embed-fl. There is no stable replacement release yet. Expire
-          # this narrow exception so it cannot silently become permanent.
-          if [[ "$(date -u +%F)" > "2026-10-01" ]]; then
+          # age 0.12.1 pulls the unmaintained proc-macro-error2 through
+          # i18n-embed-fl. age 0.13 with i18n-embed-fl 0.10.1 drops it, but that
+          # upgrade needs an x25519 encryption decision first (see the
+          # dependency-maintenance runbook). Renewed for 90 days; expire this
+          # narrow exception so it cannot silently become permanent.
+          if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
             echo "RUSTSEC-2026-0173 exception expired; upgrade age/i18n-embed-fl"
             exit 1
           fi
-          # openidconnect 4.0.1 includes rsa for provider ID-token signature
-          # verification. Riviamigo uses only public-key verification; the
-          # Marvin advisory affects private-key operations and has no fixed
-          # release. Reassess this narrow exception before it expires.
-          if [[ "$(date -u +%F)" > "2026-12-31" ]]; then
+          # openidconnect 4.1.0 still depends on rsa 0.9 for provider ID-token
+          # signature verification. Riviamigo uses only public-key verification.
+          # rsa 0.10.0 is the patched release; remove this exception once
+          # openidconnect uses rsa >= 0.10. Renewed for 90 days.
+          if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
             echo "RUSTSEC-2023-0071 exception expired; reevaluate OIDC RSA verification"
             exit 1
           fi
