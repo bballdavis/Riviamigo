@@ -5,7 +5,7 @@ use tokio::net::TcpListener;
 
 use riviamigo_api::{
     config::Config,
-    db::{self, pool::create_pool},
+    db::{self, pool::create_pool, timescale::ExtensionUpdate},
     ingestion, keys, logging,
     middleware::auth::{AppState, JwtKeys},
     routes, services,
@@ -25,6 +25,7 @@ async fn run() -> anyhow::Result<()> {
             "insecure LAN HTTP auth enabled; browser credentials and telemetry may be intercepted on this LAN; use HTTPS behind an authenticated gateway whenever possible"
         );
     }
+    update_timescale_extension(&config.database_url).await;
     let pool = create_pool(&config.database_url)
         .await
         .context("connecting to the database")?;
@@ -191,4 +192,31 @@ async fn run() -> anyhow::Result<()> {
         signal = logging::shutdown_signal() => tracing::info!(signal, "shutdown signal received; stopping"),
     }
     Ok(())
+}
+
+/// Brings the TimescaleDB extension up to the server's version before any
+/// pool loads the old library. A failure leaves the installed version, which
+/// the image still ships, so startup continues.
+async fn update_timescale_extension(database_url: &str) {
+    match db::timescale::update_timescaledb_extension(database_url).await {
+        Ok(ExtensionUpdate::Updated { from, to }) => {
+            tracing::info!(from = %from, to = %to, "timescaledb extension updated")
+        }
+        Ok(ExtensionUpdate::Current { version }) => {
+            tracing::debug!(version = %version, "timescaledb extension is current")
+        }
+        Ok(ExtensionUpdate::NewerThanServer {
+            installed,
+            available,
+        }) => tracing::warn!(
+            installed = %installed,
+            available = %available,
+            "timescaledb extension is newer than the database server ships; use the newer database image"
+        ),
+        Ok(ExtensionUpdate::NotInstalled) => {}
+        Err(error) => tracing::warn!(
+            error = %error,
+            "timescaledb extension update failed; continuing on the installed version"
+        ),
+    }
 }
