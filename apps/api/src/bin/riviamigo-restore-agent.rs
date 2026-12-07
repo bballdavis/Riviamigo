@@ -1402,6 +1402,12 @@ async fn prepare_restore_database(
     let previous_database = format!("riviamigo_previous_{}", job_id.simple());
     let restore_config = config_with_database(config, &restore_database)?;
     let toc_path = dump.with_extension("restore-toc");
+    // A dump restores only into the TimescaleDB version that wrote it. An
+    // older package starts on its own version and is updated after
+    // timescaledb_post_restore(), as TimescaleDB documents. Checked before
+    // anything is created, so a package this image cannot restore leaves
+    // nothing behind.
+    let candidate_timescale = candidate_timescale_version(config, manifest).await?;
 
     if database_exists(config, &restore_database).await? {
         drop_database(config, &restore_database).await?;
@@ -1422,10 +1428,6 @@ async fn prepare_restore_database(
         .map_err(|_| anyhow::anyhow!("invalid restore password"))?;
     archive_config.database_url = archive_url.to_string();
     let restore_result = async {
-        // A dump restores only into the TimescaleDB version that wrote it. An
-        // older package starts on its own version and is updated after
-        // timescaledb_post_restore(), as TimescaleDB documents.
-        let candidate_timescale = candidate_timescale_version(config, manifest).await?;
         let timescale_version_clause = candidate_timescale
             .as_deref()
             .map(|version| format!(" VERSION {}", quote_literal(version)))

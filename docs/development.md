@@ -44,6 +44,13 @@ before starting it. Isolated projects use separate volumes; sharing a project
 also shares its migration ledger and data, so do not point incompatible schema
 revisions at the same project.
 
+The same applies to the TimescaleDB extension. When the API starts against a
+database image that ships a newer TimescaleDB, it runs
+`ALTER EXTENSION timescaledb UPDATE`, which cannot be undone. Once the shared
+project's database has been updated to 2.32.2, a branch whose Compose file
+still pins the 2.28.3 image cannot start that database. Rebase older branches
+onto this baseline, or give them an isolated `DEV_COMPOSE_PROJECT_NAME`.
+
 Before allocation, the launcher verifies that an existing selected project was
 created from this repository's `compose/docker-compose.dev.yml`. Missing,
 mixed, or production Compose identity metadata fails closed; set

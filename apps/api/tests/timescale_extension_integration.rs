@@ -77,11 +77,11 @@ async fn previous_timescale_version(url: &str) -> Option<(String, String)> {
 #[ignore = "requires a TimescaleDB DATABASE_URL with CREATEDB permission"]
 async fn an_older_timescale_extension_is_updated_and_keeps_its_data() {
     let database = TestDatabase::create("riviamigo_timescale_update_test").await;
-    let Some((previous, default)) = previous_timescale_version(&database.url).await else {
-        eprintln!("skipping: the server offers no timescaledb version below its default");
-        database.drop().await;
-        return;
-    };
+    // Every TimescaleDB image ships older libraries; none means the update
+    // path cannot be exercised, which must not pass silently.
+    let (previous, default) = previous_timescale_version(&database.url)
+        .await
+        .expect("the server offers a timescaledb version below its default");
 
     // CREATE EXTENSION must open the session so the older library loads.
     let mut connection = PgConnection::connect(&database.url).await.expect("connect");

@@ -103,3 +103,5 @@ jobs:
         run: >-
           cargo test --lib db::migrations::tests::valid_public_ledger_removes_empty_legacy_ledger
           -- --ignored --exact --test-threads=1
+      - name: Test TimescaleDB extension updates
+        run: cargo test --test timescale_extension_integration -- --ignored --test-threads=1

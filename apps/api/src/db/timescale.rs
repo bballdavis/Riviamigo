@@ -5,7 +5,13 @@
 //! `ALTER EXTENSION timescaledb UPDATE` runs. Images keep only a window of
 //! older libraries, so a database left behind eventually stops loading.
 
+use std::str::FromStr;
+
+use sqlx::postgres::PgConnectOptions;
 use sqlx::{Connection, PgConnection};
+
+/// How long the update waits for a lock before giving up for this start.
+const UPDATE_LOCK_TIMEOUT: &str = "30s";
 
 /// What the startup check found and did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +36,16 @@ pub enum ExtensionUpdate {
 /// library keep it, and TimescaleDB requires the update to be the first
 /// statement of a fresh session.
 pub async fn update_timescaledb_extension(database_url: &str) -> anyhow::Result<ExtensionUpdate> {
-    let mut probe = PgConnection::connect(database_url).await?;
+    let options = PgConnectOptions::from_str(database_url)?;
+
+    // The version check must not load the installed library: once an image
+    // stops shipping that version, loading it fails and blocks the update.
+    let mut probe = PgConnection::connect_with(
+        &options
+            .clone()
+            .options([("timescaledb.disable_load", "on")]),
+    )
+    .await?;
     let versions: Option<(String, Option<String>)> = sqlx::query_as(
         "SELECT e.extversion, a.default_version \
          FROM pg_extension e \
@@ -64,8 +79,11 @@ pub async fn update_timescaledb_extension(database_url: &str) -> anyhow::Result<
     }
 
     // Any earlier statement in this session would load the installed
-    // version's library, after which the update is refused.
-    let mut connection = PgConnection::connect(database_url).await?;
+    // version's library, after which the update is refused. The lock timeout
+    // stops a busy database from holding startup indefinitely.
+    let mut connection =
+        PgConnection::connect_with(&options.options([("lock_timeout", UPDATE_LOCK_TIMEOUT)]))
+            .await?;
     sqlx::raw_sql("ALTER EXTENSION timescaledb UPDATE")
         .execute(&mut connection)
         .await?;

@@ -106,8 +106,12 @@ recorded in an existing database. Before it opens its connection pool, the app
 compares the two and runs `ALTER EXTENSION timescaledb UPDATE` when the image is
 newer, logging `timescaledb extension updated` with both versions. If the
 update fails, for example because the database role cannot alter the
-extension, the app logs a warning and keeps running on the installed version,
-which the image still ships. To finish it by hand, run
+extension or another session holds a lock for more than 30 seconds, the app
+logs a warning and keeps running on the installed version. That works while
+the image still ships the installed version's library; each TimescaleDB image
+carries a window of older releases (the 2.32.2 image goes back to 2.23.0), so
+skipping several image releases without updating can leave a database that no
+longer loads. To finish the update by hand, run
 `ALTER EXTENSION timescaledb UPDATE;` as the first command of a fresh
 `psql -X` session. The update cannot be reversed: after it, returning to an
 older database image means restoring the pre-upgrade dump.

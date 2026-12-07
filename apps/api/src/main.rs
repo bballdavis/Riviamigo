@@ -195,8 +195,9 @@ async fn run() -> anyhow::Result<()> {
 }
 
 /// Brings the TimescaleDB extension up to the server's version before any
-/// pool loads the old library. A failure leaves the installed version, which
-/// the image still ships, so startup continues.
+/// pool loads the old library. A failure leaves the installed version, and
+/// startup continues: that works while the image still ships the installed
+/// version's library, as each image does for a window of older releases.
 async fn update_timescale_extension(database_url: &str) {
     match db::timescale::update_timescaledb_extension(database_url).await {
         Ok(ExtensionUpdate::Updated { from, to }) => {
