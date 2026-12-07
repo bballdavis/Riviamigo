@@ -570,6 +570,38 @@ export interface ChargeCurvePoint {
   soc_method?: ChargeCurveSocMethod;
 }
 
+/** Where a session's power readings came from, most detailed first. */
+export type ChargeReadingPowerSource =
+  | 'parallax_power'
+  | 'parallax_breakdown'
+  | 'telemetry'
+  | 'charge_graph'
+  | (string & {});
+
+export interface ChargePowerReading {
+  ts: string;
+  kw: number;
+}
+
+export interface ChargeBatteryReading {
+  ts: string;
+  soc: number;
+}
+
+/**
+ * The individual readings behind a session's curve, plotted as points under
+ * it. `power_source` is null when the session has no power readings and its
+ * curve is estimated from battery level.
+ */
+export interface ChargeSessionReadings {
+  started_at: string;
+  ended_at: string | null;
+  power_source: ChargeReadingPowerSource | null;
+  power: ChargePowerReading[];
+  battery: ChargeBatteryReading[];
+  thinned: boolean;
+}
+
 export interface ChargeCurveAnalysisPoint {
   session_id: string;
   minutes_elapsed: number | null;

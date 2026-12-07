@@ -21,10 +21,7 @@ use chrono::{DateTime, Duration, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{
-    db::vehicles::get_vehicle_owner_id,
-    services::{cost::recompute_charge_session_cost, geofences::match_geofence},
-};
+use crate::{db::vehicles::get_vehicle_owner_id, services::geofences::match_geofence};
 
 /// Charging evidence further apart than this starts a new window, and a
 /// window must have ended at least this long ago to be considered finished.
@@ -139,7 +136,7 @@ pub async fn recover_missed_charge_sessions(
         if let Some(owner_id) = owner_id {
             link_place(pool, owner_id, session_id).await?;
         }
-        recompute_charge_session_cost(pool, session_id).await?;
+        super::charge_window::trim_and_price_session(pool, session_id).await?;
     }
     tracing::debug!(
         windows = summary.windows,

@@ -18,7 +18,12 @@ import {
   getDefaultBySlug,
   getWidget,
 } from '@riviamigo/dashboards';
-import type { ChargeCurveAnalysisPoint, ChartDefinitionV1, ChartRecord } from '@riviamigo/types';
+import type {
+  ChargeCurveAnalysisPoint,
+  ChargeSessionReadings,
+  ChartDefinitionV1,
+  ChartRecord,
+} from '@riviamigo/types';
 import chartSeeds from '../../../../packages/dashboards/src/charts/defaults/defaults.json';
 import {
   CURRENT_BUNDLED_BASELINE_REVISION,
@@ -1320,6 +1325,12 @@ const mockChargeCurve = vi.fn(() => ({
   data: [{ minutes_elapsed: 0, soc_pct: 20, power_kw: 11.5 }],
   isLoading: false,
 }));
+const mockChargeSessionReadings = vi.fn(
+  (): { data: ChargeSessionReadings | undefined; isLoading: boolean } => ({
+    data: undefined,
+    isLoading: false,
+  })
+);
 const mockChargeCurveAnalysis = vi.fn((): { data: ChargeCurveAnalysisPoint[]; isLoading: boolean } => ({
   data: [
     {
@@ -1529,6 +1540,7 @@ vi.mock('@riviamigo/hooks', () => ({
   useRangeHistory: () => mockRange(),
   useChargingChartSeries: () => mockChargingChartSeries(),
   useChargeCurve: () => mockChargeCurve(),
+  useChargeSessionReadings: () => mockChargeSessionReadings(),
   useChargeCurveAnalysis: () => mockChargeCurveAnalysis(),
   useEfficiencyTrend: () => mockEfficiencyTrend(),
   useEfficiencyByMode: () => mockEfficiencyByMode(),
@@ -1978,6 +1990,78 @@ describe('ChargeSessionCurveDetail', () => {
     mockChargeCurve.mockReturnValueOnce({ data: [], isLoading: false });
     render(<ChargeSessionCurveDetail ctx={CTX} height={300} />);
     expectChartEmpty('No charging curve is available for this session');
+  });
+
+  const measuredReadings: ChargeSessionReadings = {
+    started_at: '2024-01-01T00:00:00Z',
+    ended_at: '2024-01-01T00:02:00Z',
+    power_source: 'parallax_power',
+    power: [
+      { ts: '2024-01-01T00:00:00Z', kw: 0 },
+      { ts: '2024-01-01T00:00:15Z', kw: 120 },
+      { ts: '2024-01-01T00:00:30Z', kw: 150 },
+      { ts: '2024-01-01T00:00:45Z', kw: 148 },
+      { ts: '2024-01-01T00:01:00Z', kw: 140 },
+    ],
+    battery: [
+      { ts: '2024-01-01T00:00:00Z', soc: 20 },
+      { ts: '2024-01-01T00:01:00Z', soc: 22 },
+    ],
+    thinned: false,
+  };
+
+  it('draws power readings under the trend with battery on the right axis', () => {
+    mockChargeSessionReadings.mockReturnValue({ data: measuredReadings, isLoading: false });
+    render(<ChargeSessionCurveDetail ctx={CTX} height={300} />);
+
+    const chart = screen.getByTestId('rich-chart');
+    expect(chart).toHaveAttribute('data-series', 'Battery|Power readings|Charge rate');
+    expect(chart).toHaveAttribute('data-series-modes', 'Battery:line|Power readings:scatter|Charge rate:line');
+    expect(chart).toHaveAttribute('data-y-right-range', '10|30');
+    expect(chart).toHaveAttribute('data-tooltip-only-series', '');
+    expect(screen.getByTestId('charge-session-trace')).toHaveAttribute('data-reading-kind', 'measured');
+    mockChargeSessionReadings.mockReset();
+    mockChargeSessionReadings.mockReturnValue({ data: undefined, isLoading: false });
+  });
+
+  it('hides readings from chart settings and remembers the choice', () => {
+    mockChargeSessionReadings.mockReturnValue({ data: measuredReadings, isLoading: false });
+    const { unmount } = render(<ChargeSessionCurveDetail ctx={CTX} height={300} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chart settings' }));
+    const toggle = screen.getByRole('switch', { name: 'Show readings' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(toggle);
+
+    expect(screen.getByTestId('rich-chart')).toHaveAttribute(
+      'data-tooltip-only-series',
+      'Power readings'
+    );
+    expect(
+      JSON.parse(localStorage.getItem('riviamigo:charge-session-trace:settings') ?? '{}')
+    ).toMatchObject({ showPoints: false });
+
+    unmount();
+    render(<ChargeSessionCurveDetail ctx={CTX} height={300} />);
+    expect(screen.getByTestId('charge-session-trace')).toHaveAttribute('data-show-readings', 'false');
+    mockChargeSessionReadings.mockReset();
+    mockChargeSessionReadings.mockReturnValue({ data: undefined, isLoading: false });
+  });
+
+  it('labels minute estimates when the session has no power readings', () => {
+    mockChargeCurve.mockReturnValueOnce({
+      data: [
+        { minutes_elapsed: 0, soc_pct: 20, power_kw: 0, power_method: 'soc_delta' },
+        { minutes_elapsed: 1, soc_pct: 21, power_kw: 60, power_method: 'soc_delta' },
+        { minutes_elapsed: 2, soc_pct: 22, power_kw: 62, power_method: 'soc_delta' },
+      ],
+      isLoading: false,
+    } as never);
+    render(<ChargeSessionCurveDetail ctx={CTX} height={300} />);
+    expect(screen.getByTestId('rich-chart')).toHaveAttribute(
+      'data-series',
+      'Battery|Estimated from battery level|Charge rate'
+    );
   });
 });
 

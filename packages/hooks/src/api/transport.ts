@@ -13,6 +13,7 @@ import type {
   TirePressureTimelineResponse,
   ChargeSession,
   ChargeCurvePoint,
+  ChargeSessionReadings,
   ChargeCurveAnalysisPoint,
   StatsSummary,
   EfficiencyByMode,
@@ -1723,6 +1724,28 @@ export class AuthenticatedTransport {
       ...(typeof row.power_method === 'string' ? { power_method: row.power_method } : {}),
       ...(typeof row.soc_method === 'string' ? { soc_method: row.soc_method } : {}),
     })) satisfies ChargeCurvePoint[];
+  }
+
+  async getChargeSessionReadings(sessionId: string, vehicleId: string): Promise<ChargeSessionReadings> {
+    const body = await this.request<Record<string, unknown>>(
+      'GET',
+      `/v1/vehicles/${vehicleId}/charging-sessions/${sessionId}/readings`,
+    );
+    const rows = (value: unknown) => (Array.isArray(value) ? value as Array<Record<string, unknown>> : []);
+    return {
+      started_at: typeof body.started_at === 'string' ? body.started_at : '',
+      ended_at: typeof body.ended_at === 'string' ? body.ended_at : null,
+      power_source: typeof body.power_source === 'string' ? body.power_source : null,
+      power: rows(body.power).flatMap((row) => {
+        const kw = finiteNumber(row.kw);
+        return typeof row.ts === 'string' && kw != null ? [{ ts: row.ts, kw }] : [];
+      }),
+      battery: rows(body.battery).flatMap((row) => {
+        const soc = finiteNumber(row.soc);
+        return typeof row.ts === 'string' && soc != null ? [{ ts: row.ts, soc }] : [];
+      }),
+      thinned: body.thinned === true,
+    };
   }
 
   async getChargeCurveAnalysis(

@@ -515,6 +515,28 @@ pub async fn recompute_charge_session_cost(
     Ok(Some(result))
 }
 
+/// Reprice network sessions whose Rivian-billed total is not yet their cost,
+/// such as sessions whose network was recognised only after a fix. Sessions
+/// priced free or by the user are left alone. Returns how many were repriced.
+pub async fn reprice_unapplied_paid_totals(pool: &PgPool, vehicle_id: Uuid) -> Result<usize> {
+    let ids = sqlx::query_scalar::<_, Uuid>(
+        r#"SELECT id FROM riviamigo.charge_sessions
+           WHERE vehicle_id = $1
+             AND is_rivian_network IS TRUE
+             AND is_home IS NOT TRUE
+             AND rivian_paid_total IS NOT NULL
+             AND cost_override_mode = 'automatic'
+             AND COALESCE(cost_method, 'unknown') IN ('profile', 'profile_pending', 'unknown')"#,
+    )
+    .bind(vehicle_id)
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        recompute_charge_session_cost(pool, *id).await?;
+    }
+    Ok(ids.len())
+}
+
 /// Totals from re-pricing a set of charging sessions.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ChargeCostRecomputeSummary {

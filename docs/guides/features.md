@@ -10,7 +10,7 @@ Riviamigo is a private dashboard for the Rivian data you already have access to.
 
 - **Overview:** current battery, range, lock state, tire pressure, cabin and vehicle information, plus configurable charts. The overview's location map shows the current gear and speed along its bottom edge while driving, and "Parked" otherwise, with a charging indicator while plugged in. While the vehicle is navigating, the map also shows its planned route, stops, and arrival time, live and without storing them.
 - **Battery and health:** battery history, state of charge, charging limits, and available health signals.
-- **Charging:** charging sessions and energy history.
+- **Charging:** charging sessions and energy history. A session runs from when power started flowing to when it stopped, so its charging time, average rate, and cost leave out time spent plugged in without charging. A session's page plots each power reading as a point, the charge rate as a line through them, and the battery level on the right axis; **Show readings** in its chart settings hides the points. Where the vehicle sent no power readings, the points are worked out from the battery level and labeled as estimates.
 - **Trips and efficiency:** trip history, route context where available, mileage, efficiency trends, signed net power (direct when available or averaged from SoC updates), and route-aware estimated exterior temperature with explicit provenance.
 - **Ownership** (preview, off until you turn it on in **Settings > Ownership**): what the vehicle has cost since purchase, on a month-by-month timeline, next to what other vehicles would have cost over the same miles.
 - **External connections:** installation-wide remote, self-hosted, or disabled policies for weather, geocoding, basemaps, fuel prices, vehicle lookup, and other optional providers.
@@ -66,6 +66,7 @@ Site-wide jobs cover every vehicle, so only admins see this section.
 **Manual** jobs are repairs to run after an update that changes how something is calculated:
 
 - **Recalculate charging costs** prices every vehicle's charging sessions again with their current cost profiles, charging-network settings, and any corrections you made. Costs are normally worked out once, when a session ends or when you edit a cost profile; run this after an update that changes how costs are calculated, so older sessions pick up the fix.
+- **Trim charging sessions to active charging** checks every vehicle's finished charging sessions against their power readings and battery level, and moves each session's start and end to when power actually flowed. An end moves only when a later reading shows charging had stopped, and a start only when the battery was seen idle before charging began; when the readings can't tell, the session is left as it was. New sessions are checked when they end, and older sessions are checked in small batches when Riviamigo starts; run this to check every session again. A session is only ever shortened, and the start and end the charging tracker first recorded are kept.
 - **Recalculate trip energy** works out every trip's energy use and efficiency again from its starting and ending battery levels, the same way new trips are calculated.
 
 ### Vehicle jobs

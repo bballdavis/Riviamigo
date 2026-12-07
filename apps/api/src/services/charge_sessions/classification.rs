@@ -83,18 +83,47 @@ pub fn confidence_for_source(source: &str) -> &'static str {
     }
 }
 
-pub fn infer_is_rivian_network(vendor: Option<&str>) -> Option<bool> {
-    let vendor = vendor?.trim();
-    if vendor.is_empty() {
-        return None;
-    }
+/// A vendor name reduced to lowercase letters and digits, so "Electrify
+/// America", "ELECTRIFY_AMERICA" and "ElectrifyAmerica" compare equal.
+fn vendor_key(vendor: Option<&str>) -> Option<String> {
+    let key: String = vendor?
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    (!key.is_empty()).then_some(key)
+}
 
-    let normalized = vendor.to_ascii_lowercase();
-    let known_network = matches!(
-        normalized.as_str(),
-        "rivian" | "electrify america" | "evgo" | "chargepoint" | "tesla"
-    );
-    Some(known_network)
+/// Networks Rivian bills for. Matched on the start of the vendor key, so
+/// names such as "Rivian Adventure Network" and "Tesla Supercharger" count.
+const PAID_NETWORK_PREFIXES: &[&str] = &[
+    "rivian",
+    "electrifyamerica",
+    "electrifycanada",
+    "evgo",
+    "chargepoint",
+    "tesla",
+    "ionna",
+];
+
+/// Networks whose Rivian-billed sessions are DC fast charging. Rivian's own
+/// Waypoints chargers are Level 2, so only the Adventure Network counts.
+const DC_NETWORK_PREFIXES: &[&str] = &[
+    "rivianadventure",
+    "electrifyamerica",
+    "electrifycanada",
+    "evgo",
+    "tesla",
+    "ionna",
+];
+
+pub fn infer_is_rivian_network(vendor: Option<&str>) -> Option<bool> {
+    let key = vendor_key(vendor)?;
+    Some(
+        PAID_NETWORK_PREFIXES
+            .iter()
+            .any(|prefix| key.starts_with(prefix)),
+    )
 }
 
 pub fn normalize_api_charger_type(value: Option<&str>) -> Option<&'static str> {
@@ -110,10 +139,12 @@ pub fn infer_api_charger_type(vendor: Option<&str>, is_home: Option<bool>) -> Op
         return Some("ac");
     }
 
-    match vendor?.trim().to_ascii_lowercase().as_str() {
-        "tesla" | "rivian" | "electrify america" | "evgo" => Some("dc"),
-        _ => None,
-    }
+    let key = vendor_key(vendor)?;
+    (key == "rivian"
+        || DC_NETWORK_PREFIXES
+            .iter()
+            .any(|prefix| key.starts_with(prefix)))
+    .then_some("dc")
 }
 
 pub fn normalize_grouping_key(raw: Option<&str>) -> Option<String> {
