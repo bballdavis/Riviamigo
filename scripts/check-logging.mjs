@@ -142,11 +142,16 @@ export function stdoutProblems(source) {
   return problems;
 }
 
-/** A second subscriber would bypass the shared format and filter. */
+/**
+ * A second subscriber would bypass the shared format and filter. Tests may
+ * build one to capture what they log: code after `#[cfg(test)]`, or after a
+ * test-only file's `#![cfg(test)]`, is not checked.
+ */
 export function subscriberProblems(source) {
+  const runtime = source.split(/#!?\[cfg\(test\)\]/)[0];
   const problems = [];
-  for (const match of source.matchAll(/tracing_subscriber::fmt::(init|try_init)\b|tracing_subscriber::fmt\(\)/g)) {
-    problems.push({ line: lineOf(source, match.index), message: 'own tracing subscriber; call riviamigo_api::logging::init()' });
+  for (const match of runtime.matchAll(/tracing_subscriber::fmt::(init|try_init)\b|tracing_subscriber::fmt\(\)/g)) {
+    problems.push({ line: lineOf(runtime, match.index), message: 'own tracing subscriber; call riviamigo_api::logging::init()' });
   }
   return problems;
 }

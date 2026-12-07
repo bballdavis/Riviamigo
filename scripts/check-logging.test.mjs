@@ -51,6 +51,8 @@ test('reports console calls', () => {
 test('reports a private tracing subscriber', () => {
   assert.equal(subscriberProblems('tracing_subscriber::fmt::init();').length, 1);
   assert.equal(subscriberProblems('riviamigo_api::logging::init();').length, 0);
+  assert.equal(subscriberProblems('fn f() {}\n#[cfg(test)]\nmod t { fn g() { tracing_subscriber::fmt().finish(); } }').length, 0);
+  assert.equal(subscriberProblems('//! Test helpers.\n#![cfg(test)]\nfn g() { tracing_subscriber::fmt().finish(); }').length, 0);
 });
 
 test('flags dotted event codes used as messages', () => {
