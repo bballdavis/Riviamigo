@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM --platform=$BUILDPLATFORM rust:1.97.1-slim-bookworm@sha256:2775a09d208ff0d7c1f50490c45b62db929e87ba1dcbc3f2132ac71a704bcdd3 AS api-builder
+FROM --platform=$BUILDPLATFORM rust:1.97.1-slim-trixie@sha256:8e8cf8f7fd54a2d23d5a743b3a03f56e26b6c774276c33fa0595111704ebb15c AS api-builder
 ARG TARGETARCH
 ARG BUILDARCH
 ARG CARGO_BUILD_JOBS
@@ -99,13 +99,13 @@ ARG VITE_PWA_DISABLED=false
 ENV VITE_PWA_DISABLED=$VITE_PWA_DISABLED
 RUN pnpm --filter @riviamigo/web build
 
-FROM postgres:18.4-bookworm@sha256:1961f96e6029a02c3812d7cb329a3b03a3ac2bb067058dec17b0f5596aca9296 AS runtime
+FROM postgres:18.4-trixie@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636 AS runtime
 ARG RIVIAMIGO_BUILD_VERSION=unknown
 LABEL org.opencontainers.image.source="https://github.com/bballdavis/Riviamigo"
 ENV TZ=UTC XDG_CACHE_HOME=/data/cache RIVIAMIGO_BUILD_VERSION=${RIVIAMIGO_BUILD_VERSION}
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl libpcre2-8-0 libssl3 nginx tini util-linux \
+    ca-certificates curl libpcre2-8-0 libssl3t64 nginx tini util-linux \
     && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled /usr/share/nginx/html \
         /usr/local/bin/gosu \
     && groupadd -r -g 1001 riviamigo \
