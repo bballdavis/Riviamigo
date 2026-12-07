@@ -4,7 +4,9 @@
 //! worker may run: it refuses every start while the Rivian connection is off
 //! for this server, and each launched worker first confirms that a manager
 //! has not paused collection for its vehicle. Callers can therefore send
-//! `StartWorker` freely (vehicle add, credential refresh, resume, boot).
+//! `StartWorker` freely (vehicle add, resume, boot). A credential refresh sends
+//! `RestartWorker` instead: a running worker keeps its open Rivian connection
+//! and does not repeat its startup sync, so new credentials need a new worker.
 //!
 //! A stopped worker keeps its slot until its task has ended, so a quick
 //! pause and resume never runs two workers (and two Rivian sockets) for one
@@ -259,8 +261,20 @@ async fn stop_worker_task(
 
 #[derive(Debug)]
 pub enum SupervisorCommand {
-    StartWorker { vehicle_id: Uuid },
-    StopWorker { vehicle_id: Uuid },
+    /// Start the vehicle's worker unless one is already running.
+    StartWorker {
+        vehicle_id: Uuid,
+    },
+    /// Replace the vehicle's worker with a new one, or start one if none is
+    /// running. A running worker keeps its open Rivian connection and does not
+    /// repeat its startup sync, so new credentials take full effect only in a
+    /// new worker.
+    RestartWorker {
+        vehicle_id: Uuid,
+    },
+    StopWorker {
+        vehicle_id: Uuid,
+    },
     Shutdown,
 }
 
@@ -278,6 +292,13 @@ impl SupervisorHandle {
     pub fn noop() -> Self {
         let (tx, _rx) = mpsc::channel(1);
         Self { tx }
+    }
+
+    /// A handle whose commands a test receives, to check what a caller sends.
+    #[cfg(test)]
+    pub(crate) fn recording() -> (Self, mpsc::Receiver<SupervisorCommand>) {
+        let (tx, rx) = mpsc::channel(8);
+        (Self { tx }, rx)
     }
 }
 
@@ -389,17 +410,35 @@ impl WorkerSupervisor {
                     ),
                 }
             }
+            SupervisorCommand::RestartWorker { vehicle_id } => {
+                if !self.workers_enabled {
+                    tracing::info!(
+                        vehicle_id = %vehicle_id,
+                        "worker not restarted: Rivian connection is off for this server"
+                    );
+                    return true;
+                }
+                match self.workers.remove(&vehicle_id) {
+                    Some(WorkerSlot::Running((handle, shutdown_tx))) if !handle.is_finished() => {
+                        self.stop_running_worker(vehicle_id, handle, shutdown_tx, true);
+                        tracing::info!(vehicle_id = %vehicle_id, "worker restart requested");
+                    }
+                    Some(WorkerSlot::Stopping { .. }) => {
+                        // The new worker starts once the old task has ended.
+                        self.workers
+                            .insert(vehicle_id, WorkerSlot::Stopping { restart: true });
+                    }
+                    // A worker that already returned, a scheduled retry, or no
+                    // worker at all: nothing holds a Rivian socket, so start now.
+                    Some(WorkerSlot::Running(_) | WorkerSlot::RetryPending { .. }) | None => {
+                        self.spawn_worker(vehicle_id);
+                    }
+                }
+            }
             SupervisorCommand::StopWorker { vehicle_id } => {
                 match self.workers.remove(&vehicle_id) {
                     Some(WorkerSlot::Running((handle, shutdown_tx))) => {
-                        let stopped_tx = self.stopped_tx.clone();
-                        let timeout = self.stop_timeout;
-                        tokio::spawn(async move {
-                            stop_worker_task(vehicle_id, handle, shutdown_tx, timeout).await;
-                            let _ = stopped_tx.send(vehicle_id);
-                        });
-                        self.workers
-                            .insert(vehicle_id, WorkerSlot::Stopping { restart: false });
+                        self.stop_running_worker(vehicle_id, handle, shutdown_tx, false);
                         tracing::info!(vehicle_id = %vehicle_id, "worker stop requested");
                     }
                     Some(WorkerSlot::Stopping { .. }) => {
@@ -430,6 +469,26 @@ impl WorkerSupervisor {
             }
         }
         true
+    }
+
+    /// Tell a running worker to stop and hold its slot until its task has
+    /// ended, so two workers never share a vehicle. With `restart`, a new
+    /// worker starts once the old one is gone.
+    fn stop_running_worker(
+        &mut self,
+        vehicle_id: Uuid,
+        handle: JoinHandle<()>,
+        shutdown_tx: broadcast::Sender<()>,
+        restart: bool,
+    ) {
+        let stopped_tx = self.stopped_tx.clone();
+        let timeout = self.stop_timeout;
+        tokio::spawn(async move {
+            stop_worker_task(vehicle_id, handle, shutdown_tx, timeout).await;
+            let _ = stopped_tx.send(vehicle_id);
+        });
+        self.workers
+            .insert(vehicle_id, WorkerSlot::Stopping { restart });
     }
 
     fn spawn_worker(&mut self, vehicle_id: Uuid) {
@@ -963,6 +1022,137 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(4)).await;
         assert_eq!(launcher.launched.load(Ordering::SeqCst), 1);
         wait_until(|| launcher.launched.load(Ordering::SeqCst) == 2).await;
+    }
+
+    // ── RestartWorker replaces a running worker ───────────────────────────────
+
+    #[tokio::test(start_paused = true)]
+    async fn a_restart_replaces_a_running_worker_once_it_has_stopped() {
+        let vehicle_id = Uuid::new_v4();
+        let launcher = SlowStopLauncher::new(Duration::from_secs(2));
+        let (handle, mut sup) = make_supervisor(launcher.clone(), HashMap::new());
+        tokio::spawn(async move { sup.run().await });
+
+        handle
+            .send(SupervisorCommand::StartWorker { vehicle_id })
+            .await;
+        wait_until(|| launcher.active.load(Ordering::SeqCst) == 1).await;
+        handle
+            .send(SupervisorCommand::RestartWorker { vehicle_id })
+            .await;
+
+        // The new worker waits while the old one is still closing.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(launcher.launched.load(Ordering::SeqCst), 1);
+
+        wait_until(|| launcher.launched.load(Ordering::SeqCst) == 2).await;
+        wait_until(|| launcher.active.load(Ordering::SeqCst) == 1).await;
+        assert_eq!(
+            launcher.max_active.load(Ordering::SeqCst),
+            1,
+            "two workers must never run for one vehicle"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_restart_with_no_worker_starts_one() {
+        let vehicle_id = Uuid::new_v4();
+        let launcher = SlowStopLauncher::new(Duration::from_secs(2));
+        let (handle, mut sup) = make_supervisor(launcher.clone(), HashMap::new());
+        tokio::spawn(async move { sup.run().await });
+
+        handle
+            .send(SupervisorCommand::RestartWorker { vehicle_id })
+            .await;
+        wait_until(|| launcher.active.load(Ordering::SeqCst) == 1).await;
+        assert_eq!(launcher.launched.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_restart_after_the_worker_returned_starts_one_at_once() {
+        let vehicle_id = Uuid::new_v4();
+        let (shutdown_tx, _shutdown_rx) = broadcast::channel::<()>(1);
+        let finished = tokio::spawn(async {});
+        wait_until(|| finished.is_finished()).await;
+        let launcher = SlowStopLauncher::new(Duration::from_secs(2));
+        let (handle, mut sup) = make_supervisor(
+            launcher.clone(),
+            HashMap::from([(vehicle_id, (finished, shutdown_tx))]),
+        );
+        tokio::spawn(async move { sup.run().await });
+
+        handle
+            .send(SupervisorCommand::RestartWorker { vehicle_id })
+            .await;
+        // Nothing holds a socket, so no stop is awaited first.
+        wait_until(|| launcher.active.load(Ordering::SeqCst) == 1).await;
+        assert_eq!(launcher.launched.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_restart_while_stopping_starts_a_worker_after_the_stop() {
+        let vehicle_id = Uuid::new_v4();
+        let launcher = SlowStopLauncher::new(Duration::from_secs(2));
+        let (handle, mut sup) = make_supervisor(launcher.clone(), HashMap::new());
+        tokio::spawn(async move { sup.run().await });
+
+        handle
+            .send(SupervisorCommand::StartWorker { vehicle_id })
+            .await;
+        wait_until(|| launcher.active.load(Ordering::SeqCst) == 1).await;
+        handle
+            .send(SupervisorCommand::StopWorker { vehicle_id })
+            .await;
+        handle
+            .send(SupervisorCommand::RestartWorker { vehicle_id })
+            .await;
+
+        wait_until(|| launcher.launched.load(Ordering::SeqCst) == 2).await;
+        wait_until(|| launcher.active.load(Ordering::SeqCst) == 1).await;
+        assert_eq!(launcher.max_active.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stop_after_a_restart_cancels_the_new_worker() {
+        let vehicle_id = Uuid::new_v4();
+        let launcher = SlowStopLauncher::new(Duration::from_secs(2));
+        let (handle, mut sup) = make_supervisor(launcher.clone(), HashMap::new());
+        tokio::spawn(async move { sup.run().await });
+
+        handle
+            .send(SupervisorCommand::StartWorker { vehicle_id })
+            .await;
+        wait_until(|| launcher.active.load(Ordering::SeqCst) == 1).await;
+        handle
+            .send(SupervisorCommand::RestartWorker { vehicle_id })
+            .await;
+        handle
+            .send(SupervisorCommand::StopWorker { vehicle_id })
+            .await;
+
+        wait_until(|| launcher.active.load(Ordering::SeqCst) == 0).await;
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(launcher.launched.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn restart_worker_is_ignored_while_the_rivian_connection_is_off() {
+        let vehicle_id = Uuid::new_v4();
+        let launcher = SlowStopLauncher::new(Duration::from_secs(2));
+        let (handle, mut sup) = make_supervisor(launcher.clone(), HashMap::new());
+        sup.workers_enabled = false;
+        assert!(
+            handle
+                .send(SupervisorCommand::RestartWorker { vehicle_id })
+                .await
+        );
+        // Closing the channel ends the run loop once the queued command is handled.
+        drop(handle);
+        timeout(Duration::from_secs(2), sup.run())
+            .await
+            .expect("supervisor should stop when its channel closes");
+        assert!(sup.workers.is_empty());
+        assert_eq!(launcher.launched.load(Ordering::SeqCst), 0);
     }
 
     // ── Shutdown drains all workers ───────────────────────────────────────────
