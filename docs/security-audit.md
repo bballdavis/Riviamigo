@@ -117,6 +117,10 @@ The security-hardening branch additionally requires:
   candidate still needs a real confidential client to prove token exchange,
   ID-token signature/issuer/audience/nonce validation, explicit account
   linking, and auto-signup policy against a supported provider.
+  `cargo test --lib services::oidc::provider_tests` runs the callback's code
+  exchange and RS256/ES256 ID-token signature, issuer, audience, expiry, and
+  nonce checks against an in-memory provider; it does not replace that
+  real-provider check.
 - `pnpm dashboards:sync-defaults --check`
 - `pnpm audit --prod --audit-level=high`
 - `docker compose --env-file .env -f compose/docker-compose.yml config --quiet`

@@ -52,9 +52,9 @@ jobs:
             echo "RUSTSEC-2026-0173 exception expired; upgrade age/i18n-embed-fl"
             exit 1
           fi
-          # openidconnect (4.0.1 in the lock; 4.1.0, the latest, too) depends on
-          # rsa 0.9 for provider ID-token signature verification. Riviamigo uses
-          # only public-key verification.
+          # openidconnect 4.1.0 (the latest) depends on rsa 0.9 for provider
+          # ID-token signature verification. Riviamigo uses only public-key
+          # verification.
           # rsa 0.10.0 is the patched release; remove this exception once
           # openidconnect uses rsa >= 0.10. Renewed for 90 days.
           if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
@@ -62,16 +62,16 @@ jobs:
             exit 1
           fi
           # RUSTSEC-2026-0387: crypto-bigint 0.5.5 reaches the build only through
-          # elliptic-curve for P-256/P-384 in age 0.12 (unused recipient types)
-          # and openidconnect 4.0.1 (public-key ID-token verification, no
-          # secrets). openidconnect 4.1.0 moves to elliptic-curve 0.14 and
-          # curve25519-dalek 5.1; remove once it and age 0.13+ land.
-          # RUSTSEC-2026-0620: the affected AVX-512 backend of
-          # curve25519-dalek 4.1.3 compiles only on nightly Rust;
-          # release builds use the pinned stable toolchain. Remove with the
-          # same upgrades (curve25519-dalek >= 5.1).
+          # age 0.12, via elliptic-curve 0.13 for its P-256 recipient types,
+          # which Riviamigo does not use. openidconnect 4.1.0 no longer
+          # brings it. Remove once age 0.13+ lands.
+          # RUSTSEC-2026-0620: curve25519-dalek 4.1.3 also reaches the build
+          # only through age 0.12 (x25519-dalek); openidconnect 4.1.0 uses
+          # curve25519-dalek 5.1. The affected AVX-512 backend compiles only
+          # on nightly Rust; release builds use the pinned stable toolchain.
+          # Remove with the same age upgrade.
           if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
-            echo "RUSTSEC-2026-0387/RUSTSEC-2026-0620 exceptions expired; upgrade age and openidconnect"
+            echo "RUSTSEC-2026-0387/RUSTSEC-2026-0620 exceptions expired; upgrade age"
             exit 1
           fi
           # Unmaintained-crate warnings with no maintained drop-in release yet:
