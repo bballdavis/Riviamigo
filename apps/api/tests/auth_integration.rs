@@ -1,3 +1,5 @@
+mod support;
+
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
@@ -19,9 +21,11 @@ use axum::{
     Router,
 };
 use serde_json::{json, Value};
-use sqlx::{postgres::PgPoolOptions, Connection, Executor, PgPool};
+use sqlx::{postgres::PgPoolOptions, Connection, PgPool};
 use tower::ServiceExt;
 use uuid::Uuid;
+
+use support::TestDatabase;
 
 use riviamigo_api::{
     config::{Config, OriginBindConfig, RateLimitConfig, RecoveryConfig, SecurityConfig},
@@ -44,6 +48,7 @@ struct TestApp {
     router: Router,
     pool: PgPool,
     state: AppState,
+    _database: TestDatabase,
 }
 
 impl TestApp {
@@ -67,25 +72,8 @@ impl TestApp {
         max_connections: u32,
         security: SecurityConfig,
     ) -> Self {
-        let base_db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-            "postgresql://riviamigo:devpassword@127.0.0.1:5432/riviamigo".into()
-        });
-        let admin_db_url = replace_database_name(&base_db_url, "postgres");
-        let db_name = format!("riviamigo_test_{}", Uuid::new_v4().simple());
-
-        let admin = PgPoolOptions::new()
-            .max_connections(1)
-            .connect(&admin_db_url)
-            .await
-            .expect("admin db connect");
-        admin
-            .execute(sqlx::AssertSqlSafe(format!(
-                "CREATE DATABASE \"{db_name}\""
-            )))
-            .await
-            .expect("create test database");
-
-        let db_url = replace_database_name(&base_db_url, &db_name);
+        let database = TestDatabase::create("riviamigo_test").await;
+        let db_url = database.url().to_string();
         let pool = PgPoolOptions::new()
             .max_connections(max_connections)
             .connect(&db_url)
@@ -156,6 +144,7 @@ impl TestApp {
             router: routes::build_router(state.clone()),
             pool,
             state,
+            _database: database,
         }
     }
 
@@ -346,13 +335,6 @@ fn deterministic_rate_limit_config() -> RateLimitConfig {
         heavy_read_burst: 1,
         ..RateLimitConfig::default()
     }
-}
-
-fn replace_database_name(database_url: &str, database_name: &str) -> String {
-    let (prefix, _) = database_url
-        .rsplit_once('/')
-        .expect("database url with db name");
-    format!("{prefix}/{database_name}")
 }
 
 async fn register_and_login(app: &TestApp, email: &str) -> String {

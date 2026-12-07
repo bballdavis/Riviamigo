@@ -7,6 +7,8 @@
 //! unit tests; this runs their SQL against the migrated schema. Needs the local
 //! TimescaleDB.
 
+mod support;
+
 use chrono::{DateTime, Duration, Utc};
 use riviamigo_api::services::{
     charge_curve::{load_charge_readings, PowerReadingSource, MAX_READINGS},
@@ -17,39 +19,23 @@ use riviamigo_api::services::{
     cost::{recompute_charge_session_cost, reprice_unapplied_paid_totals},
     ownership::load_usage,
 };
-use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
+use sqlx::{postgres::PgPoolOptions, PgPool};
+use support::TestDatabase;
 use uuid::Uuid;
 
-async fn test_pool() -> PgPool {
-    let base_db_url = std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "postgresql://riviamigo:devpassword@127.0.0.1:5432/riviamigo".into());
-    let (prefix, _) = base_db_url
-        .rsplit_once('/')
-        .expect("database url with db name");
-    let db_name = format!("riviamigo_test_{}", Uuid::new_v4().simple());
-
-    let admin = PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&format!("{prefix}/postgres"))
-        .await
-        .expect("admin db connect");
-    admin
-        .execute(sqlx::AssertSqlSafe(format!(
-            "CREATE DATABASE \"{db_name}\""
-        )))
-        .await
-        .expect("create test database");
-
+/// A freshly migrated database, dropped when the returned guard is.
+async fn test_pool() -> (TestDatabase, PgPool) {
+    let database = TestDatabase::create("riviamigo_test").await;
     let pool = PgPoolOptions::new()
         .max_connections(2)
-        .connect(&format!("{prefix}/{db_name}"))
+        .connect(database.url())
         .await
         .expect("db connect");
     sqlx::migrate!("./migrations")
         .run(&pool)
         .await
         .expect("migrate schema");
-    pool
+    (database, pool)
 }
 
 fn at(minutes: i64) -> DateTime<Utc> {
@@ -163,7 +149,7 @@ async fn session_window(pool: &PgPool, id: Uuid) -> SessionWindow {
 
 #[tokio::test]
 async fn startup_check_trims_only_confirmed_stops_and_is_stable() {
-    let pool = test_pool().await;
+    let (_database, pool) = test_pool().await;
     let vehicle_id = insert_vehicle(&pool).await;
 
     // Charged at 12 kW for two hours, then stopped at the charge limit and
@@ -280,7 +266,7 @@ async fn startup_check_trims_only_confirmed_stops_and_is_stable() {
 
 #[tokio::test]
 async fn network_sessions_are_repriced_once_and_user_prices_are_kept() {
-    let pool = test_pool().await;
+    let (_database, pool) = test_pool().await;
     let vehicle_id = insert_vehicle(&pool).await;
 
     let insert = |start: i64, mode: &'static str, user_cost: Option<f64>, method: &'static str| {
@@ -347,7 +333,7 @@ async fn network_sessions_are_repriced_once_and_user_prices_are_kept() {
 
 #[tokio::test]
 async fn a_long_series_is_thinned_in_the_database() {
-    let pool = test_pool().await;
+    let (_database, pool) = test_pool().await;
     let vehicle_id = insert_vehicle(&pool).await;
     let session_id = insert_ac_session(&pool, vehicle_id, 0).await;
     // One power sample a second for 200 minutes: 12,001 readings.
@@ -401,7 +387,7 @@ async fn insert_power_per_second(
 
 #[tokio::test]
 async fn thinning_keeps_a_full_series_and_drops_one_reading_past_the_cap() {
-    let pool = test_pool().await;
+    let (_database, pool) = test_pool().await;
     let vehicle_id = insert_vehicle(&pool).await;
     let day = 24 * 60;
 
@@ -457,7 +443,7 @@ struct MergedSession {
 
 #[tokio::test]
 async fn a_rivian_record_merges_into_a_trimmed_session() {
-    let pool = test_pool().await;
+    let (_database, pool) = test_pool().await;
     let vehicle_id = insert_vehicle(&pool).await;
     // The limit stop from the startup test: charged for two hours of four.
     let session_id = insert_ac_session(&pool, vehicle_id, 0).await;
@@ -549,7 +535,7 @@ async fn a_rivian_record_merges_into_a_trimmed_session() {
 
 #[tokio::test]
 async fn a_rivian_billed_cost_keeps_its_currency() {
-    let pool = test_pool().await;
+    let (_database, pool) = test_pool().await;
     let vehicle_id = insert_vehicle(&pool).await;
     let session_id: Uuid = sqlx::query_scalar(
         r#"INSERT INTO riviamigo.charge_sessions
@@ -584,7 +570,7 @@ async fn a_rivian_billed_cost_keeps_its_currency() {
 
 #[tokio::test]
 async fn ownership_counts_dc_charging_as_fast() {
-    let pool = test_pool().await;
+    let (_database, pool) = test_pool().await;
     let vehicle_id = insert_vehicle(&pool).await;
     // (vendor, tracker type, Rivian's type, cost method, kWh, fast)
     let sessions = [

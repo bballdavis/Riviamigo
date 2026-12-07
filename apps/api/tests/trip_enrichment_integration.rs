@@ -1,3 +1,5 @@
+mod support;
+
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
@@ -23,9 +25,11 @@ use riviamigo_api::{
     },
 };
 use serde_json::{json, Value};
-use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
+use sqlx::{postgres::PgPoolOptions, PgPool};
 use tower::ServiceExt;
 use uuid::Uuid;
+
+use support::TestDatabase;
 
 struct TestResponse {
     status: StatusCode,
@@ -36,29 +40,13 @@ struct TestResponse {
 struct TestApp {
     router: Router,
     pool: PgPool,
+    _database: TestDatabase,
 }
 
 impl TestApp {
     async fn new() -> Self {
-        let base_db_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-            "postgresql://riviamigo:devpassword@127.0.0.1:5432/riviamigo".into()
-        });
-        let admin_db_url = replace_database_name(&base_db_url, "postgres");
-        let db_name = format!("riviamigo_test_{}", Uuid::new_v4().simple());
-
-        let admin = PgPoolOptions::new()
-            .max_connections(1)
-            .connect(&admin_db_url)
-            .await
-            .expect("admin db connect");
-        admin
-            .execute(sqlx::AssertSqlSafe(format!(
-                "CREATE DATABASE \"{db_name}\""
-            )))
-            .await
-            .expect("create test database");
-
-        let db_url = replace_database_name(&base_db_url, &db_name);
+        let database = TestDatabase::create("riviamigo_test").await;
+        let db_url = database.url().to_string();
         let pool = PgPoolOptions::new()
             .max_connections(1)
             .connect(&db_url)
@@ -124,6 +112,7 @@ impl TestApp {
         Self {
             router: routes::build_router(state),
             pool,
+            _database: database,
         }
     }
 
@@ -176,13 +165,6 @@ impl TestApp {
             body,
         }
     }
-}
-
-fn replace_database_name(database_url: &str, database_name: &str) -> String {
-    let (prefix, _) = database_url
-        .rsplit_once('/')
-        .expect("database url with db name");
-    format!("{prefix}/{database_name}")
 }
 
 async fn register_and_login(app: &TestApp, email: &str) -> String {
