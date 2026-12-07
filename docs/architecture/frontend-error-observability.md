@@ -40,8 +40,9 @@ for user-facing recovery guidance.
 
 `Map configuration unavailable` means the authenticated basemap configuration
 request failed. While a map is created, retried, or swaps styles, it shows a
-`Loading map…` status until MapLibre reports `idle` (style, sources, and visible
-tiles rendered). Resource errors raised during that window are still reported
+`Loading map` status until MapLibre reports `idle` (style, sources, and visible
+tiles rendered). A page that is still fetching routes passes `loading`, and the
+same status carries on into the tile load. Resource errors raised during that window are still reported
 to the console but do not replace the loading state; `Map tiles unavailable`
 appears only when the load does not finish within 20 seconds, MapLibre fails to
 initialize, or a non-aborted resource error arrives after the map finished

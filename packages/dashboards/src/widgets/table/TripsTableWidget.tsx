@@ -155,26 +155,22 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
     <div className="flex h-full min-h-0 flex-col gap-2">
       <div ref={ref} className="relative min-h-0 flex-1">
         <div className="relative overflow-hidden rounded-lg border border-border bg-bg-surface" style={{ height }}>
-          {!mapQuery.isLoading && !mapQuery.isError ? (
-            <TripMapChart
-              track={[]}
-              routes={routes}
-              selectedRouteIds={selectedRouteIds}
-              onRouteClick={toggleTripSelection}
-              height={height}
-              mapStyle={effectiveMapStyle}
-              mapStylePreference={userPreferences.data?.map_style ?? 'follow-theme'}
-              className="h-full w-full"
-              accessToken={accessToken}
-              basemapConfig={basemap.data}
-              basemapError={basemap.isError ? 'Map configuration unavailable' : null}
-              onBasemapRetry={() => void basemap.refetch()}
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-bg-elevated text-sm text-fg-tertiary">
-              Loading route map...
-            </div>
-          )}
+          <TripMapChart
+            track={[]}
+            routes={routes}
+            loading={mapQuery.isLoading}
+            emptyLabel={mapQuery.isError ? 'Route map unavailable' : undefined}
+            selectedRouteIds={selectedRouteIds}
+            onRouteClick={toggleTripSelection}
+            height={height}
+            mapStyle={effectiveMapStyle}
+            mapStylePreference={userPreferences.data?.map_style ?? 'follow-theme'}
+            className="h-full w-full"
+            accessToken={accessToken}
+            basemapConfig={basemap.data}
+            basemapError={basemap.isError ? 'Map configuration unavailable' : null}
+            onBasemapRetry={() => void basemap.refetch()}
+          />
           <button
             onClick={() => setMapStyleOverride((s) => (s ?? mapStyle) === 'dark' ? 'light' : 'dark')}
             aria-label={effectiveMapStyle === 'dark' ? 'Switch to light map' : 'Switch to dark map'}

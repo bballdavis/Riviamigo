@@ -132,7 +132,9 @@ describe('TripMapChart', () => {
       />,
     );
 
-    expect(await screen.findByRole('status')).toHaveTextContent('Loading map…');
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading map');
+    // The tile load already waited before showing it, so it fades in at once.
+    expect(screen.getByTestId('map-loading')).toHaveClass('animate-assistant-wave-in-now');
     await act(async () => {
       mockMap.emit('error', { error: new Error('tile timed out'), status: 504, sourceId: 'planet', resourceType: 'Tile' });
       mockMap.emit('load');
@@ -141,12 +143,56 @@ describe('TripMapChart', () => {
     // A slow or failed tile during the initial load is logged but is not an outage.
     expect(consoleError).toHaveBeenCalled();
     expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Loading map…');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading map');
 
     await act(async () => mockMap.emit('idle'));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
     consoleError.mockRestore();
+  });
+
+  it('carries the route loading state straight into the tile load', async () => {
+    const mockMap = new MockMap();
+    const mapLoader = vi.fn(async () => ({ Map: vi.fn(function Map() { return mockMap; }) }));
+    const { rerender } = render(<TripMapChart routes={[]} track={[]} loading mapLoader={mapLoader as never} />);
+
+    const loadingState = screen.getByTestId('map-loading');
+    expect(screen.getByRole('status')).toHaveTextContent('Loading map');
+    // Route loads have not waited yet, so it holds back 250ms before fading in.
+    expect(loadingState).toHaveClass('animate-assistant-wave-in');
+    expect(screen.queryByText('No route points in this period')).not.toBeInTheDocument();
+
+    rerender(<TripMapChart routes={buildRoutes(1)} track={[]} loading={false} mapLoader={mapLoader as never} />);
+    // The same element stays up, so the wave does not blink out between loads.
+    expect(screen.getByTestId('map-loading')).toBe(loadingState);
+
+    await waitFor(() => expect(mockMap.handlers.has('idle')).toBe(true));
+    expect(screen.getByTestId('map-loading')).toBe(loadingState);
+    await act(async () => {
+      mockMap.emit('load');
+      mockMap.emit('idle');
+    });
+    expect(screen.queryByTestId('map-loading')).not.toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('shows the empty label when the routes finish loading with none', () => {
+    const { rerender } = render(<TripMapChart routes={[]} track={[]} loading />);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading map');
+
+    rerender(<TripMapChart routes={[]} track={[]} loading={false} emptyLabel="Route map unavailable" />);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByText('Route map unavailable')).toBeInTheDocument();
+  });
+
+  it('sizes the loading state to the map', () => {
+    const { rerender } = render(<TripMapChart routes={[]} track={[]} loading height={200} />);
+    expect(screen.getByTestId('assistant-wave')).toHaveClass('h-10');
+    expect(screen.getByText('Loading map', { selector: '[aria-hidden="true"]' })).toHaveClass('text-xs');
+
+    rerender(<TripMapChart routes={[]} track={[]} loading height={360} />);
+    expect(screen.getByTestId('assistant-wave')).toHaveClass('h-16');
+    expect(screen.getByText('Loading map', { selector: '[aria-hidden="true"]' })).toHaveClass('text-sm');
   });
 
   it('reports tiles unavailable only after the load timeout passes without an idle map', async () => {
@@ -169,7 +215,7 @@ describe('TripMapChart', () => {
         await vi.advanceTimersByTimeAsync(MAP_TILE_LOAD_TIMEOUT_MS - 1);
         mockMap.emit('error', { error: new Error('style request failed'), status: 503 });
       });
-      expect(screen.getByRole('status')).toHaveTextContent('Loading map…');
+      expect(screen.getByRole('status')).toHaveTextContent('Loading map');
       expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
 
       await act(async () => {
@@ -184,7 +230,7 @@ describe('TripMapChart', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(MAP_TILE_LOADING_INDICATOR_DELAY_MS);
       });
-      expect(screen.getByRole('status')).toHaveTextContent('Loading map…');
+      expect(screen.getByRole('status')).toHaveTextContent('Loading map');
       expect(mockMap.triggerRepaint).toHaveBeenCalled();
       consoleError.mockRestore();
     } finally {
