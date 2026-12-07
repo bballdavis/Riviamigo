@@ -21,7 +21,9 @@ This document is canonical for the high-level backend flow. Update it when the A
 
 Runtime feed health is separate from telemetry freshness. Authentication errors,
 collector failures, degraded subscriptions, and a silent WebSocket can make the
-feed unhealthy. Older battery, range, or charging timestamps are reported as
+feed unhealthy. A vehicle with collection paused reports a silent feed too;
+the web app shows it as paused rather than unhealthy. Older battery, range, or
+charging timestamps are reported as
 field freshness diagnostics instead; parked vehicles are not expected to emit
 continuous trip or charging telemetry.
 

@@ -42,7 +42,7 @@ export type { PageLayoutProps, ChartSectionProps } from './PageLayout';
 export { Sidebar, DEFAULT_NAV_ITEMS } from './Sidebar';
 export type { SidebarProps, NavItem } from './Sidebar';
 
-export { StatusBar, getBatteryIcon } from './StatusBar';
+export { StatusBar, VehicleOnlineStateIcon, getBatteryIcon, getVehicleOnlineStateLabel } from './StatusBar';
 export type { StatusBarProps, VehicleOnlineState } from './StatusBar';
 
 export { AmbientOrbs } from './AmbientOrbs';

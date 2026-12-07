@@ -310,6 +310,11 @@ upstream Rivian telemetry feed. A green **Online** state is valid when the local
 live connection is open and the selected vehicle has no collector or
 authentication failure. Missing credentials, an unhealthy collector, or a
 silent WebSocket feed use the shared danger-tone **Feed unhealthy** state.
+A vehicle whose collection a manager paused shows **Paused** instead, with a
+neutral `fg-secondary` pause glyph (`CirclePause`): its feed is quiet on
+purpose, so it never reads as a fault and raises no feed-health toast. The
+expanded footer, collapsed sidebar, and mobile navigation share the label and
+glyph through `getVehicleOnlineStateLabel` and `VehicleOnlineStateIcon`.
 Telemetry-age warnings such as an old parked battery or range snapshot remain
 informational freshness details and do not imply that the feed is disconnected.
 
