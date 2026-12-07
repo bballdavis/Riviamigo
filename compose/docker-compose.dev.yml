@@ -1,10 +1,28 @@
 services:
   timescaledb:
-    image: timescale/timescaledb:2.28.3-pg18@sha256:2c718e700b1c75b93488085596f2254c991c3aa29584fc282ebbe62fd8335791
+    image: timescale/timescaledb:2.32.2-pg18@sha256:6b38681d5832254df944b5af2afaaacbe624fe51d6a3027d0a6413da4240eedf
     environment:
       POSTGRES_DB: riviamigo
       POSTGRES_USER: riviamigo
       POSTGRES_PASSWORD: devpassword
+    # timescaledb-tune sizes a new volume for the 2 CPU / 2 GB limit below:
+    # 25 connections and 16 TimescaleDB background workers. The API test
+    # suite creates and migrates one database per parallel test; each needs
+    # its own connections, and its TimescaleDB scheduler and jobs run in
+    # background workers. max_worker_processes keeps the tuned 5 slots for
+    # PostgreSQL's own workers on top of TimescaleDB's. Command-line settings
+    # override the volume's postgresql.conf, so existing volumes pick these up
+    # when the container is recreated.
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - timescaledb.max_background_workers=64
+      - -c
+      - max_worker_processes=69
+    # Parallel migrations need more dynamic shared memory than Docker's 64 MB.
+    shm_size: 256mb
     ports:
       - '${DEV_HOST_BIND_ADDRESS:-127.0.0.1}:${DEV_POSTGRES_PORT:-5432}:5432'
     volumes:
@@ -21,7 +39,7 @@ services:
           memory: 2G
 
   redis:
-    image: redis:8.8.0-alpine@sha256:9d317178eceac8454a2284a9e6df2466b93c745529947f0cd42a0fa9609d7005
+    image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
     command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '${REDIS_MAXMEMORY:-192mb}', '--maxmemory-policy', 'noeviction']
     volumes:
       - redis_data:/data
@@ -39,7 +57,7 @@ services:
           memory: 256M
 
   garage:
-    image: dxflrs/garage:v2.3.0@sha256:866bd13ed2038ba7e7190e840482bc27234c4afaf77be8cfa439ae088c1e4690
+    image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
     command: ['/garage', '-c', '/config/garage.toml', 'server']
     ports:
       - '${DEV_HOST_BIND_ADDRESS:-127.0.0.1}:${DEV_GARAGE_PORT:-3900}:3900'

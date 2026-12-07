@@ -5,6 +5,7 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   useBatteryMileage,
   useChargeCurve,
+  useChargeSessionReadings,
   useChargeCurveAnalysis,
   useChargingChartSeries,
   useDegradation,
@@ -42,7 +43,7 @@ import {
   type CurveSmoothness,
   type RichSeries,
 } from '@riviamigo/ui/charts';
-import { ChartPicker } from '@riviamigo/ui/primitives';
+import { ChartPicker, Switch } from '@riviamigo/ui/primitives';
 import { useDocumentTheme } from '@riviamigo/ui/hooks';
 import { cn } from '@riviamigo/ui/lib/utils';
 import { formatDriveMode } from '@riviamigo/ui/lib/driveMode';
@@ -56,7 +57,7 @@ import {
   whPerMileToWhPerKm,
 } from '@riviamigo/ui/lib/utils';
 import { DEFAULT_TARGET_TIRE_PRESSURE_PSI } from '@riviamigo/ui/lib/vehicleTires';
-import type { ChargeCurveAnalysisPoint, ChargeCurvePoint } from '@riviamigo/types';
+import type { ChargeCurveAnalysisPoint } from '@riviamigo/types';
 import type { ChartDefinitionV1, ChartRecord } from '@riviamigo/types';
 import {
   getChartDefinition,
@@ -80,6 +81,7 @@ import { convertFromDisplay, resolveDisplayUnit } from '@riviamigo/ui/lib/unitCo
 // Every dashboard chart draws through the unit-aware wrapper (stored units in, user's units out).
 import { UnitAwareRichTimeSeriesChart as RichTimeSeriesChart } from './UnitAwareRichTimeSeriesChart';
 import { MobileChartViewer } from './MobileChartViewer';
+import { ChargeSessionTraceChart } from './ChargeSessionTraceChart';
 import { useFavoriteChartSelection } from './useFavoriteChartSelection';
 
 export { buildPhantomDrainDailySeries } from './PhantomDrainChart';
@@ -117,6 +119,8 @@ interface DashboardChartDisplaySettings {
   /** Legacy geometric interpolation setting, retained only while reading saved dashboards. */
   smoothing?: number;
   axes?: Partial<Record<DashboardChartAxisId, DashboardChartAxisRangeSetting>>;
+  /** Whether a chart with a points capability draws its individual readings. */
+  showPoints?: boolean;
 }
 
 interface ResolvedDashboardChartOptions {
@@ -488,6 +492,9 @@ function DashboardChartFrame({
         onClose={() => setSettingsOpen(false)}
         onSmoothingChange={(next) =>
           onUpdateSettings((current) => ({ ...current, ...chartSmoothingSettings(next) }))
+        }
+        onShowPointsChange={(showPoints) =>
+          onUpdateSettings((current) => ({ ...current, showPoints }))
         }
         onAxisModeChange={(axisId, mode) =>
           onUpdateSettings((current) => ({
@@ -864,13 +871,13 @@ const CHARGE_SESSION_DETAIL_CONFIG = {
   },
   series: [
     {
-      id: 'energy_kwh',
-      label: 'Energy Added',
-      y: { sourceBindingId: 'main', field: 'energy_kwh' },
+      id: 'soc_pct',
+      label: 'Battery',
+      y: { sourceBindingId: 'main', field: 'soc_pct' },
       mark: 'line',
-      fill: true,
+      fill: false,
       yAxis: 'y2',
-      color: { mode: 'token', token: 'emerald' },
+      color: { mode: 'token', token: 'sky' },
       transforms: [],
       visibleInLegend: true,
     },
@@ -889,12 +896,13 @@ const CHARGE_SESSION_DETAIL_CONFIG = {
   axes: {
     x: { scale: 'linear', domain: { mode: 'auto' } },
     y: { scale: 'linear', unit: 'kW', domain: { mode: 'auto' } },
-    y2: { scale: 'linear', unit: 'kWh', domain: { mode: 'auto' } },
+    y2: { scale: 'linear', unit: '%', domain: { mode: 'auto' } },
   },
   display: {
     legend: 'auto',
     grid: true,
     tooltip: true,
+    showPoints: true,
     timeFilter: 'raw',
     curveSmoothness: 'gentle',
     emptyTitle: 'No charging curve is available for this session',
@@ -905,7 +913,7 @@ const CHARGE_SESSION_DETAIL_CONFIG = {
 const CHARGE_SESSION_DETAIL_DEFINITION: DashboardChartDefinition = {
   id: 'charge-session-detail',
   title: 'Session charging trace',
-  description: 'Charge rate and cumulative energy for the selected session.',
+  description: 'Power readings, charge rate trend, and battery level for the selected session.',
   pages: [],
   source: 'charge_session_curve',
   config: CHARGE_SESSION_DETAIL_CONFIG,
@@ -914,7 +922,36 @@ const CHARGE_SESSION_DETAIL_DEFINITION: DashboardChartDefinition = {
   emptyTitle: CHARGE_SESSION_DETAIL_CONFIG.display.emptyTitle,
 };
 
-/** Route-only selected-session visualization; intentionally absent from the managed chart catalog. */
+const CHARGE_SESSION_TRACE_SETTINGS_KEY = 'riviamigo:charge-session-trace:settings';
+
+function readChargeSessionTraceSettings(): DashboardChartDisplaySettings {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(CHARGE_SESSION_TRACE_SETTINGS_KEY);
+    return (raw ? normalizeChartDisplaySettings(JSON.parse(raw)) : null) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function writeChargeSessionTraceSettings(settings: DashboardChartDisplaySettings) {
+  if (typeof window === 'undefined') return;
+  try {
+    const normalized = normalizeChartDisplaySettings(settings);
+    if (normalized) {
+      window.localStorage.setItem(CHARGE_SESSION_TRACE_SETTINGS_KEY, JSON.stringify(normalized));
+    } else {
+      window.localStorage.removeItem(CHARGE_SESSION_TRACE_SETTINGS_KEY);
+    }
+  } catch {
+    // Settings still apply for this visit when storage is unavailable.
+  }
+}
+
+/**
+ * Route-only selected-session visualization; intentionally absent from the
+ * managed chart catalog. It keeps its own display settings in this browser.
+ */
 export function ChargeSessionCurveDetail({
   ctx,
   height,
@@ -924,16 +961,113 @@ export function ChargeSessionCurveDetail({
   height: number;
   presentation?: 'embedded' | 'mobile-viewer';
 }) {
+  const [settings, setSettings] = React.useState<DashboardChartDisplaySettings>(
+    readChargeSessionTraceSettings
+  );
+  const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [axisRanges, setAxisRanges] = React.useState<DashboardChartResolvedAxisRanges>({});
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+  const capabilities = {
+    ...getChartSettingsCapabilities(CHARGE_SESSION_DETAIL_DEFINITION),
+    smoothness: true,
+  };
+  const resolved = {
+    timeFilter: 'raw' as TimeFilterWindow,
+    axes: settings.axes ?? {},
+    smoothness: settings.smoothness ?? CHARGE_SESSION_DETAIL_CONFIG.display.curveSmoothness,
+    showPoints: settings.showPoints ?? true,
+  };
+  const update = (updater: (current: DashboardChartDisplaySettings) => DashboardChartDisplaySettings) =>
+    setSettings((current) => {
+      const next = updater(current);
+      writeChargeSessionTraceSettings(next);
+      return next;
+    });
+  const toolbarHeight = 44;
+
   return (
-    <ChargeSessionCurveSource
-      definition={CHARGE_SESSION_DETAIL_DEFINITION}
-      chartDefinition={CHARGE_SESSION_DETAIL_CONFIG}
-      ctx={ctx}
-      height={height}
-      timeFilter="raw"
-      smoothness="gentle"
-      presentation={presentation}
-    />
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-11 shrink-0 items-start justify-end">
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-label="Chart settings"
+          aria-haspopup="dialog"
+          aria-expanded={settingsOpen}
+          onClick={() => setSettingsOpen((value) => !value)}
+          className={cn(
+            'flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-bg-surface text-fg-tertiary transition-colors',
+            'hover:border-border-strong hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+            settingsOpen && 'border-accent text-accent'
+          )}
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1">
+        <ChargeSessionCurveSource
+          definition={CHARGE_SESSION_DETAIL_DEFINITION}
+          chartDefinition={CHARGE_SESSION_DETAIL_CONFIG}
+          ctx={ctx}
+          height={Math.max(160, height - toolbarHeight)}
+          timeFilter="raw"
+          smoothness={resolved.smoothness}
+          settings={resolved}
+          presentation={presentation}
+          onResolvedAxisRanges={(ranges) =>
+            setAxisRanges((current) => (sameResolvedAxisRanges(current, ranges) ? current : ranges))
+          }
+        />
+      </div>
+      <ChartSettingsPanel
+        open={settingsOpen}
+        triggerRef={triggerRef}
+        chartTitle={CHARGE_SESSION_DETAIL_DEFINITION.title}
+        capabilities={capabilities}
+        settings={resolved}
+        suggestedRanges={axisRanges}
+        persistent
+        onClose={() => setSettingsOpen(false)}
+        onSmoothingChange={(next) =>
+          update((current) => {
+            const { smoothness } = chartSmoothingSettings(next);
+            return { ...current, smoothness };
+          })
+        }
+        onShowPointsChange={(showPoints) => update((current) => ({ ...current, showPoints }))}
+        onAxisModeChange={(axisId, mode) =>
+          update((current) => ({
+            ...current,
+            axes: {
+              ...(current.axes ?? {}),
+              [axisId]: {
+                ...(current.axes?.[axisId] ?? {}),
+                mode,
+                ...(mode === 'manual' && axisId !== 'x' && axisRanges[axisId]
+                  ? {
+                      min: current.axes?.[axisId]?.min ?? axisRanges[axisId]![0],
+                      max: current.axes?.[axisId]?.max ?? axisRanges[axisId]![1],
+                    }
+                  : {}),
+              },
+            },
+          }))
+        }
+        onAxisValueChange={(axisId, bound, value) =>
+          update((current) => ({
+            ...current,
+            axes: {
+              ...(current.axes ?? {}),
+              [axisId]: {
+                ...(current.axes?.[axisId] ?? {}),
+                mode: current.axes?.[axisId]?.mode ?? 'manual',
+                [bound]: value,
+              },
+            },
+          }))
+        }
+      />
+    </div>
   );
 }
 
@@ -1072,34 +1206,40 @@ function ChargingSeriesSource({
 
 function ChargeSessionCurveSource({
   definition,
-  chartDefinition,
   ctx,
   height,
-  timeFilter,
   smoothness,
   settings,
   presentation,
+  onResolvedAxisRanges,
 }: ActiveDashboardChartSourceProps) {
-  const { data = [], isLoading } = useChargeCurve(
-    ctx.chargeSessionId ?? null,
+  const active = ctx.chargeSessionActive === true;
+  const sessionId = ctx.chargeSessionId ?? null;
+  const { data: curve = [], isLoading: curveLoading } = useChargeCurve(
+    sessionId,
     ctx.vehicleId,
-    ctx.chargeSessionActive === true,
+    active
+  );
+  const { data: readings, isLoading: readingsLoading } = useChargeSessionReadings(
+    sessionId,
+    ctx.vehicleId,
+    active
   );
   const { yRange, yRightRange } = sourceAxisRanges(settings);
   return (
-    <ChargeSessionCurveChart
-      definition={definition}
-      chartDefinition={chartDefinition}
-      data={data}
-      loading={isLoading}
+    <ChargeSessionTraceChart
+      curve={curve}
+      readings={readings}
+      loading={curveLoading || readingsLoading}
       height={height}
-      timeFilter={timeFilter}
-      smoothness={smoothness}
       startedAt={ctx.from || null}
-      sessionEnergyKwh={ctx.chargeSessionEnergyKwh ?? null}
+      showReadings={settings?.showPoints ?? true}
+      smoothness={smoothness}
+      emptyTitle={definition.emptyTitle ?? CHARGE_SESSION_DETAIL_CONFIG.display.emptyTitle}
       interactionMode={chartInteractionMode(presentation)}
       {...(yRange ? { yRange } : {})}
       {...(yRightRange ? { yRightRange } : {})}
+      {...(onResolvedAxisRanges ? { onResolvedAxisRanges } : {})}
     />
   );
 }
@@ -1631,191 +1771,6 @@ function ChargingSessionsChart({
       {...(onDayClick ? { onDayClick } : {})}
       {...(seriesColor ? { seriesColor } : {})}
       {...(yRange ? { yRange } : {})}
-    />
-  );
-}
-
-function ChargeSessionCurveChart({
-  definition,
-  chartDefinition,
-  data,
-  loading,
-  height,
-  timeFilter,
-  smoothness,
-  startedAt,
-  sessionEnergyKwh,
-  yRange,
-  yRightRange,
-  interactionMode,
-}: {
-  definition: DashboardChartDefinition;
-  chartDefinition: ChartDefinitionV1;
-  data: ChargeCurvePoint[];
-  loading: boolean;
-  height: number;
-  timeFilter: TimeFilterWindow;
-  smoothness: CurveSmoothness;
-  startedAt: string | null;
-  sessionEnergyKwh: number | null;
-  yRange?: [number, number];
-  yRightRange?: [number, number];
-  interactionMode: 'standard' | 'touch-explore';
-}) {
-  const isDark = useDocumentTheme();
-  const allRows = data.filter(
-    (point) => Number.isFinite(point.soc_pct) && Number.isFinite(point.power_kw)
-  );
-
-  // Build time-based points when minutes_elapsed is available. This produces a
-  // single chart with charge rate (left Y, kW) and cumulative energy (right Y, kWh)
-  // on the same time axis — much easier to read than a SOC-on-X layout.
-  const { points, rateValues, energyValues, useTime } = React.useMemo(() => {
-    const startMs = startedAt ? new Date(startedAt).getTime() : null;
-    const timed = startMs != null && allRows.some((p) => p.minutes_elapsed != null);
-
-    // Drop trailing zero-power points: when ended_at is later than when charging
-    // actually stopped, we accumulate a long flat zero tail. Keep only one point
-    // past the last active reading so the dropoff is still visible.
-    const lastActiveIdx = allRows.reduce((last, p, i) => ((p.power_kw ?? 0) > 0.1 ? i : last), -1);
-    const rows =
-      lastActiveIdx >= 0 && lastActiveIdx < allRows.length - 2
-        ? allRows.slice(0, lastActiveIdx + 2)
-        : allRows;
-
-    // Compute cumulative energy (kWh) across the trimmed rows.
-    let cumulative = 0;
-    const energyValsRaw: number[] = rows.map((p, i) => {
-      if (i > 0) {
-        const prev = rows[i - 1]!;
-        if (prev.minutes_elapsed != null && p.minutes_elapsed != null) {
-          const dtHours = (p.minutes_elapsed - prev.minutes_elapsed) / 60;
-          cumulative += Math.max(0, p.power_kw ?? 0) * dtHours;
-        }
-      }
-      return Math.max(0, cumulative);
-    });
-
-    // Keep visual shape from sampled power, but anchor the cumulative endpoint
-    // to the session aggregate so the chart total matches the detail stat chip.
-    const finalEnergy = energyValsRaw[energyValsRaw.length - 1] ?? 0;
-    const targetEnergy =
-      typeof sessionEnergyKwh === 'number' && Number.isFinite(sessionEnergyKwh)
-        ? Math.max(0, sessionEnergyKwh)
-        : null;
-    const energyVals =
-      targetEnergy != null && finalEnergy > 0
-        ? energyValsRaw.map((value) => value * (targetEnergy / finalEnergy))
-        : energyValsRaw;
-
-    if (timed) {
-      // Prepend a zero-valued anchor at the session start time so any pre-charging
-      // wait (e.g. plugged in at 6 PM, scheduled charging starts at 11 PM) shows
-      // as a flat line rather than silently missing from the chart.
-      const firstMs = startMs! + (rows[0]?.minutes_elapsed ?? 0) * 60000;
-      const gapMs = firstMs - startMs!;
-      const anchored = gapMs > 5 * 60 * 1000; // >5 min gap → prepend anchor
-
-      const allPts = [
-        ...(anchored ? [{ ts: startedAt!, rate: 0, energy: 0 }] : []),
-        ...rows.map((p, i) => ({
-          ts: new Date(startMs! + p.minutes_elapsed! * 60000).toISOString(),
-          rate: p.power_kw,
-          energy: energyVals[i]!,
-        })),
-      ];
-      return {
-        useTime: true,
-        points: allPts.map((p) => ({ ts: p.ts })),
-        rateValues: allPts.map((p) => p.rate),
-        energyValues: allPts.map((p) => p.energy),
-      };
-    }
-
-    // Fallback: SOC on X axis (no minutes_elapsed data available).
-    return {
-      useTime: false,
-      points: rows.map((p) => ({ ts: p.soc_pct })),
-      rateValues: rows.map((p) => p.power_kw),
-      energyValues: energyVals,
-    };
-  }, [allRows, startedAt, sessionEnergyKwh]);
-
-  const xSplits = React.useMemo(() => {
-    if (!useTime || points.length < 2) return undefined;
-
-    const xSeconds = points
-      .map((point) => new Date(String(point.ts)).getTime() / 1000)
-      .filter((value) => Number.isFinite(value));
-    if (xSeconds.length < 2) return undefined;
-
-    const start = xSeconds[0]!;
-    const end = xSeconds[xSeconds.length - 1]!;
-    const firstWholeHour = Math.ceil(start / 3600) * 3600;
-    const splits: number[] = [];
-    for (let tick = firstWholeHour; tick <= end; tick += 3600) {
-      splits.push(tick);
-    }
-
-    return splits.length >= 2 ? splits : undefined;
-  }, [points, useTime]);
-
-  const configured = configuredRichSeries(
-    chartDefinition,
-    {
-      energy_kwh: {
-        defaultColorToken: 'emerald',
-        series: {
-          key: 'energy',
-          label: 'Energy Added',
-          color: CHART_COLORS.emerald,
-          values: energyValues,
-          mode: 'area',
-          yScale: 'y2',
-          filterable: false,
-        },
-      },
-      power_kw: {
-        defaultColorToken: 'accent',
-        series: {
-          key: 'rate',
-          label: 'Charge Rate',
-          color: CHART_COLORS.accent,
-          values: rateValues,
-          yScale: 'y',
-        },
-      },
-    },
-    isDark
-  );
-
-  return (
-    <RichTimeSeriesChart
-      points={points}
-      series={configured}
-      loading={loading}
-      emptyTitle={definition.emptyTitle}
-      height={height}
-      xTime={useTime}
-      xUnit={useTime ? undefined : '%'}
-      yUnit={chartDefinition.axes.y.unit ?? 'kW'}
-      yRightUnit={chartDefinition.axes.y2?.unit ?? 'kWh'}
-      yRange={yRange ?? fixedDefinitionRange(chartDefinition.axes.y)}
-      yRightRange={yRightRange ?? fixedDefinitionRange(chartDefinition.axes.y2)}
-      mode="line"
-      xAxisLabel={chartDefinition.axes.x.label}
-      yAxisLabel={chartDefinition.axes.y.label}
-      yRightAxisLabel={chartDefinition.axes.y2?.label}
-      xValueFormatter={useTime ? undefined : (value) => `${Math.round(value)}%`}
-      xSplits={xSplits}
-      timeFilter={timeFilter}
-      smoothness={smoothness}
-      showLegend={chartDefinition.display.legend !== 'hide'}
-      showGrid={chartDefinition.display.grid}
-      showTooltip={chartDefinition.display.tooltip}
-      showPoints={chartDefinition.display.showPoints ?? false}
-      connectGaps={chartDefinition.interaction.connectGaps}
-      interactionMode={interactionMode}
     />
   );
 }
@@ -2941,6 +2896,9 @@ function normalizeChartDisplaySettings(value: unknown): DashboardChartDisplaySet
   if (Object.keys(normalizedAxes).length > 0) {
     normalized.axes = normalizedAxes;
   }
+  if (typeof settings.showPoints === 'boolean') {
+    normalized.showPoints = settings.showPoints;
+  }
 
   return Object.keys(normalized).length > 0 ? normalized : null;
 }
@@ -2999,6 +2957,7 @@ function resolveChartDisplaySettings(
     smoothness:
       chartSettings.smoothness ??
       normalizeCurveSmoothness(chartSettings.smoothing, legacySmoothness),
+    ...(chartSettings.showPoints != null ? { showPoints: chartSettings.showPoints } : {}),
   };
 }
 
@@ -3018,6 +2977,7 @@ export function resolveAuthoredChartDisplaySettings(
     axes: chartSettings.axes ?? {},
     smoothness:
       chartSettings.smoothness ?? normalizeCurveSmoothness(chart.config.display.curveSmoothness),
+    ...(chartSettings.showPoints != null ? { showPoints: chartSettings.showPoints } : {}),
   };
 }
 
@@ -3078,6 +3038,7 @@ interface ChartSettingsPanelProps {
   persistent: boolean;
   onClose: () => void;
   onSmoothingChange: (next: ChartSmoothingLevel) => void;
+  onShowPointsChange?: (showPoints: boolean) => void;
   onAxisModeChange: (axisId: DashboardChartAxisId, mode: DashboardChartAxisMode) => void;
   onAxisValueChange: (
     axisId: DashboardChartAxisId,
@@ -3096,6 +3057,7 @@ function ChartSettingsPanel({
   persistent,
   onClose,
   onSmoothingChange,
+  onShowPointsChange,
   onAxisModeChange,
   onAxisValueChange,
 }: ChartSettingsPanelProps) {
@@ -3120,7 +3082,10 @@ function ChartSettingsPanel({
   const axisEntries = AXIS_ORDER.flatMap((axisId) =>
     capabilities.axes[axisId] ? [[axisId, capabilities.axes[axisId]] as const] : []
   );
-  const hasControls = smoothingOption != null || axisEntries.length > 0;
+  const pointsCapability = onShowPointsChange ? capabilities.points : undefined;
+  const showPoints = settings.showPoints ?? true;
+  const hasDisplayControls = smoothingOption != null || pointsCapability != null;
+  const hasControls = hasDisplayControls || axisEntries.length > 0;
 
   React.useEffect(() => {
     if (!open) return;
@@ -3176,7 +3141,7 @@ function ChartSettingsPanel({
             </button>
           </div>
           <div className="grid gap-3 p-4">
-            {smoothingOption ? (
+            {hasDisplayControls ? (
               <details
                 open
                 className="group overflow-hidden rounded-xl border border-border bg-bg-elevated/50"
@@ -3186,7 +3151,13 @@ function ChartSettingsPanel({
                     <span className="block text-[10px] font-medium uppercase tracking-wider text-fg-tertiary">
                       Display
                     </span>
-                    <span>Smoothing</span>
+                    <span>
+                      {smoothingOption && pointsCapability
+                        ? 'Readings and smoothing'
+                        : smoothingOption
+                          ? 'Smoothing'
+                          : 'Readings'}
+                    </span>
                   </span>
                   <ChevronDown
                     className="h-4 w-4 shrink-0 text-fg-tertiary transition-transform group-open:rotate-180"
@@ -3194,6 +3165,24 @@ function ChartSettingsPanel({
                   />
                 </summary>
                 <div className="grid gap-3 border-t border-border p-3">
+                  {pointsCapability ? (
+                    <section className="flex items-start justify-between gap-3 rounded-lg border border-border bg-bg-surface/70 p-3">
+                      <div className="min-w-0">
+                        <p id="chart-settings-points-label" className="text-sm text-fg">
+                          {pointsCapability.label}
+                        </p>
+                        <p className="mt-1 text-xs text-fg-tertiary">
+                          {pointsCapability.description}
+                        </p>
+                      </div>
+                      <Switch
+                        aria-labelledby="chart-settings-points-label"
+                        checked={showPoints}
+                        onChange={(next) => onShowPointsChange?.(next)}
+                      />
+                    </section>
+                  ) : null}
+                  {smoothingOption ? (
                   <section className="grid gap-2 rounded-lg border border-border bg-bg-surface/70 p-3">
                     <div className="flex items-baseline justify-between gap-3">
                       <p className="text-[10px] font-medium uppercase tracking-wider text-fg-tertiary">
@@ -3219,6 +3208,7 @@ function ChartSettingsPanel({
                       timestamps stay as they are.
                     </p>
                   </section>
+                  ) : null}
                 </div>
               </details>
             ) : null}

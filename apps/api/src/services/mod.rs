@@ -11,6 +11,7 @@ pub mod charge_payload_identity;
 pub mod charge_session_recovery;
 pub mod charge_session_repair;
 pub mod charge_sessions;
+pub mod charge_window;
 pub mod charging;
 pub mod chart_registry;
 pub mod chart_validation;

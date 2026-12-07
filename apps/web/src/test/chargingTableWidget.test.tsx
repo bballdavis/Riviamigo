@@ -85,4 +85,11 @@ describe('ChargingTableWidget', () => {
     expect(screen.getByText('10m · Live')).toBeInTheDocument();
     expect(screen.getByText('Power 6.1 kW')).toBeInTheDocument();
   });
+
+  it('shows a Rivian-billed cost in its currency on the mobile session card', () => {
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList);
+    sessions[1] = { ...sessions[1]!, cost_usd: 18.5, cost_currency: 'CAD' };
+    render(<ChargingTableWidget instance={{} as never} ctx={{ vehicleId: 'vehicle-1', from: null, to: null }} />);
+    expect(screen.getByText('CA$18.50')).toBeInTheDocument();
+  });
 });

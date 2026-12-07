@@ -10,8 +10,8 @@ permissions:
   packages: read
 
 env:
-  NODE_VERSION: '26.13.0'
-  RUST_VERSION: '1.97.1'
+  NODE_VERSION: '26.14.0'
+  RUST_VERSION: '1.100.1'
 
 jobs:
   runtime:
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       timescaledb:
-        image: timescale/timescaledb:2.28.3-pg18@sha256:2c718e700b1c75b93488085596f2254c991c3aa29584fc282ebbe62fd8335791
+        image: timescale/timescaledb:2.32.2-pg18@sha256:6b38681d5832254df944b5af2afaaacbe624fe51d6a3027d0a6413da4240eedf
         env:
           POSTGRES_DB: riviamigo_smoke
           POSTGRES_USER: riviamigo
@@ -32,7 +32,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       redis:
-        image: redis:8.8.0-alpine@sha256:9d317178eceac8454a2284a9e6df2466b93c745529947f0cd42a0fa9609d7005
+        image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
         ports:
           - 6379:6379
         options: >-

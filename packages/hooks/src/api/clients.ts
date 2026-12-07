@@ -44,7 +44,7 @@ export const tripClient = client(
 
 export const chargingClient = client(
   'listChargeSessions', 'getChargeSession', 'updateChargeSession', 'listChargingNetworkPreferences',
-  'updateChargingNetworkPreference', 'getChargeCurve', 'getChargeCurveAnalysis',
+  'updateChargingNetworkPreference', 'getChargeCurve', 'getChargeSessionReadings', 'getChargeCurveAnalysis',
   'getChargingSummary', 'getChargingChartSeries', 'getChargingSchedule',
   'putChargingSchedule', 'listDepartureSchedules', 'createDepartureSchedule',
   'updateDepartureSchedule', 'deleteDepartureSchedule', 'getLiveSession',

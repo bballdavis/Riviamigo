@@ -130,6 +130,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'runbooks/documentation-maintenance',
         'dependency-modernization-2026-07',
+        'dependency-modernization-2026-12',
         'security-audit',
         'decision-log',
       ],

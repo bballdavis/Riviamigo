@@ -145,7 +145,7 @@ describe('ChargeSessionContent', () => {
     expect(screen.getByText('SoC')).toBeInTheDocument();
     expect(screen.getByTestId('sensor-chip-soc')).toHaveTextContent('20% to 80%');
     expect(screen.getByTestId('sensor-chip-soc').querySelector('svg')).not.toBeNull();
-    expect(screen.getByText('Duration')).toBeInTheDocument();
+    expect(screen.getByText('Charging time')).toBeInTheDocument();
     expect(screen.getByText('75 min')).toBeInTheDocument();
     expect(screen.getByTestId('sensor-chip-cost')).toBeInTheDocument();
     expect(screen.getAllByText('$8.75').length).toBeGreaterThanOrEqual(1);

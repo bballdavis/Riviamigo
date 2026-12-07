@@ -9,8 +9,8 @@ const apiDir = resolve(root, 'apps/api');
 const mode = process.argv[2];
 const isWindows = process.platform === 'win32';
 
-if (!['migrate', 'reset'].includes(mode)) {
-  throw new Error('Usage: node scripts/database.mjs <migrate|reset> [--yes]');
+if (!['migrate', 'reset', 'drop-test-databases'].includes(mode)) {
+  throw new Error('Usage: node scripts/database.mjs <migrate|reset|drop-test-databases> [--yes]');
 }
 
 if (mode === 'reset') {
@@ -23,15 +23,34 @@ if (mode === 'reset') {
   );
 }
 
-const commands = mode === 'reset'
-  ? [
-      { command: 'sqlx', args: ['database', 'drop', '-y'] },
-      { command: 'sqlx', args: ['database', 'create'] },
-      { command: 'cargo', args: ['run', '--bin', 'riviamigo-migrate'] },
-    ]
-  : [{ command: 'cargo', args: ['run', '--bin', 'riviamigo-migrate'] }];
+// The sweep lives in an ignored API test so it shares the tests' naming rule
+// and refuses any DATABASE_URL whose host is not loopback.
+const dropTestDatabases = {
+  command: 'cargo',
+  args: [
+    'test',
+    '--test',
+    'drop_test_databases',
+    '--',
+    '--ignored',
+    '--exact',
+    'drop_leftover_test_databases',
+    '--nocapture',
+  ],
+  env: { RIVIAMIGO_DROP_TEST_DATABASES: 'local-development' },
+};
 
-for (const { command, args } of commands) {
+const commands = {
+  migrate: [{ command: 'cargo', args: ['run', '--bin', 'riviamigo-migrate'] }],
+  reset: [
+    { command: 'sqlx', args: ['database', 'drop', '-y'] },
+    { command: 'sqlx', args: ['database', 'create'] },
+    { command: 'cargo', args: ['run', '--bin', 'riviamigo-migrate'] },
+  ],
+  'drop-test-databases': [dropTestDatabases],
+}[mode];
+
+for (const { command, args, env = {} } of commands) {
   await new Promise((resolveCommand, rejectCommand) => {
     const child = spawn(command, args, {
       cwd: apiDir,
@@ -39,6 +58,7 @@ for (const { command, args } of commands) {
         ...process.env,
         PGOPTIONS: '-c search_path=public',
         ...(command === 'cargo' ? { SQLX_OFFLINE: 'true' } : {}),
+        ...env,
       },
       stdio: 'inherit',
       shell: isWindows,

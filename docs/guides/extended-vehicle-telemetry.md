@@ -129,6 +129,11 @@ then a rate worked out from the running energy total, and only then a rate
 worked out from battery level. The two worked-out rates are marked as
 estimates.
 
+The session page plots the measured readings themselves as points, from one
+source (live power history first, then the energy-breakdown power, then
+telemetry power, then the charge graph points), with a trend line through them
+and battery level on the right axis.
+
 The curve is worked out each time it is shown, so improvements apply to past
 sessions too. While a session is still charging, its last few minutes can
 change on the next refresh as readings arrive. Where measured readings drop
@@ -138,8 +143,37 @@ reading that arrives just before the vehicle reports charging stopped can
 show up to about a minute of power after the stop.
 
 Charge sessions still start and end from the canonical connection, so there
-is one charge lifecycle. The R2's charge-port door is manual, so its door state is
-shown only as open or closed and never as plugged in.
+is one charge lifecycle. When the charging status stops arriving for 30
+minutes, the session ends at the last charging reading, or later at the
+highest battery level if the battery kept rising after it while the car was
+not being driven.
+
+Once a session ends, its start and end move in to the time power was flowing:
+
+- **Start:** the first measured power reading, only when an idle reading comes
+  before it and never past the first rise in battery level. Otherwise, a
+  scheduled charge starts just before the battery began rising, but only when
+  the battery was seen at that level from the start of the session, and never
+  later than the first measured power or charging status.
+- **End:** the last measured power or the last rise in battery level,
+  whichever is later. The end moves only when a later reading shows charging
+  had stopped: power near zero, a charger status that shows the car unplugged,
+  done, or idle with no charge time left, or a battery reading long enough
+  afterwards that continued charging would have raised it, and no more than
+  one step higher. The battery standing higher later in the session means
+  charging went on, so the end stays. So does a charging status well after
+  the end, unless measured power showed the stop. When readings simply stop
+  partway through a charge, the end stays where it was.
+
+Telemetry power logged in drive or reverse does not count. A shorter session
+can show a faster average rate, so its charger type is raised to match when
+the average proves it, and never lowered. A later check reads the window first
+recorded, so checking a session again never shortens it further. Battery level
+for this check comes from telemetry; the charging-curve points round it to
+whole percent, so they are used only when telemetry has none.
+
+The R2's charge-port door is manual, so its door state is shown only as open
+or closed and never as plugged in.
 
 Parallax also reports when a door, gate, frunk, or window is moving. The
 vehicle status page then shows **Opening…** or **Closing…** for that closure

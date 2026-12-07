@@ -60,8 +60,10 @@ pub struct VehicleNotListed {
 
 // ── URL constants ────────────────────────────────────────────────────────────
 
+// Rivian retired the separate charging endpoint (`/api/gql/chrg/user/graphql`)
+// on 2026-12-02; it now answers every request with a 404 page. The wallbox,
+// charge-history and live-session queries are served by the gateway.
 const GATEWAY_URL: &str = "https://rivian.com/api/gql/gateway/graphql";
-const CHRG_URL: &str = "https://rivian.com/api/gql/chrg/user/graphql";
 
 fn json_number_as_f64(value: Option<&serde_json::Value>) -> Option<f64> {
     match value {
@@ -634,7 +636,7 @@ pub async fn fetch_wallboxes(
 
     let data: WallboxesData = gql_request(
         client,
-        CHRG_URL,
+        GATEWAY_URL,
         tokens,
         "getRegisteredWallboxes",
         Q,
@@ -827,7 +829,7 @@ async fn record_charge_history_sync_succeeded(pool: &PgPool, vehicle_id: Uuid) {
     }
 }
 
-/// Fetch completed charge sessions from Rivian's charging endpoint.
+/// Fetch completed charge sessions from Rivian's charge history.
 ///
 /// ## Modes
 /// - **`full_backfill = false`** (post-session enrichment): enriches existing
@@ -969,7 +971,7 @@ async fn fetch_charge_history_locked(
 
     let data: CompletedSessionsData = gql_request(
         client,
-        CHRG_URL,
+        GATEWAY_URL,
         tokens,
         "getCompletedSessionSummaries",
         Q,
@@ -1576,7 +1578,7 @@ pub async fn fetch_live_session_history(
 ) -> Result<usize> {
     let data: LiveSessionHistoryData = gql_request(
         client,
-        CHRG_URL,
+        GATEWAY_URL,
         tokens,
         "getLiveSessionHistory",
         LIVE_SESSION_HISTORY_QUERY,
@@ -2825,7 +2827,7 @@ mod tests {
     use axum::{extract::State, routing::post, Json, Router};
     use chrono::Utc;
     use serde_json::json;
-    use sqlx::{postgres::PgPoolOptions, Executor, PgPool};
+    use sqlx::{postgres::PgPoolOptions, PgPool};
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -2843,56 +2845,34 @@ mod tests {
         }
     }
 
+    /// A migrated charge test database, dropped when this value is dropped.
     struct DisposableDatabase {
-        admin: PgPool,
-        name: String,
         pool: PgPool,
+        _database: crate::db::test_database::TestDatabase,
     }
 
     impl DisposableDatabase {
         async fn new() -> Self {
-            let base_url =
-                std::env::var("DATABASE_URL").expect("DATABASE_URL for ignored DB tests");
-            let admin_url = replace_database_name(&base_url, "postgres");
-            let name = format!("riviamigo_charge_test_{}", uuid::Uuid::new_v4().simple());
-            let admin = PgPoolOptions::new()
-                .max_connections(1)
-                .connect(&admin_url)
-                .await
-                .expect("connect to disposable database administrator");
-            admin
-                .execute(sqlx::AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")))
-                .await
-                .expect("create disposable charge test database");
+            let database =
+                crate::db::test_database::TestDatabase::create("riviamigo_charge_test").await;
             let pool = PgPoolOptions::new()
                 .max_connections(8)
-                .connect(&replace_database_name(&base_url, &name))
+                .connect(database.url())
                 .await
                 .expect("connect to disposable charge test database");
             crate::db::migrations::run_current_migrations(&pool)
                 .await
                 .expect("migrate disposable charge test database");
-            Self { admin, name, pool }
+            Self {
+                pool,
+                _database: database,
+            }
         }
 
+        /// Closes the pool before the guard drops the database.
         async fn cleanup(self) {
             self.pool.close().await;
-            self.admin
-                .execute(sqlx::AssertSqlSafe(format!(
-                    "DROP DATABASE \"{}\"",
-                    self.name
-                )))
-                .await
-                .expect("drop disposable charge test database");
-            self.admin.close().await;
         }
-    }
-
-    fn replace_database_name(url: &str, name: &str) -> String {
-        let (prefix, _) = url
-            .rsplit_once('/')
-            .expect("DATABASE_URL has database name");
-        format!("{prefix}/{name}")
     }
 
     async fn seed_vehicle(pool: &PgPool) -> uuid::Uuid {
@@ -4732,5 +4712,41 @@ mod tests {
     fn vendor_matching_is_case_insensitive() {
         assert_eq!(infer_is_rivian_network(Some("RIVIAN")), Some(true));
         assert_eq!(infer_is_rivian_network(Some("rivian")), Some(true));
+    }
+
+    #[test]
+    fn vendor_matching_ignores_spacing_and_suffixes() {
+        for vendor in [
+            "ELECTRIFY_AMERICA",
+            "ElectrifyAmerica",
+            " Electrify America ",
+            "Rivian Adventure Network",
+            "Tesla Supercharger",
+            "EVgo Fast Charging",
+            "IONNA",
+        ] {
+            assert_eq!(
+                infer_is_rivian_network(Some(vendor)),
+                Some(true),
+                "{vendor}"
+            );
+        }
+        assert_eq!(infer_is_rivian_network(Some("   ")), None);
+    }
+
+    #[test]
+    fn charger_type_inference_keeps_level_2_networks_unknown() {
+        use crate::services::charge_sessions::infer_api_charger_type;
+        assert_eq!(infer_api_charger_type(Some("Rivian"), None), Some("dc"));
+        assert_eq!(
+            infer_api_charger_type(Some("RIVIAN_ADVENTURE_NETWORK"), None),
+            Some("dc")
+        );
+        assert_eq!(infer_api_charger_type(Some("Rivian Waypoints"), None), None);
+        assert_eq!(infer_api_charger_type(Some("ChargePoint"), None), None);
+        assert_eq!(
+            infer_api_charger_type(Some("Tesla"), Some(true)),
+            Some("ac")
+        );
     }
 }

@@ -260,6 +260,7 @@ fn is_scoped_vehicle_read_path(path: &str) -> bool {
             | ["charging-sessions"]
             | ["charging-sessions", _]
             | ["charging-sessions", _, "curve"]
+            | ["charging-sessions", _, "readings"]
             | ["costs"]
             | ["drives", _, "power"]
             | ["charging-schedule"]
@@ -338,6 +339,10 @@ mod tests {
         assert!(is_integration_read_request(
             &Method::GET,
             "/v1/vehicles/id/charging-sessions/session-id/curve"
+        ));
+        assert!(is_integration_read_request(
+            &Method::GET,
+            "/v1/vehicles/id/charging-sessions/session-id/readings"
         ));
         assert!(!is_integration_read_request(&Method::GET, "/v1/api-keys"));
         assert!(!is_integration_read_request(

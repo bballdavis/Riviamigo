@@ -523,26 +523,16 @@ pub async fn heal_active_tail(pool: &PgPool, vehicle_id: Uuid) -> Result<RepairS
 mod tests {
     use super::*;
     use chrono::{DateTime, Utc};
-    use sqlx::{postgres::PgPoolOptions, Executor};
+    use sqlx::postgres::PgPoolOptions;
 
     #[tokio::test]
     #[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
     async fn restart_split_merge_is_complete_and_idempotent() {
-        let base = std::env::var("DATABASE_URL").expect("DATABASE_URL");
-        let admin_url = replace_database_name(&base, "postgres");
-        let name = format!("riviamigo_repair_test_{}", Uuid::new_v4().simple());
-        let admin = PgPoolOptions::new()
-            .max_connections(1)
-            .connect(&admin_url)
-            .await
-            .unwrap();
-        admin
-            .execute(sqlx::AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")))
-            .await
-            .unwrap();
+        let database =
+            crate::db::test_database::TestDatabase::create("riviamigo_repair_test").await;
         let pool = PgPoolOptions::new()
             .max_connections(4)
-            .connect(&replace_database_name(&base, &name))
+            .connect(database.url())
             .await
             .unwrap();
         crate::db::migrations::run_current_migrations(&pool)
@@ -797,15 +787,5 @@ mod tests {
         assert_eq!(released_lease, ("disconnected".to_string(), None));
 
         pool.close().await;
-        admin
-            .execute(sqlx::AssertSqlSafe(format!("DROP DATABASE \"{name}\"")))
-            .await
-            .unwrap();
-        admin.close().await;
-    }
-
-    fn replace_database_name(url: &str, name: &str) -> String {
-        let (prefix, _) = url.rsplit_once('/').expect("database name");
-        format!("{prefix}/{name}")
     }
 }

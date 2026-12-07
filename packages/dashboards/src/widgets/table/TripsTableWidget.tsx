@@ -155,26 +155,22 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
     <div className="flex h-full min-h-0 flex-col gap-2">
       <div ref={ref} className="relative min-h-0 flex-1">
         <div className="relative overflow-hidden rounded-lg border border-border bg-bg-surface" style={{ height }}>
-          {!mapQuery.isLoading && !mapQuery.isError ? (
-            <TripMapChart
-              track={[]}
-              routes={routes}
-              selectedRouteIds={selectedRouteIds}
-              onRouteClick={toggleTripSelection}
-              height={height}
-              mapStyle={effectiveMapStyle}
-              mapStylePreference={userPreferences.data?.map_style ?? 'follow-theme'}
-              className="h-full w-full"
-              accessToken={accessToken}
-              basemapConfig={basemap.data}
-              basemapError={basemap.isError ? 'Map configuration unavailable' : null}
-              onBasemapRetry={() => void basemap.refetch()}
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-bg-elevated text-sm text-fg-tertiary">
-              Loading route map...
-            </div>
-          )}
+          <TripMapChart
+            track={[]}
+            routes={routes}
+            loading={mapQuery.isLoading}
+            emptyLabel={mapQuery.isError ? 'Route map unavailable' : undefined}
+            selectedRouteIds={selectedRouteIds}
+            onRouteClick={toggleTripSelection}
+            height={height}
+            mapStyle={effectiveMapStyle}
+            mapStylePreference={userPreferences.data?.map_style ?? 'follow-theme'}
+            className="h-full w-full"
+            accessToken={accessToken}
+            basemapConfig={basemap.data}
+            basemapError={basemap.isError ? 'Map configuration unavailable' : null}
+            onBasemapRetry={() => void basemap.refetch()}
+          />
           <button
             onClick={() => setMapStyleOverride((s) => (s ?? mapStyle) === 'dark' ? 'light' : 'dark')}
             aria-label={effectiveMapStyle === 'dark' ? 'Switch to light map' : 'Switch to dark map'}
@@ -207,7 +203,7 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
         <div className="shrink-0 rounded-lg border border-status-danger/30 bg-status-danger/10 px-3 py-2 text-xs text-fg-secondary">
           Unable to load route map data.
         </div>
-      ) : routes.length === 0 ? (
+      ) : mapQuery.isLoading ? null : routes.length === 0 ? (
         <div className="shrink-0 rounded-lg border border-border bg-bg-elevated px-3 py-2 text-xs text-fg-tertiary">
           {mapQuery.data?.total_trips
             ? 'No GPS route points in this timeframe.'

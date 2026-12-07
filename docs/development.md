@@ -32,8 +32,19 @@ pnpm verify:migration-integrity
 ```
 
 The development and production Compose stacks both use PostgreSQL 18 with
-TimescaleDB 2.28.3, but they use separate volumes and data layouts. Keep the
+TimescaleDB 2.32.2, but they use separate volumes and data layouts. Keep the
 development volume separate from production data.
+
+The development database container is limited to 2 CPUs and 2 GB of memory.
+The image's tuning script sizes a new volume to match: 25 connections and 16
+TimescaleDB background workers. That is too few for the API tests, which create
+and migrate one database per parallel test. So `compose/docker-compose.dev.yml`
+starts PostgreSQL with 200 connections, 64 TimescaleDB background workers, and
+256 MB of shared memory (`/dev/shm`). Command-line settings override the
+volume's `postgresql.conf`, so existing volumes pick them up too. When the
+running container predates a change to these settings, the next
+`pnpm run dev:stack` recreates it and keeps its volume, which briefly
+disconnects anything else using the shared database.
 
 The development launcher uses the existing `riviamigo` Compose project by
 default for the infrastructure services it starts: TimescaleDB, Redis, and
@@ -43,6 +54,13 @@ on the host and use independently allocated ports. To isolate a checkout deliber
 before starting it. Isolated projects use separate volumes; sharing a project
 also shares its migration ledger and data, so do not point incompatible schema
 revisions at the same project.
+
+The same applies to the TimescaleDB extension. When the API starts against a
+database image that ships a newer TimescaleDB, it runs
+`ALTER EXTENSION timescaledb UPDATE`, which cannot be undone. Once the shared
+project's database has been updated to 2.32.2, a branch whose Compose file
+still pins the 2.28.3 image cannot start that database. Rebase older branches
+onto this baseline, or give them an isolated `DEV_COMPOSE_PROJECT_NAME`.
 
 Before allocation, the launcher verifies that an existing selected project was
 created from this repository's `compose/docker-compose.dev.yml`. Missing,
@@ -134,6 +152,36 @@ On Windows it limits that build to four concurrent Cargo jobs to keep the host
 responsive. Set `DEV_CARGO_BUILD_JOBS` to a positive integer when a different
 limit is appropriate for the machine.
 
+## API test databases
+
+The database-backed API tests (`cargo test` in `apps/api`, or
+`pnpm test:api`) create a fresh database for each test on the server named by
+`DATABASE_URL`, which defaults to the shared development database at
+`127.0.0.1:5432`. Their names follow `riviamigo_[<words>_]test_<uuid>`, such
+as `riviamigo_test_…` and `riviamigo_backup_test_…`. A test creates its
+database through `TestDatabase` in `apps/api/tests/support/mod.rs`, which
+drops it `WITH (FORCE)` when the test ends, whether it passes or panics. New
+integration tests that need their own database should use it too.
+
+A test binary that is killed, for example with Ctrl-C, skips that cleanup and
+leaves its databases behind. Each one carries the TimescaleDB extension and
+takes one of the server's TimescaleDB background-worker slots (16 by default).
+Once enough of them pile up, the development database gets no worker, and its
+continuous-aggregate refreshes and retention jobs silently stop. Remove
+leftovers with:
+
+```bash
+pnpm db:drop-test-databases
+```
+
+It runs an ignored API test that drops every database matching the test
+naming pattern on the `DATABASE_URL` server (the same default as the tests).
+It refuses a `DATABASE_URL` whose host is not loopback, and it keeps any test
+database that still has a client session, since that is usually a test running
+in another checkout. Run it when no tests are running. To keep the development
+database out of test runs entirely, point `DATABASE_URL` at a throwaway
+TimescaleDB container instead, as `pnpm verify:ci` does.
+
 ## Local CI gate
 
 Catch CI failures before they reach GitHub:
@@ -148,11 +196,11 @@ Catch CI failures before they reach GitHub:
   integration tests need PostgreSQL 18 client tools (`pg_dump`,
   `pg_restore`), as CI installs them: on macOS run `brew install libpq` (the
   gate finds Homebrew's keg-only install without changing your `PATH`); on
-  Debian or Ubuntu install `postgresql-client-18`. The gate runs database tests
-  four at a time (`RUST_TEST_THREADS`, overridable), because every test creates
-  and migrates its own database and unbounded parallelism exhausts connection
-  pools on a local Docker database. The Security workflow's cargo audit, pnpm
-  audit, and Semgrep scans are not part of the local gate.
+  Debian or Ubuntu install `postgresql-client-18`. The database tests run at
+  Cargo's default parallelism, which the development database limits above
+  are sized for; set `RUST_TEST_THREADS` to run fewer at a time. The Security
+  workflow's cargo audit, pnpm audit, and Semgrep scans are not part of the
+  local gate.
 - `pnpm pr:create -- <gh pr create arguments>` runs `pnpm verify:ci` and opens
   the pull request only if it passes. Use it instead of `gh pr create`.
 - `pnpm hooks:install` points Git at `.githooks/`. Every commit and push runs

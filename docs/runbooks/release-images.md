@@ -13,26 +13,29 @@ Enable immutable releases in repository settings. Add a tag ruleset for `YYYY.MM
 Stable releases use bare Calendar Versions: `YYYY.MM.PATCH`. The first release in July 2026 is `2026.07.0`; a later July release is `2026.07.1`.
 
 1. Ensure `main` is the intended, validated release commit.
-2. Run **Candidate image** manually from Actions for that exact `main` commit with at least the `amd64` platform.
-3. Run **Release prep** from Actions. It verifies that the exact `main` AMD64 candidate exists, then calculates the next UTC monthly patch number and pushes the protected tag.
-4. **Release image** promotes that commit-addressed candidate to the exact version plus `latest`, verifies the promoted digest, and creates the GitHub release with `images.lock`.
+2. Run **Candidate image** manually from Actions for that exact `main` commit. Its default `both` platform builds the AMD64 and ARM64 candidates.
+3. Run **Release prep** from Actions. It verifies that the exact `main` AMD64 and ARM64 candidates exist, then calculates the next UTC monthly patch number and pushes the protected tag.
+4. **Release image** promotes those commit-addressed candidates to one multi-platform manifest tagged with the exact version plus `latest`, verifies the promoted digest, and creates the GitHub release with `images.lock`. Because promotion moves `:VERSION` and `:latest` before the release exists, it refuses to start unless the version's tag exists at the dispatched commit, is the newest Calendar Version, and has no GitHub release yet, and only one promotion runs at a time. A failed promotion, which never creates a release, can therefore be re-dispatched against its own tag, but a version with any release record cannot be promoted again. The guard runs from the workflow file at the tagged commit, so it protects releases cut after this change, not re-dispatches of older tags.
 5. Treat the `images.lock` digests as the immutable release identifiers. `latest` is a moving convenience tag; self-hosters who require exact repeatability should set `RIVIAMIGO_IMAGE` to the digest-qualified reference from `images.lock`. Pinning `IMAGE_TAG` to the Calendar Version is stable for normal use but is not as strong as a digest.
 
 Before pushing a release tag, run `pnpm verify:image`. It builds the normal
 `linux/amd64` production image locally without pushing it and fails after 45
 minutes instead of leaving a release check running indefinitely. Use
-`pnpm verify:release-image -- --all-platforms` only when explicitly qualifying
-ARM64, and add `--no-cache` only when measuring or diagnosing a cold build.
+`pnpm verify:release-image -- --all-platforms` to build ARM64 as well under
+emulation, and add `--no-cache` only when measuring or diagnosing a cold build.
 
-The **Candidate image** workflow is manual-only. When dispatched, it builds one
-commit-addressed AMD64 candidate on a native runner, with ARM64 remaining an
-explicit platform choice. Stable and preview workflows do not compile the
+The **Candidate image** workflow is manual-only. When dispatched, it builds
+commit-addressed AMD64 and ARM64 candidates in parallel, each on a native
+runner for its platform. Choose `amd64` or `arm64` only to qualify one platform
+on its own. Stable and preview workflows do not compile the
 image again: they verify the exact candidate exists, promote its manifest to
 the release tag, record provenance, and run smoke and populated-upgrade checks
 against the promoted digest.
 The smoke and populated-upgrade gates both pull that exact digest rather than a
 mutable version tag, so release approval is bound to the manifest written to
-`images.lock`.
+`images.lock`. The smoke test runs once per published platform, each on its own
+native runner (`ubuntu-latest` and `ubuntu-24.04-arm`), and first confirms that
+the image it pulled is that runner's platform.
 
 Each platform has one durable GHCR BuildKit cache at
 `buildcache-amd64-v2` or `buildcache-arm64-v2`. Image builds do not use GitHub
@@ -42,10 +45,17 @@ changed stages are rebuilt. Candidate build-and-export duration and release
 promotion duration are written to the workflow summary. Treat the first run
 after this cache layout changes as the cold-cache baseline and compare the
 following run to measure warm-cache gains.
-Candidate cleanup retains the newest ten AMD64 and three ARM64 commit images;
+Candidate cleanup retains the newest ten commit images for each platform;
 versioned releases, attestations, `latest`, `dev`, and BuildKit cache tags are
-excluded from deletion. Orphaned legacy short-SHA `*-dev` images are removed,
-but the version carrying the moving `dev` tag is preserved.
+excluded from deletion. Stable releases are restamped into their own
+`release-<version>-<arch>` manifests, but preview tags and the moving `dev` tag
+are indexes built directly from candidate manifests. Cleanup therefore first
+reads the index behind `dev`, `latest`, and every stable and preview tag, and
+never deletes an image one of them references, however old. Release
+2026.10.1 predates both restamping and this check: its amd64 image was pruned,
+so that tag can no longer be pulled. Orphaned legacy short-SHA `*-dev` images
+are removed unless a published tag references them, and the version carrying
+the moving `dev` tag is preserved.
 The published-image smoke verifier prints the app container's last 200 log lines
 when startup or endpoint verification fails, so runtime failures are visible in
 the Actions job instead of only appearing as a health-check timeout.
@@ -59,19 +69,21 @@ pull-request checks, run **Candidate image** from Actions for the exact `dev`
 commit, then run **Preview image** and provide a version such as
 `2026.07.0-rc.1`, `2026.07.0-beta.1`, or `2026.07.0-alpha.1`.
 
-The workflow promotes the exact current `dev` AMD64 candidate, pushes only the
+The workflow promotes the exact current `dev` AMD64 and ARM64 candidates, pushes only the
 exact pre-release image tag, records provenance for the promoted digest, runs
 the published-image smoke test, and creates a GitHub pre-release. It never
-updates `latest`.
+updates `latest`, and it refuses a version whose tag already exists, because
+the tag is created only with a successful pre-release.
 The GitHub pre-release tag is created at the exact `dev` commit used for the
 build.
 
 When **Candidate image** is dispatched with `source_ref=dev`, its successful
-AMD64 build also publishes the moving `ghcr.io/bballdavis/riviamigo:dev` alias
-in the same run. The alias is created by retagging that immutable candidate;
+builds also publish the moving `ghcr.io/bballdavis/riviamigo:dev` alias in the
+same run. The alias is created by retagging that immutable candidate;
 it is allowed only when the upstream `dev` branch still resolves to the exact
-SHA built by the run. A `both` build waits for and includes the ARM64 candidate;
-an ARM64-only dispatch never updates `:dev`. Runs for arbitrary branches,
+SHA built by the run. A `both` build (the default) waits for and includes the ARM64 candidate;
+an `amd64` dispatch publishes an AMD64-only `:dev`, and an ARM64-only dispatch
+never updates `:dev`. Runs for arbitrary branches,
 commits, or tags remain candidate-only.
 
 Use `:dev` for development and test environments that intentionally follow the
@@ -89,7 +101,7 @@ docker pull ghcr.io/bballdavis/riviamigo:dev
 - Normal self-hosted deployments use `compose/docker-compose.yml` and pull published images.
 - Source candidates use the `compose/docker-compose.build.yml` overlay. Fresh-install acceptance passes `--source-build` so it tests the candidate rather than an older published image.
 - `pnpm verify:image` is the normal local production-image parity check. Pass `--cache-ref ghcr.io/bballdavis/riviamigo:buildcache-amd64-v2` to import the same public BuildKit cache used by GitHub.
-- ARM64 is opt-in. Run **Candidate image** manually with the exact release SHA and `platform=arm64` (or `both`), then select `include_arm64` when dispatching the stable or preview workflow. Publication fails if the exact ARM64 candidate is absent.
+- Stable and preview images include ARM64 by default. **Release prep** refuses to tag a `main` commit without both candidates, and publication fails if the exact ARM64 candidate is absent. A tag pushed by hand also publishes both platforms. To publish an AMD64-only image deliberately, such as while an ARM64 build problem is being fixed, clear `include_arm64` when dispatching **Preview image**. A stable release cannot start AMD64-only, because **Release prep** requires both candidates; if a stable promotion fails after its tag was pushed, re-dispatch **Release image** with that tag selected as the workflow ref (**Use workflow from**, or `--ref <version>`) and `include_arm64` cleared.
 - A published release must be checked by pulling its exact Calendar Version and verifying the image digest in the GitHub release asset before announcing it.
 
 ## Charge identity upgrade acceptance
@@ -106,8 +118,9 @@ The runtime workflow constructs this populated pre-upgrade ledger with the
 CI-only `verify:populated-upgrade` harness and verifies that the commit's
 candidate image exists instead of rebuilding it. Stable and preview release
 workflows repeat the same check against the promoted `linux/amd64` image before
-creating the GitHub release. ARM64 packaging is a separate explicit
-compatibility qualification. A failure blocks release
+creating the GitHub release. The ARM64 image is built natively from the same
+source and Dockerfile and passes the smoke test on an ARM64 runner, but is not
+run through the populated-upgrade check. A failure blocks release
 creation; do not emulate the check by adding another application container or
 by rewriting immutable migration files in the workflow.
 

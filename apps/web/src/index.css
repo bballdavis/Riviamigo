@@ -78,6 +78,8 @@
 @theme {
   /* Short waits never flash the indicator: it fades in only after 250ms. */
   --animate-assistant-wave-in: assistant-wave-in 300ms ease-out 250ms both;
+  /* For callers that already waited before mounting it. */
+  --animate-assistant-wave-in-now: assistant-wave-in 300ms ease-out both;
 
   @keyframes assistant-wave-in {
     from { opacity: 0; }

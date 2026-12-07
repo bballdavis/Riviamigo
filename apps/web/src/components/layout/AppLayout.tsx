@@ -80,7 +80,11 @@ export function AppLayout({ children, activeKey }: AppLayoutProps) {
     setUnitSystem(getUnitSystem());
   }, []);
 
-  const feedHealthIssue = getFeedHealthIssue(currentStatus);
+  // A paused vehicle's feed goes quiet on purpose: show it as paused, and
+  // raise no feed-health warnings until collection resumes.
+  const collectionPaused =
+    liveVehicleId !== null && vehicles.find((vehicle) => vehicle.id === liveVehicleId)?.collection_paused === true;
+  const feedHealthIssue = collectionPaused ? null : getFeedHealthIssue(currentStatus);
   const renewalNotice = getRivianCredentialRenewalNotice(currentStatus);
   React.useEffect(() => {
     if (!liveVehicleId || !feedHealthIssue || !connected) return;
@@ -120,6 +124,7 @@ export function AppLayout({ children, activeKey }: AppLayoutProps) {
     vehicleSelectionReady,
     connectionState,
     connected,
+    collectionPaused,
     feedHealthIssue,
   });
   const releaseSummary: AppReleaseSummary = {

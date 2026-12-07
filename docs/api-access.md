@@ -81,7 +81,7 @@ routes.
 | Battery | `GET /v1/battery/soc`, `/range`, `/capacity`, `/health`, `/mileage`, `/phantom-drain`, `/degradation` |
 | Metrics | `GET /v1/metrics/catalog`, `/value`, `/series`; `POST /v1/metrics/batch` |
 | Trips | `GET /v1/trips`, `/trips/map`, and `/trips/{id}` with `/detail`, `/track`, `/speed`, `/elevation`, `/power`, or `/series`; `GET /v1/vehicles/{id}/drives/{trip_id}/power` is the path-scoped power alias. Vehicle members may read `/v1/vehicles/{id}/trip-tags`; owners and managers may create, update, delete, and batch-assign those shared tags. |
-| Charging | `GET /v1/charging`, `/summary`, `/chart-series`, `/curve-analysis`, and individual session/curve routes; path-scoped aliases are available below `/v1/vehicles/{id}/charging-sessions` and `/costs`. Managers may patch a session with additive `location_mode` (`automatic`, `saved_place`, `none`) and `cost_mode` (`automatic`, `free`, `manual`); legacy `{ place_id }` requests remain supported. `GET/PATCH /v1/vehicles/{id}/charging-networks` exposes only networks already observed for that vehicle and lets managers mark their automatic cost as Free. |
+| Charging | `GET /v1/charging`, `/summary`, `/chart-series`, `/curve-analysis`, and individual session/curve routes, including `/charging/sessions/{id}/readings`, which returns the session's measured power readings (from one source, named in `power_source`) and battery readings for plotting, each thinned evenly to at most 5,000; path-scoped aliases are available below `/v1/vehicles/{id}/charging-sessions` and `/costs`. Managers may patch a session with additive `location_mode` (`automatic`, `saved_place`, `none`) and `cost_mode` (`automatic`, `free`, `manual`); legacy `{ place_id }` requests remain supported. `GET/PATCH /v1/vehicles/{id}/charging-networks` exposes only networks already observed for that vehicle and lets managers mark their automatic cost as Free. |
 | Efficiency | `GET /v1/efficiency/summary`, `/by-mode`, `/by-tag`, `/trend`, `/vs-temp`, `/range-vs-temp` |
 | Overview | `GET /v1/dashboard/overview/{vehicle_id}` and `GET /v1/vehicles/{id}/live-session` |
 | Grafana compatibility | `GET /v1/grafana`; `POST /v1/grafana/search`, `/query`, `/annotations`, `/tag-keys`, `/tag-values` |
@@ -102,7 +102,10 @@ remaining time, accumulated energy/range, and the latest charge estimate are
 returned alongside the canonical row. The session curve is readable during an
 open session and is bounded through the latest observed time. `cost_usd` remains
 `null` until canonical session finalization; `live_current_price` is the
-optional in-progress estimate.
+optional in-progress estimate. `cost_currency` is the ISO 4217 currency of
+`cost_usd`: the currency Rivian billed in when the cost is Rivian's billed total
+(`currency_code`), otherwise `USD`. Despite its name, `cost_usd` of a session
+Rivian billed in Canadian dollars is in Canadian dollars.
 
 Trip detail responses include a `power` metadata object. Its `source` is
 `direct`, `estimated_soc`, or `unavailable`; estimated samples are signed net

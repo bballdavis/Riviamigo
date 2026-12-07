@@ -120,7 +120,7 @@ function ChargeSessionCard({ session, onClick }: { session: ChargeSessionRow; on
           <span className="font-mono text-fg-tertiary text-xs">+{formatDistanceKm(range)}</span>
         )}
         {session.cost_usd != null ? (
-          <span className="ml-auto font-mono text-accent text-xs">{formatCurrency(session.cost_usd)}</span>
+          <span className="ml-auto font-mono text-accent text-xs">{formatCurrency(session.cost_usd, session.cost_currency)}</span>
         ) : active ? <span className="ml-auto text-fg-tertiary text-xs">Pending</span> : null}
       </div>
     </button>

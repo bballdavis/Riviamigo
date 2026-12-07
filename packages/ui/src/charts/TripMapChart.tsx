@@ -1,8 +1,10 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Info, Loader2 } from 'lucide-react';
+import { Info } from 'lucide-react';
 import type { BasemapStyleDescriptor, MapStylePreference } from '@riviamigo/types';
 import { CHART_COLORS } from './ChartProvider';
+import { cn } from '../lib/utils';
+import { MapLoadingState } from './MapLoadingState';
 import { useDocumentPalette } from '../hooks/useDocumentPalette';
 import { useDocumentTheme } from '../hooks/useDocumentTheme';
 import { resolveBasemapThemeColors, themeBasemapStyle, type BasemapStyleLike } from '../lib/basemapTheme';
@@ -108,7 +110,13 @@ export interface TripMapChartProps {
   /** Extra content pinned to map locations. Drawn beneath `focusMarker`. */
   markers?: TripMapMarker[] | undefined;
   /** Copy shown when there is neither a route nor a focus point. */
-  emptyLabel?: string;
+  emptyLabel?: string | undefined;
+  /**
+   * The routes are still being fetched. Shows the loading state in place of
+   * `emptyLabel`, and keeps it up until the first tiles are drawn, so it does
+   * not blink out between fetching the routes and drawing the map.
+   */
+  loading?: boolean | undefined;
   /**
    * Collapse the basemap credits behind a small info button, for maps too
    * narrow to show the full line without covering the map.
@@ -211,6 +219,8 @@ const MAP_TILES_UNAVAILABLE = 'Map tiles unavailable';
 export const MAP_TILE_LOAD_TIMEOUT_MS = 20_000;
 /** Avoid flashing the loading indicator for fast loads and cached style swaps. */
 export const MAP_TILE_LOADING_INDICATOR_DELAY_MS = 250;
+/** Maps shorter than this, such as the Overview card, get the compact loading state. */
+const COMPACT_LOADING_BELOW_PX = 300;
 const DEFAULT_FOCUS_ZOOM = 14;
 const DEFAULT_FIT_PADDING = 48;
 const CAMERA_EASE_MS = 600;
@@ -381,6 +391,7 @@ export function TripMapChart({
   fitMaxZoom,
   markers,
   emptyLabel = 'No route points in this period',
+  loading = false,
   compactAttribution = false,
   compactAttributionPlacement = 'bottom-right',
   height = 320,
@@ -448,6 +459,9 @@ export function TripMapChart({
   const tileLoadTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const [tilesLoading, setTilesLoading] = React.useState(true);
   const [showTilesLoading, setShowTilesLoading] = React.useState(false);
+  // Set while the routes load and kept until the first tiles finish (or
+  // fail), so one loading state covers both waits.
+  const [loadingCarried, setLoadingCarried] = React.useState(false);
   const palette = useDocumentPalette();
   const isDark = useDocumentTheme();
   const themeRevision = useThemeRevision();
@@ -481,6 +495,9 @@ export function TripMapChart({
     [routes, track],
   );
   const hasMapContent = routeList.length > 0 || focusPoint !== null;
+  const routesLoading = loading && !hasMapContent;
+  if (routesLoading && !loadingCarried) setLoadingCarried(true);
+  else if (loadingCarried && !loading && !hasMapContent) setLoadingCarried(false);
   // With nothing to frame, the focus point is all there is to follow.
   const hasFitTargets = routeList.length > 0 || (markers?.length ?? 0) > 0;
   const effectiveCamera: TripMapCamera = hasFitTargets
@@ -534,6 +551,7 @@ export function TripMapChart({
       if (!tilesLoadingRef.current) return;
       tilesLoadingRef.current = false;
       setTilesLoading(false);
+      setLoadingCarried(false);
       setMapError(MAP_TILES_UNAVAILABLE);
     }, MAP_TILE_LOAD_TIMEOUT_MS);
   }, [clearTileLoadTimeout]);
@@ -543,6 +561,7 @@ export function TripMapChart({
     clearTileLoadTimeout();
     tilesLoadingRef.current = false;
     setTilesLoading(false);
+    setLoadingCarried(false);
     // Transient resource errors during the load were deferred; the map
     // reached a complete render, so none of them should block it now.
     setMapError(null);
@@ -552,6 +571,7 @@ export function TripMapChart({
     clearTileLoadTimeout();
     tilesLoadingRef.current = false;
     setTilesLoading(false);
+    setLoadingCarried(false);
     setMapError(MAP_TILES_UNAVAILABLE);
   }, [clearTileLoadTimeout]);
 
@@ -746,6 +766,8 @@ export function TripMapChart({
       focusMarkerRef.current?.remove();
       focusMarkerRef.current = null;
       setCustomFocusMarkerShown(false);
+      // A removed map's error must not flash over the next one.
+      setMapError(null);
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
@@ -1038,94 +1060,102 @@ export function TripMapChart({
     </>
   );
 
+  const mapFailed = Boolean(mapError || basemapError);
+  // Routes loading, then tiles loading; the same element stays mounted
+  // across the hand-off so the wave keeps running instead of restarting.
+  const showMapLoading = hasMapContent ? !mapFailed && (loadingCarried || showTilesLoading) : routesLoading;
+  // The default map is rounded; a caller's className leaves clipping to its parent.
+  const overlayRounding = className === undefined ? 'rounded-xl' : undefined;
+
   return (
-    !hasMapContent ? (
-      <div
-        style={{ height }}
-        className={className ?? 'w-full rounded-xl border border-border bg-bg-elevated flex items-center justify-center text-sm text-fg-tertiary'}
-      >
-        {emptyLabel}
-      </div>
-    ) : (
-      <div className="relative">
-        {focusMarkerElement && hasFocusMarker ? <MapPortal target={focusMarkerElement}>{focusMarker}</MapPortal> : null}
-        {mapLoaded && mapRef.current && markerConstructorRef.current
-          ? markers?.map((marker) => (
-            <PinnedMarker key={marker.id} map={mapRef.current!} Marker={markerConstructorRef.current!} point={marker.point}>
-              {marker.content}
-            </PinnedMarker>
-          ))
-          : null}
-        <div
-          ref={containerRef}
-          style={{ height }}
-          className={className ?? 'w-full rounded-xl overflow-hidden'}
-        />
-        {basemap.enabled && ((basemap.attributions?.length ?? 0) > 0 || basemap.attribution) ? (
-          compactAttribution ? (
-            <div
-              className={compactAttributionPlacement === 'top-left'
-                ? 'absolute top-1 flex flex-row-reverse items-start justify-end gap-1'
-                : 'absolute bottom-1 flex items-end justify-end gap-1'}
-              style={compactAttributionPlacement === 'top-left'
-                ? { left: OVERLAY_EDGE_INSET, maxWidth: OVERLAY_MAX_WIDTH }
-                : { right: OVERLAY_EDGE_INSET, maxWidth: OVERLAY_MAX_WIDTH }}
-            >
-              {attributionOpen ? (
-                <div id={attributionId} className="rounded bg-bg/90 px-1.5 py-0.5 text-right text-[10px] leading-snug text-fg-tertiary">
-                  {attributionLinks}
-                </div>
-              ) : null}
-              <button
-                type="button"
-                aria-label={attributionOpen ? 'Hide map credits' : 'Show map credits'}
-                aria-expanded={attributionOpen}
-                aria-controls={attributionOpen ? attributionId : undefined}
-                onClick={() => setAttributionOpen((open) => !open)}
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-bg/80 text-fg-tertiary hover:text-fg focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-              >
-                <Info className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          ) : (
-            <div className="absolute bottom-1 rounded bg-bg/80 px-1.5 py-0.5 text-right text-[10px] text-fg-tertiary" style={{ right: OVERLAY_EDGE_INSET, maxWidth: OVERLAY_MAX_WIDTH }}>
-              {attributionLinks}
-            </div>
-          )
-        ) : null}
-        {showTilesLoading && !mapError && !basemapError ? (
+    <div className="relative">
+      {hasMapContent ? (
+        <>
+          {focusMarkerElement && hasFocusMarker ? <MapPortal target={focusMarkerElement}>{focusMarker}</MapPortal> : null}
+          {mapLoaded && mapRef.current && markerConstructorRef.current
+            ? markers?.map((marker) => (
+              <PinnedMarker key={marker.id} map={mapRef.current!} Marker={markerConstructorRef.current!} point={marker.point}>
+                {marker.content}
+              </PinnedMarker>
+            ))
+            : null}
           <div
-            role="status"
-            aria-live="polite"
-            className="pointer-events-none absolute inset-0 flex items-center justify-center bg-bg/40 p-4"
-          >
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-bg-elevated px-3 py-2 text-xs text-fg-secondary shadow-lg">
-              <Loader2 aria-hidden="true" className="h-4 w-4 text-accent motion-safe:animate-spin" />
-              <span>Loading map…</span>
-            </div>
-          </div>
-        ) : null}
-        {mapError || basemapError ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-bg/70 p-4 text-center">
-            <div className="rounded-lg border border-border bg-bg-elevated px-3 py-2 text-xs text-fg-secondary shadow-lg">
-              <p>{basemapError ?? mapError}</p>
-              {(basemapError ? onBasemapRetry : mapError ? retryMap : undefined) ? (
+            ref={containerRef}
+            style={{ height }}
+            className={className ?? 'w-full rounded-xl overflow-hidden'}
+          />
+          {basemap.enabled && ((basemap.attributions?.length ?? 0) > 0 || basemap.attribution) ? (
+            compactAttribution ? (
+              <div
+                className={compactAttributionPlacement === 'top-left'
+                  ? 'absolute top-1 flex flex-row-reverse items-start justify-end gap-1'
+                  : 'absolute bottom-1 flex items-end justify-end gap-1'}
+                style={compactAttributionPlacement === 'top-left'
+                  ? { left: OVERLAY_EDGE_INSET, maxWidth: OVERLAY_MAX_WIDTH }
+                  : { right: OVERLAY_EDGE_INSET, maxWidth: OVERLAY_MAX_WIDTH }}
+              >
+                {attributionOpen ? (
+                  <div id={attributionId} className="rounded bg-bg/90 px-1.5 py-0.5 text-right text-[10px] leading-snug text-fg-tertiary">
+                    {attributionLinks}
+                  </div>
+                ) : null}
                 <button
                   type="button"
-                  onClick={() => {
-                    if (basemapError) onBasemapRetry?.();
-                    else retryMap();
-                  }}
-                  className="mt-1 font-medium text-accent hover:underline"
+                  aria-label={attributionOpen ? 'Hide map credits' : 'Show map credits'}
+                  aria-expanded={attributionOpen}
+                  aria-controls={attributionOpen ? attributionId : undefined}
+                  onClick={() => setAttributionOpen((open) => !open)}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-bg/80 text-fg-tertiary hover:text-fg focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
                 >
-                  Retry
+                  <Info className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
-              ) : null}
-            </div>
+              </div>
+            ) : (
+              <div className="absolute bottom-1 rounded bg-bg/80 px-1.5 py-0.5 text-right text-[10px] text-fg-tertiary" style={{ right: OVERLAY_EDGE_INSET, maxWidth: OVERLAY_MAX_WIDTH }}>
+                {attributionLinks}
+              </div>
+            )
+          ) : null}
+        </>
+      ) : (
+        <div
+          style={{ height }}
+          className={cn(
+            'flex items-center justify-center p-4 text-center text-sm text-fg-tertiary',
+            className ?? 'w-full rounded-xl border border-border bg-bg-elevated',
+          )}
+        >
+          {routesLoading ? null : emptyLabel}
+        </div>
+      )}
+      {showMapLoading ? (
+        <MapLoadingState
+          compact={height < COMPACT_LOADING_BELOW_PX}
+          // Tile loads already waited before showing it; route loads have not.
+          delayed={!hasMapContent}
+          className={overlayRounding}
+        />
+      ) : null}
+      {hasMapContent && mapFailed ? (
+        <div className={cn('absolute inset-0 flex items-center justify-center bg-bg/70 p-4 text-center', overlayRounding)}>
+          <div className="rounded-lg border border-border bg-bg-elevated px-3 py-2 text-xs text-fg-secondary shadow-lg">
+            <p>{basemapError ?? mapError}</p>
+            {(basemapError ? onBasemapRetry : mapError ? retryMap : undefined) ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (basemapError) onBasemapRetry?.();
+                  else retryMap();
+                }}
+                className="mt-1 font-medium text-accent hover:underline"
+              >
+                Retry
+              </button>
+            ) : null}
           </div>
-        ) : null}
-      </div>
-    )
+        </div>
+      ) : null}
+    </div>
   );
 }
 

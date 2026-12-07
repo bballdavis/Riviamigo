@@ -1,5 +1,5 @@
 # ── Build stage ─────────────────────────────────────────────────────────────
-FROM rust:1.97.1-slim@sha256:754a8924e308fb20a327febeda1a07053a2b0fd7474b5ac1cc460a6d33ab18f3 AS builder
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS builder
 
 WORKDIR /app
 ENV SQLX_OFFLINE=true
@@ -20,12 +20,12 @@ COPY . .
 RUN touch src/lib.rs src/main.rs migrations/0001_initial_schema.sql && cargo build --release
 
 # ── Runtime stage ────────────────────────────────────────────────────────────
-FROM postgres:18.4-bookworm@sha256:1961f96e6029a02c3812d7cb329a3b03a3ac2bb067058dec17b0f5596aca9296 AS runtime
+FROM postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/bballdavis/Riviamigo"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates libssl3 curl && rm -rf /var/lib/apt/lists/*
+    ca-certificates libssl3t64 curl && rm -rf /var/lib/apt/lists/*
 
 # Non-root user with a dedicated group so the process does not run with GID 0.
 RUN groupadd -r -g 1001 riviamigo && useradd -r -u 1001 -g 1001 riviamigo

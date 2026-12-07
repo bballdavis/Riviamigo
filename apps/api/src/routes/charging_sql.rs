@@ -6,8 +6,12 @@ pub(super) const LIST: &str = r#"
                 latest.battery_level AS live_soc_pct, latest.charger_state AS live_charger_state, latest.charger_status AS live_charger_status,
                 (SELECT COUNT(*)::int8 FROM timeseries.telemetry t WHERE t.vehicle_id=cs.vehicle_id AND t.charge_session_id=cs.id AND t.ts >= cs.started_at AND t.ts <= COALESCE(cs.ended_at, now())) AS telemetry_sample_count"#;
 
+/// The session's cost, and its currency: Rivian's for its billed total, US
+/// dollars otherwise (as `services::cost::cost_currency` records it).
 pub(super) const COST: &str =
-    "CASE WHEN cs.ended_at IS NULL THEN NULL ELSE cs.cost_usd END AS cost_usd";
+    "CASE WHEN cs.ended_at IS NULL THEN NULL ELSE cs.cost_usd END AS cost_usd, \
+     CASE WHEN cs.cost_method = 'rivian_paid_total' AND upper(TRIM(cs.currency_code)) ~ '^[A-Z]{3}$' \
+          THEN upper(TRIM(cs.currency_code)) ELSE 'USD' END AS cost_currency";
 
 pub(super) const DETAIL: &str = r#"
                 cs.live_current_price, cs.live_current_currency, cs.live_total_charged_kwh,

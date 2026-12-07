@@ -134,7 +134,7 @@ An S3-enabled run is successful only when the upload and retention operations su
 1. Create a Riviamigo recovery package and restore it into an isolated stack before touching the source installation.
 2. Create a raw PostgreSQL 16 custom-format dump with `pg_dump -Fc` and record its SHA-256.
 3. Stop the source stack and preserve the entire PG16 data directory as a rollback artifact.
-4. Initialize a new, empty PostgreSQL 18/TimescaleDB 2.28.3 volume. Do not reuse or mount the PG16 data directory.
+4. Initialize a new, empty PostgreSQL 18/TimescaleDB 2.32.2 volume. Do not reuse or mount the PG16 data directory.
 5. Restore the dump, run migrations, and verify the Timescale extension, hypertables, continuous aggregates, refresh policies, table row counts, and sampled telemetry.
 6. Create a new recovery package from the upgraded stack and restore it into a second empty stack.
 7. Retain the PG16 dump and directory until the second restore and application smoke tests pass.

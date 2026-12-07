@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: '26.13.0'
-  RUST_VERSION: '1.97.1'
+  NODE_VERSION: '26.14.0'
+  RUST_VERSION: '1.100.1'
 
 jobs:
   security:
@@ -43,34 +43,56 @@ jobs:
         working-directory: apps/api
         shell: bash
         run: |
-          # age 0.12.1 currently pulls the unmaintained proc-macro-error2 through
-          # i18n-embed-fl. There is no stable replacement release yet. Expire
-          # this narrow exception so it cannot silently become permanent.
-          if [[ "$(date -u +%F)" > "2026-10-01" ]]; then
+          # age 0.12.1 pulls the unmaintained proc-macro-error2 through
+          # i18n-embed-fl. age 0.13 with i18n-embed-fl 0.10.1 drops it, but that
+          # upgrade needs an x25519 encryption decision first (see the
+          # dependency-maintenance runbook). Renewed for 90 days; expire this
+          # narrow exception so it cannot silently become permanent.
+          if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
             echo "RUSTSEC-2026-0173 exception expired; upgrade age/i18n-embed-fl"
             exit 1
           fi
-          # openidconnect 4.0.1 includes rsa for provider ID-token signature
-          # verification. Riviamigo uses only public-key verification; the
-          # Marvin advisory affects private-key operations and has no fixed
-          # release. Reassess this narrow exception before it expires.
-          if [[ "$(date -u +%F)" > "2026-12-31" ]]; then
+          # openidconnect 4.1.0 (the latest) depends on rsa 0.9 for provider
+          # ID-token signature verification. Riviamigo uses only public-key
+          # verification.
+          # rsa 0.10.0 is the patched release; remove this exception once
+          # openidconnect uses rsa >= 0.10. Renewed for 90 days.
+          if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
             echo "RUSTSEC-2023-0071 exception expired; reevaluate OIDC RSA verification"
             exit 1
           fi
-          cargo audit --deny warnings --ignore RUSTSEC-2026-0173 --ignore RUSTSEC-2023-0071
+          # RUSTSEC-2026-0387: crypto-bigint 0.5.5 reaches the build only through
+          # age 0.12, via elliptic-curve 0.13 for its P-256 recipient types,
+          # which Riviamigo does not use. openidconnect 4.1.0 no longer
+          # brings it. Remove once age 0.13+ lands.
+          # RUSTSEC-2026-0620: curve25519-dalek 4.1.3 also reaches the build
+          # only through age 0.12 (x25519-dalek); openidconnect 4.1.0 uses
+          # curve25519-dalek 5.1. The affected AVX-512 backend compiles only
+          # on nightly Rust; release builds use the pinned stable toolchain.
+          # Remove with the same age upgrade.
+          if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
+            echo "RUSTSEC-2026-0387/RUSTSEC-2026-0620 exceptions expired; upgrade age"
+            exit 1
+          fi
+          # Unmaintained-crate warnings with no maintained drop-in release yet:
+          # chrono and chrono-tz (direct; time handling across the API and
+          # SQLx), pin-utils (aws-sdk-s3), basic-toml (age's i18n macros) and
+          # astral-tokio-tar (testcontainers, dev-only). Re-check upstream
+          # successors before this date.
+          if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
+            echo "unmaintained-crate exceptions expired; review chrono, chrono-tz, pin-utils, basic-toml and astral-tokio-tar"
+            exit 1
+          fi
+          cargo audit --deny warnings \
+            --ignore RUSTSEC-2026-0173 --ignore RUSTSEC-2023-0071 \
+            --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2026-0620 \
+            --ignore RUSTSEC-2026-0543 --ignore RUSTSEC-2026-0555 \
+            --ignore RUSTSEC-2026-0441 --ignore RUSTSEC-2026-0374 \
+            --ignore RUSTSEC-2026-0440
       - name: pnpm audit
         if: github.event_name != 'pull_request'
         shell: bash
-        run: |
-          # image-size 2.0.2 is patched in-repo for both upstream infinite-loop
-          # advisories while npm still reports 2.0.3 as the unpublished fix.
-          # Keep this exception time-bounded so the patch is replaced promptly.
-          if [[ "$(date -u +%F)" > "2026-10-01" ]]; then
-            echo "image-size audit exceptions expired; upgrade to the upstream fixed release"
-            exit 1
-          fi
-          pnpm audit --prod --audit-level=high
+        run: pnpm audit --prod --audit-level=high
       - name: Secret scan
         uses: gitleaks/gitleaks-action@dcedce43c6f43de0b836d1fe38946645c9c638dc # v2
         env:

@@ -477,6 +477,8 @@ export interface ChargeSession {
   peak_power_kw: number | null;
   cost_usd: number | null;
   cost_method?: string | null;
+  /** The currency of `cost_usd`: Rivian's for its billed total, otherwise USD. */
+  cost_currency?: string | null;
   source?: string | null;
   api_started_at?: string | null;
   api_ended_at?: string | null;
@@ -568,6 +570,38 @@ export interface ChargeCurvePoint {
   sample_source?: ChargeCurveSampleSource;
   power_method?: ChargeCurvePowerMethod;
   soc_method?: ChargeCurveSocMethod;
+}
+
+/** Where a session's power readings came from, most detailed first. */
+export type ChargeReadingPowerSource =
+  | 'parallax_power'
+  | 'parallax_breakdown'
+  | 'telemetry'
+  | 'charge_graph'
+  | (string & {});
+
+export interface ChargePowerReading {
+  ts: string;
+  kw: number;
+}
+
+export interface ChargeBatteryReading {
+  ts: string;
+  soc: number;
+}
+
+/**
+ * The individual readings behind a session's curve, plotted as points under
+ * it. `power_source` is null when the session has no power readings and its
+ * curve is estimated from battery level.
+ */
+export interface ChargeSessionReadings {
+  started_at: string;
+  ended_at: string | null;
+  power_source: ChargeReadingPowerSource | null;
+  power: ChargePowerReading[];
+  battery: ChargeBatteryReading[];
+  thinned: boolean;
 }
 
 export interface ChargeCurveAnalysisPoint {

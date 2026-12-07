@@ -245,7 +245,8 @@ Fields on an enclosing span must not be repeated on events inside it.
   never initializes its own subscriber. The long-running binaries
   (`riviamigo-api`, `riviamigo-restore-agent`) do the same.
 - Library code under `src/` (everything but `src/bin`) never uses `println!`,
-  `eprintln!`, or `dbg!`.
+  `eprintln!`, or `dbg!`. Test-only code is exempt: `#[cfg(test)]` modules,
+  and files marked `#![cfg(test)]` such as `src/db/test_database.rs`.
 - Browser code uses `clientLog` and `reportClientError()`; there are no stray
   `console.*` calls outside `clientDiagnostics.ts`.
 
@@ -316,8 +317,9 @@ into the filter.
 `pnpm logging:check` (part of `pnpm verify:ci` and the Quality workflow)
 mechanically enforces what a script can: message style for `tracing` and
 `clientLog` calls, the `error` field name, a ban on sensitive field names, no
-`println!`/`eprintln!`/`dbg!` in library code, no private tracing subscriber,
-and no `console.*` outside the diagnostics seam. Choosing the
+`println!`/`eprintln!`/`dbg!` in library code, no private tracing subscriber
+outside tests (a test may build one to capture its logs), and no `console.*`
+outside the diagnostics seam. Choosing the
 right _level_ is a judgment call and stays in code review.
 
 ## Review checklist

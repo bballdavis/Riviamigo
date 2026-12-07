@@ -41,6 +41,18 @@ struct ChargeSessionCostRow {
     network_cost_mode: Option<String>,
     cost_override_mode: String,
     cost_override_usd: Option<f64>,
+    currency_code: Option<String>,
+}
+
+/// The currency a session's cost is in. Rivian bills in the charger's local
+/// currency, so its billed total keeps the currency Rivian reported; every
+/// other cost is in US dollars, as Riviamigo shows it.
+pub fn cost_currency(cost_method: &str, rivian_currency: Option<&str>) -> String {
+    rivian_currency
+        .map(str::trim)
+        .filter(|code| cost_method == "rivian_paid_total" && code.len() == 3)
+        .filter(|code| code.chars().all(|c| c.is_ascii_alphabetic()))
+        .map_or_else(|| String::from("USD"), str::to_ascii_uppercase)
 }
 
 /// Inputs for a pure cost computation — no DB required.
@@ -382,7 +394,7 @@ pub async fn recompute_charge_session_cost(
                   duration_minutes, kwh_added, energy_added_wh, energy_used_wh,
                   rivian_paid_total, is_rivian_network, is_home, is_free_session,
                   COALESCE(pref.cost_mode, 'automatic') AS network_cost_mode,
-                  cs.cost_override_mode, cs.cost_override_usd
+                  cs.cost_override_mode, cs.cost_override_usd, cs.currency_code
            FROM riviamigo.charge_sessions cs
            LEFT JOIN riviamigo.vehicle_charging_network_preferences pref
              ON pref.vehicle_id = cs.vehicle_id
@@ -483,7 +495,7 @@ pub async fn recompute_charge_session_cost(
         sqlx::query(
             r#"INSERT INTO riviamigo.charge_session_user_annotations
                (charge_session_id, user_id, geofence_id, is_home, cost_profile_id, cost_method, cost_usd, currency_code, computed_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, 'USD', now())
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
                ON CONFLICT (charge_session_id, user_id) DO UPDATE
                SET geofence_id = COALESCE(EXCLUDED.geofence_id, riviamigo.charge_session_user_annotations.geofence_id),
                    is_home = COALESCE(EXCLUDED.is_home, riviamigo.charge_session_user_annotations.is_home),
@@ -496,6 +508,7 @@ pub async fn recompute_charge_session_cost(
                WHERE (riviamigo.charge_session_user_annotations.cost_profile_id IS DISTINCT FROM EXCLUDED.cost_profile_id
                       OR riviamigo.charge_session_user_annotations.cost_method IS DISTINCT FROM EXCLUDED.cost_method
                       OR riviamigo.charge_session_user_annotations.cost_usd IS DISTINCT FROM EXCLUDED.cost_usd
+                      OR riviamigo.charge_session_user_annotations.currency_code IS DISTINCT FROM EXCLUDED.currency_code
                       OR (EXCLUDED.geofence_id IS NOT NULL
                           AND riviamigo.charge_session_user_annotations.geofence_id IS DISTINCT FROM EXCLUDED.geofence_id)
                       OR (EXCLUDED.is_home IS NOT NULL
@@ -508,11 +521,37 @@ pub async fn recompute_charge_session_cost(
         .bind(result.cost_profile_id)
         .bind(&result.cost_method)
         .bind(result.cost_usd)
+        .bind(cost_currency(
+            &result.cost_method,
+            session.currency_code.as_deref(),
+        ))
         .execute(pool)
         .await?;
     }
 
     Ok(Some(result))
+}
+
+/// Reprice network sessions whose Rivian-billed total is not yet their cost,
+/// such as sessions whose network was recognised only after a fix. Sessions
+/// priced free or by the user are left alone. Returns how many were repriced.
+pub async fn reprice_unapplied_paid_totals(pool: &PgPool, vehicle_id: Uuid) -> Result<usize> {
+    let ids = sqlx::query_scalar::<_, Uuid>(
+        r#"SELECT id FROM riviamigo.charge_sessions
+           WHERE vehicle_id = $1
+             AND is_rivian_network IS TRUE
+             AND is_home IS NOT TRUE
+             AND rivian_paid_total IS NOT NULL
+             AND cost_override_mode = 'automatic'
+             AND COALESCE(cost_method, 'unknown') IN ('profile', 'profile_pending', 'unknown')"#,
+    )
+    .bind(vehicle_id)
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        recompute_charge_session_cost(pool, *id).await?;
+    }
+    Ok(ids.len())
 }
 
 /// Totals from re-pricing a set of charging sessions.
@@ -588,6 +627,18 @@ async fn fetch_profile(pool: &PgPool, id: Uuid) -> Result<Option<CostProfile>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_rivian_billed_cost_keeps_rivians_currency() {
+        use super::cost_currency;
+        assert_eq!(cost_currency("rivian_paid_total", Some("CAD")), "CAD");
+        assert_eq!(cost_currency("rivian_paid_total", Some(" cad ")), "CAD");
+        assert_eq!(cost_currency("rivian_paid_total", None), "USD");
+        assert_eq!(cost_currency("rivian_paid_total", Some("")), "USD");
+        assert_eq!(cost_currency("rivian_paid_total", Some("C$")), "USD");
+        assert_eq!(cost_currency("profile", Some("CAD")), "USD");
+        assert_eq!(cost_currency("user_manual", Some("CAD")), "USD");
+    }
+
     use super::*;
     use crate::models::cost_profile::CostProfile;
     use chrono::TimeZone;

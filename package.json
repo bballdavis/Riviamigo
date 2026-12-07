@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "license": "GPL-3.0-only",
-  "packageManager": "pnpm@11.15.1+sha512.81350b07e53c9538a02f1f2303b4290fa2d7be04e56e2a970c4cc4b417dc761de196edabd49d55c7dc9580db81007c44143e4e3d7e462b3000d23c255122d065",
+  "packageManager": "pnpm@12.26.0+sha512.5b4e5e08e703dcbc8bfe091e747d1cf70b3449d96da39137b050cb4904f3eaa4ce3cf9e45fb09a3290a64f03d8e8b370f95b90ef9a937fd00fb39f83348345a9",
   "engines": {
-    "node": ">=26.13 <27",
-    "pnpm": ">=11.15 <12"
+    "node": ">=26.14 <27",
+    "pnpm": ">=12.26 <13"
   },
   "scripts": {
     "dev": "turbo dev",
@@ -57,6 +57,7 @@
     "clean": "turbo clean && rm -rf node_modules",
     "db:migrate": "node ./scripts/database.mjs migrate",
     "db:reset": "node ./scripts/database.mjs reset",
+    "db:drop-test-databases": "node ./scripts/database.mjs drop-test-databases",
     "db:rebaseline": "cd apps/api && cargo run --bin rebaseline_db --"
   },
   "devDependencies": {

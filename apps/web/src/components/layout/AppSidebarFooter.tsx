@@ -1,7 +1,15 @@
 import { useNavigate } from '@tanstack/react-router';
-import { StatusBar, ThemeToggle, Tooltip, getBatteryIcon, type VehicleOnlineState } from '@riviamigo/ui/primitives';
+import {
+  StatusBar,
+  ThemeToggle,
+  Tooltip,
+  VehicleOnlineStateIcon,
+  getBatteryIcon,
+  getVehicleOnlineStateLabel,
+  type VehicleOnlineState,
+} from '@riviamigo/ui/primitives';
 import { isVehicleCharging, type VehicleStatus } from '@riviamigo/types';
-import { BatteryCharging, CalendarClock, Download, Loader2, LogOut, Settings, TriangleAlert, Wifi, WifiOff } from 'lucide-react';
+import { BatteryCharging, CalendarClock, Download, LogOut, Settings } from 'lucide-react';
 import type { useThemePreferenceController } from '../../hooks/useThemePreferenceController';
 import { RELEASES_URL } from '../../lib/releaseCheck';
 import type { RivianCredentialRenewalNotice } from '../../lib/rivianCredentialRenewal';
@@ -191,30 +199,10 @@ export function AppSidebarFooter({
         <div className={collapsedStatusRow} data-collapsed-status-row>
           <div
             className={collapsedFooterCell}
-            title={`Vehicle status: ${
-              onlineState === 'online'
-                ? 'Online'
-                : onlineState === 'connecting'
-                  ? 'Reconnecting...'
-                  : onlineState === 'unhealthy'
-                    ? 'Feed unhealthy'
-                    : onlineState === 'error'
-                      ? 'Connection failed'
-                      : 'Offline'
-            }`}
+            title={`Vehicle status: ${getVehicleOnlineStateLabel(onlineState)}`}
             aria-label="Vehicle status"
           >
-            {onlineState === 'connecting' ? (
-              <Loader2 className="h-4 w-4 animate-spin text-accent" />
-            ) : onlineState === 'online' ? (
-              <Wifi className="h-4 w-4 text-status-positive" />
-            ) : onlineState === 'unhealthy' ? (
-              <TriangleAlert className="h-4 w-4 text-status-danger" />
-            ) : onlineState === 'error' ? (
-              <WifiOff className="h-4 w-4 text-status-danger" />
-            ) : (
-              <WifiOff className="h-4 w-4 text-fg-tertiary" />
-            )}
+            <VehicleOnlineStateIcon onlineState={onlineState} className="h-4 w-4" />
           </div>
           <div
             className={collapsedFooterCell}
