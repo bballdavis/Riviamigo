@@ -133,12 +133,20 @@ pub fn infer_is_rivian_network(vendor: Option<&str>) -> Option<bool> {
     )
 }
 
+/// Rivian's charger types for DC fast charging, lowercased. Ownership matches
+/// the stored type against these in SQL.
+pub const DC_API_CHARGER_TYPES: &[&str] = &["dc", "dcfc", "ran15_dispenser", "supercharger"];
+
 pub fn normalize_api_charger_type(value: Option<&str>) -> Option<&'static str> {
-    match value?.trim().to_ascii_lowercase().as_str() {
-        "wallbox" | "ac" | "level1" | "level2" | "j1772" => Some("ac"),
-        "dc" | "dcfc" | "ran15_dispenser" | "supercharger" => Some("dc"),
-        _ => None,
+    let value = value?.trim().to_ascii_lowercase();
+    if DC_API_CHARGER_TYPES.contains(&value.as_str()) {
+        return Some("dc");
     }
+    matches!(
+        value.as_str(),
+        "wallbox" | "ac" | "level1" | "level2" | "j1772"
+    )
+    .then_some("ac")
 }
 
 pub fn infer_api_charger_type(vendor: Option<&str>, is_home: Option<bool>) -> Option<&'static str> {
