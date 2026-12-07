@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use riviamigo_api::{
     config::Config,
+    db::timescale::{self as timescale_extension, ExtensionUpdate},
     services::{
         backups, restore_compatibility, restore_history,
         restore_jobs::{self, RestorePhase},
@@ -1421,10 +1422,18 @@ async fn prepare_restore_database(
         .map_err(|_| anyhow::anyhow!("invalid restore password"))?;
     archive_config.database_url = archive_url.to_string();
     let restore_result = async {
+        // A dump restores only into the TimescaleDB version that wrote it. An
+        // older package starts on its own version and is updated after
+        // timescaledb_post_restore(), as TimescaleDB documents.
+        let candidate_timescale = candidate_timescale_version(config, manifest).await?;
+        let timescale_version_clause = candidate_timescale
+            .as_deref()
+            .map(|version| format!(" VERSION {}", quote_literal(version)))
+            .unwrap_or_default();
         inject_restore_fault("timescale_pre_restore")?;
         run_psql_with_retry(
             &restore_config,
-            "CREATE SCHEMA IF NOT EXISTS riviamigo; CREATE EXTENSION IF NOT EXISTS timescaledb WITH SCHEMA public; CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public; CREATE EXTENSION IF NOT EXISTS cube WITH SCHEMA riviamigo; CREATE EXTENSION IF NOT EXISTS earthdistance WITH SCHEMA riviamigo; SELECT timescaledb_pre_restore();",
+            &format!("CREATE SCHEMA IF NOT EXISTS riviamigo; CREATE EXTENSION IF NOT EXISTS timescaledb WITH SCHEMA public{timescale_version_clause}; CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public; CREATE EXTENSION IF NOT EXISTS cube WITH SCHEMA riviamigo; CREATE EXTENSION IF NOT EXISTS earthdistance WITH SCHEMA riviamigo; SELECT timescaledb_pre_restore();"),
             30,
         )
         .await?;
@@ -1468,6 +1477,17 @@ async fn prepare_restore_database(
         }
         pool.close().await;
         run_psql(&restore_config, "SELECT timescaledb_post_restore();").await?;
+        if candidate_timescale.is_some() {
+            match timescale_extension::update_timescaledb_extension(&restore_config.database_url).await? {
+                ExtensionUpdate::Updated { from, to } => tracing::info!(
+                    job_id = %job_id,
+                    from = %from,
+                    to = %to,
+                    "candidate timescaledb extension updated"
+                ),
+                outcome => anyhow::bail!("candidate timescaledb extension was not updated: {outcome:?}"),
+            }
+        }
         restore_backup_settings(&archive_config, settings).await?;
         // Keep object ownership on this unprivileged role. Promoting archive
         // functions to the bootstrap owner would undo the execution boundary.
@@ -1492,6 +1512,54 @@ async fn prepare_restore_database(
         previous_database,
         validation_report,
     })
+}
+
+/// The TimescaleDB version a candidate must start on, or `None` for the
+/// server's default. Packages newer than the server are rejected by preflight.
+async fn candidate_timescale_version(
+    config: &Config,
+    manifest: &serde_json::Value,
+) -> anyhow::Result<Option<String>> {
+    let Some(source) = manifest
+        .pointer("/source/timescale_version")
+        .and_then(serde_json::Value::as_str)
+    else {
+        return Ok(None);
+    };
+    use sqlx::Connection;
+    let maintenance = config_with_database(config, "postgres")?;
+    let mut connection = sqlx::PgConnection::connect(&maintenance.database_url).await?;
+    let (default_version, offered): (String, bool) = sqlx::query_as(
+        "SELECT default_version, EXISTS (SELECT 1 FROM pg_available_extension_versions \
+                WHERE name = 'timescaledb' AND version = $1) \
+         FROM pg_available_extensions WHERE name = 'timescaledb'",
+    )
+    .bind(source)
+    .fetch_one(&mut connection)
+    .await?;
+    connection.close().await?;
+    choose_candidate_timescale_version(source, &default_version, offered)
+}
+
+fn choose_candidate_timescale_version(
+    source: &str,
+    default_version: &str,
+    offered: bool,
+) -> anyhow::Result<Option<String>> {
+    let is_version = !source.is_empty()
+        && source
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
+    if !is_version {
+        anyhow::bail!("the package records an invalid TimescaleDB version");
+    }
+    match timescale_extension::compare_versions(source, default_version) {
+        Some(std::cmp::Ordering::Less) if offered => Ok(Some(source.to_string())),
+        Some(std::cmp::Ordering::Less) => anyhow::bail!(
+            "the package was written by TimescaleDB {source}, which this database image no longer ships; restore it with an image that does, then upgrade"
+        ),
+        _ => Ok(None),
+    }
 }
 
 fn config_with_database(config: &Config, database: &str) -> anyhow::Result<Config> {
@@ -2082,5 +2150,25 @@ mod security_tests {
             "failed preparation removes candidate and credentials"
         );
         admin.close().await;
+    }
+}
+
+#[cfg(test)]
+mod timescale_version_tests {
+    use super::*;
+
+    #[test]
+    fn older_packages_start_the_candidate_on_their_own_timescale_version() {
+        assert_eq!(
+            choose_candidate_timescale_version("2.28.3", "2.32.2", true).unwrap(),
+            Some("2.28.3".to_string())
+        );
+        assert_eq!(
+            choose_candidate_timescale_version("2.32.2", "2.32.2", true).unwrap(),
+            None
+        );
+        assert!(choose_candidate_timescale_version("2.22.0", "2.32.2", false).is_err());
+        assert!(choose_candidate_timescale_version("2.28.3'; DROP", "2.32.2", true).is_err());
+        assert!(choose_candidate_timescale_version("", "2.32.2", true).is_err());
     }
 }
