@@ -3,9 +3,6 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{migrate::Migrator, Connection, PgConnection, PgPool, Postgres, Row, Transaction};
 
-#[cfg(test)]
-use std::sync::atomic::{AtomicBool, Ordering};
-
 pub const MIGRATION_CHAIN_ID: &str = "riviamigo-schema-v1";
 
 /// How often a running migration reports that it is still working.
@@ -462,11 +459,17 @@ async fn replace_ledger_in_transaction(
 }
 
 #[cfg(test)]
-static FAIL_FRESH_INITIALIZATION_BEFORE_LEDGER_INSERTION: AtomicBool = AtomicBool::new(false);
+tokio::task_local! {
+    // Scoped to one test's task: other tests migrate their own databases in
+    // the same process at the same time and must not hit this failpoint.
+    static FAIL_FRESH_INITIALIZATION_BEFORE_LEDGER_INSERTION: bool;
+}
 
 #[cfg(test)]
 fn fail_fresh_initialization_before_ledger_insertion() -> bool {
-    FAIL_FRESH_INITIALIZATION_BEFORE_LEDGER_INSERTION.load(Ordering::SeqCst)
+    FAIL_FRESH_INITIALIZATION_BEFORE_LEDGER_INSERTION
+        .try_with(|fail| *fail)
+        .unwrap_or(false)
 }
 
 #[cfg(not(test))]
@@ -620,82 +623,32 @@ pub async fn restore_baseline_ledger(pool: &PgPool) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sqlx::{postgres::PgPoolOptions, Executor};
-    use uuid::Uuid;
+    use sqlx::postgres::PgPoolOptions;
 
+    /// An empty test database, dropped when this value is dropped.
     struct DisposableDatabase {
-        admin: PgPool,
-        database_name: String,
         pool: PgPool,
+        _database: crate::db::test_database::TestDatabase,
     }
 
     impl DisposableDatabase {
         async fn new() -> Self {
-            let base_database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-                "postgresql://riviamigo:devpassword@127.0.0.1:5432/riviamigo".into()
-            });
-            let admin_database_url = replace_database_name(&base_database_url, "postgres");
-            let database_name = format!("riviamigo_migrations_test_{}", Uuid::new_v4().simple());
-            let admin = PgPoolOptions::new()
-                .max_connections(1)
-                .connect(&admin_database_url)
-                .await
-                .expect("connect to disposable database administrator");
-            admin
-                .execute(sqlx::AssertSqlSafe(format!(
-                    "CREATE DATABASE \"{database_name}\""
-                )))
-                .await
-                .expect("create disposable migration test database");
-
-            let database_url = replace_database_name(&base_database_url, &database_name);
+            let database =
+                crate::db::test_database::TestDatabase::create("riviamigo_migrations_test").await;
             let pool = PgPoolOptions::new()
                 .max_connections(2)
-                .connect(&database_url)
+                .connect(database.url())
                 .await
                 .expect("connect to disposable migration test database");
             Self {
-                admin,
-                database_name,
                 pool,
+                _database: database,
             }
         }
 
+        /// Closes the pool before the guard drops the database.
         async fn cleanup(self) {
             self.pool.close().await;
-            self.admin
-                .execute(sqlx::AssertSqlSafe(format!(
-                    "DROP DATABASE \"{}\"",
-                    self.database_name
-                )))
-                .await
-                .expect("drop disposable migration test database");
-            self.admin.close().await;
-        }
-    }
-
-    fn replace_database_name(url: &str, database_name: &str) -> String {
-        let (prefix, _) = url
-            .rsplit_once('/')
-            .expect("database URL should contain a database name");
-        format!("{prefix}/{database_name}")
-    }
-
-    struct FreshInitializationFailpoint;
-
-    impl FreshInitializationFailpoint {
-        fn enable() -> Self {
-            assert!(
-                !FAIL_FRESH_INITIALIZATION_BEFORE_LEDGER_INSERTION.swap(true, Ordering::SeqCst),
-                "fresh initialization failpoint is already enabled"
-            );
-            Self
-        }
-    }
-
-    impl Drop for FreshInitializationFailpoint {
-        fn drop(&mut self) {
-            FAIL_FRESH_INITIALIZATION_BEFORE_LEDGER_INSERTION.store(false, Ordering::SeqCst);
         }
     }
 
@@ -767,13 +720,13 @@ mod tests {
         let database = DisposableDatabase::new().await;
 
         let initialization_error = {
-            let _failpoint = FreshInitializationFailpoint::enable();
             let mut connection = database
                 .pool
                 .acquire()
                 .await
                 .expect("acquire test connection");
-            initialize_fresh_database(&mut connection)
+            FAIL_FRESH_INITIALIZATION_BEFORE_LEDGER_INSERTION
+                .scope(true, initialize_fresh_database(&mut connection))
                 .await
                 .expect_err("test failpoint must abort fresh initialization")
         };

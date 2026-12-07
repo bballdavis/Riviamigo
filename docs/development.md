@@ -35,6 +35,17 @@ The development and production Compose stacks both use PostgreSQL 18 with
 TimescaleDB 2.32.2, but they use separate volumes and data layouts. Keep the
 development volume separate from production data.
 
+The development database container is limited to 2 CPUs and 2 GB of memory.
+The image's tuning script sizes a new volume to match: 25 connections and 16
+TimescaleDB background workers. That is too few for the API tests, which create
+and migrate one database per parallel test. So `compose/docker-compose.dev.yml`
+starts PostgreSQL with 200 connections, 64 TimescaleDB background workers, and
+256 MB of shared memory (`/dev/shm`). Command-line settings override the
+volume's `postgresql.conf`, so existing volumes pick them up too. When the
+running container predates a change to these settings, the next
+`pnpm run dev:stack` recreates it and keeps its volume, which briefly
+disconnects anything else using the shared database.
+
 The development launcher uses the existing `riviamigo` Compose project by
 default for the infrastructure services it starts: TimescaleDB, Redis, and
 Garage. Active bindings are preserved. The API, web app, and restore agent run
@@ -185,11 +196,11 @@ Catch CI failures before they reach GitHub:
   integration tests need PostgreSQL 18 client tools (`pg_dump`,
   `pg_restore`), as CI installs them: on macOS run `brew install libpq` (the
   gate finds Homebrew's keg-only install without changing your `PATH`); on
-  Debian or Ubuntu install `postgresql-client-18`. The gate runs database tests
-  four at a time (`RUST_TEST_THREADS`, overridable), because every test creates
-  and migrates its own database and unbounded parallelism exhausts connection
-  pools on a local Docker database. The Security workflow's cargo audit, pnpm
-  audit, and Semgrep scans are not part of the local gate.
+  Debian or Ubuntu install `postgresql-client-18`. The database tests run at
+  Cargo's default parallelism, which the development database limits above
+  are sized for; set `RUST_TEST_THREADS` to run fewer at a time. The Security
+  workflow's cargo audit, pnpm audit, and Semgrep scans are not part of the
+  local gate.
 - `pnpm pr:create -- <gh pr create arguments>` runs `pnpm verify:ci` and opens
   the pull request only if it passes. Use it instead of `gh pr create`.
 - `pnpm hooks:install` points Git at `.githooks/`. Every commit and push runs

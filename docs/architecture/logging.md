@@ -245,7 +245,8 @@ Fields on an enclosing span must not be repeated on events inside it.
   never initializes its own subscriber. The long-running binaries
   (`riviamigo-api`, `riviamigo-restore-agent`) do the same.
 - Library code under `src/` (everything but `src/bin`) never uses `println!`,
-  `eprintln!`, or `dbg!`.
+  `eprintln!`, or `dbg!`. Test-only code is exempt: `#[cfg(test)]` modules,
+  and files marked `#![cfg(test)]` such as `src/db/test_database.rs`.
 - Browser code uses `clientLog` and `reportClientError()`; there are no stray
   `console.*` calls outside `clientDiagnostics.ts`.
 
