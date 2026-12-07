@@ -1,14 +1,18 @@
 //! The work an upgrade runs on every install's charging history at first
 //! start: trimming finished sessions to active charging, repricing network
 //! sessions from their Rivian-billed totals, and the readings the session chart
-//! plots, plus the charging SQL that release changed: the currency kept with a
-//! Rivian-billed cost and Ownership's fast-charging share. The pure rules have
+//! plots, plus the charging SQL that release changed: a Rivian record merging
+//! into a trimmed session, the currency kept with a Rivian-billed cost and
+//! Ownership's fast-charging share. The pure rules have
 //! unit tests; this runs their SQL against the migrated schema. Needs the local
 //! TimescaleDB.
 
 use chrono::{DateTime, Duration, Utc};
 use riviamigo_api::services::{
     charge_curve::{load_charge_readings, PowerReadingSource, MAX_READINGS},
+    charge_sessions::{
+        reconcile_completed_session_summary, ChargeSessionSummaryPayload, UnmatchedInsertPolicy,
+    },
     charge_window::trim_vehicle_sessions,
     cost::{recompute_charge_session_cost, reprice_unapplied_paid_totals},
     ownership::load_usage,
@@ -375,6 +379,174 @@ async fn a_long_series_is_thinned_in_the_database() {
         .all(|pair| pair[0].ts < pair[1].ts));
 }
 
+/// Inserts one power sample a second from `start` for `count` seconds.
+async fn insert_power_per_second(
+    pool: &PgPool,
+    vehicle_id: Uuid,
+    start: DateTime<Utc>,
+    count: i64,
+) {
+    sqlx::query(
+        "INSERT INTO timeseries.parallax_charge_power_samples (vehicle_id, source_at, power_kw)
+         SELECT $1, $2 + make_interval(secs => second), 7.0 + (second % 10)
+         FROM generate_series(0, $3 - 1) AS second",
+    )
+    .bind(vehicle_id)
+    .bind(start)
+    .bind(count)
+    .execute(pool)
+    .await
+    .expect("insert power samples");
+}
+
+#[tokio::test]
+async fn thinning_keeps_a_full_series_and_drops_one_reading_past_the_cap() {
+    let pool = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await;
+    let day = 24 * 60;
+
+    // Exactly the cap: every reading comes back.
+    let at_cap = insert_ac_session(&pool, vehicle_id, 0).await;
+    insert_power_per_second(&pool, vehicle_id, at(0), MAX_READINGS as i64).await;
+    let readings = load_charge_readings(&pool, vehicle_id, at_cap, at(0), Some(at(240)))
+        .await
+        .expect("readings at the cap");
+    assert!(!readings.thinned);
+    assert_eq!(readings.power.len(), MAX_READINGS);
+
+    // One over: the middle reading goes, both ends stay.
+    let over_cap = insert_ac_session(&pool, vehicle_id, day).await;
+    let start = at(day);
+    insert_power_per_second(&pool, vehicle_id, start, MAX_READINGS as i64 + 1).await;
+    let readings = load_charge_readings(&pool, vehicle_id, over_cap, start, Some(at(day + 240)))
+        .await
+        .expect("readings one over the cap");
+    assert!(readings.thinned);
+    assert_eq!(readings.power.len(), MAX_READINGS);
+    assert_eq!(readings.power.first().map(|point| point.ts), Some(start));
+    assert_eq!(
+        readings.power.last().map(|point| point.ts),
+        Some(start + Duration::seconds(MAX_READINGS as i64))
+    );
+    let middle = start + Duration::seconds(MAX_READINGS as i64 / 2);
+    assert!(readings.power.iter().all(|point| point.ts != middle));
+
+    // No readings: no source, nothing to plot.
+    let empty = insert_ac_session(&pool, vehicle_id, 2 * day).await;
+    let readings = load_charge_readings(
+        &pool,
+        vehicle_id,
+        empty,
+        at(2 * day),
+        Some(at(2 * day + 240)),
+    )
+    .await
+    .expect("readings for an empty window");
+    assert_eq!(readings.power_source, None);
+    assert!(readings.power.is_empty());
+    assert!(!readings.thinned);
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct MergedSession {
+    source: String,
+    api_started_at: Option<DateTime<Utc>>,
+    api_ended_at: Option<DateTime<Utc>>,
+    cost_usd: Option<f64>,
+}
+
+#[tokio::test]
+async fn a_rivian_record_merges_into_a_trimmed_session() {
+    let pool = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await;
+    // The limit stop from the startup test: charged for two hours of four.
+    let session_id = insert_ac_session(&pool, vehicle_id, 0).await;
+    insert_power(
+        &pool,
+        vehicle_id,
+        &[(0, 0.0), (1, 12.0), (60, 12.0), (120, 12.0), (121, 0.0)],
+    )
+    .await;
+    insert_battery(&pool, vehicle_id, &[(0, 50.0), (119, 60.6), (200, 60.6)]).await;
+    let trimmed = trim_vehicle_sessions(&pool, Some(vehicle_id), true, Some(50))
+        .await
+        .expect("startup check");
+    assert_eq!(trimmed.trimmed, 1, "{trimmed:?}");
+
+    // Rivian then reports the whole plug-in, from plugging in to unplugging,
+    // billed on its Level 2 Waypoints network.
+    let summary = ChargeSessionSummaryPayload {
+        transaction_id: Some("txn-trimmed-1".into()),
+        start_instant: Some(at(0)),
+        end_instant: Some(at(240)),
+        charger_type: Some("level2".into()),
+        currency_code: Some("USD".into()),
+        total_energy_kwh: Some(24.0),
+        range_added_km: None,
+        city: None,
+        vehicle_id: None,
+        vehicle_name: None,
+        vendor: Some("Rivian Waypoints".into()),
+        paid_total: Some(4.2),
+        is_public: Some(true),
+        is_home_charger: Some(false),
+        is_roaming_network: Some(false),
+        meta: None,
+    };
+    let matched = reconcile_completed_session_summary(
+        &pool,
+        vehicle_id,
+        &summary,
+        UnmatchedInsertPolicy::Always,
+        None,
+    )
+    .await
+    .expect("reconcile the Rivian record");
+    assert_eq!(
+        matched,
+        Some(session_id),
+        "the record joins the trimmed session"
+    );
+    recompute_charge_session_cost(&pool, session_id)
+        .await
+        .expect("price session");
+
+    let sessions: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM riviamigo.charge_sessions WHERE vehicle_id = $1")
+            .bind(vehicle_id)
+            .fetch_one(&pool)
+            .await
+            .expect("count sessions");
+    assert_eq!(sessions, 1, "no API-only copy is added");
+
+    let merged = session_window(&pool, session_id).await;
+    assert_eq!((merged.started_at, merged.ended_at), (at(0), Some(at(120))));
+    assert_eq!(merged.duration_minutes, Some(120));
+    assert_eq!(merged.cost_method.as_deref(), Some("rivian_paid_total"));
+    let api: MergedSession = sqlx::query_as(
+        "SELECT source, api_started_at, api_ended_at, cost_usd
+           FROM riviamigo.charge_sessions WHERE id = $1",
+    )
+    .bind(session_id)
+    .fetch_one(&pool)
+    .await
+    .expect("merged session");
+    assert_eq!(api.source, "telemetry+rivian_api");
+    assert_eq!(
+        (api.api_started_at, api.api_ended_at),
+        (Some(at(0)), Some(at(240)))
+    );
+    assert_eq!(api.cost_usd, Some(4.2));
+
+    // Checking again moves nothing.
+    let rerun = trim_vehicle_sessions(&pool, Some(vehicle_id), false, None)
+        .await
+        .expect("manual job");
+    assert_eq!(rerun.trimmed, 0, "{rerun:?}");
+    let after = session_window(&pool, session_id).await;
+    assert_eq!((after.started_at, after.ended_at), (at(0), Some(at(120))));
+}
+
 #[tokio::test]
 async fn a_rivian_billed_cost_keeps_its_currency() {
     let pool = test_pool().await;
@@ -411,30 +583,60 @@ async fn a_rivian_billed_cost_keeps_its_currency() {
 }
 
 #[tokio::test]
-async fn ownership_counts_only_dc_charging_as_fast() {
+async fn ownership_counts_dc_charging_as_fast() {
     let pool = test_pool().await;
     let vehicle_id = insert_vehicle(&pool).await;
-    // (start, vendor, charger type, cost method, kWh)
+    // (vendor, tracker type, Rivian's type, cost method, kWh, fast)
     let sessions = [
         // Rivian bills its Level 2 Waypoints chargers too.
-        (0, Some("Rivian Waypoints"), None, "rivian_paid_total", 10.0),
         (
-            60,
+            Some("Rivian Waypoints"),
+            None,
+            None,
+            "rivian_paid_total",
+            10.0,
+            false,
+        ),
+        (
             Some("Rivian Adventure Network"),
+            None,
             None,
             "rivian_paid_total",
             40.0,
+            true,
         ),
-        // A billed session the tracker typed as Level 2 stays Level 2.
-        (120, Some("Tesla"), Some("ac_l2"), "rivian_paid_total", 5.0),
-        (180, None, Some("dc"), "profile", 30.0),
+        (
+            Some("RIVIAN_ADVENTURE_NETWORK"),
+            Some("ac"),
+            None,
+            "rivian_paid_total",
+            4.0,
+            true,
+        ),
+        (Some("Rivian"), None, None, "rivian_paid_total", 6.0, true),
+        // A slow Supercharger top-up the tracker typed as Level 2 by its peak.
+        (
+            Some("Tesla"),
+            Some("ac_l2"),
+            None,
+            "rivian_paid_total",
+            5.0,
+            true,
+        ),
+        (None, Some("ac_l2"), Some("DCFC"), "profile", 8.0, true),
+        (None, Some("dc"), None, "profile", 30.0, true),
+        // Home charging.
+        (None, Some("ac"), None, "profile", 20.0, false),
     ];
-    for (start, vendor, charger_type, method, kwh) in sessions {
+    for (index, (vendor, charger_type, rivian_type, method, kwh, _)) in sessions.iter().enumerate()
+    {
+        let start = index as i64 * 60;
         sqlx::query(
             r#"INSERT INTO riviamigo.charge_sessions
                (vehicle_id, started_at, ended_at, source, kwh_added, energy_added_wh,
-                duration_minutes, network_vendor, charger_type, cost_method, cost_usd)
-               VALUES ($1, $2, $3, 'rivian_api', $4, $4 * 1000, 30, $5, $6, $7, 1.0)"#,
+                duration_minutes, network_vendor, charger_type, rivian_charger_type,
+                cost_method, cost_usd)
+               VALUES ($1, $2, $3, 'rivian_api', $4, $4 * 1000, 30, $5, $6, $7, $8, 1.0)"#,
         )
         .bind(vehicle_id)
         .bind(at(start))
@@ -442,17 +644,30 @@ async fn ownership_counts_only_dc_charging_as_fast() {
         .bind(kwh)
         .bind(vendor)
         .bind(charger_type)
+        .bind(rivian_type)
         .bind(method)
         .execute(&pool)
         .await
         .expect("insert session");
     }
+    let charged: f64 = sessions.iter().map(|session| session.4).sum();
+    let fast: Vec<f64> = sessions
+        .iter()
+        .filter(|session| session.5)
+        .map(|session| session.4)
+        .collect();
 
     let usage = load_usage(&pool, vehicle_id)
         .await
         .expect("ownership usage");
     let month = usage.months.first().expect("one month");
-    assert!((month.charged_kwh - 85.0).abs() < 1e-9, "{month:?}");
-    assert!((month.fast_kwh - 70.0).abs() < 1e-9, "{month:?}");
-    assert!((month.fast_cost_usd - 2.0).abs() < 1e-9, "{month:?}");
+    assert!((month.charged_kwh - charged).abs() < 1e-9, "{month:?}");
+    assert!(
+        (month.fast_kwh - fast.iter().sum::<f64>()).abs() < 1e-9,
+        "{month:?}"
+    );
+    assert!(
+        (month.fast_cost_usd - fast.len() as f64).abs() < 1e-9,
+        "{month:?}"
+    );
 }
