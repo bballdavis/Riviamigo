@@ -15,7 +15,7 @@ Stable releases use bare Calendar Versions: `YYYY.MM.PATCH`. The first release i
 1. Ensure `main` is the intended, validated release commit.
 2. Run **Candidate image** manually from Actions for that exact `main` commit. Its default `both` platform builds the AMD64 and ARM64 candidates.
 3. Run **Release prep** from Actions. It verifies that the exact `main` AMD64 and ARM64 candidates exist, then calculates the next UTC monthly patch number and pushes the protected tag.
-4. **Release image** promotes those commit-addressed candidates to one multi-platform manifest tagged with the exact version plus `latest`, verifies the promoted digest, and creates the GitHub release with `images.lock`.
+4. **Release image** promotes those commit-addressed candidates to one multi-platform manifest tagged with the exact version plus `latest`, verifies the promoted digest, and creates the GitHub release with `images.lock`. Because promotion moves `:VERSION` and `:latest` before the release exists, it refuses to start unless the version's tag exists at the dispatched commit, is the newest Calendar Version, and has no GitHub release yet, and only one promotion runs at a time. A failed promotion, which never creates a release, can therefore be re-dispatched against its own tag, but a version with any release record cannot be promoted again. The guard runs from the workflow file at the tagged commit, so it protects releases cut after this change, not re-dispatches of older tags.
 5. Treat the `images.lock` digests as the immutable release identifiers. `latest` is a moving convenience tag; self-hosters who require exact repeatability should set `RIVIAMIGO_IMAGE` to the digest-qualified reference from `images.lock`. Pinning `IMAGE_TAG` to the Calendar Version is stable for normal use but is not as strong as a digest.
 
 Before pushing a release tag, run `pnpm verify:image`. It builds the normal
@@ -47,8 +47,15 @@ after this cache layout changes as the cold-cache baseline and compare the
 following run to measure warm-cache gains.
 Candidate cleanup retains the newest ten commit images for each platform;
 versioned releases, attestations, `latest`, `dev`, and BuildKit cache tags are
-excluded from deletion. Orphaned legacy short-SHA `*-dev` images are removed,
-but the version carrying the moving `dev` tag is preserved.
+excluded from deletion. Stable releases are restamped into their own
+`release-<version>-<arch>` manifests, but preview tags and the moving `dev` tag
+are indexes built directly from candidate manifests. Cleanup therefore first
+reads the index behind `dev`, `latest`, and every stable and preview tag, and
+never deletes an image one of them references, however old. Release
+2026.10.1 predates both restamping and this check: its amd64 image was pruned,
+so that tag can no longer be pulled. Orphaned legacy short-SHA `*-dev` images
+are removed unless a published tag references them, and the version carrying
+the moving `dev` tag is preserved.
 The published-image smoke verifier prints the app container's last 200 log lines
 when startup or endpoint verification fails, so runtime failures are visible in
 the Actions job instead of only appearing as a health-check timeout.
@@ -65,7 +72,8 @@ commit, then run **Preview image** and provide a version such as
 The workflow promotes the exact current `dev` AMD64 and ARM64 candidates, pushes only the
 exact pre-release image tag, records provenance for the promoted digest, runs
 the published-image smoke test, and creates a GitHub pre-release. It never
-updates `latest`.
+updates `latest`, and it refuses a version whose tag already exists, because
+the tag is created only with a successful pre-release.
 The GitHub pre-release tag is created at the exact `dev` commit used for the
 build.
 
@@ -93,7 +101,7 @@ docker pull ghcr.io/bballdavis/riviamigo:dev
 - Normal self-hosted deployments use `compose/docker-compose.yml` and pull published images.
 - Source candidates use the `compose/docker-compose.build.yml` overlay. Fresh-install acceptance passes `--source-build` so it tests the candidate rather than an older published image.
 - `pnpm verify:image` is the normal local production-image parity check. Pass `--cache-ref ghcr.io/bballdavis/riviamigo:buildcache-amd64-v2` to import the same public BuildKit cache used by GitHub.
-- Stable and preview images include ARM64 by default. **Release prep** refuses to tag a `main` commit without both candidates, and publication fails if the exact ARM64 candidate is absent. A tag pushed by hand also publishes both platforms. To publish an AMD64-only image deliberately, such as while an ARM64 build problem is being fixed, clear `include_arm64` when dispatching **Preview image**. A stable release cannot start AMD64-only, because **Release prep** requires both candidates; if a stable promotion fails after its tag was pushed, re-dispatch **Release image** for that existing tag with `include_arm64` cleared.
+- Stable and preview images include ARM64 by default. **Release prep** refuses to tag a `main` commit without both candidates, and publication fails if the exact ARM64 candidate is absent. A tag pushed by hand also publishes both platforms. To publish an AMD64-only image deliberately, such as while an ARM64 build problem is being fixed, clear `include_arm64` when dispatching **Preview image**. A stable release cannot start AMD64-only, because **Release prep** requires both candidates; if a stable promotion fails after its tag was pushed, re-dispatch **Release image** with that tag selected as the workflow ref (**Use workflow from**, or `--ref <version>`) and `include_arm64` cleared.
 - A published release must be checked by pulling its exact Calendar Version and verifying the image digest in the GitHub release asset before announcing it.
 
 ## Charge identity upgrade acceptance
