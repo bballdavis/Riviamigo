@@ -427,7 +427,7 @@ fn fill_soc_from_session_bounds(points: &mut [CurvePoint], bounds: Option<(f64, 
 mod load;
 pub use load::load_charge_curve;
 mod readings;
-pub use readings::{load_charge_readings, ChargeReadings, PowerReadingSource};
+pub use readings::{load_charge_readings, ChargeReadings, PowerReadingSource, MAX_READINGS};
 
 #[cfg(test)]
 mod tests;
