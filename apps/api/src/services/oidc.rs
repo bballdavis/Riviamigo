@@ -368,6 +368,11 @@ fn issuer_variants(issuer: &str) -> Vec<String> {
 static MATCHED_ISSUER_FORM: LazyLock<Mutex<Option<(String, String)>>> =
     LazyLock::new(|| Mutex::new(None));
 
+/// Serializes tests that write [`MATCHED_ISSUER_FORM`], so a discovery in one
+/// test cannot replace the slot while another test is asserting its contents.
+#[cfg(test)]
+static MATCHED_ISSUER_FORM_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// [`issuer_variants`] with the form that last matched tried first.
 fn ordered_issuer_variants(issuer: &str) -> Vec<String> {
     let mut variants = issuer_variants(issuer);
@@ -391,10 +396,13 @@ fn remember_matched_issuer_form(issuer: &str, form: &str) {
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((canonical, form.to_owned()));
 }
 
-async fn discover_with_issuer_variants(
+async fn discover_with_issuer_variants<C>(
     issuer: &str,
-    http: &HttpsOnlyClient,
-) -> Result<CoreProviderMetadata, AppError> {
+    http: &C,
+) -> Result<CoreProviderMetadata, AppError>
+where
+    C: for<'c> AsyncHttpClient<'c>,
+{
     let discovery_failed =
         || AppError::Validation("OIDC provider discovery or JWKS retrieval failed".into());
     let mut last_mismatch = None;
@@ -440,9 +448,13 @@ async fn discover_with_issuer_variants(
     Err(discovery_failed())
 }
 
-async fn secure_metadata(
+async fn secure_metadata<C>(
     settings: &EffectiveAuthenticationSettings,
-) -> Result<CoreProviderMetadata, AppError> {
+    http: &C,
+) -> Result<CoreProviderMetadata, AppError>
+where
+    C: for<'c> AsyncHttpClient<'c>,
+{
     if !settings.oidc_enabled {
         return Err(AppError::NotFound);
     }
@@ -450,8 +462,7 @@ async fn secure_metadata(
         .issuer_url
         .as_deref()
         .ok_or_else(|| AppError::Validation("OIDC issuer is not configured".into()))?;
-    let http = https_only_client()?;
-    let metadata = discover_with_issuer_variants(issuer, &http).await?;
+    let metadata = discover_with_issuer_variants(issuer, http).await?;
     validate_https_provider_endpoint(
         "authorization",
         metadata.authorization_endpoint().url().as_str(),
@@ -488,8 +499,23 @@ pub async fn exchange_and_verify(
     transaction: &Transaction,
     code: &str,
 ) -> Result<VerifiedIdentity, AppError> {
+    let http = https_only_client()?;
+    exchange_and_verify_with(settings, transaction, code, &http).await
+}
+
+/// The callback flow with the provider transport injected: production passes
+/// the HTTPS-only, SSRF-guarded client, and tests pass an in-memory provider.
+async fn exchange_and_verify_with<C>(
+    settings: &EffectiveAuthenticationSettings,
+    transaction: &Transaction,
+    code: &str,
+    http: &C,
+) -> Result<VerifiedIdentity, AppError>
+where
+    C: for<'c> AsyncHttpClient<'c>,
+{
     let redirect = callback_url(settings)?;
-    let metadata = secure_metadata(settings).await?;
+    let metadata = secure_metadata(settings, http).await?;
     let issuer = metadata.issuer().as_str().trim_end_matches('/').to_owned();
     validate_client_configuration(settings)?;
     let id = settings.client_id.clone().expect("validated client id");
@@ -497,7 +523,6 @@ pub async fn exchange_and_verify(
         .client_secret
         .clone()
         .expect("validated client secret");
-    let http = https_only_client()?;
     macro_rules! verify_with {
         ($client:expr) => {{
             let client = $client;
@@ -505,7 +530,7 @@ pub async fn exchange_and_verify(
                 .exchange_code(AuthorizationCode::new(code.to_owned()))
                 .map_err(|_| AppError::Unauthorized)?
                 .set_pkce_verifier(PkceCodeVerifier::new(transaction.verifier.clone()))
-                .request_async(&http)
+                .request_async(http)
                 .await
                 .map_err(|error| {
                     tracing::debug!(error = %error, "OIDC token exchange failed");
@@ -560,7 +585,7 @@ pub async fn exchange_and_verify(
                     })
                 {
                     let userinfo: Result<UserInfoClaims<ProviderClaims, CoreGenderClaim>, _> =
-                        request.request_async(&http).await.inspect_err(|error| {
+                        request.request_async(http).await.inspect_err(|error| {
                             tracing::warn!(
                                 error = %error,
                                 "OIDC userinfo request failed; using ID token claims only"
@@ -622,7 +647,7 @@ fn merge_missing_claims(
 
 pub async fn test_provider(settings: &EffectiveAuthenticationSettings) -> Result<(), AppError> {
     let _ = callback_url(settings)?;
-    let _ = secure_metadata(settings).await?;
+    let _ = secure_metadata(settings, &https_only_client()?).await?;
     validate_client_configuration(settings)?;
     Ok(())
 }
@@ -687,6 +712,9 @@ pub fn authorization_url(
 }
 
 #[cfg(test)]
+mod provider_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -707,6 +735,7 @@ mod tests {
 
     #[test]
     fn the_issuer_form_that_matched_is_tried_first_next_time() {
+        let _slot = MATCHED_ISSUER_FORM_TEST_LOCK.blocking_lock();
         let issuer = "https://matched-form.example/application/o/app";
         let slash = format!("{issuer}/");
         assert_eq!(ordered_issuer_variants(issuer)[0], issuer);
