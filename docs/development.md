@@ -74,7 +74,10 @@ with each other, and Rivian requests start failing with
 `User is unauthenticated`. Before connecting a copy, pause collection for each
 copied vehicle in **Settings > Vehicles** (the pause button on the vehicle
 card), or start the API with `RIVIAMIGO_RIVIAN_WORKERS_ENABLED=false` to keep
-every vehicle offline. A paused vehicle stays paused across restarts.
+every vehicle offline. A paused vehicle stays paused across restarts. To test
+Rivian collection on a copy, reconnect the vehicle's Rivian account on the
+copy first (sign in again from **Settings > Vehicles**) so the copy has a
+sign-in of its own, then resume it.
 
 `pnpm stop` ends this checkout's host-run dev servers: any `dev:stack`
 launcher, the Vite web server, the API, and the restore agent. It matches

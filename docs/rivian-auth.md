@@ -71,18 +71,22 @@ query after a session, not a replacement for the live stream.
    currently empty.
 
 Refreshing credentials for an existing vehicle uses the same encrypted storage
-path and immediately sends a worker-start command. This matters after a restore:
+path and immediately sends a worker-restart command. This matters after a restore:
 provider credentials are intentionally redacted from recovery packages, so the
 vehicle can exist in PostgreSQL without a credential row. Startup still runs the
 vehicle worker long enough to replace stale `authorized`/`connected` state with
 an actionable `needs_reauth` status. After the user reconnects the Rivian
 account, the supervisor replaces that completed worker and starts ingestion
-immediately. A successful refresh should therefore be followed by worker health
-and telemetry-timestamp checks, not only by an `authorized` database state.
+immediately. A worker that is still running is stopped and replaced as well,
+because it would keep its open Rivian connection and never repeat its startup
+sync with the new credentials; the new worker starts only after the old one has
+stopped, so one vehicle never runs two. A successful refresh should therefore
+be followed by worker health and telemetry-timestamp checks, not only by an
+`authorized` database state.
 
 A vehicle whose collection a manager paused is the exception: the refresh
 stores the credentials and marks the vehicle `authorized`, but sends no
-worker-start command and does not wait for vehicle data. The response reports
+worker-restart command and does not wait for vehicle data. The response reports
 `connection_status` and `telemetry_status` as `paused`, and resuming the
 vehicle starts the worker.
 
@@ -109,7 +113,8 @@ represent a new long-lived Rivian authorization. Do not move the advisory date
 from routine WebSocket reconnects or short-lived session refreshes.
 
 The credential-refresh route verifies the selected Rivian vehicle before
-storage, starts the worker, and waits for runtime health plus vehicle discovery
+storage, starts the worker (replacing one that is still running), and waits for
+runtime health plus vehicle discovery
 for a bounded interval. It returns `telemetry_status: connected` only after that
 proof. A bounded timeout returns `waiting_for_vehicle_data` with a recoverable message while
 retaining the valid encrypted credentials. The browser invalidates the vehicle,

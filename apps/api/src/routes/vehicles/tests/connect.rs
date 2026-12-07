@@ -42,6 +42,33 @@ async fn paused_vehicle_refresh_never_starts_a_collector_or_waits_for_data() {
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
 }
 
+#[tokio::test]
+async fn active_vehicle_refresh_replaces_its_running_collector() {
+    // A running collector keeps its old Rivian connection, so the refresh must
+    // ask for a restart rather than a start that a running worker ignores.
+    use crate::ingestion::supervisor::{SupervisorCommand, SupervisorHandle};
+
+    let (supervisor, mut commands) = SupervisorHandle::recording();
+    let mut state = make_helper_state("redis://127.0.0.1/".into());
+    state.supervisor = supervisor;
+    let vehicle_id = Uuid::new_v4();
+    // The readiness wait that follows needs a database; only the command matters.
+    let refresh =
+        tokio::spawn(
+            async move { start_refreshed_vehicle_telemetry(&state, vehicle_id, false).await },
+        );
+
+    let command = tokio::time::timeout(std::time::Duration::from_secs(5), commands.recv())
+        .await
+        .expect("the refresh should queue a supervisor command")
+        .expect("the supervisor channel should stay open");
+    refresh.abort();
+    assert!(
+        matches!(command, SupervisorCommand::RestartWorker { vehicle_id: id } if id == vehicle_id),
+        "expected RestartWorker for the refreshed vehicle, got {command:?}"
+    );
+}
+
 #[test]
 fn credential_refresh_response_reports_paused_collection() {
     let vehicle_id = Uuid::new_v4();
