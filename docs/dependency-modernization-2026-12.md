@@ -12,6 +12,7 @@ advisory required it.
 | Component | Before | After |
 | --- | --- | --- |
 | Node.js | 26.13.0 | 26.14.0 |
+| pnpm | 11.15.1 | 12.26.0 |
 | Rust | 1.97.1 | 1.100.1 |
 | PostgreSQL (client tools, release image base) | 18.4 (trixie) | 18.7 (trixie) |
 | TimescaleDB image | 2.28.3-pg18 (PostgreSQL 18.4) | 2.32.2-pg18 (PostgreSQL 18.7) |
@@ -48,6 +49,10 @@ Every container input stays pinned by its multi-architecture index digest.
   [maintenance register](./runbooks/dependency-maintenance.md#maintenance-register).
   Moving `age` to 0.13 would remove three of them, but it deprecates the x25519
   recipients that backups and sessions use, so it needs its own design decision.
+- **pnpm 12.** pnpm now records its own pinned version in a
+  `packageManagerDependencies` header at the top of `pnpm-lock.yaml`. The
+  lockfile format stays 9.0, and the release image installs with
+  `--frozen-lockfile`.
 - **Release image.** The runtime stage also installs the fixed `zstd` and
   `libzstd1` builds, which the current PostgreSQL base image does not yet carry.
 
