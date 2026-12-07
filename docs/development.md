@@ -32,7 +32,7 @@ pnpm verify:migration-integrity
 ```
 
 The development and production Compose stacks both use PostgreSQL 18 with
-TimescaleDB 2.28.3, but they use separate volumes and data layouts. Keep the
+TimescaleDB 2.32.2, but they use separate volumes and data layouts. Keep the
 development volume separate from production data.
 
 The development launcher uses the existing `riviamigo` Compose project by

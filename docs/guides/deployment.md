@@ -101,6 +101,17 @@ using the previous image; reverting the image alone is not a safe rollback.
 
 The PostgreSQL 18 image cannot reuse a PostgreSQL 16 data directory. Before upgrading an existing PostgreSQL 16 installation, create and verify a recovery package plus a raw `pg_dump`, stop the old stack, move its data directory aside, and restore into a newly initialized PostgreSQL 18 volume. Never point PostgreSQL 18 at the former PG16 directory. Follow the [backup and restore runbook](../runbooks/backup-restore.md) for the validation sequence.
 
+A new database image can ship a newer TimescaleDB extension than the one
+recorded in an existing database. Before it opens its connection pool, the app
+compares the two and runs `ALTER EXTENSION timescaledb UPDATE` when the image is
+newer, logging `timescaledb extension updated` with both versions. If the
+update fails, for example because the database role cannot alter the
+extension, the app logs a warning and keeps running on the installed version,
+which the image still ships. To finish it by hand, run
+`ALTER EXTENSION timescaledb UPDATE;` as the first command of a fresh
+`psql -X` session. The update cannot be reversed: after it, returning to an
+older database image means restoring the pre-upgrade dump.
+
 Redis 8 can read the tested Redis 7 append-only snapshot format. Preserve a copy of `data/redis` before the upgrade. If Redis rejects the snapshot, start with an empty Redis directory; users will need to sign in again and external providers may need to reconnect, but PostgreSQL telemetry and configuration remain intact.
 
 ## Build from source

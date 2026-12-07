@@ -8,7 +8,7 @@ slug: /getting-started/prerequisites/
 
 Riviamigo runs as a small Docker Compose stack. A home server, NAS that supports Docker Compose, or always-on Linux machine is a good fit.
 
-The release stack pins PostgreSQL 18.4 with TimescaleDB 2.28.3, Redis 8.8, and immutable multi-architecture image digests. Operators do not need to install Node.js, pnpm, or Rust when using the published images.
+The release stack pins PostgreSQL 18.7 with TimescaleDB 2.32.2, Redis 8.12, and immutable multi-architecture image digests. Operators do not need to install Node.js, pnpm, or Rust when using the published images.
 
 ## What you need
 
@@ -36,7 +36,7 @@ directly.
 
 ## Building from source
 
-Contributors need Node.js 26.13.x, pnpm 11.15.1, Rust 1.97.1, Docker
+Contributors need Node.js 26.14.x, pnpm 11.15.1, Rust 1.100.1, Docker
 Engine with Docker Compose v2, and `curl`. The repository pins the Node,
 pnpm, and Rust versions in `package.json`, `rust-toolchain.toml`, and
 `config/dependency-baselines.json`; use those files rather than a separately
