@@ -60,8 +60,10 @@ pub struct VehicleNotListed {
 
 // ── URL constants ────────────────────────────────────────────────────────────
 
+// Rivian retired the separate charging endpoint (`/api/gql/chrg/user/graphql`)
+// on 2026-12-02; it now answers every request with a 404 page. The wallbox,
+// charge-history and live-session queries are served by the gateway.
 const GATEWAY_URL: &str = "https://rivian.com/api/gql/gateway/graphql";
-const CHRG_URL: &str = "https://rivian.com/api/gql/chrg/user/graphql";
 
 fn json_number_as_f64(value: Option<&serde_json::Value>) -> Option<f64> {
     match value {
@@ -634,7 +636,7 @@ pub async fn fetch_wallboxes(
 
     let data: WallboxesData = gql_request(
         client,
-        CHRG_URL,
+        GATEWAY_URL,
         tokens,
         "getRegisteredWallboxes",
         Q,
@@ -827,7 +829,7 @@ async fn record_charge_history_sync_succeeded(pool: &PgPool, vehicle_id: Uuid) {
     }
 }
 
-/// Fetch completed charge sessions from Rivian's charging endpoint.
+/// Fetch completed charge sessions from Rivian's charge history.
 ///
 /// ## Modes
 /// - **`full_backfill = false`** (post-session enrichment): enriches existing
@@ -969,7 +971,7 @@ async fn fetch_charge_history_locked(
 
     let data: CompletedSessionsData = gql_request(
         client,
-        CHRG_URL,
+        GATEWAY_URL,
         tokens,
         "getCompletedSessionSummaries",
         Q,
@@ -1576,7 +1578,7 @@ pub async fn fetch_live_session_history(
 ) -> Result<usize> {
     let data: LiveSessionHistoryData = gql_request(
         client,
-        CHRG_URL,
+        GATEWAY_URL,
         tokens,
         "getLiveSessionHistory",
         LIVE_SESSION_HISTORY_QUERY,

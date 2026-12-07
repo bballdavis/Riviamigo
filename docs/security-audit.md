@@ -171,8 +171,8 @@ Verification is performed against disposable PostgreSQL/TimescaleDB and Redis
 fixtures. The authenticated live stack was inspected through native MCP; its
 Compose change is prepared in `compose/review/riviamigo-prod-security.patch`
 and must be approved/applied through the production GitOps workflow. It removes
-the origin host port while preserving Traefik routing and adds Redis maxmemory
-with noeviction. Do not deploy this configuration before the updated application
+the origin host port while preserving Traefik routing, moves Redis to 8.8.5,
+and adds Redis maxmemory with noeviction. Do not deploy this configuration before the updated application
 image and basemap cache maintenance are ready.
 
 Run `node scripts/check-session-lock-browser.cjs` for the real multi-tab Web

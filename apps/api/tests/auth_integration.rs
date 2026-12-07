@@ -3151,6 +3151,7 @@ async fn charging_sessions_surface_home_geofence_location() {
     assert_eq!(res.body["data"][0]["location_name"], json!("Home - Test"));
     assert_eq!(res.body["data"][0]["is_home"], json!(true));
     assert_eq!(res.body["data"][0]["cost_usd"], json!(4.9));
+    assert_eq!(res.body["data"][0]["cost_currency"], json!("USD"));
 
     let cost_res = app
         .request(

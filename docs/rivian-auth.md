@@ -15,7 +15,7 @@ cloud API shape used by the unofficial Home Assistant Rivian integration and the
 ## Current Endpoints
 
 - GraphQL gateway: `https://rivian.com/api/gql/gateway/graphql`
-- Charging GraphQL: `https://rivian.com/api/gql/chrg/user/graphql`
+- The separate charging endpoint (`https://rivian.com/api/gql/chrg/user/graphql`) was retired on 2026-12-02 and returns 404. Wallbox, charge-history and live-session queries now go to the gateway.
 - Vehicle state WebSocket: `wss://api.rivian.com/gql-consumer-subscriptions/graphql`
 
 ## Required Headers

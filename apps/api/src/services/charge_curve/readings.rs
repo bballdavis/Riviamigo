@@ -59,6 +59,8 @@ pub struct ChargeReadings {
 
 /// Load the readings for one session. Power comes from the most detailed
 /// source that has readings, so sources with different timing are not mixed.
+/// Long series are thinned in the database, so a session left open for days
+/// never loads more than [`MAX_READINGS`] rows per series.
 pub async fn load_charge_readings(
     pool: &PgPool,
     vehicle_id: Uuid,
@@ -70,36 +72,41 @@ pub async fn load_charge_readings(
     let from = started_at - Duration::seconds(EDGE_SECONDS);
     let to = window_end + Duration::seconds(EDGE_SECONDS);
 
+    // Each query selects `ts` and `value`, finite values only.
     let candidates: [(PowerReadingSource, &str); 4] = [
         (
             PowerReadingSource::ParallaxPower,
-            r#"SELECT source_at, power_kw FROM timeseries.parallax_charge_power_samples
+            r#"SELECT source_at AS ts, power_kw AS value
+               FROM timeseries.parallax_charge_power_samples
                WHERE vehicle_id = $1 AND source_at BETWEEN $2 AND $3
-               ORDER BY source_at"#,
+                 AND power_kw NOT IN ('NaN', 'Infinity', '-Infinity')"#,
         ),
         (
             PowerReadingSource::ParallaxBreakdown,
-            r#"SELECT source_at, power_kw FROM timeseries.parallax_charge_breakdown_samples
-               WHERE vehicle_id = $1 AND source_at BETWEEN $2 AND $3 AND power_kw IS NOT NULL
-               ORDER BY source_at"#,
+            r#"SELECT source_at AS ts, power_kw AS value
+               FROM timeseries.parallax_charge_breakdown_samples
+               WHERE vehicle_id = $1 AND source_at BETWEEN $2 AND $3
+                 AND power_kw NOT IN ('NaN', 'Infinity', '-Infinity')"#,
         ),
         (
             PowerReadingSource::Telemetry,
-            r#"SELECT ts, abs(power_kw) FROM timeseries.telemetry
-               WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3 AND power_kw IS NOT NULL
-               ORDER BY ts"#,
+            r#"SELECT ts, abs(power_kw) AS value FROM timeseries.telemetry
+               WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3
+                 AND power_kw NOT IN ('NaN', 'Infinity', '-Infinity')"#,
         ),
         (
             PowerReadingSource::ChargeGraph,
             // A Parallax point wins a timestamp it shares with a Rivian point.
-            r#"SELECT DISTINCT ON (ts) ts, power_kw FROM (
+            r#"SELECT DISTINCT ON (ts) ts, power_kw AS value FROM (
                    SELECT source_at AS ts, power_kw, 2 AS precedence
                    FROM timeseries.parallax_charge_curve_points
-                   WHERE vehicle_id = $1 AND charge_session_id = $4 AND power_kw IS NOT NULL
+                   WHERE vehicle_id = $1 AND charge_session_id = $4
+                     AND power_kw NOT IN ('NaN', 'Infinity', '-Infinity')
                    UNION ALL
                    SELECT ts, power_kw, 1 AS precedence
                    FROM riviamigo.rivian_charge_curve_points
-                   WHERE vehicle_id = $1 AND charge_session_id = $4 AND power_kw IS NOT NULL
+                   WHERE vehicle_id = $1 AND charge_session_id = $4
+                     AND power_kw NOT IN ('NaN', 'Infinity', '-Infinity')
                ) graph
                WHERE ts BETWEEN $2 AND $3
                ORDER BY ts, precedence DESC"#,
@@ -107,24 +114,13 @@ pub async fn load_charge_readings(
     ];
 
     let mut power_source = None;
-    let mut power = Vec::new();
+    let mut power = Series::default();
     for (source, sql) in candidates {
-        let mut query = sqlx::query_as::<_, (DateTime<Utc>, f64)>(sql)
-            .bind(vehicle_id)
-            .bind(from)
-            .bind(to);
-        if source == PowerReadingSource::ChargeGraph {
-            query = query.bind(session_id);
-        }
-        let rows = query.fetch_all(pool).await?;
-        let readings: Vec<PowerReadingPoint> = rows
-            .into_iter()
-            .filter(|(_, kw)| kw.is_finite())
-            .map(|(ts, kw)| PowerReadingPoint { ts, kw })
-            .collect();
-        if readings.len() >= MIN_SOURCE_READINGS {
+        let session = (source == PowerReadingSource::ChargeGraph).then_some(session_id);
+        let series = load_series(pool, sql, vehicle_id, from, to, session).await?;
+        if series.total >= MIN_SOURCE_READINGS {
             power_source = Some(source);
-            power = readings;
+            power = series;
             break;
         }
     }
@@ -132,24 +128,23 @@ pub async fn load_charge_readings(
     // Battery level from telemetry. Parallax curve points round it to whole
     // percent and can run ahead of telemetry, so they fill in only when
     // telemetry has no battery level for the session.
-    let mut battery = load_battery(
+    let mut battery = load_series(
         pool,
-        r#"SELECT ts, battery_level FROM timeseries.telemetry
-           WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3 AND battery_level IS NOT NULL
-           ORDER BY ts"#,
+        r#"SELECT ts, battery_level AS value FROM timeseries.telemetry
+           WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3
+             AND battery_level BETWEEN 0 AND 100"#,
         vehicle_id,
         started_at,
         window_end,
         None,
     )
     .await?;
-    if battery.len() < 2 {
-        battery = load_battery(
+    if battery.total < 2 {
+        battery = load_series(
             pool,
-            r#"SELECT source_at, soc FROM timeseries.parallax_charge_curve_points
+            r#"SELECT source_at AS ts, soc AS value FROM timeseries.parallax_charge_curve_points
                WHERE vehicle_id = $1 AND source_at BETWEEN $2 AND $3
-                 AND charge_session_id = $4 AND soc IS NOT NULL
-               ORDER BY source_at"#,
+                 AND charge_session_id = $4 AND soc BETWEEN 0 AND 100"#,
             vehicle_id,
             started_at,
             window_end,
@@ -158,76 +153,101 @@ pub async fn load_charge_readings(
         .await?;
     }
 
-    let power_thinned = thin_evenly(&mut power, MAX_READINGS);
-    let battery_thinned = thin_evenly(&mut battery, MAX_READINGS);
-
     Ok(ChargeReadings {
         started_at,
         ended_at,
         power_source,
-        power,
-        battery,
-        thinned: power_thinned || battery_thinned,
+        thinned: power.thinned() || battery.thinned(),
+        power: power
+            .rows
+            .into_iter()
+            .map(|(ts, kw)| PowerReadingPoint { ts, kw })
+            .collect(),
+        battery: battery
+            .rows
+            .into_iter()
+            .map(|(ts, soc)| BatteryReadingPoint { ts, soc })
+            .collect(),
     })
 }
 
-async fn load_battery(
+/// A series as loaded: at most [`MAX_READINGS`] rows, and how many matched.
+#[derive(Default)]
+struct Series {
+    rows: Vec<(DateTime<Utc>, f64)>,
+    total: usize,
+}
+
+impl Series {
+    fn thinned(&self) -> bool {
+        self.total > self.rows.len()
+    }
+}
+
+/// Run a readings query, which selects `ts` and `value`, and keep at most
+/// [`MAX_READINGS`] rows spread evenly, always the first and the last. The
+/// database picks the rows, so a long series is never loaded whole.
+async fn load_series(
     pool: &PgPool,
-    sql: &'static str,
+    sql: &str,
     vehicle_id: Uuid,
     from: DateTime<Utc>,
     to: DateTime<Utc>,
     session_id: Option<Uuid>,
-) -> Result<Vec<BatteryReadingPoint>> {
-    let mut query = sqlx::query_as::<_, (DateTime<Utc>, f64)>(sql)
+) -> Result<Series> {
+    let sql = thinned_sql(sql);
+    let mut query = sqlx::query_as::<_, (DateTime<Utc>, f64, i64)>(sqlx::AssertSqlSafe(sql))
         .bind(vehicle_id)
         .bind(from)
         .bind(to);
     if let Some(session_id) = session_id {
         query = query.bind(session_id);
     }
-    Ok(query
-        .fetch_all(pool)
-        .await?
-        .into_iter()
-        .filter(|(_, soc)| soc.is_finite() && (0.0..=100.0).contains(soc))
-        .map(|(ts, soc)| BatteryReadingPoint { ts, soc })
-        .collect())
+    let rows = query.fetch_all(pool).await?;
+    let total = rows
+        .first()
+        .map_or(0, |(_, _, total)| usize::try_from(*total).unwrap_or(0));
+    Ok(Series {
+        rows: rows.into_iter().map(|(ts, value, _)| (ts, value)).collect(),
+        total,
+    })
 }
 
-/// Keep at most `max` items spread evenly, always keeping the first and last.
-/// Returns whether anything was removed.
-pub fn thin_evenly<T: Clone>(items: &mut Vec<T>, max: usize) -> bool {
-    if items.len() <= max || max < 2 {
-        return false;
-    }
-    let last = items.len() - 1;
-    let step = last as f64 / (max - 1) as f64;
-    let kept = (0..max)
-        .map(|index| items[((index as f64 * step).round() as usize).min(last)].clone())
-        .collect();
-    *items = kept;
-    true
+/// Wrap a readings query so it returns at most [`MAX_READINGS`] rows in time
+/// order, each with the number of rows that matched. Of a longer series it
+/// keeps the rows at evenly spaced positions, including the first and last.
+/// Only the inner query and a constant are interpolated; values are bound.
+fn thinned_sql(readings: &str) -> String {
+    let max = MAX_READINGS;
+    format!(
+        r#"WITH readings AS ({readings}),
+           numbered AS (
+               SELECT ts, value,
+                      row_number() OVER (ORDER BY ts) - 1 AS position,
+                      count(*) OVER () AS total
+               FROM readings
+           ),
+           kept AS (
+               SELECT DISTINCT round(step * (total - 1)::float8 / ({max} - 1))::bigint AS position
+               FROM (SELECT max(total) AS total FROM numbered) series,
+                    generate_series(0, {max} - 1) AS step
+               WHERE total > {max}
+           )
+           SELECT ts, value, total FROM numbered
+           WHERE total <= {max} OR position IN (SELECT position FROM kept)
+           ORDER BY ts"#
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::thin_evenly;
+    use super::{thinned_sql, MAX_READINGS};
 
     #[test]
-    fn thinning_keeps_both_ends_and_the_limit() {
-        let mut items: Vec<usize> = (0..10_001).collect();
-        assert!(thin_evenly(&mut items, 5_000));
-        assert_eq!(items.len(), 5_000);
-        assert_eq!(items.first(), Some(&0));
-        assert_eq!(items.last(), Some(&10_000));
-        assert!(items.windows(2).all(|pair| pair[0] < pair[1]));
-    }
-
-    #[test]
-    fn short_series_are_left_alone() {
-        let mut items = vec![1, 2, 3];
-        assert!(!thin_evenly(&mut items, 5_000));
-        assert_eq!(items, vec![1, 2, 3]);
+    fn the_thinning_query_wraps_the_readings_and_caps_the_rows() {
+        let sql = thinned_sql("SELECT ts, value FROM readings_table");
+        assert!(sql.starts_with("WITH readings AS (SELECT ts, value FROM readings_table)"));
+        assert!(sql.contains(&format!("WHERE total <= {MAX_READINGS} OR")));
+        assert!(sql.contains(&format!("generate_series(0, {MAX_READINGS} - 1)")));
     }
 }

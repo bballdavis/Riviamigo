@@ -173,8 +173,8 @@ function ChargeSessionContentInner() {
               <SensorChipSummary
                 definitionId="charging_total_cost"
                 title="Cost"
-                value={session?.cost_usd != null ? formatCurrency(session.cost_usd) : isActiveSession ? 'Pending' : '-'}
-                secondary={isActiveSession && session?.live_current_price != null ? `Current estimate: ${formatCurrency(session.live_current_price)}` : undefined}
+                value={session?.cost_usd != null ? formatCurrency(session.cost_usd, session.cost_currency) : isActiveSession ? 'Pending' : '-'}
+                secondary={isActiveSession && session?.live_current_price != null ? `Current estimate: ${formatCurrency(session.live_current_price, session.live_current_currency)}` : undefined}
               />
             </div>
 
@@ -327,8 +327,8 @@ function ChargeSessionCorrectionPanel({
           </div>
           <div className="min-w-0 rounded-xl border border-border bg-bg-elevated/35 p-3">
             <p className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Cost</p>
-            <p className="mt-1 truncate text-sm font-medium text-fg" title={session.cost_usd != null ? formatCurrency(session.cost_usd) : undefined}>
-              {session.cost_usd != null ? formatCurrency(session.cost_usd) : 'Unavailable'}
+            <p className="mt-1 truncate text-sm font-medium text-fg" title={session.cost_usd != null ? formatCurrency(session.cost_usd, session.cost_currency) : undefined}>
+              {session.cost_usd != null ? formatCurrency(session.cost_usd, session.cost_currency) : 'Unavailable'}
             </p>
             <p className="mt-1 text-xs text-fg-tertiary">Current session cost</p>
           </div>
@@ -435,7 +435,7 @@ function SessionSourcePanel({ session }: { session: ChargeSessionDetail }) {
     { icon: 'lucide:radio-tower', label: 'Telemetry', value: telemetryLabel },
     { icon: 'lucide:zap', label: 'Network', value: networkLabel },
     session.rivian_paid_total != null
-      ? { icon: 'lucide:receipt', label: 'Rivian billed', value: formatCurrency(session.rivian_paid_total) }
+      ? { icon: 'lucide:receipt', label: 'Rivian billed', value: formatCurrency(session.rivian_paid_total, session.currency_code) }
       : null,
     session.is_free_session
       ? { icon: 'lucide:receipt', label: 'Billing', value: 'Free session' }

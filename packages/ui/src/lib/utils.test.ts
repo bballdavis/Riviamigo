@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  formatCurrency,
   formatDistanceKm,
   formatEfficiencyFromWhPerKm,
   formatMassKg,
@@ -82,5 +83,28 @@ describe('extended telemetry unit formatting', () => {
 
     setUnitPreferences({ ...imperialPreferences, mode: 'metric', distance_unit: 'kilometers' }, { suppressEvent: true });
     expect(formatMassKg(3160)).toBe('3,160 kg');
+  });
+});
+
+describe('formatCurrency', () => {
+  it('shows US dollars by default', () => {
+    expect(formatCurrency(12.4)).toBe('$12.40');
+    expect(formatCurrency(12.4, 'USD')).toBe('$12.40');
+    expect(formatCurrency(12.4, null)).toBe('$12.40');
+  });
+
+  it('keeps the currency a session was billed in', () => {
+    expect(formatCurrency(18.5, 'CAD')).toBe('CA$18.50');
+    expect(formatCurrency(18.5, ' cad ')).toBe('CA$18.50');
+  });
+
+  it('falls back to US dollars for a code that is not a currency', () => {
+    expect(formatCurrency(5, 'C$')).toBe('$5.00');
+    expect(formatCurrency(5, '')).toBe('$5.00');
+  });
+
+  it('returns a placeholder for missing values', () => {
+    expect(formatCurrency(null, 'CAD')).toBe('-');
+    expect(formatCurrency(Number.NaN)).toBe('-');
   });
 });

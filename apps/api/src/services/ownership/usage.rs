@@ -146,14 +146,29 @@ pub async fn load_usage(pool: &PgPool, vehicle_id: Uuid) -> Result<Usage, AppErr
                            FILTER (WHERE cost_usd IS NOT NULL), 0)::float8 AS priced_kwh,
                   COALESCE(SUM(cost_usd), 0)::float8 AS charging_cost_usd,
                   COALESCE(SUM(COALESCE(energy_added_wh / 1000.0, kwh_added))
-                           FILTER (WHERE charger_type = 'dc' OR cost_method = 'rivian_paid_total'), 0)::float8 AS fast_kwh,
+                           FILTER (WHERE is_fast), 0)::float8 AS fast_kwh,
                   COALESCE(SUM(COALESCE(energy_added_wh / 1000.0, kwh_added))
-                           FILTER (WHERE (charger_type = 'dc' OR cost_method = 'rivian_paid_total')
-                                     AND cost_usd IS NOT NULL), 0)::float8 AS fast_priced_kwh,
+                           FILTER (WHERE is_fast AND cost_usd IS NOT NULL), 0)::float8 AS fast_priced_kwh,
                   COALESCE(SUM(cost_usd)
-                           FILTER (WHERE charger_type = 'dc' OR cost_method = 'rivian_paid_total'), 0)::float8 AS fast_cost_usd
-           FROM riviamigo.charge_sessions
-           WHERE vehicle_id = $1 AND ended_at IS NOT NULL
+                           FILTER (WHERE is_fast), 0)::float8 AS fast_cost_usd
+           FROM (
+             -- Fast charging is a session typed DC by the tracker or by
+             -- Rivian, or one Rivian billed on a DC-only network. The tracker
+             -- types a session by its peak power, so a slow Supercharger
+             -- top-up can read as Level 2; the network settles it unless
+             -- Rivian typed the charger AC. Rivian bills its Level 2
+             -- Waypoints chargers too, so being billed is not enough on its
+             -- own.
+             SELECT *,
+                    COALESCE(charger_type = 'dc'
+                             OR lower(trim(rivian_charger_type)) = ANY($4)
+                             OR (cost_method = 'rivian_paid_total'
+                                 AND NOT COALESCE(lower(trim(rivian_charger_type)) = ANY($5), false)
+                                 AND regexp_replace(lower(COALESCE(network_vendor, '')), '[^a-z0-9]', '', 'g') ~ $3),
+                             false) AS is_fast
+             FROM riviamigo.charge_sessions
+             WHERE vehicle_id = $1 AND ended_at IS NOT NULL
+           ) sessions
            GROUP BY 1
          )
          SELECT COALESCE(drive.month, charge.month) AS month,
@@ -173,6 +188,9 @@ pub async fn load_usage(pool: &PgPool, vehicle_id: Uuid) -> Result<Usage, AppErr
     )
     .bind(vehicle_id)
     .bind(MAX_ODOMETER_MI)
+    .bind(crate::services::charge_sessions::DC_NETWORK_KEY_PATTERN)
+    .bind(crate::services::charge_sessions::DC_API_CHARGER_TYPES)
+    .bind(crate::services::charge_sessions::AC_API_CHARGER_TYPES)
     .fetch_all(pool)
     .await?;
 

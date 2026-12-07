@@ -131,8 +131,8 @@ estimates.
 
 The session page plots the measured readings themselves as points, from one
 source (live power history first, then the energy-breakdown power, then
-telemetry power), with a trend line through them and battery level on the
-right axis.
+telemetry power, then the charge graph points), with a trend line through them
+and battery level on the right axis.
 
 The curve is worked out each time it is shown, so improvements apply to past
 sessions too. While a session is still charging, its last few minutes can

@@ -198,6 +198,8 @@ struct SessionRow {
     max_charge_rate_kw: Option<f64>,
     duration_minutes: Option<i32>,
     cost_usd: Option<f64>,
+    #[sqlx(default)]
+    cost_currency: Option<String>,
     // Enrichment fields (migration 0024)
     network_vendor: Option<String>,
     range_added_km: Option<f64>,
