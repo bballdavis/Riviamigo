@@ -128,9 +128,13 @@ export function tracingProblems(source) {
   return problems;
 }
 
-/** Direct stdout/stderr writes in library code (everything but src/bin and tests). */
+/**
+ * Direct stdout/stderr writes in library code (everything but src/bin and
+ * tests). Code after `#[cfg(test)]`, or after a test-only file's
+ * `#![cfg(test)]`, is test code.
+ */
 export function stdoutProblems(source) {
-  const production = source.split(/#\[cfg\(test\)\]/)[0];
+  const production = source.split(/#!?\[cfg\(test\)\]/)[0];
   const problems = [];
   for (const match of production.matchAll(/(?<![\w:])(println|eprintln|print|eprint|dbg)!\s*\(/g)) {
     problems.push({ line: lineOf(production, match.index), message: `\`${match[1]}!\` in library code; use tracing` });

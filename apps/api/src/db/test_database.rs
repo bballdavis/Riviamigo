@@ -2,6 +2,7 @@
 //!
 //! The integration tests under `tests/` have a matching guard in
 //! `tests/support`; unit tests cannot reach that module, so they use this one.
+#![cfg(test)]
 
 use sqlx::{Connection, Executor, PgConnection};
 use uuid::Uuid;

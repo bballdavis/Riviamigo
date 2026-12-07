@@ -40,6 +40,7 @@ test('ignores values that merely contain a field-like substring', () => {
 test('reports stdout in library code but not after cfg(test)', () => {
   assert.equal(stdoutProblems('fn f() { println!("hi"); }').length, 1);
   assert.equal(stdoutProblems('fn f() {}\n#[cfg(test)]\nmod t { fn g() { println!("hi"); } }').length, 0);
+  assert.equal(stdoutProblems('//! Test helpers.\n#![cfg(test)]\nfn g() { eprintln!("hi"); }').length, 0);
 });
 
 test('reports console calls', () => {
