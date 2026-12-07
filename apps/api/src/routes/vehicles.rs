@@ -1572,8 +1572,10 @@ const CREDENTIAL_REFRESH_PAUSED_MESSAGE: &str = "Rivian credentials saved. Data 
 
 /// Credential refresh is also the recovery path after a sanitized restore, so
 /// an active vehicle's collector starts immediately rather than staying
-/// authorized in the database but disconnected from Rivian. A paused vehicle
-/// stays paused: no collector is started and no readiness wait is spent.
+/// authorized in the database but disconnected from Rivian. A collector that
+/// is still running is replaced, because it would keep its old Rivian
+/// connection and never report the new credentials as connected. A paused
+/// vehicle stays paused: no collector is started and no readiness wait is spent.
 async fn start_refreshed_vehicle_telemetry(
     state: &AppState,
     vehicle_id: Uuid,
@@ -1584,13 +1586,13 @@ async fn start_refreshed_vehicle_telemetry(
     }
     if !state
         .supervisor
-        .send(SupervisorCommand::StartWorker { vehicle_id })
+        .send(SupervisorCommand::RestartWorker { vehicle_id })
         .await
     {
         warn!(
             vehicle_id = %vehicle_id,
             reason = "supervisor_unavailable",
-            "worker start not queued"
+            "worker restart not queued"
         );
         return CredentialRefreshTelemetry::SupervisorUnavailable;
     }
