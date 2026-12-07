@@ -264,7 +264,7 @@ Common usage:
 - Use `<EmptyState>` and `<Skeleton>` from shared primitives when they fit.
 - Error states should use the established inline treatment rather than plain text.
 - Loading and empty states must match the surrounding page tone and spacing.
-- Maps keep the route canvas mounted and overlay a small `Loading map…` status card (accent `Loader2`, `motion-safe:animate-spin`) after a 250 ms delay, using the same card treatment as the map error state. Transient resource errors while loading do not replace it; only a real load timeout does.
+- Maps load with `MapLoadingState`, drawn by `TripMapChart`: the `AssistantWave` runs edge to edge across the dimmed map with **Loading map** beneath it in the display font. Maps shorter than 300px, such as the Overview card, get the compact size (`sm` wave, `text-xs` label). Pages pass `loading` to `TripMapChart` while routes are fetched instead of drawing their own placeholder; the map keeps the same loading state up until its first tiles are drawn, so it never blinks out between the two waits. A route load waits 250 ms before fading in; a tile load waits 250 ms before mounting it and then fades in at once (`delayed={false}`). The route canvas stays mounted underneath. Transient resource errors while loading do not replace it; only a real load timeout does, with the map error card.
 - Shared status sensors should not drift between `Needs data`, raw `undefined`, and placeholder dashes. Use the blue `Unavailable` chip for never-seen data, and prefer last-known values plus a small `Last updated ...` line when historical data exists.
 
 ### Page composition
@@ -310,6 +310,11 @@ upstream Rivian telemetry feed. A green **Online** state is valid when the local
 live connection is open and the selected vehicle has no collector or
 authentication failure. Missing credentials, an unhealthy collector, or a
 silent WebSocket feed use the shared danger-tone **Feed unhealthy** state.
+A vehicle whose collection a manager paused shows **Paused** instead, with a
+neutral `fg-secondary` pause glyph (`CirclePause`): its feed is quiet on
+purpose, so it never reads as a fault and raises no feed-health toast. The
+expanded footer, collapsed sidebar, and mobile navigation share the label and
+glyph through `getVehicleOnlineStateLabel` and `VehicleOnlineStateIcon`.
 Telemetry-age warnings such as an old parked battery or range snapshot remain
 informational freshness details and do not imply that the feed is disconnected.
 

@@ -15,6 +15,7 @@ const releaseCheck = vi.hoisted(() => ({
 let currentStatusData: Record<string, unknown> | null = null;
 let liveConnected = true;
 let liveConnectionState = 'online';
+let vehicleCollectionPaused = false;
 
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigate,
@@ -47,7 +48,7 @@ vi.mock('@riviamigo/hooks', () => ({
   useResolvedVehicleSelection: () => ({
     effectiveVehicleId: 'vehicle-1',
     vehicleSelectionReady: true,
-    vehicles: [{ id: 'vehicle-1', model: 'R1S' }],
+    vehicles: [{ id: 'vehicle-1', model: 'R1S', collection_paused: vehicleCollectionPaused }],
   }),
   useOwnershipEnabled: () => appLayoutOwnership.enabled,
   useServerReachability: (selector: (state: { reachable: boolean }) => unknown) => selector({ reachable: true }),
@@ -84,6 +85,7 @@ describe('AppLayout sidebar collapse', () => {
     currentStatusData = null;
     liveConnected = true;
     liveConnectionState = 'online';
+    vehicleCollectionPaused = false;
     releaseCheck.updateAvailable = false;
     releaseCheck.status.latestVersion = null;
   });
@@ -277,6 +279,42 @@ describe('AppLayout sidebar collapse', () => {
 
     expect(toast).toHaveBeenCalledTimes(1);
     window.removeEventListener('riviamigo:toast', toast as EventListener);
+  });
+
+  it('shows a paused vehicle as paused and raises no feed warning', () => {
+    vehicleCollectionPaused = true;
+    currentStatusData = {
+      worker_health: 'stale',
+      telemetry_stale: true,
+      telemetry_stale_reason: 'ws_silent',
+    };
+    const toast = vi.fn();
+    window.addEventListener('riviamigo:toast', toast as EventListener);
+
+    render(
+      <AppLayout activeKey="dashboard">
+        <div>Dashboard content</div>
+      </AppLayout>
+    );
+
+    expect(screen.getByLabelText('Vehicle status: Paused')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Vehicle status: Feed unhealthy')).not.toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    window.removeEventListener('riviamigo:toast', toast as EventListener);
+  });
+
+  it('shows the paused glyph in the collapsed sidebar', () => {
+    vehicleCollectionPaused = true;
+    currentStatusData = { worker_health: 'stale', telemetry_stale: true };
+    localStorage.setItem('rm-sidebar-collapsed', 'true');
+
+    render(
+      <AppLayout activeKey="dashboard">
+        <div>Dashboard content</div>
+      </AppLayout>
+    );
+
+    expect(screen.getAllByTitle('Vehicle status: Paused').length).toBeGreaterThan(0);
   });
 
   it('shows browser reconnecting before an old upstream feed error', () => {

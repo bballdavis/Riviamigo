@@ -51,12 +51,15 @@ export function resolveVehicleOnlineState({
   vehicleSelectionReady,
   connectionState,
   connected,
+  collectionPaused = false,
   feedHealthIssue,
 }: {
   liveVehicleId: string | null;
   vehicleSelectionReady: boolean;
   connectionState: string;
   connected: boolean;
+  /** A manager paused Rivian collection, so a quiet feed is expected. */
+  collectionPaused?: boolean;
   feedHealthIssue: ReturnType<typeof getFeedHealthIssue>;
 }): VehicleOnlineState {
   if (!liveVehicleId) return 'offline';
@@ -65,6 +68,7 @@ export function resolveVehicleOnlineState({
   // browser socket must not surface an old server-side feed error as if it
   // were the current connection state.
   if (!connected || connectionState === 'failed') return 'connecting';
+  if (collectionPaused) return 'paused';
   if (feedHealthIssue) return 'unhealthy';
   return 'online';
 }

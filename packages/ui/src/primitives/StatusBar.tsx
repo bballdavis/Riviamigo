@@ -5,6 +5,7 @@ import {
   BatteryLow,
   BatteryMedium,
   BatteryWarning,
+  CirclePause,
   Loader2,
   TriangleAlert,
   Wifi,
@@ -12,7 +13,53 @@ import {
 } from 'lucide-react';
 import { cn, formatMiles } from '../lib/utils';
 
-export type VehicleOnlineState = 'online' | 'offline' | 'connecting' | 'unhealthy' | 'error';
+export type VehicleOnlineState = 'online' | 'offline' | 'connecting' | 'unhealthy' | 'paused' | 'error';
+
+const ONLINE_STATE_LABELS: Record<VehicleOnlineState, string> = {
+  online: 'Online',
+  connecting: 'Reconnecting...',
+  unhealthy: 'Feed unhealthy',
+  // Collection was paused on purpose, so it reads as neutral rather than a fault.
+  paused: 'Paused',
+  error: 'Connection failed',
+  offline: 'Offline',
+};
+
+const ONLINE_STATE_TONES: Record<VehicleOnlineState, string> = {
+  online: 'text-status-positive',
+  connecting: 'text-accent',
+  unhealthy: 'text-status-danger',
+  paused: 'text-fg-secondary',
+  error: 'text-status-danger',
+  offline: 'text-fg-tertiary',
+};
+
+export function getVehicleOnlineStateLabel(onlineState: VehicleOnlineState) {
+  return ONLINE_STATE_LABELS[onlineState];
+}
+
+/** The status glyph shared by every place that shows the vehicle's connection. */
+export function VehicleOnlineStateIcon({
+  onlineState,
+  className,
+}: {
+  onlineState: VehicleOnlineState;
+  className?: string | undefined;
+}) {
+  const iconClassName = cn('shrink-0', ONLINE_STATE_TONES[onlineState], className);
+  switch (onlineState) {
+    case 'connecting':
+      return <Loader2 aria-hidden="true" className={cn(iconClassName, 'animate-spin')} />;
+    case 'online':
+      return <Wifi aria-hidden="true" className={iconClassName} />;
+    case 'unhealthy':
+      return <TriangleAlert aria-hidden="true" className={iconClassName} />;
+    case 'paused':
+      return <CirclePause aria-hidden="true" className={iconClassName} />;
+    default:
+      return <WifiOff aria-hidden="true" className={iconClassName} />;
+  }
+}
 
 export interface StatusBarProps {
   vehicleName?: string | undefined;
@@ -49,16 +96,7 @@ export function StatusBar({
         ? { Component: BatteryCharging, variant: 'charging' }
         : getBatteryIcon(socPercent)
       : undefined;
-  const statusLabel =
-    onlineState === 'online'
-      ? 'Online'
-      : onlineState === 'connecting'
-        ? 'Reconnecting...'
-        : onlineState === 'unhealthy'
-          ? 'Feed unhealthy'
-          : onlineState === 'error'
-            ? 'Connection failed'
-            : 'Offline';
+  const statusLabel = getVehicleOnlineStateLabel(onlineState);
 
   const showBattery = socPercent !== undefined && onlineState === 'online';
   const shouldCenterConnection = compact && !showBattery;
@@ -77,34 +115,9 @@ export function StatusBar({
         title={`Vehicle status: ${statusLabel}`}
         aria-label={`Vehicle status: ${statusLabel}`}
       >
-        {onlineState === 'connecting' ? (
-          <Loader2 className={cn(size === 'menu' ? 'h-5 w-5' : 'h-4 w-4', 'shrink-0 text-accent animate-spin')} />
-        ) : onlineState === 'online' ? (
-          <Wifi className={cn(size === 'menu' ? 'h-5 w-5' : 'h-4 w-4', 'shrink-0 text-status-positive')} />
-        ) : onlineState === 'unhealthy' ? (
-          <TriangleAlert className={cn(size === 'menu' ? 'h-5 w-5' : 'h-4 w-4', 'shrink-0 text-status-danger')} />
-        ) : onlineState === 'error' ? (
-          <WifiOff className={cn(size === 'menu' ? 'h-5 w-5' : 'h-4 w-4', 'shrink-0 text-status-danger')} />
-        ) : (
-          <WifiOff className={cn(size === 'menu' ? 'h-5 w-5' : 'h-4 w-4', 'shrink-0 text-fg-tertiary')} />
-        )}
+        <VehicleOnlineStateIcon onlineState={onlineState} className={size === 'menu' ? 'h-5 w-5' : 'h-4 w-4'} />
         {!compact && (
-          <span
-            className={cn(
-              'text-sm font-medium',
-              onlineState === 'online'
-                ? 'text-status-positive'
-                : onlineState === 'connecting'
-                  ? 'text-accent'
-                  : onlineState === 'unhealthy'
-                    ? 'text-status-danger'
-                    : onlineState === 'error'
-                      ? 'text-status-danger'
-                      : 'text-fg-tertiary'
-            )}
-          >
-            {statusLabel}
-          </span>
+          <span className={cn('text-sm font-medium', ONLINE_STATE_TONES[onlineState])}>{statusLabel}</span>
         )}
       </div>
 

@@ -153,7 +153,15 @@ describe('StatusBar', () => {
     expect(batteryIcon).toHaveClass('h-5', 'w-5');
   });
 
-  it.each(['online', 'offline', 'connecting', 'unhealthy', 'error'] as const)('uses the shared menu typography and 20px status icons for %s', (onlineState) => {
+  it('renders a manually paused feed in a neutral tone', () => {
+    render(<StatusBar onlineState="paused" socPercent={68} />);
+
+    expect(screen.getByLabelText('Vehicle status: Paused')).toBeInTheDocument();
+    expect(screen.getByText('Paused')).toHaveClass('text-fg-secondary');
+    expect(screen.queryByText('Feed unhealthy')).not.toBeInTheDocument();
+  });
+
+  it.each(['online', 'offline', 'connecting', 'unhealthy', 'paused', 'error'] as const)('uses the shared menu typography and 20px status icons for %s', (onlineState) => {
     const { container } = render(<StatusBar onlineState={onlineState} size="menu" socPercent={68} />);
     const status = container.querySelector('[aria-label^="Vehicle status:"]');
     expect(status?.querySelector('svg')).toHaveClass('h-5', 'w-5');

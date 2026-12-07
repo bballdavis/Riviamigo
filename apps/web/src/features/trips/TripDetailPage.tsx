@@ -357,23 +357,18 @@ export function TripDetailContent() {
                       <p className="text-xs text-fg-tertiary">{formatElapsed(activeTimelinePoint.elapsed_s)}</p>
                     ) : null}
                   </div>
-                  {trackLoading ? (
-                    <div className="flex h-[360px] items-center justify-center rounded-lg border border-border bg-bg-elevated text-sm text-fg-tertiary">
-                      Loading route map...
-                    </div>
-                  ) : (
-                    <TripMapChart
-                      track={mapTrack}
-                      activePoint={activeMapPoint}
-                      height={TRIP_PRIMARY_CHART_HEIGHT}
-                      mapStyle={mapStyle}
-                      mapStylePreference={userPreferences.data?.map_style ?? 'follow-theme'}
-                      accessToken={accessToken}
-                      basemapConfig={basemap.data}
-                      basemapError={basemap.isError ? 'Map configuration unavailable' : null}
-                      onBasemapRetry={() => void basemap.refetch()}
-                    />
-                  )}
+                  <TripMapChart
+                    track={mapTrack}
+                    loading={trackLoading}
+                    activePoint={activeMapPoint}
+                    height={TRIP_PRIMARY_CHART_HEIGHT}
+                    mapStyle={mapStyle}
+                    mapStylePreference={userPreferences.data?.map_style ?? 'follow-theme'}
+                    accessToken={accessToken}
+                    basemapConfig={basemap.data}
+                    basemapError={basemap.isError ? 'Map configuration unavailable' : null}
+                    onBasemapRetry={() => void basemap.refetch()}
+                  />
                 </div>
 
                 <div className="rounded-xl border border-border bg-bg-surface p-4">

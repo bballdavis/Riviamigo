@@ -10,6 +10,11 @@ export interface AssistantWaveProps {
    * with `className` to fit the spot; the line keeps its weight either way.
    */
   size?: 'sm' | 'md';
+  /**
+   * Waits 250ms before fading in, so quick loads never flash it. Turn it off
+   * when the caller has already waited and the wave should fade in at once.
+   */
+  delayed?: boolean;
   className?: string;
 }
 
@@ -77,7 +82,7 @@ function prefersReducedMotion() {
  * travel outward. It stays invisible for its first 250ms so quick loads never
  * flash it, and shows a still waveform when reduced motion is requested.
  */
-export function AssistantWave({ label = 'Loading', size = 'md', className }: AssistantWaveProps) {
+export function AssistantWave({ label = 'Loading', size = 'md', delayed = true, className }: AssistantWaveProps) {
   const sizing = SIZES[size];
   const gradientId = `rm-assistant-wave-${React.useId().replace(/:/g, '')}`;
   const glowRef = React.useRef<SVGPathElement>(null);
@@ -106,7 +111,12 @@ export function AssistantWave({ label = 'Loading', size = 'md', className }: Ass
     <div
       role="status"
       data-testid="assistant-wave"
-      className={cn('relative w-full overflow-hidden animate-assistant-wave-in', sizing.box, className)}
+      className={cn(
+        'relative w-full overflow-hidden',
+        delayed ? 'animate-assistant-wave-in' : 'animate-assistant-wave-in-now',
+        sizing.box,
+        className,
+      )}
     >
       <span className="sr-only">{label}</span>
       <svg
