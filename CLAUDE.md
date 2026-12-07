@@ -97,6 +97,7 @@ pnpm db:migrate
 $env:RIVIAMIGO_ALLOW_DATABASE_RESET='local-development'
 pnpm db:reset -- --yes
 pnpm db:rebaseline
+pnpm db:drop-test-databases
 ```
 
 `pnpm db:migrate` invokes the migration coordinator, which owns the public
@@ -108,6 +109,11 @@ it is not a normal migration repair command.
 one-shot acknowledgement above and `--yes`, refuses production environments,
 and accepts only a loopback `DATABASE_URL`. Normal startup, Compose updates,
 and release workflows never call it.
+
+`pnpm db:drop-test-databases` drops the per-test databases
+(`riviamigo_[<words>_]test_<uuid>`) that killed API test runs leave on a
+loopback `DATABASE_URL` server; tests otherwise drop their own through
+`apps/api/tests/support/mod.rs`. See `docs/development.md`.
 
 ## Architecture Reminders
 

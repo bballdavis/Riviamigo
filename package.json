@@ -57,6 +57,7 @@
     "clean": "turbo clean && rm -rf node_modules",
     "db:migrate": "node ./scripts/database.mjs migrate",
     "db:reset": "node ./scripts/database.mjs reset",
+    "db:drop-test-databases": "node ./scripts/database.mjs drop-test-databases",
     "db:rebaseline": "cd apps/api && cargo run --bin rebaseline_db --"
   },
   "devDependencies": {

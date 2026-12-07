@@ -141,6 +141,36 @@ On Windows it limits that build to four concurrent Cargo jobs to keep the host
 responsive. Set `DEV_CARGO_BUILD_JOBS` to a positive integer when a different
 limit is appropriate for the machine.
 
+## API test databases
+
+The database-backed API tests (`cargo test` in `apps/api`, or
+`pnpm test:api`) create a fresh database for each test on the server named by
+`DATABASE_URL`, which defaults to the shared development database at
+`127.0.0.1:5432`. Their names follow `riviamigo_[<words>_]test_<uuid>`, such
+as `riviamigo_test_…` and `riviamigo_backup_test_…`. A test creates its
+database through `TestDatabase` in `apps/api/tests/support/mod.rs`, which
+drops it `WITH (FORCE)` when the test ends, whether it passes or panics. New
+integration tests that need their own database should use it too.
+
+A test binary that is killed, for example with Ctrl-C, skips that cleanup and
+leaves its databases behind. Each one carries the TimescaleDB extension and
+takes one of the server's TimescaleDB background-worker slots (16 by default).
+Once enough of them pile up, the development database gets no worker, and its
+continuous-aggregate refreshes and retention jobs silently stop. Remove
+leftovers with:
+
+```bash
+pnpm db:drop-test-databases
+```
+
+It runs an ignored API test that drops every database matching the test
+naming pattern on the `DATABASE_URL` server (the same default as the tests).
+It refuses a `DATABASE_URL` whose host is not loopback, and it keeps any test
+database that still has a client session, since that is usually a test running
+in another checkout. Run it when no tests are running. To keep the development
+database out of test runs entirely, point `DATABASE_URL` at a throwaway
+TimescaleDB container instead, as `pnpm verify:ci` does.
+
 ## Local CI gate
 
 Catch CI failures before they reach GitHub:
