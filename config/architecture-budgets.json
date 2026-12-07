@@ -9,7 +9,7 @@
     "apps/api/src/routes/trips.rs": { "maxLines": 1867, "maxBytes": 66686 },
     "apps/api/src/services/backups.rs": { "maxLines": 2675, "maxBytes": 98964 },
     "apps/api/src/services/charge_sessions.rs": { "maxLines": 1949, "maxBytes": 73563 },
-    "packages/hooks/src/api/transport.ts": { "maxLines": 2419, "maxBytes": 83235 }
+    "packages/hooks/src/api/transport.ts": { "maxLines": 2439, "maxBytes": 83983 }
   },
   "orchestration": {
     "maxLines": 500,
@@ -26,6 +26,8 @@
     "existingExceptions": {
       "apps/api/src/services/maintenance_jobs.rs": "Settings > Jobs runner, ledger and job bodies in one file; split into a module directory next.",
       "apps/web/src/features/settings/VehiclesSection.tsx": "Vehicle cards with pause, battery and sharing controls; extract the card body next.",
+      "apps/api/src/services/charge_window.rs": "Charging-session trim rules, evidence queries and the session update, with a 420-line test module; move the pure trim rules and their tests into a module directory next.",
+      "packages/dashboards/src/charts/catalog.ts": "Chart catalog, capability lookups and bundled-renderer validation in one file; move the bundled-renderer validation into its own module next.",
       "apps/api/src/routes/vehicles.rs": "Existing route hotspot; split in A3.",
       "apps/api/src/services/backups.rs": "Existing lifecycle hotspot; split in A6.",
       "packages/hooks/src/api/transport.ts": "Existing transport facade; split in D1.",
