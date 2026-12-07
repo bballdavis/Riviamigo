@@ -11,6 +11,7 @@
 //! The production transport (HTTPS only, SSRF-guarded) refuses loopback, so
 //! the provider is not a socket; the transport has its own tests in
 //! `services::outbound`.
+#![cfg(test)]
 use super::*;
 use aws_lc_rs::{
     hmac,

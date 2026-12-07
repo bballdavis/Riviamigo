@@ -316,8 +316,9 @@ into the filter.
 `pnpm logging:check` (part of `pnpm verify:ci` and the Quality workflow)
 mechanically enforces what a script can: message style for `tracing` and
 `clientLog` calls, the `error` field name, a ban on sensitive field names, no
-`println!`/`eprintln!`/`dbg!` in library code, no private tracing subscriber,
-and no `console.*` outside the diagnostics seam. Choosing the
+`println!`/`eprintln!`/`dbg!` in library code, no private tracing subscriber
+outside tests (a test may build one to capture its logs), and no `console.*`
+outside the diagnostics seam. Choosing the
 right _level_ is a judgment call and stays in code review.
 
 ## Review checklist
