@@ -104,7 +104,7 @@ LABEL org.opencontainers.image.source="https://github.com/bballdavis/Riviamigo"
 ENV TZ=UTC XDG_CACHE_HOME=/data/cache RIVIAMIGO_BUILD_VERSION=${RIVIAMIGO_BUILD_VERSION}
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl libpcre2-8-0 libssl3t64 nginx tini util-linux \
+    ca-certificates curl libpcre2-8-0 libssl3t64 libzstd1 nginx tini util-linux zstd \
     && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled /usr/share/nginx/html \
         /usr/local/bin/gosu \
     && groupadd -r -g 1001 riviamigo \
