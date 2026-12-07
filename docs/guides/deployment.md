@@ -111,10 +111,20 @@ logs a warning and keeps running on the installed version. That works while
 the image still ships the installed version's library; each TimescaleDB image
 carries a window of older releases (the 2.32.2 image goes back to 2.23.0), so
 skipping several image releases without updating can leave a database that no
-longer loads. To finish the update by hand, run
-`ALTER EXTENSION timescaledb UPDATE;` as the first command of a fresh
-`psql -X` session. The update cannot be reversed: after it, returning to an
-older database image means restoring the pre-upgrade dump.
+longer loads.
+
+To finish the update by hand, stop Riviamigo so none of its connections keeps
+the old library loaded, run the update as the first command of a fresh `psql -X`
+session, then start Riviamigo again:
+
+```bash
+docker compose --env-file .env -f compose/docker-compose.yml stop riviamigo
+docker compose --env-file .env -f compose/docker-compose.yml exec timescaledb sh -c 'psql -X -U "$POSTGRES_USER" -d riviamigo -c "ALTER EXTENSION timescaledb UPDATE;"'
+docker compose --env-file .env -f compose/docker-compose.yml start riviamigo
+```
+
+The update cannot be reversed: after it, returning to an older database image
+means restoring the pre-upgrade dump.
 
 Redis 8 can read the tested Redis 7 append-only snapshot format. Preserve a copy of `data/redis` before the upgrade. If Redis rejects the snapshot, start with an empty Redis directory; users will need to sign in again and external providers may need to reconnect, but PostgreSQL telemetry and configuration remain intact.
 
