@@ -127,7 +127,7 @@ jobs:
           ref: ${{ needs.validate.outputs.source_sha }}
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: '26.13.0'
+          node-version: '26.14.0'
       - name: Authenticate preview smoke test to GHCR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -166,7 +166,7 @@ jobs:
       packages: read
     services:
       timescaledb:
-        image: timescale/timescaledb:2.28.3-pg18@sha256:2c718e700b1c75b93488085596f2254c991c3aa29584fc282ebbe62fd8335791
+        image: timescale/timescaledb:2.32.2-pg18@sha256:6b38681d5832254df944b5af2afaaacbe624fe51d6a3027d0a6413da4240eedf
         env:
           POSTGRES_DB: postgres
           POSTGRES_USER: riviamigo
@@ -176,7 +176,7 @@ jobs:
           --health-cmd "pg_isready -U riviamigo -d postgres"
           --health-interval 10s --health-timeout 5s --health-retries 10
       redis:
-        image: redis:8.8.5-alpine@sha256:32fb980644407920ae4a8879ae4a92146b118f8efe9f512647f6700bfca01ca4
+        image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
         ports: ['6379:6379']
         options: >-
           --health-cmd "redis-cli ping"
@@ -192,7 +192,7 @@ jobs:
           ref: ${{ needs.validate.outputs.source_sha }}
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: '26.13.0'
+          node-version: '26.14.0'
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
         with:
           registry: ${{ env.REGISTRY }}
@@ -200,7 +200,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
         with:
-          toolchain: '1.97.1'
+          toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@42dc69e1aa15d09112580998cf2ef0119e2e91ae
         with:
           workspaces: apps/api

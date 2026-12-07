@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM --platform=$BUILDPLATFORM rust:1.97.1-slim-trixie@sha256:8e8cf8f7fd54a2d23d5a743b3a03f56e26b6c774276c33fa0595111704ebb15c AS api-builder
+FROM --platform=$BUILDPLATFORM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS api-builder
 ARG TARGETARCH
 ARG BUILDARCH
 ARG CARGO_BUILD_JOBS
@@ -71,7 +71,7 @@ RUN touch src/lib.rs src/main.rs src/bin/riviamigo-restore-agent.rs src/bin/reba
     && if [ "$TARGETARCH" = "arm64" ] && [ "$BUILDARCH" != "arm64" ]; then rebaseline_binary_path=target/aarch64-unknown-linux-gnu/container/rebaseline_db; fi \
     && cp "$rebaseline_binary_path" /build/apps/api/rebaseline_db
 
-FROM --platform=$BUILDPLATFORM node:26.13.0-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216 AS web-builder
+FROM --platform=$BUILDPLATFORM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS web-builder
 # Node 25+ no longer bundles corepack; install the baseline pnpm directly.
 RUN npm install --global pnpm@11.15.1
 WORKDIR /build
@@ -99,7 +99,7 @@ ARG VITE_PWA_DISABLED=false
 ENV VITE_PWA_DISABLED=$VITE_PWA_DISABLED
 RUN pnpm --filter @riviamigo/web build
 
-FROM postgres:18.4-trixie@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636 AS runtime
+FROM postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 AS runtime
 ARG RIVIAMIGO_BUILD_VERSION=unknown
 LABEL org.opencontainers.image.source="https://github.com/bballdavis/Riviamigo"
 ENV TZ=UTC XDG_CACHE_HOME=/data/cache RIVIAMIGO_BUILD_VERSION=${RIVIAMIGO_BUILD_VERSION}

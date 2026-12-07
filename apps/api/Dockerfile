@@ -1,5 +1,5 @@
 # ── Build stage ─────────────────────────────────────────────────────────────
-FROM rust:1.97.1-slim-trixie@sha256:8e8cf8f7fd54a2d23d5a743b3a03f56e26b6c774276c33fa0595111704ebb15c AS builder
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS builder
 
 WORKDIR /app
 ENV SQLX_OFFLINE=true
@@ -20,7 +20,7 @@ COPY . .
 RUN touch src/lib.rs src/main.rs migrations/0001_initial_schema.sql && cargo build --release
 
 # ── Runtime stage ────────────────────────────────────────────────────────────
-FROM postgres:18.4-trixie@sha256:a02db8cac496f15b094798a38254f14d6e00741f709360e5e00bb6668ea31636 AS runtime
+FROM postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 AS runtime
 
 LABEL org.opencontainers.image.source="https://github.com/bballdavis/Riviamigo"
 
