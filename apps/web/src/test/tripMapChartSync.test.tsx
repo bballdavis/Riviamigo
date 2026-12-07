@@ -176,6 +176,35 @@ describe('TripMapChart', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  it('drops an old map error when the routes are fetched again', async () => {
+    vi.useFakeTimers();
+    try {
+      const mockMap = new MockMap();
+      const mapLoader = vi.fn(async () => ({ Map: vi.fn(function Map() { return mockMap; }) }));
+      const { rerender } = render(<TripMapChart routes={buildRoutes(1)} track={[]} mapLoader={mapLoader as never} />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(MAP_TILE_LOAD_TIMEOUT_MS);
+      });
+      expect(screen.getByText('Map tiles unavailable')).toBeInTheDocument();
+
+      rerender(<TripMapChart routes={[]} track={[]} loading mapLoader={mapLoader as never} />);
+      // Effects run before the test can look, so watch every node added instead:
+      // the first frame with the new routes must not draw the old error.
+      const added: Node[] = [];
+      const observer = new MutationObserver((records) => {
+        for (const record of records) added.push(...record.addedNodes);
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      rerender(<TripMapChart routes={buildRoutes(2)} track={[]} loading={false} mapLoader={mapLoader as never} />);
+      for (const record of observer.takeRecords()) added.push(...record.addedNodes);
+      observer.disconnect();
+      expect(added.some((node) => node.textContent?.includes('Map tiles unavailable'))).toBe(false);
+      expect(screen.getByTestId('map-loading')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shows the empty label when the routes finish loading with none', () => {
     const { rerender } = render(<TripMapChart routes={[]} track={[]} loading />);
     expect(screen.getByRole('status')).toHaveTextContent('Loading map');

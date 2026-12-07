@@ -766,6 +766,8 @@ export function TripMapChart({
       focusMarkerRef.current?.remove();
       focusMarkerRef.current = null;
       setCustomFocusMarkerShown(false);
+      // A removed map's error must not flash over the next one.
+      setMapError(null);
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;

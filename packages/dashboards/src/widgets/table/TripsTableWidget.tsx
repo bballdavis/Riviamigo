@@ -203,7 +203,7 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
         <div className="shrink-0 rounded-lg border border-status-danger/30 bg-status-danger/10 px-3 py-2 text-xs text-fg-secondary">
           Unable to load route map data.
         </div>
-      ) : routes.length === 0 ? (
+      ) : mapQuery.isLoading ? null : routes.length === 0 ? (
         <div className="shrink-0 rounded-lg border border-border bg-bg-elevated px-3 py-2 text-xs text-fg-tertiary">
           {mapQuery.data?.total_trips
             ? 'No GPS route points in this timeframe.'

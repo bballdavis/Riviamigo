@@ -92,6 +92,8 @@ describe('TripsMapWidget batched route behavior', () => {
     // The map shows its own loading state until the routes arrive.
     expect(screen.getByTestId('trip-map-chart')).toHaveAttribute('data-loading', 'true');
     expect(screen.getByTestId('trip-map-chart')).toHaveTextContent('');
+    // Nothing under the map claims there are no trips before the routes arrive.
+    expect(screen.queryByText('No trips in this timeframe.')).not.toBeInTheDocument();
   });
 
   it('says the route map is unavailable when the routes fail to load', () => {
