@@ -1,6 +1,6 @@
 services:
   timescaledb:
-    image: timescale/timescaledb:2.28.3-pg18@sha256:2c718e700b1c75b93488085596f2254c991c3aa29584fc282ebbe62fd8335791
+    image: timescale/timescaledb:2.32.2-pg18@sha256:6b38681d5832254df944b5af2afaaacbe624fe51d6a3027d0a6413da4240eedf
     environment:
       POSTGRES_DB: riviamigo
       POSTGRES_USER: riviamigo
@@ -21,7 +21,7 @@ services:
           memory: 2G
 
   redis:
-    image: redis:8.8.5-alpine@sha256:32fb980644407920ae4a8879ae4a92146b118f8efe9f512647f6700bfca01ca4
+    image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
     command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '${REDIS_MAXMEMORY:-192mb}', '--maxmemory-policy', 'noeviction']
     volumes:
       - redis_data:/data
@@ -39,7 +39,7 @@ services:
           memory: 256M
 
   garage:
-    image: dxflrs/garage:v2.3.0@sha256:866bd13ed2038ba7e7190e840482bc27234c4afaf77be8cfa439ae088c1e4690
+    image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
     command: ['/garage', '-c', '/config/garage.toml', 'server']
     ports:
       - '${DEV_HOST_BIND_ADDRESS:-127.0.0.1}:${DEV_GARAGE_PORT:-3900}:3900'

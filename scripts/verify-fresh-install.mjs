@@ -236,7 +236,7 @@ function cleanupProductionDataRoot() {
         '0:0',
         '--mount',
         `type=bind,source=${productionDataRoot},target=/cleanup`,
-        'alpine:3.22.1',
+        'alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc',
         'sh',
         '-c',
         'rm -rf /cleanup/* /cleanup/.[!.]* /cleanup/..?*',

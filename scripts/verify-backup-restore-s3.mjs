@@ -116,7 +116,7 @@ function startStack(project, dataDir, envFile, port) {
 }
 
 function runDataCommand(dataDir, script) {
-  run('docker', ['run', '--rm', '--user', '0:0', '--mount', `type=bind,source=${dataDir},target=/data`, 'alpine:3.22.1', 'sh', '-ceu', script]);
+  run('docker', ['run', '--rm', '--user', '0:0', '--mount', `type=bind,source=${dataDir},target=/data`, 'alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc', 'sh', '-ceu', script]);
 }
 
 async function waitForBackupCompletion(baseUrl, token, runId) {
@@ -166,7 +166,7 @@ function cleanupData() {
   const cleanupRelative = relative(resolve(tmpdir()), resolve(tempRoot));
   if (!cleanupRelative || cleanupRelative.startsWith('..') || !basename(tempRoot).startsWith('riviamigo-s3-drill-'))
     throw new Error('Refusing cleanup outside the disposable S3 drill directory.');
-  const cleanup = spawnSync('docker', ['run', '--rm', '--user', '0:0', '--mount', `type=bind,source=${tempRoot},target=/cleanup`, 'alpine:3.22.1', 'sh', '-c', 'rm -rf /cleanup/* /cleanup/.[!.]* /cleanup/..?*'], { cwd: root, stdio: 'ignore' });
+  const cleanup = spawnSync('docker', ['run', '--rm', '--user', '0:0', '--mount', `type=bind,source=${tempRoot},target=/cleanup`, 'alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc', 'sh', '-c', 'rm -rf /cleanup/* /cleanup/.[!.]* /cleanup/..?*'], { cwd: root, stdio: 'ignore' });
   if (cleanup.status === 0) rmSync(tempRoot, { recursive: true, force: true });
 }
 

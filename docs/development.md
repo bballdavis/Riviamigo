@@ -32,7 +32,7 @@ pnpm verify:migration-integrity
 ```
 
 The development and production Compose stacks both use PostgreSQL 18 with
-TimescaleDB 2.28.3, but they use separate volumes and data layouts. Keep the
+TimescaleDB 2.32.2, but they use separate volumes and data layouts. Keep the
 development volume separate from production data.
 
 The development launcher uses the existing `riviamigo` Compose project by
@@ -43,6 +43,13 @@ on the host and use independently allocated ports. To isolate a checkout deliber
 before starting it. Isolated projects use separate volumes; sharing a project
 also shares its migration ledger and data, so do not point incompatible schema
 revisions at the same project.
+
+The same applies to the TimescaleDB extension. When the API starts against a
+database image that ships a newer TimescaleDB, it runs
+`ALTER EXTENSION timescaledb UPDATE`, which cannot be undone. Once the shared
+project's database has been updated to 2.32.2, a branch whose Compose file
+still pins the 2.28.3 image cannot start that database. Rebase older branches
+onto this baseline, or give them an isolated `DEV_COMPOSE_PROJECT_NAME`.
 
 Before allocation, the launcher verifies that an existing selected project was
 created from this repository's `compose/docker-compose.dev.yml`. Missing,

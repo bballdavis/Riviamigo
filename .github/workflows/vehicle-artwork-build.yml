@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: '26.13.0'
+  NODE_VERSION: '26.14.0'
 
 concurrency:
   group: vehicle-artwork-${{ github.event.pull_request.number || github.ref }}

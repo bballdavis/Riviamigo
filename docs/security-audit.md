@@ -33,7 +33,7 @@ The release posture remains: do not expose Riviamigo directly to the Internet.
 | High | The origin could be published more broadly than the intended gateway boundary. | Standard Compose binds the origin to loopback and requires an explicit public-bind opt-in; the app service is rootless, read-only, capability-dropped, and `no-new-privileges`. |
 | High     | The former separate nginx image originally used the wrong upstream boundary.                            | The unified production image now runs nginx and the API together and intentionally proxies over container-local loopback.    |
 | High     | The production Compose topology omitted its Redis dependency and had stale ports/service documentation. | Redis is included as an internal password-protected service; Compose, user guide, runbook, and env documentation now agree.  |
-| High     | The API production image could not install matching PostgreSQL client tools from its Debian base.       | The runtime now uses the pinned `postgres:18.4-trixie` image, which includes matching `pg_dump`.                           |
+| High     | The API production image could not install matching PostgreSQL client tools from its Debian base.       | The runtime now uses the pinned `postgres:18.7-trixie` image, which includes matching `pg_dump`.                           |
 
 ## Residual risks and release requirements
 
@@ -85,9 +85,10 @@ The release posture remains: do not expose Riviamigo directly to the Internet.
   `rsa` dependency. The OIDC callback verifies provider ID-token signatures
   with public keys and does not use RSA private-key signing or decryption. The
   [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2023-0071.html)
-  reports no fixed release. **Owner:** release maintainer. **Expiry:**
-  2026-12-31. Remove the ignore when upstream publishes a fixed release or the
-  OIDC verifier no longer depends on `rsa`; then rerun `cargo audit`.
+  lists `rsa` 0.10.0 as patched, but no `openidconnect` release uses it yet.
+  **Owner:** release maintainer. **Expiry:** 2027-03-07. Remove the ignore when
+  `openidconnect` moves to `rsa` 0.10 or the OIDC verifier no longer depends on
+  `rsa`; then rerun `cargo audit`.
 - Before a wider exposure or multi-tenant use case, commission an independent
   authenticated penetration test and review gateway, host, backup, and secret
   manager configuration in the target environment.
