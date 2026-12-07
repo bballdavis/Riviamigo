@@ -17,7 +17,7 @@ pub use classification::{
     confidence_for_source, infer_api_charger_type, infer_is_rivian_network,
     normalize_api_charger_type, normalize_grouping_key, parse_summary_aliases,
     preferred_external_alias, ChargeSessionExternalAlias, ExternalAliasKind, UnmatchedInsertPolicy,
-    DC_API_CHARGER_TYPES, DC_NETWORK_KEY_PATTERN,
+    AC_API_CHARGER_TYPES, DC_API_CHARGER_TYPES, DC_NETWORK_KEY_PATTERN,
 };
 use classification::{infer_alias_kind_from_id, should_insert_unmatched_session, summarize_source};
 use matching::{

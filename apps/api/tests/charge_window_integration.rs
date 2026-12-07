@@ -614,6 +614,15 @@ async fn ownership_counts_dc_charging_as_fast() {
             true,
         ),
         (Some("Rivian"), None, None, "rivian_paid_total", 6.0, true),
+        // Rivian's own AC type wins over the network.
+        (
+            Some("Rivian"),
+            None,
+            Some("Level2"),
+            "rivian_paid_total",
+            3.0,
+            false,
+        ),
         // A slow Supercharger top-up the tracker typed as Level 2 by its peak.
         (
             Some("Tesla"),
