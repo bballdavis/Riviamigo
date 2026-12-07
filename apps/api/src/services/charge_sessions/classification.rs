@@ -117,6 +117,13 @@ const DC_NETWORK_PREFIXES: &[&str] = &[
     "ionna",
 ];
 
+/// [`DC_NETWORK_PREFIXES`], plus a bare "Rivian" vendor, as a Postgres
+/// pattern for a vendor key: the vendor lowercased with everything but
+/// letters and digits removed, as in
+/// `regexp_replace(lower(network_vendor), '[^a-z0-9]', '', 'g')`.
+pub const DC_NETWORK_KEY_PATTERN: &str =
+    "^(rivian$|rivianadventure|electrifyamerica|electrifycanada|evgo|tesla|ionna)";
+
 pub fn infer_is_rivian_network(vendor: Option<&str>) -> Option<bool> {
     let key = vendor_key(vendor)?;
     Some(
@@ -261,5 +268,23 @@ pub(super) fn should_insert_unmatched_session(
         UnmatchedInsertPolicy::RecentOnly { now, lookback_days } => {
             started_at.is_some_and(|start| start >= now - chrono::Duration::days(lookback_days))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{infer_api_charger_type, DC_NETWORK_KEY_PATTERN, DC_NETWORK_PREFIXES};
+
+    #[test]
+    fn the_sql_dc_pattern_matches_the_dc_networks() {
+        assert_eq!(
+            DC_NETWORK_KEY_PATTERN,
+            format!("^(rivian$|{})", DC_NETWORK_PREFIXES.join("|")),
+            "keep the SQL pattern in step with DC_NETWORK_PREFIXES"
+        );
+        // The pattern's bare-"rivian" case is the one infer_api_charger_type
+        // treats as DC; Waypoints is not.
+        assert_eq!(infer_api_charger_type(Some("Rivian"), None), Some("dc"));
+        assert_eq!(infer_api_charger_type(Some("Rivian Waypoints"), None), None);
     }
 }
