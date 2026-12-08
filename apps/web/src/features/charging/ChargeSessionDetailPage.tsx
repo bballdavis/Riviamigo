@@ -146,7 +146,7 @@ function ChargeSessionContentInner() {
               />
             )}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <SensorChipSummary
                 definitionId="charging_total_energy"
                 title="Energy Added"
@@ -454,7 +454,7 @@ function SessionSourcePanel({ session }: { session: ChargeSessionDetail }) {
       <h2 id="source-information-title" className="mb-3 text-sm font-semibold text-fg">
         Source Information
       </h2>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
         {facts.map((fact) => (
           <SensorChipSummary
             key={`${fact.label}-${fact.value}`}

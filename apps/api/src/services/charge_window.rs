@@ -46,6 +46,13 @@ const SOC_JITTER_PCT: f64 = 0.5;
 const SOC_STEP_PCT: f64 = 0.1;
 /// Allowance for battery levels stored as single-precision floats.
 const SOC_TOLERANCE_PCT: f64 = 0.05;
+/// Hard ceiling on a single measured power sample when computing peak rate.
+/// Matches `charge_detector::PLAUSIBLE_MAX_CHARGE_KW` and `charge_curve::DC_CAP_KW`.
+const PLAUSIBLE_MAX_POWER_KW: f64 = 300.0;
+/// Upper bound on implied charging power from a multi-step SoC jump. Real DC
+/// fast-charging steps peak around 235 kW; jumps above this (such as recovering
+/// from a wake-from-sleep 0% dropout) are telemetry glitches, not charging.
+const PLAUSIBLE_MAX_SOC_RISE_KW: f64 = 400.0;
 /// Used to turn a battery rise into implied power when the pack size is
 /// unknown; a smaller pack understates the power, which keeps the test strict.
 const FALLBACK_CAPACITY_KWH: f64 = 100.0;
@@ -127,12 +134,8 @@ fn trimmed_window(
         .filter(|reading| near(reading.ts) && reading.kw.is_finite())
         .collect();
     power.sort_by_key(|reading| reading.ts);
-    let mut soc: Vec<SocReading> = evidence
-        .soc
-        .iter()
-        .copied()
-        .filter(|reading| near(reading.ts) && reading.soc.is_finite())
-        .collect();
+    let mut soc = sanitize_soc_readings(&evidence.soc);
+    soc.retain(|reading| near(reading.ts));
     soc.sort_by_key(|reading| reading.ts);
     let mut states: Vec<StateReading> = evidence
         .states
@@ -157,7 +160,7 @@ fn trimmed_window(
         .rev()
         .find(|reading| reading.kw.abs() >= CHARGING_POWER_KW)
         .map(|reading| reading.ts);
-    let rises = charging_rises(soc_inside, capacity_kwh);
+    let rises = charging_rises(soc_inside, capacity_kwh, step);
     if last_power.is_none() && rises.is_none() {
         return None;
     }
@@ -196,8 +199,9 @@ fn trimmed_window(
         .iter()
         .find(|state| state.charging && state.ts <= to)
         .map(|state| state.ts);
+    let all_soc = sanitize_soc_readings(&evidence.soc);
     let battery_start = rises
-        .filter(|rises| held_level_from(&evidence.soc, from, rises.from, step))
+        .filter(|rises| held_level_from(&all_soc, from, rises.from, step))
         .map(|rises| {
             let start = rises.charging_began_by(step);
             first_charging_state.map_or(start, |state| start.min(state))
@@ -442,11 +446,31 @@ impl Rises {
     }
 }
 
+/// Removes non-finite or out-of-range battery readings and Rivian
+/// wake-from-sleep `0%` dropouts (which appear whenever a series also carries
+/// positive readings).
+fn sanitize_soc_readings(readings: &[SocReading]) -> Vec<SocReading> {
+    let valid: Vec<SocReading> = readings
+        .iter()
+        .copied()
+        .filter(|reading| reading.soc.is_finite() && (0.0..=100.0).contains(&reading.soc))
+        .collect();
+    if valid.iter().any(|reading| reading.soc > 0.0) {
+        valid
+            .into_iter()
+            .filter(|reading| reading.soc > 0.0)
+            .collect()
+    } else {
+        valid
+    }
+}
+
 /// When the battery level rose because of charging: a rise fast enough to
 /// imply charging power that reaches a new high, or that is too large to be
-/// sensor jitter. A slow creep of one step over hours, or a step back to a
-/// level already reached, is not charging.
-fn charging_rises(readings: &[SocReading], capacity_kwh: f64) -> Option<Rises> {
+/// sensor jitter. A slow creep of one step over hours, a step back to a
+/// level already reached, or an implausibly fast multi-step rebound from a
+/// telemetry dropout is not charging.
+fn charging_rises(readings: &[SocReading], capacity_kwh: f64, step: f64) -> Option<Rises> {
     let mut running_max = readings.first()?.soc;
     let mut rises: Option<Rises> = None;
     for pair in readings.windows(2) {
@@ -455,8 +479,11 @@ fn charging_rises(readings: &[SocReading], capacity_kwh: f64) -> Option<Rises> {
         let hours = (current.ts - previous.ts).num_milliseconds() as f64 / 3_600_000.0;
         if delta > 0.0 && hours > 0.0 {
             let implied_kw = delta / 100.0 * capacity_kwh / hours;
+            let plausible =
+                delta <= step * 2.0 + SOC_TOLERANCE_PCT || implied_kw <= PLAUSIBLE_MAX_SOC_RISE_KW;
             let new_high = current.soc > running_max + SOC_TOLERANCE_PCT;
-            if implied_kw >= CHARGING_POWER_KW && (new_high || delta >= SOC_JITTER_PCT) {
+            if plausible && implied_kw >= CHARGING_POWER_KW && (new_high || delta >= SOC_JITTER_PCT)
+            {
                 rises = Some(match rises {
                     None => Rises {
                         from: previous,
@@ -477,6 +504,55 @@ fn charging_rises(readings: &[SocReading], capacity_kwh: f64) -> Option<Rises> {
     rises
 }
 
+/// Battery level at the trimmed start, or at the trimmed end (allowing for
+/// brief battery-level lag after power stops).
+fn soc_at_window_start(readings: &[SocReading], window: ChargingWindow) -> Option<f64> {
+    let mut soc = sanitize_soc_readings(readings);
+    soc.sort_by_key(|reading| reading.ts);
+    let earliest = window.started_at - Duration::seconds(MIN_TRIM_SECONDS);
+    soc.iter()
+        .find(|reading| reading.ts >= window.started_at && reading.ts <= window.ended_at)
+        .or_else(|| {
+            soc.iter()
+                .rev()
+                .find(|reading| reading.ts >= earliest && reading.ts < window.started_at)
+        })
+        .map(|reading| reading.soc)
+}
+
+fn soc_at_window_end(readings: &[SocReading], window: ChargingWindow) -> Option<f64> {
+    let mut soc = sanitize_soc_readings(readings);
+    soc.sort_by_key(|reading| reading.ts);
+    let latest_inside = soc
+        .iter()
+        .rev()
+        .find(|reading| reading.ts >= window.started_at && reading.ts <= window.ended_at)
+        .map(|reading| reading.soc);
+    let lag_end = window.ended_at + Duration::seconds(BATTERY_LAG_SECONDS);
+    let lag_high = soc
+        .iter()
+        .filter(|reading| reading.ts > window.ended_at && reading.ts <= lag_end)
+        .map(|reading| reading.soc)
+        .reduce(f64::max);
+    match (latest_inside, lag_high) {
+        (Some(inside), Some(lag)) => Some(inside.max(lag)),
+        (inside, lag) => inside.or(lag),
+    }
+}
+
+fn peak_power_in_window(readings: &[PowerReading], window: ChargingWindow) -> Option<f64> {
+    readings
+        .iter()
+        .filter(|reading| {
+            reading.ts >= window.started_at
+                && reading.ts <= window.ended_at
+                && reading.kw.is_finite()
+        })
+        .map(|reading| reading.kw.abs())
+        .filter(|kw| *kw >= CHARGING_POWER_KW && *kw <= PLAUSIBLE_MAX_POWER_KW)
+        .reduce(f64::max)
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct TrimSummary {
     pub checked: usize,
@@ -492,6 +568,9 @@ struct SessionWindowRow {
     detected_started_at: Option<DateTime<Utc>>,
     detected_ended_at: Option<DateTime<Utc>>,
     charging_window_checked_at: Option<DateTime<Utc>>,
+    soc_start: Option<f64>,
+    soc_end: Option<f64>,
+    rivian_session_id: Option<String>,
 }
 
 /// Trim one completed session to its charging evidence, reprice it if the
@@ -499,7 +578,7 @@ struct SessionWindowRow {
 pub async fn trim_session_to_charging_window(pool: &PgPool, session_id: Uuid) -> Result<bool> {
     let Some(row) = sqlx::query_as::<_, SessionWindowRow>(
         r#"SELECT vehicle_id, started_at, ended_at, detected_started_at, detected_ended_at,
-                  charging_window_checked_at
+                  charging_window_checked_at, soc_start, soc_end, rivian_session_id
            FROM riviamigo.charge_sessions WHERE id = $1"#,
     )
     .bind(session_id)
@@ -546,6 +625,32 @@ pub async fn trim_session_to_charging_window(pool: &PgPool, session_id: Uuid) ->
     // window understated is raised to what the trimmed average proves; it is
     // never lowered.
     let hours = (window.ended_at - window.started_at).num_milliseconds() as f64 / 3_600_000.0;
+    let trimmed_soc_start = (window.started_at > row.started_at)
+        .then(|| soc_at_window_start(&evidence.soc, window))
+        .flatten();
+    let trimmed_soc_end = (window.ended_at < ended_at)
+        .then(|| soc_at_window_end(&evidence.soc, window))
+        .flatten();
+    let peak_power_kw = peak_power_in_window(&evidence.power, window);
+    let recomputed_energy_added_wh = if row.rivian_session_id.is_none()
+        && (trimmed_soc_start.is_some() || trimmed_soc_end.is_some())
+    {
+        match (
+            trimmed_soc_start.or(row.soc_start),
+            trimmed_soc_end.or(row.soc_end),
+            evidence
+                .capacity_kwh
+                .filter(|kwh| kwh.is_finite() && *kwh > 0.0),
+        ) {
+            (Some(start), Some(end), Some(capacity_kwh)) if end > start => {
+                Some((end - start) / 100.0 * capacity_kwh * 1000.0)
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+
     let updated = sqlx::query(
         r#"UPDATE riviamigo.charge_sessions
            SET detected_started_at = COALESCE(detected_started_at, started_at),
@@ -553,16 +658,29 @@ pub async fn trim_session_to_charging_window(pool: &PgPool, session_id: Uuid) ->
                started_at = $2,
                ended_at = $3,
                duration_minutes = EXTRACT(EPOCH FROM ($3::timestamptz - $2::timestamptz))::int / 60,
+               soc_start = COALESCE($9, soc_start),
+               soc_end = COALESCE($10, soc_end),
+               max_charge_rate_kw = CASE
+                   WHEN $11::float8 IS NOT NULL
+                   THEN GREATEST(COALESCE(max_charge_rate_kw, 0), $11::float8)
+                   ELSE max_charge_rate_kw
+               END,
+               energy_added_wh = COALESCE($12, energy_added_wh),
+               kwh_added = CASE
+                   WHEN $12::float8 IS NOT NULL AND rivian_session_id IS NULL
+                   THEN $12::float8 / 1000.0
+                   ELSE kwh_added
+               END,
                avg_charge_rate_kw = CASE
-                   WHEN COALESCE(energy_used_wh, energy_added_wh) IS NOT NULL
-                   THEN COALESCE(energy_used_wh, energy_added_wh) / 1000.0 / $6
+                   WHEN COALESCE(energy_used_wh, $12, energy_added_wh) IS NOT NULL
+                   THEN COALESCE(energy_used_wh, $12, energy_added_wh) / 1000.0 / $6
                    ELSE avg_charge_rate_kw
                END,
                charger_type = CASE
                    WHEN charger_type IN ('ac', 'ac_l2')
-                        AND COALESCE(energy_used_wh, energy_added_wh) / 1000.0 / $6 >= $7 THEN 'dc'
+                        AND COALESCE(energy_used_wh, $12, energy_added_wh) / 1000.0 / $6 >= $7 THEN 'dc'
                    WHEN charger_type = 'ac'
-                        AND COALESCE(energy_used_wh, energy_added_wh) / 1000.0 / $6 >= $8 THEN 'ac_l2'
+                        AND COALESCE(energy_used_wh, $12, energy_added_wh) / 1000.0 / $6 >= $8 THEN 'ac_l2'
                    ELSE charger_type
                END
            WHERE id = $1 AND started_at = $4 AND ended_at = $5"#,
@@ -575,6 +693,10 @@ pub async fn trim_session_to_charging_window(pool: &PgPool, session_id: Uuid) ->
     .bind(hours)
     .bind(crate::ingestion::charge_detector::AC_L2_MAX_KW)
     .bind(crate::ingestion::charge_detector::AC_L1_MAX_KW)
+    .bind(trimmed_soc_start)
+    .bind(trimmed_soc_end)
+    .bind(peak_power_kw)
+    .bind(recomputed_energy_added_wh)
     .execute(pool)
     .await?
     .rows_affected()
@@ -694,10 +816,14 @@ async fn load_evidence(
     // Battery level from telemetry. Parallax curve points round battery level
     // to whole percent and can run ahead of telemetry, so mixing them in makes
     // a false high; they are used only when telemetry has no battery level.
+    // Wake-from-sleep 0% dropouts and readings taken while driving are excluded.
     let mut soc = load_soc(
         pool,
         r#"SELECT ts, battery_level FROM timeseries.telemetry
-           WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3 AND battery_level IS NOT NULL"#,
+           WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3
+             AND battery_level > 0 AND battery_level <= 100
+             AND lower(coalesce(gear_status, '')) NOT IN ('drive', 'reverse')
+             AND coalesce(speed_mph, 0) <= 1.0"#,
         vehicle_id,
         started_at,
         ended_at,
@@ -709,7 +835,7 @@ async fn load_evidence(
             pool,
             r#"SELECT source_at, soc FROM timeseries.parallax_charge_curve_points
                WHERE vehicle_id = $1 AND source_at BETWEEN $2 AND $3
-                 AND charge_session_id = $4 AND soc IS NOT NULL"#,
+                 AND charge_session_id = $4 AND soc > 0 AND soc <= 100"#,
             vehicle_id,
             started_at,
             ended_at,
@@ -719,8 +845,9 @@ async fn load_evidence(
     }
 
     // Charging as the detector reads it, or clearly not charging: unplugged,
-    // done, or plugged in with no charge time left. Other rows, such as an
-    // unmapped state or an idle charger still showing time to go, say nothing.
+    // done, plugged in with no charge time left, or driving away. Other rows,
+    // such as an unmapped state or an idle charger still showing time to go,
+    // say nothing.
     let states = sqlx::query_as::<_, (DateTime<Utc>, bool)>(
         r#"SELECT ts, charging FROM (
                SELECT ts,
@@ -731,7 +858,9 @@ async fn load_evidence(
                           WHEN charger_status = 'chrgr_sts_not_connected'
                             OR (charger_status = 'chrgr_sts_connected_no_chrg'
                                 AND NOT COALESCE(time_to_end_of_charge_min > 0, false))
-                            OR lower(charger_state) IN ('done', 'disconnected') THEN false
+                            OR lower(charger_state) IN ('done', 'disconnected')
+                            OR lower(gear_status) IN ('drive', 'reverse')
+                            OR speed_mph > 1.0 THEN false
                       END AS charging
                FROM timeseries.telemetry
                WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3
@@ -1212,5 +1341,118 @@ mod tests {
         ];
         let trimmed = window(at(0), at(58), &readings, &[], Some(135.0)).unwrap();
         assert_eq!(trimmed.ended_at, at(55));
+    }
+
+    #[test]
+    fn wake_from_sleep_zero_soc_dropout_does_not_override_stop_zero() {
+        // Reproduces the Dec 3 Electrify America trace: charging runs 0..29m
+        // with a clean 0 kW stop at 29m02s, the vehicle drives away, sleeps,
+        // and briefly wakes at 54m with a 0% SoC dropout followed 5s later by
+        // 84.2%. That rebound must not look like a charging rise.
+        let readings = [
+            PowerReading {
+                ts: at_seconds(0),
+                kw: 0.3,
+            },
+            PowerReading {
+                ts: at_seconds(45),
+                kw: 180.0,
+            },
+            PowerReading {
+                ts: at_seconds(29 * 60 + 20),
+                kw: 50.8,
+            },
+            PowerReading {
+                ts: at_seconds(29 * 60 + 22),
+                kw: 0.0,
+            },
+        ];
+        let battery = [
+            SocReading {
+                ts: at_seconds(17),
+                soc: 19.3,
+            },
+            SocReading {
+                ts: at_seconds(29 * 60 + 10),
+                soc: 84.9,
+            },
+            SocReading {
+                ts: at_seconds(40 * 60 + 30),
+                soc: 84.4,
+            },
+            SocReading {
+                ts: at_seconds(53 * 60 + 56),
+                soc: 0.0,
+            },
+            SocReading {
+                ts: at_seconds(54 * 60 + 1),
+                soc: 84.2,
+            },
+        ];
+        let trimmed = window(at(0), at(61), &readings, &battery, Some(91.5)).unwrap();
+        assert_eq!(trimmed.started_at, at(0));
+        assert_eq!(trimmed.ended_at, at_seconds(29 * 60 + 20));
+        assert_eq!(soc_at_window_end(&battery, trimmed), Some(84.9));
+        assert_eq!(peak_power_in_window(&readings, trimmed), Some(180.0));
+    }
+
+    #[test]
+    fn implausible_nonzero_soc_dropout_rebound_is_not_a_charging_rise() {
+        let readings = [
+            power(0, 0.0),
+            power(1, 140.0),
+            power(29, 50.0),
+            power(30, 0.0),
+        ];
+        let battery = [
+            SocReading {
+                ts: at(0),
+                soc: 20.0,
+            },
+            SocReading {
+                ts: at(29),
+                soc: 84.9,
+            },
+            SocReading {
+                ts: at_seconds(54 * 60),
+                soc: 5.0,
+            },
+            SocReading {
+                ts: at_seconds(54 * 60 + 5),
+                soc: 84.2,
+            },
+        ];
+        let trimmed = window(at(0), at(60), &readings, &battery, Some(91.5)).unwrap();
+        assert_eq!(trimmed.ended_at, at(29));
+    }
+
+    #[test]
+    fn real_fast_charge_steps_and_tiny_ticks_still_count_as_rises() {
+        // Real 234 kW DC fast-charge step (+1.5% in 21s on a 91.5 kWh pack)
+        // plus a single 0.1% quantization tick over 1s must remain valid.
+        let battery = [
+            SocReading {
+                ts: at(0),
+                soc: 20.0,
+            },
+            SocReading {
+                ts: at(5),
+                soc: 32.4,
+            },
+            SocReading {
+                ts: at_seconds(5 * 60 + 21),
+                soc: 33.9,
+            },
+            SocReading {
+                ts: at_seconds(5 * 60 + 22),
+                soc: 34.0,
+            },
+            SocReading {
+                ts: at(15),
+                soc: 34.0,
+            },
+        ];
+        let trimmed = window(at(0), at(20), &[], &battery, Some(91.5)).unwrap();
+        assert_eq!(trimmed.ended_at, at_seconds(5 * 60 + 22));
     }
 }

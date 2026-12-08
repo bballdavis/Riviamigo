@@ -279,7 +279,7 @@ export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string;
         ) : null}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
         <SensorChipSummary
           title="Total Spent"
           value={formatUsd(own.totals.spent)}
@@ -320,7 +320,7 @@ export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string;
           valueColor="data"
         />
         {/* Phones show two tiles a row, so the fifth takes the whole row. */}
-        <div className="col-span-2 grid lg:col-span-1">
+        <div className="col-span-2 grid xl:col-span-1">
           <SensorChipSummary
             title="Rank"
             value={rank.of > 1 ? ordinal(rank.rank) : 'N/A'}

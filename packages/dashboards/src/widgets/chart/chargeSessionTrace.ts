@@ -46,6 +46,19 @@ function finiteSamples(samples: ChargeTraceSample[]) {
     .sort((left, right) => left.t - right.t);
 }
 
+/**
+ * Strips non-finite/out-of-range battery readings and transient 0% wake-from-sleep
+ * dropouts whenever positive battery readings exist in the session.
+ */
+export function sanitizeBatterySamples(samples: ChargeTraceSample[]) {
+  const valid = finiteSamples(samples).filter(
+    (sample) => sample.value >= 0 && sample.value <= 100
+  );
+  return valid.some((sample) => sample.value > 0)
+    ? valid.filter((sample) => sample.value > 0)
+    : valid;
+}
+
 function medianSpacing(samples: ChargeTraceSample[]) {
   if (samples.length < 2) return null;
   const gaps = samples
@@ -250,11 +263,11 @@ export function buildChargeSessionTrace({
     kind = power.length > 0 ? fromCurve.kind : null;
   }
 
-  let battery = finiteSamples(
+  let battery = sanitizeBatterySamples(
     (readings?.battery ?? []).map((reading) => ({ t: Date.parse(reading.ts), value: reading.soc }))
   );
   if (battery.length < 2 && start != null) {
-    battery = finiteSamples(
+    battery = sanitizeBatterySamples(
       curve
         .filter((point) => point.minutes_elapsed != null && Number.isFinite(point.soc_pct))
         .map((point) => ({ t: curveTimestamp(start, point), value: point.soc_pct }))

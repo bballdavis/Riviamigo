@@ -281,10 +281,12 @@ export function CurrentVehicleStatePanel({
           {mapAvailable ? <OverviewViewToggle view={view} onChange={setView} /> : null}
         </div>
       </div>
-      {/* Tiers follow the widget's own width, not the viewport: the dashboard
-          gives this widget a fixed-height cell from 640px up, so every tier
-          that can appear there must keep all three regions on one row. The
-          stacked tier only renders in auto-height cells (phones), and the
+      {/* Tiers follow the widget's own width, not the viewport. The dashboard
+          gives this widget a fixed-height cell only once its grid is 58rem
+          wide (see DashboardGrid); narrower grids give it a cell that grows
+          to fit. A custom layout can still place it at 8 of 12 columns in a
+          fixed-height cell, so the 34rem tier must keep all three regions on
+          one row. The stacked tier only renders in growing cells, and the
           vertical overflow guard keeps a narrow custom layout scrollable
           rather than silently clipped. */}
       <div

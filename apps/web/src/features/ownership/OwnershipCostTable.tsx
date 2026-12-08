@@ -2,6 +2,7 @@
 import { Calculator, Fuel, Receipt, ShieldCheck, TrendingDown, Wrench } from 'lucide-react';
 import { CHART_COLORS } from '@riviamigo/ui/charts';
 import { Card, CardContent, CardHeader } from '@riviamigo/ui/primitives';
+import { useTableFit } from '@riviamigo/ui/hooks';
 import { formatUsd, type Ledger } from './model';
 import { MaintenanceTile } from './OwnershipMaintenanceTile';
 import { Dot, RichInfo, SectionTitle, type InfoItem } from './OwnershipPrimitives';
@@ -57,7 +58,13 @@ function CostMethodology() {
   );
 }
 
+// The table's ten columns need about 65rem at typical amounts. Narrower
+// than that, which includes a 1280-pixel desktop beside the sidebar, each
+// vehicle gets a card instead.
+const COST_TABLE_MIN_WIDTH_REM = 66;
+
 export function CostTable({ ledger, colors }: { ledger: Ledger; colors: Record<string, string> }) {
+  const { ref: costsRef, showCards } = useTableFit(COST_TABLE_MIN_WIDTH_REM);
   const counted = (amount: number, count: number) => (count ? `${formatUsd(amount)} (${count})` : formatUsd(amount));
   const sorted = [...ledger.vehicles].sort((a, b) => a.totals.net - b.totals.net);
   const cell = 'whitespace-nowrap px-3 py-2.5 text-right font-mono tabular-nums';
@@ -75,74 +82,79 @@ export function CostTable({ ledger, colors }: { ledger: Ledger; colors: Record<s
         </SectionTitle>
       </CardHeader>
       <CardContent>
-        {/* Small screens: one card per vehicle with its costs as labeled chips. */}
-        <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 px-4 pb-1 xl:hidden">
-          {sorted.map((entry) => (
-            <li
-              key={entry.vehicle.id}
-              className="min-w-0 rounded-xl border-2 bg-bg-elevated/30 p-3"
-              style={{ borderColor: colors[entry.vehicle.id] }}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className={`truncate text-base ${entry.vehicle.isOwn ? 'font-semibold text-fg' : 'font-medium text-fg'}`}>
-                    {entry.vehicle.label}
-                  </p>
-                  <p className="text-sm text-fg-secondary">Price {formatUsd(entry.vehicle.priceUsd)}</p>
-                </div>
-                <div className="text-right">
-                  <p className="font-mono text-base font-semibold tabular-nums text-fg">{formatUsd(entry.totals.net)}</p>
-                  <p className="text-xs uppercase tracking-wide text-fg-secondary">Net cost</p>
-                </div>
-              </div>
-              <dl className="mt-3 grid grid-cols-3 gap-2">
-                {[
-                  { label: 'Depreciation', value: entry.totals.depreciation },
-                  { label: entry.vehicle.powertrain === 'ev' ? 'Charging' : 'Fuel', value: entry.totals.fuel },
-                  { label: 'Insurance', value: entry.totals.insurance },
-                ].map((tile) => (
-                  <div key={tile.label} className="min-w-0 rounded-lg bg-bg-elevated/70 px-2 py-2">
-                    <dt className="truncate text-xs font-medium tracking-tight text-fg-secondary">{tile.label}</dt>
-                    <dd className="mt-0.5 truncate font-mono text-base tabular-nums text-fg">{formatUsd(tile.value)}</dd>
-                  </div>
-                ))}
-              </dl>
-              <MaintenanceTile entry={entry} />
-            </li>
-          ))}
-        </ul>
-        <div className="hidden overflow-x-auto xl:block">
-          <table className="w-full min-w-[60rem] text-base">
-            <thead>
-              <tr className="border-b border-border">
-                <th scope="col" className={`${head} text-left`}>Vehicle</th>
-                <th scope="col" className={head}>Price</th>
-                {COST_COLUMNS.map((column) => (
-                  <th key={column.key} scope="col" className={head}>{column.label}</th>
-                ))}
-                <th scope="col" className={head}>Net cost</th>
-              </tr>
-            </thead>
-            <tbody>
+        <div ref={costsRef} className="@container/costs min-w-0">
+          {showCards ? (
+            /* Narrow cards: one card per vehicle with its costs as labeled chips. */
+            <ul className="grid grid-cols-[minmax(0,1fr)] gap-3 px-4 pb-1 @min-[40rem]/costs:grid-cols-2">
               {sorted.map((entry) => (
-                <tr key={entry.vehicle.id} className="border-b border-border/60 last:border-b-0">
-                  <th scope="row" className="px-3 py-2.5 text-left font-medium text-fg">
-                    <span className="flex items-center gap-2">
-                      <Dot color={colors[entry.vehicle.id]} />
-                      {entry.vehicle.label}
-                    </span>
-                  </th>
-                  <td className={`${cell} text-fg-secondary`}>{formatUsd(entry.vehicle.priceUsd)}</td>
-                  {COST_COLUMNS.map((column) => (
-                    <td key={column.key} className={`${cell} text-fg-secondary`}>
-                      {counted(column.value(entry), column.count?.(entry) ?? 0)}
-                    </td>
-                  ))}
-                  <td className={`${cell} font-semibold text-fg`}>{formatUsd(entry.totals.net)}</td>
-                </tr>
+                <li
+                  key={entry.vehicle.id}
+                  className="min-w-0 rounded-xl border-2 bg-bg-elevated/30 p-3"
+                  style={{ borderColor: colors[entry.vehicle.id] }}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className={`truncate text-base ${entry.vehicle.isOwn ? 'font-semibold text-fg' : 'font-medium text-fg'}`}>
+                        {entry.vehicle.label}
+                      </p>
+                      <p className="text-sm text-fg-secondary">Price {formatUsd(entry.vehicle.priceUsd)}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-mono text-base font-semibold tabular-nums text-fg">{formatUsd(entry.totals.net)}</p>
+                      <p className="text-xs uppercase tracking-wide text-fg-secondary">Net cost</p>
+                    </div>
+                  </div>
+                  <dl className="mt-3 grid grid-cols-3 gap-2">
+                    {[
+                      { label: 'Depreciation', value: entry.totals.depreciation },
+                      { label: entry.vehicle.powertrain === 'ev' ? 'Charging' : 'Fuel', value: entry.totals.fuel },
+                      { label: 'Insurance', value: entry.totals.insurance },
+                    ].map((tile) => (
+                      <div key={tile.label} className="min-w-0 rounded-lg bg-bg-elevated/70 px-2 py-2">
+                        <dt className="truncate text-xs font-medium tracking-tight text-fg-secondary">{tile.label}</dt>
+                        <dd className="mt-0.5 truncate font-mono text-base tabular-nums text-fg">{formatUsd(tile.value)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <MaintenanceTile entry={entry} />
+                </li>
               ))}
-            </tbody>
-          </table>
+            </ul>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[60rem] text-base">
+                <thead>
+                  <tr className="border-b border-border">
+                    <th scope="col" className={`${head} text-left`}>Vehicle</th>
+                    <th scope="col" className={head}>Price</th>
+                    {COST_COLUMNS.map((column) => (
+                      <th key={column.key} scope="col" className={head}>{column.label}</th>
+                    ))}
+                    <th scope="col" className={head}>Net cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sorted.map((entry) => (
+                    <tr key={entry.vehicle.id} className="border-b border-border/60 last:border-b-0">
+                      <th scope="row" className="px-3 py-2.5 text-left font-medium text-fg">
+                        <span className="flex items-center gap-2">
+                          <Dot color={colors[entry.vehicle.id]} />
+                          {entry.vehicle.label}
+                        </span>
+                      </th>
+                      <td className={`${cell} text-fg-secondary`}>{formatUsd(entry.vehicle.priceUsd)}</td>
+                      {COST_COLUMNS.map((column) => (
+                        <td key={column.key} className={`${cell} text-fg-secondary`}>
+                          {counted(column.value(entry), column.count?.(entry) ?? 0)}
+                        </td>
+                      ))}
+                      <td className={`${cell} font-semibold text-fg`}>{formatUsd(entry.totals.net)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
         <div className="h-4" aria-hidden />
       </CardContent>

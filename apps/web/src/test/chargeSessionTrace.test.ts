@@ -102,4 +102,36 @@ describe('charge session trace', () => {
     expect(trace.battery[3]).toBe(60);
     expect(trace.trend[3]).toBeNull();
   });
+
+  it('drops transient 0% wake-from-sleep battery glitches from the trace and axis', () => {
+    const trace = buildChargeSessionTrace({
+      curve: [],
+      readings: {
+        started_at: '2026-11-20T08:00:00Z',
+        ended_at: '2026-11-20T08:30:00Z',
+        power_source: 'parallax_power',
+        power: [
+          { ts: '2026-11-20T08:00:30Z', kw: 50 },
+          { ts: '2026-11-20T08:14:45Z', kw: 150 },
+          { ts: '2026-11-20T08:29:00Z', kw: 50 },
+          { ts: '2026-11-20T08:29:05Z', kw: 0 },
+        ],
+        battery: [
+          { ts: '2026-11-20T08:00:30Z', soc: 19.3 },
+          { ts: '2026-11-20T08:29:00Z', soc: 84.9 },
+          { ts: '2026-11-20T08:40:00Z', soc: 0 },
+        ],
+        thinned: false,
+      },
+      startedAt: '2026-11-20T08:00:00Z',
+      displayPoints: 100,
+    });
+    expect(trace.xs[trace.xs.length - 1]).toBe(at(29 * 60 + 5));
+    const battery = trace.battery.filter((value): value is number => value != null);
+    expect(battery).toHaveLength(3);
+    expect(battery[0]).toBeCloseTo(19.3, 6);
+    expect(battery[1]).toBeCloseTo(52.1, 6);
+    expect(battery[2]).toBeCloseTo(84.9, 6);
+    expect(trace.batteryRange).toEqual([10, 90]);
+  });
 });

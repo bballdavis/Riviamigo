@@ -73,17 +73,53 @@ function infoHeader(label: string, description: string) {
   );
 }
 
+function ReducedRangeMark() {
+  return (
+    <span
+      role="img"
+      aria-label="Reduced range conditions"
+      title="Estimated range loss may be impacted by reduced-range conditions."
+      className="text-accent"
+    >
+      {'\u2744'}
+    </span>
+  );
+}
+
 function reasonLabel(value: string | null) {
   if (!value) return '-';
   return value.replaceAll('_', ' ');
 }
 
+/**
+ * Width the default columns need, padding included: every column except the
+ * ones `PHANTOM_DRAIN_DEFAULT_HIDDEN_COLUMNS` hides. Each column is as wide as
+ * its header (label, info mark and sort arrow) or its widest value. Narrower
+ * than this, show `PhantomDrainPeriodCard`s instead of scrolling the table
+ * sideways.
+ */
+export const PHANTOM_DRAIN_TABLE_MIN_WIDTH_REM = 56;
+
+/**
+ * Columns the table starts without, so the rest fit a desktop page beside the
+ * sidebar. Start and Dur already give the end of a period, and Power follows
+ * from kWh over Dur; the rest are detail most readers skip. All stay in the
+ * column menu, and the cards show End and Power.
+ */
+export const PHANTOM_DRAIN_DEFAULT_HIDDEN_COLUMNS = [
+  'period_end',
+  'avg_power_w',
+  'range_lost_per_hour_mi',
+  'state_coverage_pct',
+  'validation_reason',
+];
+
 export const phantomDrainColumns = [
   col.accessor('period_start', {
     header: 'Start',
     meta: {
-      headerClassName: 'w-[9.25rem]',
-      cellClassName: 'w-[9.25rem]',
+      headerClassName: 'w-[11.25rem] px-2',
+      cellClassName: 'w-[11.25rem] px-2',
       columnLabel: 'Start',
     },
     cell: (info) => {
@@ -98,8 +134,8 @@ export const phantomDrainColumns = [
   col.accessor('period_end', {
     header: 'End',
     meta: {
-      headerClassName: 'w-[9.25rem]',
-      cellClassName: 'w-[9.25rem]',
+      headerClassName: 'w-[11.25rem] px-2',
+      cellClassName: 'w-[11.25rem] px-2',
       columnLabel: 'End',
     },
     cell: (info) => {
@@ -114,8 +150,8 @@ export const phantomDrainColumns = [
   col.accessor('duration_hours', {
     header: 'Dur',
     meta: {
-      headerClassName: 'w-[4.75rem] text-center',
-      cellClassName: 'w-[4.75rem] whitespace-nowrap text-center',
+      headerClassName: 'w-[4.75rem] px-2 text-center',
+      cellClassName: 'w-[4.75rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
       columnLabel: 'Duration',
     },
@@ -127,8 +163,8 @@ export const phantomDrainColumns = [
       'Share of this validated parked session covered by sleep state. Shows a dash when state coverage is too incomplete to trust.',
     ),
     meta: {
-      headerClassName: 'w-[5.25rem] text-center',
-      cellClassName: 'w-[5.25rem] whitespace-nowrap text-center',
+      headerClassName: 'w-[5.75rem] px-2 text-center',
+      cellClassName: 'w-[5.75rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
       columnLabel: 'Sleep',
     },
@@ -144,8 +180,8 @@ export const phantomDrainColumns = [
       'How much of this session has usable vehicle-state coverage. Low coverage means sleep share is hidden instead of guessed.',
     ),
     meta: {
-      headerClassName: 'w-[5.75rem] text-center',
-      cellClassName: 'w-[5.75rem] whitespace-nowrap text-center',
+      headerClassName: 'w-[7.75rem] px-2 text-center',
+      cellClassName: 'w-[7.75rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
       columnLabel: 'State Coverage',
     },
@@ -160,8 +196,8 @@ export const phantomDrainColumns = [
     header: 'SoC',
     enableSorting: false,
     meta: {
-      headerClassName: 'w-[7.75rem] text-center',
-      cellClassName: 'w-[7.75rem] whitespace-nowrap text-center',
+      headerClassName: 'w-[6.5rem] px-2 text-center',
+      cellClassName: 'w-[6.5rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
       columnLabel: 'SoC',
     },
@@ -180,8 +216,8 @@ export const phantomDrainColumns = [
   col.accessor('soc_lost_pct', {
     header: () => infoHeader('SoC Diff', 'Battery percentage dropped during this validated parked session.'),
     meta: {
-      headerClassName: 'w-[5.25rem] text-center',
-      cellClassName: 'w-[5.25rem] whitespace-nowrap text-center',
+      headerClassName: 'w-[7rem] px-2 text-center',
+      cellClassName: 'w-[7rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
       columnLabel: 'SoC Diff',
     },
@@ -194,8 +230,8 @@ export const phantomDrainColumns = [
   col.accessor('drain_pct_per_hour', {
     header: () => infoHeader('Drain / h', 'Validated battery percentage lost per parked hour during this session.'),
     meta: {
-      headerClassName: 'w-[5.75rem] text-center',
-      cellClassName: 'w-[5.75rem] whitespace-nowrap text-center',
+      headerClassName: 'w-[7.25rem] px-2 text-center',
+      cellClassName: 'w-[7.25rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
       columnLabel: 'Drain / h',
     },
@@ -211,8 +247,8 @@ export const phantomDrainColumns = [
       'Validated range loss from boundary samples. Values are hidden when the range anchors do not agree with the SoC-backed drain math.',
     ),
     meta: {
-      headerClassName: 'w-[5.75rem] text-center',
-      cellClassName: 'w-[5.75rem] whitespace-nowrap text-center',
+      headerClassName: 'w-[6.25rem] px-2 text-center',
+      cellClassName: 'w-[6.25rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
       columnLabel: 'Range',
     },
@@ -225,8 +261,8 @@ export const phantomDrainColumns = [
   col.accessor('range_lost_per_hour_mi', {
     header: () => infoHeader('Range / h', 'Estimated range lost per hour over this validated parked session.'),
     meta: {
-      headerClassName: 'w-[5.75rem] text-center',
-      cellClassName: 'w-[5.75rem] whitespace-nowrap text-center',
+      headerClassName: 'w-[7.5rem] px-2 text-center',
+      cellClassName: 'w-[7.5rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
       columnLabel: 'Range / h',
     },
@@ -239,8 +275,8 @@ export const phantomDrainColumns = [
   col.accessor('energy_drained_kwh', {
     header: 'kWh',
     meta: {
-      headerClassName: 'w-[5.5rem] text-center',
-      cellClassName: 'w-[5.5rem] whitespace-nowrap text-center',
+      headerClassName: 'w-[5.25rem] px-2 text-center',
+      cellClassName: 'w-[5.25rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
       columnLabel: 'kWh',
     },
@@ -252,8 +288,8 @@ export const phantomDrainColumns = [
       'Average power draw inferred from validated SoC loss and estimated battery capacity during this session.',
     ),
     meta: {
-      headerClassName: 'w-[5.5rem] text-center',
-      cellClassName: 'w-[5.5rem] whitespace-nowrap text-center',
+      headerClassName: 'w-[6.25rem] px-2 text-center',
+      cellClassName: 'w-[6.25rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
       columnLabel: 'Power',
     },
@@ -262,8 +298,8 @@ export const phantomDrainColumns = [
   col.accessor('validation_reason', {
     header: 'Reason',
     meta: {
-      headerClassName: 'w-[8rem]',
-      cellClassName: 'w-[8rem] whitespace-nowrap',
+      headerClassName: 'w-[8rem] px-2',
+      cellClassName: 'w-[8rem] px-2 whitespace-nowrap',
       columnLabel: 'Reason',
     },
     cell: (info) => <span className="text-fg-secondary capitalize">{reasonLabel(info.getValue())}</span>,
@@ -271,23 +307,68 @@ export const phantomDrainColumns = [
   col.accessor('has_reduced_range', {
     header: ' ',
     meta: {
-      headerClassName: 'w-8 text-center',
-      cellClassName: 'w-8 text-center',
+      headerClassName: 'w-8 px-2 text-center',
+      cellClassName: 'w-8 px-2 text-center',
       headerContentClassName: 'w-full justify-center',
       columnLabel: 'Reduced range',
     },
     cell: (info) => {
       if (!info.getValue()) return <span className="text-fg-tertiary"> </span>;
-      return (
-        <span
-          role="img"
-          aria-label="Reduced range conditions"
-          title="Estimated range loss may be impacted by reduced-range conditions."
-          className="text-accent"
-        >
-          {'\u2744'}
-        </span>
-      );
+      return <ReducedRangeMark />;
     },
   }),
 ];
+
+function PeriodStat({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="truncate text-[11px] uppercase tracking-wider text-fg-tertiary">{label}</dt>
+      <dd className="truncate font-mono text-xs text-fg">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * One parked period as a card, for widths where the periods table cannot
+ * show its columns. Carries the same figures as the default table columns.
+ */
+export function PhantomDrainPeriodCard({ period }: { period: PhantomDrainRow }) {
+  const sleep = formatRatioPercent(period.sleep_share_pct, 0);
+  return (
+    <article className="rounded-xl border border-border bg-bg-elevated/60 px-3 py-2">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-xs font-medium text-fg">{formatDateTime(period.period_start)}</p>
+          <p className="truncate text-xs text-fg-tertiary">to {formatDateTime(period.period_end)}</p>
+        </div>
+        <div className="flex shrink-0 flex-col items-end">
+          <span className="inline-flex items-center gap-1.5 font-mono text-xs text-fg-secondary">
+            {period.has_reduced_range ? <ReducedRangeMark /> : null}
+            {formatDurationHours(period.duration_hours)}
+          </span>
+          <span className="text-xs text-fg-tertiary">{sleep === '-' ? 'Sleep unknown' : `${sleep} asleep`}</span>
+        </div>
+      </div>
+      <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1.5">
+        <PeriodStat label="SoC">
+          {period.soc_start == null || period.soc_end == null
+            ? '-'
+            : `${formatPercent(period.soc_start, 0)} \u2192 ${formatPercent(period.soc_end, 0)}`}
+        </PeriodStat>
+        <PeriodStat label="SoC Diff">
+          {period.soc_lost_pct == null || Number.isNaN(period.soc_lost_pct) ? '-' : `-${formatPercent(period.soc_lost_pct, 2)}`}
+        </PeriodStat>
+        <PeriodStat label="Drain / h">
+          {period.drain_pct_per_hour == null || Number.isNaN(period.drain_pct_per_hour)
+            ? '-'
+            : `${formatPercent(period.drain_pct_per_hour, 2)} / h`}
+        </PeriodStat>
+        <PeriodStat label="Range">
+          {period.range_lost_mi == null || Number.isNaN(period.range_lost_mi) ? '-' : formatMiles(period.range_lost_mi)}
+        </PeriodStat>
+        <PeriodStat label="kWh">{formatKwh(period.energy_drained_kwh)}</PeriodStat>
+        <PeriodStat label="Power">{formatPowerWatts(period.avg_power_w)}</PeriodStat>
+      </dl>
+    </article>
+  );
+}

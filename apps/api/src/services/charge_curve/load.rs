@@ -174,7 +174,9 @@ async fn load_telemetry(
 ) -> Result<Vec<TelemetryRow>> {
     Ok(sqlx::query_as::<_, TelemetryRow>(
         r#"SELECT ts,
-                  battery_level AS soc,
+                  CASE
+                      WHEN battery_level > 0 AND battery_level <= 100 THEN battery_level
+                  END AS soc,
                   battery_capacity_wh AS capacity_wh,
                   power_kw
            FROM timeseries.telemetry
@@ -182,7 +184,7 @@ async fn load_telemetry(
              AND ($2::uuid IS NULL OR charge_session_id = $2)
              AND ts >= $3
              AND ts <= $4
-             AND (battery_level IS NOT NULL OR power_kw IS NOT NULL)
+             AND ((battery_level > 0 AND battery_level <= 100) OR power_kw IS NOT NULL)
            ORDER BY ts"#,
     )
     .bind(vehicle_id)
