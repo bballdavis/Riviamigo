@@ -73,7 +73,8 @@
       "apps/web/src/components/settings/ExternalConnectionsSection.tsx": "Existing external-connection policy surface; split with settings ownership work.",
       "packages/hooks/src/useVehicleStatus.ts": "Existing vehicle-status orchestration hook; split with status transport ownership work.",
       "apps/api/src/services/authentication_settings.rs": "OIDC settings precedence and lockout policy boundary; split only with database-backed settings coverage.",
-      "apps/api/src/services/oidc.rs": "OIDC protocol verification boundary; split only with confidential-provider integration coverage."
+      "apps/api/src/services/oidc.rs": "OIDC protocol verification boundary; split only with confidential-provider integration coverage.",
+      "apps/api/src/services/oidc/provider_tests.rs": "Confidential OIDC provider test harness and verification cases (cfg(test) module); split provider fixture helpers out next."
     }
   },
   "patterns": {
