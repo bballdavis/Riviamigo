@@ -292,10 +292,14 @@ impl ChargeDetectorState {
                 }
             }
 
-            // A vehicle shifted into drive/reverse or moving cannot still be
-            // charging; close immediately at the last pre-drive charging point
-            // instead of holding the session open for 30 minutes.
-            let driving_ended = !actively_charging && driving;
+            // A vehicle shifted into drive/reverse cannot still be charging;
+            // close immediately at the last pre-drive charging point instead
+            // of holding the session open for 30 minutes. Only the gear closes
+            // it: GNSS speed can read above 1 mph on a parked car, and a jump
+            // during a charging pause would split one charge into two
+            // sessions. A missed shift still closes at the timeout, and the
+            // trim moves that end back to the charging evidence.
+            let driving_ended = !actively_charging && self.in_drive;
 
             // Timeout: no charging event in 30 min
             let timed_out = self
@@ -727,6 +731,22 @@ mod tests {
             detector.process(&level(40, 55.0)),
             ChargeEvent::NoChange
         ));
+
+        // GNSS speed jitter on a parked car during a charging pause does not
+        // close the session; charging that resumes stays in the same session.
+        let mut detector = ChargeDetectorState::new(vehicle_id);
+        open(&mut detector);
+        let session_id = detector.active_session_id();
+        let mut jitter = event(vehicle_id, started_at + Duration::minutes(30), None);
+        jitter.speed_mph = Some(3.4);
+        assert!(matches!(detector.process(&jitter), ChargeEvent::NoChange));
+        let resumed = event(
+            vehicle_id,
+            started_at + Duration::minutes(32),
+            Some(ChargerState::Charging),
+        );
+        assert!(matches!(detector.process(&resumed), ChargeEvent::NoChange));
+        assert_eq!(detector.active_session_id(), session_id);
     }
 
     #[test]
