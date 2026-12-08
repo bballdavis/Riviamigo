@@ -127,12 +127,14 @@ pub async fn load_charge_readings(
 
     // Battery level from telemetry. Parallax curve points round it to whole
     // percent and can run ahead of telemetry, so they fill in only when
-    // telemetry has no battery level for the session.
+    // telemetry has no battery level for the session. Non-positive readings
+    // (Rivian wake-from-sleep 0% dropouts) are excluded so they do not plunge
+    // the trace or stretch the battery axis to zero.
     let mut battery = load_series(
         pool,
         r#"SELECT ts, battery_level AS value FROM timeseries.telemetry
            WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3
-             AND battery_level BETWEEN 0 AND 100"#,
+             AND battery_level > 0 AND battery_level <= 100"#,
         vehicle_id,
         started_at,
         window_end,
@@ -144,7 +146,7 @@ pub async fn load_charge_readings(
             pool,
             r#"SELECT source_at AS ts, soc AS value FROM timeseries.parallax_charge_curve_points
                WHERE vehicle_id = $1 AND source_at BETWEEN $2 AND $3
-                 AND charge_session_id = $4 AND soc BETWEEN 0 AND 100"#,
+                 AND charge_session_id = $4 AND soc > 0 AND soc <= 100"#,
             vehicle_id,
             started_at,
             window_end,
