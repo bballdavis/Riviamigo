@@ -154,7 +154,10 @@ impl ChargeDetectorState {
             self.in_drive =
                 gear.eq_ignore_ascii_case("drive") || gear.eq_ignore_ascii_case("reverse");
         }
-        if let Some(soc) = event.battery_level {
+        let valid_soc = event
+            .battery_level
+            .filter(|soc| soc.is_finite() && *soc > 0.0 && *soc <= 100.0);
+        if let Some(soc) = valid_soc {
             self.last_soc = Some(soc);
             if self.is_charging && self.soc_start.is_none() {
                 self.soc_start = Some(soc);
@@ -257,7 +260,7 @@ impl ChargeDetectorState {
                 self.start_lat = Some(lat);
                 self.start_lng = Some(lng);
             }
-            self.soc_start = event.battery_level;
+            self.soc_start = valid_soc;
             self.last_charge_ts = Some(ts);
             self.last_charge_soc = self.last_soc;
             self.rise_after_charge = None;
@@ -279,7 +282,7 @@ impl ChargeDetectorState {
                 self.last_charge_ts = Some(ts);
                 self.last_charge_soc = self.last_soc;
                 self.rise_after_charge = None;
-            } else if let Some(soc) = event.battery_level.filter(|_| !driving) {
+            } else if let Some(soc) = valid_soc.filter(|_| !driving) {
                 let highest = self
                     .rise_after_charge
                     .map(|(_, level)| level)
@@ -289,19 +292,24 @@ impl ChargeDetectorState {
                 }
             }
 
+            // A vehicle shifted into drive/reverse or moving cannot still be
+            // charging; close immediately at the last pre-drive charging point
+            // instead of holding the session open for 30 minutes.
+            let driving_ended = !actively_charging && driving;
+
             // Timeout: no charging event in 30 min
             let timed_out = self
                 .last_charge_ts
                 .is_some_and(|last| (ts - last).num_seconds() > CHARGE_TIMEOUT_SECS);
 
-            if session_ended || timed_out {
-                // A timeout is noticed on the first sample after a silence, so
-                // the session ended at the last charging sample, not at the
-                // sample that revealed the silence: a later battery level may
-                // already include driving. If the battery kept rising after
-                // that sample, charging went on, and the session ends at the
-                // highest level instead. The trim later moves the end to the
-                // charging evidence.
+            if session_ended || driving_ended || timed_out {
+                // A timeout or drive-off is noticed after charging already
+                // stopped, so the session ends at the last charging sample, not
+                // at the sample that revealed it: a later battery level may
+                // already include driving. If the battery kept rising while
+                // parked after that sample, charging went on, and the session
+                // ends at the highest level instead. The trim later moves the
+                // end to the charging evidence.
                 let ended_at = if session_ended {
                     ts
                 } else if let Some((risen_at, level)) = self.rise_after_charge {
@@ -317,7 +325,7 @@ impl ChargeDetectorState {
                     tracing::debug!(
                         vehicle_id = %self.vehicle_id,
                         session_id = %session_id,
-                        reason = end_reason(state, status, session_ended),
+                        reason = end_reason(state, status, session_ended, driving_ended),
                         duration_ms =
                             (ended_at - self.started_at.unwrap_or(ended_at)).num_milliseconds(),
                         "charge detector closed session"
@@ -440,12 +448,14 @@ fn end_reason(
     state: Option<&ChargerState>,
     status: Option<&str>,
     session_ended: bool,
+    driving_ended: bool,
 ) -> &'static str {
     match (state, status) {
         (Some(ChargerState::Done), _) => "charger_done",
         (Some(ChargerState::Disconnected), _) => "charger_disconnected",
         (_, Some("chrgr_sts_not_connected")) => "charger_not_connected",
         _ if session_ended => "connected_without_charge",
+        _ if driving_ended => "driving",
         _ => "timeout",
     }
 }
@@ -702,19 +712,61 @@ mod tests {
         assert_eq!(session.ended_at, started_at + Duration::minutes(40));
         assert_eq!(session.soc_end, Some(55.0));
 
-        // A higher level reported while driving may be regeneration, not
-        // charging: the session ends at the last charging sample.
+        // Shifting into drive closes the session immediately at the last
+        // charging sample, so regeneration while driving never extends it.
         let mut detector = ChargeDetectorState::new(vehicle_id);
         open(&mut detector);
         let mut gear = event(vehicle_id, started_at + Duration::minutes(39), None);
         gear.gear_status = Some("drive".to_string());
-        detector.process(&gear);
-        detector.process(&level(40, 55.0));
-        let ChargeEvent::SessionEnded(session) = detector.process(&level(75, 49.0)) else {
-            panic!("expected the timeout to close the session");
+        let ChargeEvent::SessionEnded(session) = detector.process(&gear) else {
+            panic!("expected shifting into drive to close the session");
         };
         assert_eq!(session.ended_at, started_at + Duration::minutes(28));
         assert_eq!(session.soc_end, Some(50.0));
+        assert!(matches!(
+            detector.process(&level(40, 55.0)),
+            ChargeEvent::NoChange
+        ));
+    }
+
+    #[test]
+    fn zero_battery_level_wake_glitch_does_not_corrupt_soc() {
+        let vehicle_id = Uuid::new_v4();
+        let started_at = Utc::now();
+        let mut detector = ChargeDetectorState::new(vehicle_id);
+
+        let mut start = event(vehicle_id, started_at, Some(ChargerState::Charging));
+        start.battery_level = Some(0.0);
+        assert!(matches!(
+            detector.process(&start),
+            ChargeEvent::SessionStarted
+        ));
+
+        let mut real_start = event(vehicle_id, started_at + Duration::seconds(10), None);
+        real_start.battery_level = Some(19.3);
+        assert!(matches!(
+            detector.process(&real_start),
+            ChargeEvent::NoChange
+        ));
+
+        let mut peak = event(vehicle_id, started_at + Duration::minutes(29), None);
+        peak.battery_level = Some(84.9);
+        assert!(matches!(detector.process(&peak), ChargeEvent::NoChange));
+
+        let mut glitch = event(vehicle_id, started_at + Duration::minutes(30), None);
+        glitch.battery_level = Some(0.0);
+        assert!(matches!(detector.process(&glitch), ChargeEvent::NoChange));
+
+        let end = event(
+            vehicle_id,
+            started_at + Duration::minutes(31),
+            Some(ChargerState::Done),
+        );
+        let ChargeEvent::SessionEnded(session) = detector.process(&end) else {
+            panic!("expected completed charge session");
+        };
+        assert_eq!(session.soc_start, Some(19.3));
+        assert_eq!(session.soc_end, Some(84.9));
     }
 
     #[test]
