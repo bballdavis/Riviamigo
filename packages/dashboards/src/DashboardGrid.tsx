@@ -4,20 +4,69 @@ import { WidgetChrome } from './WidgetChrome';
 import type { WidgetCtx } from './registry';
 import type { WidgetInstance } from './schema';
 
-function useIsMobile() {
-  const [isMobile, setIsMobile] = React.useState(() =>
-    typeof window !== 'undefined' && window.innerWidth < 640
-  );
+/*
+ * The view grid has three tiers, chosen by the grid's own width (a container
+ * query on `dashboard`), not the viewport, because the app sidebar takes
+ * width from the dashboard on wide screens:
+ *
+ * - Stack, under 34rem: one column. Charts get a capped height and other
+ *   widgets grow to fit their content.
+ * - Reflow, from 34rem: widgets flow in reading order across 12 columns,
+ *   each spanning a third, half or the full width by its saved size (see
+ *   `reflowColumnSpan`). Every cell starts at its saved height, and widgets
+ *   other than charts grow taller to fit, so content never clips. This is the tier for
+ *   foldables, tablets, phones in landscape and narrow desktop windows.
+ * - Layout, from 58rem: the saved 12-column layout with fixed row heights.
+ *   58rem is where the Vehicle Overview card reaches its full layout and four
+ *   quarter-width sensor chips fit their values.
+ */
+const DASHBOARD_GRID_GAP = 16;
+const STACK_CELL_MAX_HEIGHT = 480;
 
-  React.useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)');
-    setIsMobile(mq.matches);
-    const handler = (event: MediaQueryListEvent) => setIsMobile(event.matches);
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  }, []);
+/**
+ * The columns, out of 12, a widget spans in the reflow tier: a third for the
+ * narrowest widgets, half for quarter- and third-width ones and for short
+ * half-width ones such as sensor chips, and the full width for everything
+ * else, since a half-width chart, map or table is too cramped at these sizes.
+ */
+export function reflowColumnSpan({ w, h }: Pick<WidgetInstance['layout'], 'w' | 'h'>): number {
+  if (w <= 2) return 4;
+  if (w <= 4) return 6;
+  if (w <= 6 && h <= 3) return 6;
+  return DASHBOARD_GRID_COLUMNS;
+}
 
-  return isMobile;
+/** Widgets in reading order: top to bottom, then left to right. */
+export function orderWidgetsForReading(widgets: readonly WidgetInstance[]): WidgetInstance[] {
+  return [...widgets].sort((a, b) => a.layout.y - b.layout.y || a.layout.x - b.layout.x);
+}
+
+const GRID_CLASS = [
+  'grid grid-cols-1 gap-4',
+  '@min-[34rem]/dashboard:grid-cols-12',
+  '@min-[58rem]/dashboard:auto-rows-[var(--dashboard-row-height)]',
+].join(' ');
+
+const CELL_PLACEMENT_CLASS = [
+  '@min-[34rem]/dashboard:[grid-column:span_var(--dashboard-reflow-span)]',
+  '@min-[58rem]/dashboard:[grid-column:var(--dashboard-layout-column)]',
+  '@min-[58rem]/dashboard:[grid-row:var(--dashboard-layout-row)]',
+].join(' ');
+
+// Charts take a definite height, since they fill whatever box they are
+// given; other widgets take a minimum and grow to fit their content.
+const CHART_CELL_SIZE_CLASS = 'h-[var(--dashboard-stack-height)] @min-[34rem]/dashboard:h-[var(--dashboard-cell-height)] @min-[58rem]/dashboard:h-auto';
+const CONTENT_CELL_SIZE_CLASS = 'min-h-[var(--dashboard-stack-height)] @min-[34rem]/dashboard:min-h-[var(--dashboard-cell-height)] @min-[58rem]/dashboard:min-h-0';
+
+function cellStyle(widget: WidgetInstance): React.CSSProperties {
+  const { x, y, w, h } = widget.layout;
+  return {
+    '--dashboard-stack-height': `${Math.min(h * DASHBOARD_ROW_HEIGHT, STACK_CELL_MAX_HEIGHT)}px`,
+    '--dashboard-cell-height': `${h * DASHBOARD_ROW_HEIGHT + (h - 1) * DASHBOARD_GRID_GAP}px`,
+    '--dashboard-reflow-span': String(reflowColumnSpan(widget.layout)),
+    '--dashboard-layout-column': `${x + 1} / span ${w}`,
+    '--dashboard-layout-row': `${y + 1} / span ${h}`,
+  } as React.CSSProperties;
 }
 
 export interface DashboardGridProps {
@@ -76,43 +125,32 @@ function DeferredWidget({
 }
 
 export function DashboardGrid({ widgets, ctx }: DashboardGridProps) {
-  const isMobile = useIsMobile();
+  // Reading order in the DOM is the flow order for the stack and reflow
+  // tiers, and the keyboard order in every tier.
+  const ordered = React.useMemo(() => orderWidgetsForReading(widgets), [widgets]);
 
   return (
-    <div
-      className="grid gap-4"
-      data-dashboard-grid="view"
-      style={isMobile ? {
-        gridTemplateColumns: 'minmax(0, 1fr)',
-        gridAutoRows: 'auto',
-      } : {
-        gridTemplateColumns: `repeat(${DASHBOARD_GRID_COLUMNS}, minmax(0, 1fr))`,
-        gridAutoRows: `${DASHBOARD_ROW_HEIGHT}px`,
-      }}
-    >
-      {widgets.map((widget) => {
-        const mobileHeight = Math.min(widget.layout.h * DASHBOARD_ROW_HEIGHT, 480);
-        const mobileStyle: React.CSSProperties = widget.componentType === 'chart'
-          ? { height: `${mobileHeight}px` }
-          : { minHeight: `${mobileHeight}px` };
-
-        return (
+    <div className="@container/dashboard">
+      <div
+        className={GRID_CLASS}
+        data-dashboard-grid="view"
+        style={{ '--dashboard-row-height': `${DASHBOARD_ROW_HEIGHT}px` } as React.CSSProperties}
+      >
+        {ordered.map((widget) => (
           <div
             key={widget.id}
             data-widget-id={widget.id}
             data-widget-type={widget.componentType}
             data-widget-definition={widget.definitionId}
-            style={isMobile ? mobileStyle : {
-              gridColumn: `${widget.layout.x + 1} / span ${widget.layout.w}`,
-              gridRow: `${widget.layout.y + 1} / span ${widget.layout.h}`,
-            }}
+            className={`${CELL_PLACEMENT_CLASS} ${widget.componentType === 'chart' ? CHART_CELL_SIZE_CLASS : CONTENT_CELL_SIZE_CLASS}`}
+            style={cellStyle(widget)}
           >
             <DeferredWidget enabled={shouldDeferWidget(widget)}>
               <WidgetChrome instance={widget} ctx={ctx} mode="view" />
             </DeferredWidget>
           </div>
-        );
-      })}
+        ))}
+      </div>
     </div>
   );
 }

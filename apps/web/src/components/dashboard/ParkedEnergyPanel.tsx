@@ -47,8 +47,10 @@ export function ParkedEnergyPanel({
 
   return (
     <Card data-testid="parked-energy-panel">
-      <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
+      {/* Phones stack the window switch under the title; wider screens keep it
+          beside the title at full width and wrap the description instead. */}
+      <CardHeader className="flex-col items-start gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle>Parked Energy</CardTitle>
             <Badge variant="accent">Rivian reported</Badge>
@@ -57,7 +59,7 @@ export function ParkedEnergyPanel({
             Vehicle-reported energy use by system. This is separate from Riviamigo&apos;s battery-change estimate below.
           </p>
         </div>
-        <div className="flex max-w-full gap-1 overflow-x-auto rounded-lg border border-border bg-bg-elevated p-1">
+        <div className="flex max-w-full shrink-0 gap-1 overflow-x-auto rounded-lg border border-border bg-bg-elevated p-1">
           {WINDOWS.map((option) => (
             <button
               key={option.value}

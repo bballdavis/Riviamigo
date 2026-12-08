@@ -266,6 +266,11 @@ function render(ui: React.ReactElement) {
   return rtlRender(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
 }
 
+// The view grid places a widget through this custom property in its layout tier.
+function layoutColumn(selector: string) {
+  return (document.querySelector(selector) as HTMLElement | null)?.style.getPropertyValue('--dashboard-layout-column');
+}
+
 describe('charging connection custom widget', () => {
   beforeEach(() => {
     chargingMocks.forcePluggedState = 'Disconnected';
@@ -483,12 +488,8 @@ describe('charging connection custom widget', () => {
     );
 
     expect(screen.queryByTestId('charging-connection-chip')).toBeNull();
-    expect(document.querySelector('[data-widget-definition="charging_home_share"]')).toHaveStyle({
-      gridColumn: '1 / span 6',
-    });
-    expect(document.querySelector('[data-widget-definition="charging_dc_share"]')).toHaveStyle({
-      gridColumn: '7 / span 6',
-    });
+    expect(layoutColumn('[data-widget-definition="charging_home_share"]')).toBe('1 / span 6');
+    expect(layoutColumn('[data-widget-definition="charging_dc_share"]')).toBe('7 / span 6');
   });
 
   it('keeps the home and DC mix chips on the left when the connection chip is visible', () => {
@@ -502,12 +503,8 @@ describe('charging connection custom widget', () => {
     );
 
     expect(screen.getByTestId('charging-connection-chip')).toBeInTheDocument();
-    expect(document.querySelector('[data-widget-definition="charging_home_share"]')).toHaveStyle({
-      gridColumn: '1 / span 3',
-    });
-    expect(document.querySelector('[data-widget-definition="charging_dc_share"]')).toHaveStyle({
-      gridColumn: '4 / span 3',
-    });
+    expect(layoutColumn('[data-widget-definition="charging_home_share"]')).toBe('1 / span 3');
+    expect(layoutColumn('[data-widget-definition="charging_dc_share"]')).toBe('4 / span 3');
   });
 
   it('uses charging side art and disables the runner when connected but not charging', () => {

@@ -5,7 +5,7 @@ import { Eraser, Moon, Plus, Save, Sun } from 'lucide-react';
 import { LuBadgeInfo } from 'react-icons/lu';
 import { PiArrowFatLinesRight } from 'react-icons/pi';
 import { api, queryKeys, useAuth, useBasemapConfig, useTrips, useTripMapRoutes, useUpdateTripTagAssignments, useUserPreferences } from '@riviamigo/hooks';
-import { useDocumentTheme } from '@riviamigo/ui/hooks';
+import { useDocumentTheme, useTableFit } from '@riviamigo/ui/hooks';
 import { DataTable, createTripColumns, type TripRow } from '@riviamigo/ui/tables';
 import { Badge, Button, SelectPicker, Tooltip } from '@riviamigo/ui/primitives';
 import { TripMapChart, type TripMapRoute, type MapStyleMode } from '@riviamigo/ui/charts';
@@ -17,19 +17,11 @@ import type { WidgetInstance, WidgetCtx } from '../../registry';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
 import { deriveCommonTagIds, TripTagBadges, TripTagPicker } from './TripTagPicker';
 
-function useIsMobile() {
-  const [isMobile, setIsMobile] = React.useState(() =>
-    typeof window !== 'undefined' && window.innerWidth < 640
-  );
-  React.useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)');
-    setIsMobile(mq.matches);
-    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  }, []);
-  return isMobile;
-}
+// The trips table's fixed columns take about 45rem, plus 3.25rem for the Tags
+// column when any trip on the page has tags. Start and Destination share
+// what is left and need about 5.5rem each to show a place name.
+const TRIPS_TABLE_MIN_WIDTH_REM = 56;
+const TRIPS_TABLE_WITH_TAGS_MIN_WIDTH_REM = 59;
 
 function TripCard({
   trip,
@@ -225,7 +217,6 @@ export function TripsTableWidget({ ctx }: { instance: WidgetInstance; ctx: Widge
   const { selectedIds, tripRegistry } = useTripSelection();
   const [batchTagIds, setBatchTagIds] = React.useState<string[]>([]);
   const [pendingBatchAction, setPendingBatchAction] = React.useState<'clear' | 'add' | 'save' | null>(null);
-  const isMobile = useIsMobile();
   const { data, isLoading } = useTrips(ctx.vehicleId, ctx.from, ctx.to, page, pageSize, deferredSearch.trim(), ctx.tripTagFilter);
   const updateAssignments = useUpdateTripTagAssignments(ctx.vehicleId);
   const placesQuery = useQuery({
@@ -236,6 +227,9 @@ export function TripsTableWidget({ ctx }: { instance: WidgetInstance; ctx: Widge
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 1;
   const trips = (data?.items ?? []) as TripRow[];
   const hasVisibleTags = trips.some((trip) => (trip.tags?.length ?? 0) > 0);
+  const { ref: layoutRef, showCards, phone } = useTableFit(
+    hasVisibleTags ? TRIPS_TABLE_WITH_TAGS_MIN_WIDTH_REM : TRIPS_TABLE_MIN_WIDTH_REM,
+  );
   const columns = React.useMemo(
     () => createTripColumns(placesQuery.data ?? [], {
       includeTags: hasVisibleTags,
@@ -313,7 +307,7 @@ export function TripsTableWidget({ ctx }: { instance: WidgetInstance; ctx: Widge
   ) : null;
 
   return (
-    <div className="flex !h-auto min-h-full flex-col gap-3">
+    <div ref={layoutRef} className="flex !h-auto min-h-full flex-col gap-3">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <label className="relative min-w-0 flex-1 sm:min-w-[14rem]">
           <span className="sr-only">Search trips</span>
@@ -334,7 +328,7 @@ export function TripsTableWidget({ ctx }: { instance: WidgetInstance; ctx: Widge
               </button>
             </div>
           ) : null}
-          {!isMobile && (
+          {!phone && (
             <label className="flex h-9 items-center gap-2 text-xs text-fg-tertiary">
               Rows
               <SelectPicker
@@ -395,7 +389,7 @@ export function TripsTableWidget({ ctx }: { instance: WidgetInstance; ctx: Widge
         </div>
       ) : null}
 
-      {isMobile ? (
+      {showCards ? (
         <div className="flex flex-col gap-2">
           {isLoading
             ? Array.from({ length: 5 }).map((_, i) => (

@@ -956,7 +956,13 @@ function TireGauge({
       valueSize="lg"
     />
   );
-  return state.tooltip ? <Tooltip content={state.tooltip}>{sensor}</Tooltip> : sensor;
+  // The chip is a size container with no content width of its own, so the
+  // tooltip's trigger has to stretch it across the column.
+  return state.tooltip ? (
+    <Tooltip content={state.tooltip} className="w-full min-w-0" triggerClassName="grid w-full min-w-0">
+      {sensor}
+    </Tooltip>
+  ) : sensor;
 }
 
 function DiagnosticRow({

@@ -246,7 +246,9 @@ function locationColumn(kind: 'start' | 'end', header: string, places: Place[]) 
     enableSorting: false,
     meta: {
       // Start/Destination are the flexible columns and absorb width pressure.
-      headerClassName: 'min-w-0',
+      // The header clips to its column so a squeezed one never paints over
+      // its neighbor.
+      headerClassName: 'min-w-0 overflow-hidden',
       cellClassName: 'min-w-0',
     },
     cell: (info) => {

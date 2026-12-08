@@ -69,11 +69,12 @@ export function SensorChipCard({
   secondary,
   centered = !sprite,
 }: SensorChipCardProps) {
+  const fullTitle = labelSuffix ? `${title} (${labelSuffix})` : title;
   return (
     <Card
       padding="none"
       className={cn(
-        'relative flex h-full min-h-[72px] flex-col overflow-hidden border p-3',
+        '@container/chip relative flex h-full min-h-[72px] flex-col overflow-hidden border p-3',
         accentBorder ? 'shadow-[inset_0_0_0_1px_var(--rm-border-accent)]' : 'border-border',
       )}
       style={accentBorder && accentColor ? { borderColor: accentColor } : undefined}
@@ -104,10 +105,22 @@ export function SensorChipCard({
       ) : null}
 
       <div className={cn('relative z-10 flex flex-col', centered && 'flex-1 justify-center')}>
-        <div className="flex items-start justify-between gap-3">
+        {/* Narrow chips (under 15rem) tighten the title's tracking and the
+            gap before the icon so labels such as "Charge Efficiency" beside
+            a Lifetime badge still fit; anything longer truncates and shows
+            in full on hover. */}
+        <div className="flex items-start justify-between gap-3 @max-[15rem]/chip:gap-2">
           <div className="min-w-0">
             <div className="flex min-w-0 items-center gap-1.5">
-              <p className="min-w-0 truncate text-xs font-medium uppercase tracking-wider text-fg-tertiary">
+              <p
+                className="min-w-0 truncate text-xs font-medium uppercase tracking-wider text-fg-tertiary @max-[15rem]/chip:tracking-normal"
+                onMouseEnter={(event) => {
+                  // Offer the full title on hover only when it is cut off, so it
+                  // never competes with a chip's own tooltip.
+                  const label = event.currentTarget;
+                  label.title = label.scrollWidth > label.clientWidth ? fullTitle : '';
+                }}
+              >
                 {title}
                 {labelSuffix ? (
                   <span className="ml-1 text-[10px] font-normal normal-case tracking-normal">
@@ -131,7 +144,7 @@ export function SensorChipCard({
         <div className="mt-1.5 flex items-baseline gap-1">
           {value}
           {inlineSecondary ? (
-            <span className="font-mono text-sm tabular-nums text-fg-tertiary">{inlineSecondary}</span>
+            <span className="min-w-0 truncate font-mono text-sm tabular-nums text-fg-tertiary">{inlineSecondary}</span>
           ) : null}
         </div>
         {footnote}
@@ -148,18 +161,79 @@ export interface SensorChipValueProps {
   size?: 'sm' | 'md' | 'lg';
 }
 
-/** The chip's headline value text. */
+// Each size keeps its type-scale step (xl, 2xl, 3xl) as the ceiling and a
+// floor one step down. A text value takes the largest size between them at
+// which it fits the chip's width on one line (see `valueWidthEm`), so a short
+// reading such as "38 psi" stays full size in a narrow chip while "1,211.3
+// kWh" shrinks just enough not to wrap onto the sparkline. A value given as
+// elements instead of text shrinks with the chip's width by a fixed share.
+const VALUE_SIZE = {
+  sm: { min: 1, max: 1.25, className: 'text-[clamp(1rem,12.5cqi,1.25rem)] leading-[1.4]' },
+  md: { min: 1.125, max: 1.5, className: 'text-[clamp(1.125rem,15cqi,1.5rem)] leading-[1.333]' },
+  lg: { min: 1.25, max: 1.875, className: 'text-[clamp(1.25rem,16.5cqi,1.875rem)] leading-[1.2]' },
+} as const;
+
+// The value font (JetBrains Mono) advances 0.6em a character, 0.575em with
+// the tight tracking; counting 0.6em leaves a little room. The unit is set
+// at 0.6em, so each of its characters, and the space before it, takes 0.36em.
+const FIGURE_CHAR_EM = 0.6;
+const UNIT_CHAR_EM = 0.36;
+
+// A number (with any leading sign or currency mark), a space, then a unit
+// with no digits in it: "1,211.3 kWh", "2.4 mi/kWh", "62 F". Durations
+// ("14h 6m"), percentages, money and words do not match and stay whole.
+const AMOUNT_WITH_UNIT = /^(\S*\d[\d.,]*)\s+([^\d\s][^\d]*)$/u;
+
+/** Splits a formatted value into its amount and trailing unit, if it has one. */
+export function splitValueUnit(value: string): { amount: string; unit: string } | null {
+  const match = AMOUNT_WITH_UNIT.exec(value.trim());
+  if (!match) return null;
+  return { amount: match[1]!, unit: match[2]!.trim() };
+}
+
+/** Width of a text value on one line, in ems of the value's font size. */
+export function valueWidthEm(value: string): number {
+  const parts = splitValueUnit(value);
+  if (!parts) return value.trim().length * FIGURE_CHAR_EM;
+  return parts.amount.length * FIGURE_CHAR_EM + (parts.unit.length + 1) * UNIT_CHAR_EM;
+}
+
+/**
+ * The chip's headline value text. A trailing unit is set smaller and muted
+ * beside the number and never wraps away from it; assistive technology
+ * reads the value as one phrase.
+ */
 export function SensorChipValue({ children, toneClass, style, size = 'md' }: SensorChipValueProps) {
+  const text = typeof children === 'string' ? children : null;
+  const parts = text === null ? null : splitValueUnit(text);
+  const widthEm = text === null ? 0 : valueWidthEm(text);
+  // Options are stored untyped, so an imported dashboard can name a size that
+  // does not exist; it gets the default rather than failing the page.
+  const { min, max, className } = VALUE_SIZE[size] ?? VALUE_SIZE.md;
   return (
     <span
       className={cn(
         'font-mono font-semibold tabular-nums tracking-tight',
+        parts && 'whitespace-nowrap',
         toneClass,
-        size === 'sm' ? 'text-xl' : size === 'lg' ? 'text-3xl' : 'text-2xl',
+        className,
       )}
-      style={{ textShadow: 'var(--rm-value-halo)', ...style }}
+      style={{
+        textShadow: 'var(--rm-value-halo)',
+        ...(widthEm > 0 ? { fontSize: `clamp(${min}rem, calc(100cqi / ${widthEm.toFixed(2)}), ${max}rem)` } : {}),
+        ...style,
+      }}
     >
-      {children}
+      {parts ? (
+        <>
+          <span className="sr-only">{children}</span>
+          {/* Not selectable, so copying the value copies the full text once. */}
+          <span aria-hidden="true" data-testid="sensor-chip-amount" className="select-none">
+            {parts.amount}
+            <span className="text-[0.6em] font-medium tracking-normal text-fg-tertiary"> {parts.unit}</span>
+          </span>
+        </>
+      ) : children}
     </span>
   );
 }

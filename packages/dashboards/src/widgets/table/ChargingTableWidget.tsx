@@ -3,29 +3,19 @@ import { useNavigate } from '@tanstack/react-router';
 import { useChargeSessions } from '@riviamigo/hooks';
 import { DataTable, chargingColumns, type ChargeSessionRow } from '@riviamigo/ui/tables';
 import { Badge, SelectPicker } from '@riviamigo/ui/primitives';
+import { useTableFit } from '@riviamigo/ui/hooks';
 import { formatDistanceKm, formatKwh, formatDuration, formatCurrency, formatPercent } from '@riviamigo/ui/lib/utils';
 import { format, parseISO } from 'date-fns';
 import { registerWidget } from '../../registry';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
 import type { Row } from '@tanstack/react-table';
 
-function useIsMobile() {
-  const [isMobile, setIsMobile] = React.useState(() =>
-    typeof window !== 'undefined' && window.innerWidth < 640
-  );
-  React.useEffect(() => {
-    const mq = window.matchMedia('(max-width: 639px)');
-    setIsMobile(mq.matches);
-    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
-    mq.addEventListener('change', handler);
-    return () => mq.removeEventListener('change', handler);
-  }, []);
-  return isMobile;
-}
-
 const CHARGER_VARIANT: Record<string, 'accent' | 'info' | 'success' | 'warning'> = {
   dcfc: 'warning', dc: 'warning', ac: 'success', ac_l2: 'success',
 };
+
+// The charging table's columns need about 50rem before it scrolls sideways.
+const CHARGING_TABLE_MIN_WIDTH_REM = 52;
 
 function normalizeAcDcType(chargerType: string | null | undefined): 'ac' | 'dc' | null {
   if (!chargerType) return null;
@@ -134,7 +124,7 @@ export function ChargingTableWidget({ ctx }: { instance: WidgetInstance; ctx: Wi
   const [pageSize, setPageSize] = useState(15);
   const deferredSearch = React.useDeferredValue(search);
   const normalizedSearch = deferredSearch.trim();
-  const isMobile = useIsMobile();
+  const { ref: layoutRef, showCards, phone } = useTableFit(CHARGING_TABLE_MIN_WIDTH_REM);
   const { data, isLoading } = useChargeSessions(
     ctx.vehicleId,
     ctx.from,
@@ -181,7 +171,7 @@ export function ChargingTableWidget({ ctx }: { instance: WidgetInstance; ctx: Wi
   ) : null;
 
   return (
-    <div className="flex !h-auto min-h-full flex-col gap-2">
+    <div ref={layoutRef} className="flex !h-auto min-h-full flex-col gap-2">
       {/* Search and controls header */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <label className="relative flex-1 min-w-0 sm:min-w-[14rem] max-w-md">
@@ -194,7 +184,7 @@ export function ChargingTableWidget({ ctx }: { instance: WidgetInstance; ctx: Wi
             className="w-full rounded-lg border border-border bg-bg-surface px-3 py-2 text-sm text-fg outline-none placeholder:text-fg-tertiary focus:border-accent"
           />
         </label>
-        {!isMobile && (
+        {!phone && (
           <label className="flex items-center gap-2 text-xs text-fg-tertiary shrink-0">
             Rows
             <SelectPicker
@@ -210,7 +200,7 @@ export function ChargingTableWidget({ ctx }: { instance: WidgetInstance; ctx: Wi
       </div>
 
       {/* Table content */}
-      {isMobile ? (
+      {showCards ? (
         <div className="flex flex-col gap-1 min-h-0 flex-1 overflow-y-auto">
           {isLoading
             ? Array.from({ length: 5 }).map((_, i) => (
