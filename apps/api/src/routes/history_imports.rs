@@ -1,0 +1,365 @@
+//! History import routes: bring in history from the Home Assistant Rivian
+//! integration or from a `riviamigo.history.v1` file, and undo it.
+//!
+//! See `docs/architecture/history-import.md`.
+
+use axum::{
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path, Query, State},
+    http::StatusCode,
+    routing::{get, post},
+    Json, Router,
+};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{
+    db::vehicles::require_vehicle_manager_access,
+    errors::AppError,
+    middleware::auth::{AppState, AuthUser},
+    services::history_import::{
+        catalog::{self, Catalog},
+        file_format::{self, FileFormat, MAX_FILE_BYTES},
+        home_assistant::{self, discovery::Discovery, AccessToken, HomeAssistant},
+        job::{self, FileSummary, HomeAssistantPlan},
+        rows::ImportMode,
+        store::{self, HistoryImport, NewImport},
+    },
+};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/history-imports/catalog", get(get_catalog))
+        .route("/vehicles/{id}/history-imports", get(list_imports))
+        .route(
+            "/vehicles/{id}/history-imports/home-assistant/discover",
+            post(discover_home_assistant),
+        )
+        .route(
+            "/vehicles/{id}/history-imports/home-assistant",
+            post(start_home_assistant),
+        )
+        .route(
+            "/vehicles/{id}/history-imports/{import_id}/cancel",
+            post(cancel_import),
+        )
+        .route(
+            "/vehicles/{id}/history-imports/{import_id}",
+            axum::routing::delete(undo_import),
+        )
+}
+
+/// File uploads are larger than the common 64 KB body limit.
+pub fn upload_router() -> Router<AppState> {
+    Router::new().route(
+        "/vehicles/{id}/history-imports/file",
+        post(import_file).layer(DefaultBodyLimit::max(MAX_FILE_BYTES)),
+    )
+}
+
+async fn get_catalog(_auth: AuthUser) -> Json<Catalog> {
+    Json(catalog::catalog())
+}
+
+#[derive(Serialize)]
+struct ImportList {
+    imports: Vec<HistoryImport>,
+    /// Earliest telemetry Riviamigo collected itself.
+    native_first_ts: Option<DateTime<Utc>>,
+}
+
+async fn list_imports(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(vehicle_id): Path<Uuid>,
+) -> Result<Json<ImportList>, AppError> {
+    require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
+    Ok(Json(ImportList {
+        imports: store::list(&state.pool, vehicle_id).await?,
+        native_first_ts: store::native_first_ts(&state.pool, vehicle_id).await?,
+    }))
+}
+
+#[derive(Deserialize)]
+struct Connection {
+    base_url: String,
+    access_token: String,
+}
+
+async fn connect(connection: &Connection) -> Result<HomeAssistant, AppError> {
+    let token = AccessToken::new(&connection.access_token)?;
+    HomeAssistant::connect(&connection.base_url, token).await
+}
+
+async fn discover_home_assistant(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(vehicle_id): Path<Uuid>,
+    Json(connection): Json<Connection>,
+) -> Result<Json<Discovery>, AppError> {
+    require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
+    let home_assistant = connect(&connection).await?;
+    let vin = job::vehicle_vin(&state.pool, vehicle_id).await?;
+    let discovery = job::discover(&home_assistant, vin.as_deref()).await?;
+    tracing::info!(
+        vehicle_id = %vehicle_id,
+        user_id = %auth.user_id,
+        vehicles = discovery.vehicles.len(),
+        "home assistant history discovery"
+    );
+    Ok(Json(discovery))
+}
+
+#[derive(Deserialize)]
+struct HomeAssistantImport {
+    #[serde(flatten)]
+    connection: Connection,
+    /// The Home Assistant device; defaults to the one with this vehicle's VIN.
+    device_id: Option<String>,
+    #[serde(default)]
+    metrics: Vec<String>,
+    mode: Option<ImportMode>,
+    start: Option<DateTime<Utc>>,
+    end: Option<DateTime<Utc>>,
+    use_statistics: Option<bool>,
+}
+
+async fn start_home_assistant(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(vehicle_id): Path<Uuid>,
+    Json(request): Json<HomeAssistantImport>,
+) -> Result<(StatusCode, Json<HistoryImport>), AppError> {
+    require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
+    let metrics = catalog::resolve_selection(&request.metrics).map_err(AppError::Validation)?;
+    let mode = request.mode.unwrap_or(ImportMode::BeforeNative);
+    let use_statistics = request.use_statistics.unwrap_or(true);
+    let native_first = store::native_first_ts(&state.pool, vehicle_id).await?;
+    let (start, end) = job::plan_range(mode, request.start, request.end, native_first, Utc::now())?;
+
+    let home_assistant = connect(&request.connection).await?;
+    let vin = job::vehicle_vin(&state.pool, vehicle_id).await?;
+    let discovery = job::discover(&home_assistant, vin.as_deref()).await?;
+    let vehicle = match &request.device_id {
+        Some(device_id) => discovery
+            .vehicles
+            .into_iter()
+            .find(|vehicle| &vehicle.device_id == device_id),
+        None => discovery
+            .vehicles
+            .into_iter()
+            .find(|vehicle| vehicle.matches_vehicle),
+    }
+    .ok_or_else(|| {
+        AppError::Validation("Pick which Rivian vehicle in Home Assistant to import from".into())
+    })?;
+    if home_assistant::discovery::selected_entities(&vehicle, &metrics).is_empty() {
+        return Err(AppError::Validation(
+            "That vehicle has no Home Assistant entities for the metrics you picked".into(),
+        ));
+    }
+
+    let label = home_assistant::source_label(home_assistant.base());
+    let import = store::create(
+        &state.pool,
+        NewImport {
+            vehicle_id,
+            created_by: auth.user_id,
+            source: "home_assistant",
+            source_label: &label,
+            mode,
+            metrics: metrics.iter().map(|metric| metric.id.to_string()).collect(),
+            options: serde_json::json!({
+                "device_id": vehicle.device_id,
+                "device_name": vehicle.name,
+                "start": start,
+                "end": end,
+                "use_statistics": use_statistics,
+            }),
+        },
+    )
+    .await?;
+    tracing::info!(
+        vehicle_id = %vehicle_id,
+        user_id = %auth.user_id,
+        import_id = %import.id,
+        "home assistant history import started"
+    );
+    let plan = HomeAssistantPlan {
+        home_assistant,
+        vehicle,
+        metrics,
+        mode,
+        start,
+        end,
+        native_first,
+        use_statistics,
+    };
+    tokio::spawn(job::run_home_assistant(
+        state.pool.clone(),
+        import.clone(),
+        plan,
+    ));
+    Ok((StatusCode::ACCEPTED, Json(import)))
+}
+
+#[derive(Deserialize)]
+struct FileImportQuery {
+    format: Option<FileFormat>,
+    mode: Option<ImportMode>,
+    #[serde(default)]
+    dry_run: bool,
+    file_name: Option<String>,
+    /// Comma-separated metric ids; empty means the default groups.
+    metrics: Option<String>,
+}
+
+#[derive(Serialize)]
+struct FileImportResponse {
+    summary: FileSummary,
+    import: Option<HistoryImport>,
+}
+
+fn file_label(name: Option<&str>) -> String {
+    let name = name
+        .map(|name| name.rsplit(['/', '\\']).next().unwrap_or(name))
+        .map(|name| {
+            name.chars()
+                .filter(|c| !c.is_control())
+                .take(120)
+                .collect::<String>()
+        })
+        .filter(|name| !name.trim().is_empty());
+    name.unwrap_or_else(|| "Uploaded file".into())
+}
+
+async fn import_file(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(vehicle_id): Path<Uuid>,
+    Query(query): Query<FileImportQuery>,
+    body: Bytes,
+) -> Result<(StatusCode, Json<FileImportResponse>), AppError> {
+    require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
+    let ids: Vec<String> = query
+        .metrics
+        .as_deref()
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+        .collect();
+    let metrics = catalog::resolve_selection(&ids).map_err(AppError::Validation)?;
+    let mode = query.mode.unwrap_or(ImportMode::BeforeNative);
+    let format = query.format.unwrap_or_else(|| {
+        let looks_json = body.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'{');
+        if looks_json {
+            FileFormat::Json
+        } else {
+            FileFormat::Csv
+        }
+    });
+    let selected = metrics.clone();
+    let parsed = tokio::task::spawn_blocking(move || file_format::parse(format, &body, &selected))
+        .await
+        .map_err(|error| AppError::Internal(error.into()))?
+        .map_err(AppError::Validation)?;
+    let native_first = store::native_first_ts(&state.pool, vehicle_id).await?;
+    let summary = job::summarize(&parsed, mode, native_first);
+    if query.dry_run {
+        return Ok((
+            StatusCode::OK,
+            Json(FileImportResponse {
+                summary,
+                import: None,
+            }),
+        ));
+    }
+    if summary.accepted == 0 {
+        return Err(AppError::Validation(
+            "The file has no samples that can be imported".into(),
+        ));
+    }
+    let label = file_label(query.file_name.as_deref());
+    let import = store::create(
+        &state.pool,
+        NewImport {
+            vehicle_id,
+            created_by: auth.user_id,
+            source: "file",
+            source_label: &label,
+            mode,
+            metrics: metrics.iter().map(|metric| metric.id.to_string()).collect(),
+            options: serde_json::json!({ "format": format, "first_ts": summary.first_ts, "last_ts": summary.last_ts }),
+        },
+    )
+    .await?;
+    tracing::info!(
+        vehicle_id = %vehicle_id,
+        user_id = %auth.user_id,
+        import_id = %import.id,
+        samples = summary.accepted,
+        "history file import started"
+    );
+    tokio::spawn(job::run_file(
+        state.pool.clone(),
+        import.clone(),
+        mode,
+        native_first,
+        parsed.samples,
+        parsed.rejected,
+    ));
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(FileImportResponse {
+            summary,
+            import: Some(import),
+        }),
+    ))
+}
+
+async fn cancel_import(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((vehicle_id, import_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<HistoryImport>, AppError> {
+    require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
+    Ok(Json(
+        store::request_cancel(&state.pool, vehicle_id, import_id).await?,
+    ))
+}
+
+async fn undo_import(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path((vehicle_id, import_id)): Path<(Uuid, Uuid)>,
+) -> Result<(StatusCode, Json<HistoryImport>), AppError> {
+    require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
+    let import = store::claim_undo(&state.pool, vehicle_id, import_id).await?;
+    tracing::info!(
+        vehicle_id = %vehicle_id,
+        user_id = %auth.user_id,
+        import_id = %import_id,
+        "history import undo started"
+    );
+    tokio::spawn(job::run_undo(state.pool.clone(), import.clone()));
+    Ok((StatusCode::ACCEPTED, Json(import)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_labels_keep_only_the_name() {
+        assert_eq!(
+            file_label(Some("C:\\Users\\me\\ha-export.csv")),
+            "ha-export.csv"
+        );
+        assert_eq!(file_label(Some("/tmp/x/history.json")), "history.json");
+        assert_eq!(file_label(Some("  ")), "Uploaded file");
+        assert_eq!(file_label(None), "Uploaded file");
+    }
+}

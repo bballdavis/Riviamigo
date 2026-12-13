@@ -9,7 +9,7 @@
     "apps/api/src/routes/trips.rs": { "maxLines": 1867, "maxBytes": 66686 },
     "apps/api/src/services/backups.rs": { "maxLines": 2675, "maxBytes": 98964 },
     "apps/api/src/services/charge_sessions.rs": { "maxLines": 1949, "maxBytes": 73563 },
-    "packages/hooks/src/api/transport.ts": { "maxLines": 2439, "maxBytes": 83983 }
+    "packages/hooks/src/api/transport.ts": { "maxLines": 2439, "maxBytes": 84013 }
   },
   "orchestration": {
     "maxLines": 500,

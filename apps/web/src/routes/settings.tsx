@@ -20,6 +20,7 @@ export const settingsRoute = createRoute({
         'external',
         'api',
         'jobs',
+        'imports',
         'raw',
         'backup',
         'appearance',

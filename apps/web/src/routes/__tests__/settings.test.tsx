@@ -823,6 +823,7 @@ describe('Settings page', () => {
       'charts',
       'dashboards',
       'external',
+      'imports',
       'jobs',
       'ownership',
       'places',

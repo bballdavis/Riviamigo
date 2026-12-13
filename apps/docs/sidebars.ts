@@ -68,7 +68,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Integrations',
       collapsed: false,
-      items: ['guides/external-connections', 'guides/extended-vehicle-telemetry'],
+      items: ['guides/external-connections', 'guides/extended-vehicle-telemetry', 'guides/importing-history'],
     },
   ],
   operationsSidebar: [
@@ -110,7 +110,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Architecture',
       collapsed: false,
-      items: ['architecture/backend-data-flow', 'architecture/unification-baseline', 'architecture/theming', 'architecture/frontend-error-observability', 'architecture/logging', 'frontend/dashboard-architecture', 'frontend/chart-architecture', 'frontend/pwa', 'rivian-auth'],
+      items: ['architecture/backend-data-flow', 'architecture/unification-baseline', 'architecture/theming', 'architecture/frontend-error-observability', 'architecture/logging', 'architecture/history-import', 'frontend/dashboard-architecture', 'frontend/chart-architecture', 'frontend/pwa', 'rivian-auth'],
     },
     {
       type: 'category',

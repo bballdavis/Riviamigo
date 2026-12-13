@@ -6,4 +6,5 @@ export type * from './navigation';
 export type * from './timeframe';
 export type * from './charts';
 export type * from './theme';
+export type * from './historyImport';
 export { DEFAULT_THEME_PREFERENCES } from './theme';

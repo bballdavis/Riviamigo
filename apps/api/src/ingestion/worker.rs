@@ -2544,6 +2544,8 @@ async fn write_telemetry(
                     $81,$82,$83,$84,$85,$86,$87,$88,$89,$90)
             ON CONFLICT (vehicle_id, ts) DO UPDATE
             SET
+              -- A row native collection touches is native: history import undo never removes it.
+              import_id                 = NULL,
               latitude                  = COALESCE(EXCLUDED.latitude, timeseries.telemetry.latitude),
               longitude                 = COALESCE(EXCLUDED.longitude, timeseries.telemetry.longitude),
               altitude_m                = COALESCE(EXCLUDED.altitude_m, timeseries.telemetry.altitude_m),
