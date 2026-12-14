@@ -201,7 +201,9 @@ Parallax GNSS frames carry the vehicle's own ground speed and heading, which
 Riviamigo records as speed and heading. Position and speed take the time of
 the fix itself. Some vehicles send it in GPS time, which is recognised by its
 distance from the frame's timestamp and converted, and a fix time more than
-ten minutes from the frame's timestamp is ignored. A fix that leaves speed off
+ten minutes from the frame's timestamp is ignored, with the capture note
+naming the raw value and how far it lands from the frame under each reading, so
+a vehicle on a different clock can be identified. A fix that leaves speed off
 (proto3 omits zero, as when parked) reports no speed rather than zero until
 the vehicle's GNSS frames have carried a speed at least once; after that it
 means stopped. A vehicle that never sends speed keeps its derived estimate.

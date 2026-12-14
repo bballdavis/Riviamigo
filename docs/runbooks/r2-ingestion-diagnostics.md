@@ -101,6 +101,16 @@ field timestamps for the same change.
   live-session polling while a charge session is open.
 - `ingestion` `persistence` is `suppressed_duplicate`: the sample matched the
   stored state, so it left no new telemetry row.
+- `ingestion` `persistence` is `suppressed_threshold` for a Parallax GNSS
+  frame: the fix came less than 5 seconds after the last stored one, or the
+  vehicle was stopped within 100 m of it (the first stop after movement is
+  stored). A fix that is not newer than one
+  already seen, or is more than 10 minutes from the frame's arrival, is stripped and shows as a
+  duplicate or empty sample.
+- `parallax_envelope` `notes` `ignored implausible GNSS fix time (fix_time_ms=...,
+  unix_delta_ms=..., gps_delta_ms=...)`: the vehicle's fix time was not near the
+  frame time read as Unix or GPS milliseconds, so the frame time was used. The
+  two deltas show which clock, if either, the value is on.
 - `trip` rows also show `effective_gear`, `gear_origin`, and
   `gear_age_seconds`. A drive or reverse gear at least as recent as the power
   state makes the start decision eligible even when power reads sleep.

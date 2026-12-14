@@ -580,6 +580,27 @@ fn gnss_fix_time(raw_ms: i64, reference: DateTime<Utc>) -> Option<DateTime<Utc>>
     }
 }
 
+/// Why a fix time was not trusted, with the raw value and how far each reading
+/// of it (Unix, GPS) lands from the envelope time. These are timestamps, not
+/// coordinates, so they are safe in a shared capture and show which unit the
+/// vehicle actually sends if it is neither of the two this decoder knows.
+fn implausible_fix_time_note(raw_ms: i64, source_at: DateTime<Utc>) -> String {
+    let delta = |offset_ms: i64| {
+        raw_ms
+            .checked_add(offset_ms)
+            .and_then(|ms| Utc.timestamp_millis_opt(ms).single())
+            .map_or_else(
+                || "out_of_range".to_string(),
+                |at| (at - source_at).num_milliseconds().to_string(),
+            )
+    };
+    format!(
+        "ignored implausible GNSS fix time (fix_time_ms={raw_ms}, unix_delta_ms={}, gps_delta_ms={})",
+        delta(0),
+        delta(GPS_EPOCH_OFFSET_MS - GPS_LEAP_SECONDS_MS)
+    )
+}
+
 #[derive(Clone, PartialEq, ProstMessage)]
 struct GearState {
     #[prost(int32, optional, tag = "1")]
@@ -745,7 +766,7 @@ pub(crate) fn decode_vehicle_telemetry_with_notes(
                 }) {
                     Some(at) => at,
                     None => {
-                        notes.push("ignored implausible GNSS fix time".into());
+                        notes.push(implausible_fix_time_note(raw, source_at));
                         source_at
                     }
                 },
@@ -3553,8 +3574,38 @@ mod tests {
             .encode_to_vec(),
             source_at,
         );
-        assert_eq!(notes, vec!["ignored implausible GNSS fix time"]);
+        let raw = (source_at - chrono::Duration::hours(3)).timestamp_millis();
+        let delta_ms =
+            |ms: i64| (Utc.timestamp_millis_opt(ms).unwrap() - source_at).num_milliseconds();
+        assert_eq!(
+            notes,
+            vec![format!(
+                "ignored implausible GNSS fix time (fix_time_ms={raw}, unix_delta_ms={}, gps_delta_ms={})",
+                delta_ms(raw),
+                delta_ms(raw + GPS_EPOCH_OFFSET_MS - GPS_LEAP_SECONDS_MS),
+            )]
+        );
         assert_eq!(event.unwrap().location_ts, Some(source_at));
+
+        // A value that is no millisecond clock at all still names itself.
+        let (_, notes) = decode_with_notes(
+            "dynamics.vehicle.gnss",
+            &GnssState {
+                latitude: Some(40.0),
+                longitude: Some(-105.0),
+                fix_time_ms: Some(i64::MAX),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+            source_at,
+        );
+        assert_eq!(
+            notes,
+            vec![format!(
+                "ignored implausible GNSS fix time (fix_time_ms={}, unix_delta_ms=out_of_range, gps_delta_ms=out_of_range)",
+                i64::MAX
+            )]
+        );
     }
 
     #[test]
