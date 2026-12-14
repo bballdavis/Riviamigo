@@ -55,6 +55,44 @@ export function resolveTripLocation(
   };
 }
 
+export interface RoutePoint {
+  lat: number;
+  lng: number;
+}
+
+/** A stored trip endpoint this close to the nearest drawn fix adds nothing. */
+const ROUTE_ENDPOINT_ANCHOR_MIN_METERS = 25;
+
+/**
+ * Begins and ends a drawn trip route at the trip's stored start and end
+ * points when the sampled fixes miss them. The stored start can be where the
+ * vehicle was parked, and a drive's first fix can arrive minutes after
+ * departure, so a route drawn only from samples can start mid-drive while the
+ * trip list map shows the whole trip. Mirrors the API's `endpoint_anchor`.
+ */
+export function anchorRouteEndpoints(
+  trip: Record<string, unknown> | null | undefined,
+  route: RoutePoint[],
+): RoutePoint[] {
+  if (!trip) return route;
+  const anchor = (kind: 'start' | 'end', nearest: RoutePoint | undefined): RoutePoint | null => {
+    const lat = readNumber(trip, `${kind}_lat`);
+    const lng = readNumber(trip, `${kind}_lng`);
+    if (lat === null || lng === null || isZeroCoordinate(lat, lng)) return null;
+    if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    if (nearest && distanceMeters(lat, lng, nearest.lat, nearest.lng) < ROUTE_ENDPOINT_ANCHOR_MIN_METERS) {
+      return null;
+    }
+    return { lat, lng };
+  };
+
+  const start = anchor('start', route[0]);
+  const anchored = start ? [start, ...route] : [...route];
+  const end = anchor('end', anchored[anchored.length - 1]);
+  if (end) anchored.push(end);
+  return anchored;
+}
+
 function isZeroCoordinate(lat: number, lng: number) {
   return lat === 0 && lng === 0;
 }
