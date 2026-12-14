@@ -291,6 +291,7 @@ pub async fn heal_active_tail(pool: &PgPool, vehicle_id: Uuid) -> Result<RepairS
               AND NOT EXISTS (
                   SELECT 1 FROM timeseries.telemetry t
                   WHERE t.vehicle_id = $1 AND t.ts >= o.left_ts AND t.ts <= o.right_ts
+                    AND t.import_id IS NULL
                     AND (lower(coalesce(t.charger_state, '')) IN ('done', 'disconnected')
                          OR t.charger_status = 'chrgr_sts_not_connected'
                          OR (t.charger_status = 'chrgr_sts_connected_no_chrg'
@@ -473,7 +474,7 @@ pub async fn heal_active_tail(pool: &PgPool, vehicle_id: Uuid) -> Result<RepairS
            FROM riviamigo.charge_sessions s
            CROSS JOIN LATERAL (
                SELECT t.ts FROM timeseries.telemetry t
-               WHERE t.vehicle_id=s.vehicle_id
+               WHERE t.vehicle_id=s.vehicle_id AND t.import_id IS NULL
                  AND t.ts>COALESCE((SELECT max(linked.ts) FROM timeseries.telemetry linked WHERE linked.charge_session_id=s.id),s.started_at)
                  AND (lower(coalesce(t.charger_state,'')) IN ('done','disconnected')
                       OR t.charger_status='chrgr_sts_not_connected')

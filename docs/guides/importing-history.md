@@ -26,9 +26,11 @@ odometer and daily distance, tire pressures, temperatures and, if you choose,
 vehicle state, doors and locks, and location.
 
 Riviamigo does not build trips, charging sessions or costs from imported
-history. Home Assistant only records a value when it changes, which is not
+history, and maintenance jobs such as **Recover missed charging sessions**
+ignore it. Home Assistant only records a value when it changes, which is not
 enough to rebuild trips reliably. Views built from trips and charging sessions
-start where Riviamigo's own collection starts.
+start where Riviamigo's own collection starts, and live tiles always show what
+Riviamigo collected.
 
 You choose which groups to import. Battery, odometer, tires and climate are on
 by default. Vehicle state, doors and locks, and location are off by default.
@@ -38,7 +40,9 @@ by default. Vehicle state, doors and locks, and location are off by default.
 - **Before Riviamigo's own history** (default): imports only what happened
   before the first data Riviamigo collected for this vehicle.
 - **Fill gaps**: also imports periods inside Riviamigo's own history where it
-  has no data, skipping anything within 30 minutes of collected data.
+  has no data, skipping anything within 30 minutes of collected data. It stops
+  at the latest data Riviamigo collected, so imported history never shows as
+  the vehicle's current state.
 
 ## From Home Assistant
 
@@ -60,6 +64,16 @@ Assistant keeps detailed history for 10 days by default, so for older periods
 Riviamigo also reads the hourly long-term statistics Home Assistant keeps for
 numeric sensors such as battery level, odometer, range and tire pressure. You
 can turn statistics off. Where both exist, detailed history wins.
+
+Home Assistant records each value in the unit the entity showed at the time.
+If you changed a sensor's unit (for example kilometres to miles), Riviamigo
+finds when it changed and converts each side with its own unit; readings it
+cannot place on either side are skipped. Values outside what a Rivian can
+report, and odometer readings that go backwards or jump further than the
+vehicle could drive, are skipped as well and counted in the import's skipped
+total. A unit changed and changed back within the same week is not noticed,
+and a temperature in the wrong unit can still look plausible, so check a
+temperature chart after importing.
 
 The token is used only while the import runs. Riviamigo does not store it or
 write it to its logs. You can delete the token in Home Assistant once the
@@ -107,7 +121,9 @@ timestamp,metric,value,unit
 - `value`: a number, text, or `true`/`false` (`on`/`off`, `yes`/`no` and
   `1`/`0` also work). Empty values, `unknown` and `unavailable` are skipped.
 - `unit` (optional): the value's unit. Without one, the metric's own unit is
-  assumed.
+  assumed. Values outside what a Rivian can report are rejected, and so are
+  odometer readings that go backwards or jump further than the vehicle could
+  drive.
 
 ### JSON format
 
@@ -153,4 +169,7 @@ wrote. **Undo** removes every row that import added and nothing else.
 
 Only one import or undo can run for a vehicle at a time. If Riviamigo restarts
 during an import, the import is marked as interrupted after 15 minutes; run it
-again to finish, and rows already written are not duplicated.
+again to finish, and rows already written are not duplicated. Undo still
+removes everything an interrupted import wrote, and charts catch up on an
+interrupted import's history the next time you open **Settings > Import
+history**.

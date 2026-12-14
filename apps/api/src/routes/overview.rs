@@ -102,7 +102,7 @@ async fn fetch_live(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<LiveTile>, 
         r#"SELECT battery_level, distance_to_empty_mi, power_state, odometer_miles,
                   outside_temp_c, ts
            FROM timeseries.telemetry
-           WHERE vehicle_id = $1
+           WHERE vehicle_id = $1 AND import_id IS NULL
            ORDER BY ts DESC LIMIT 1"#,
         vid
     )

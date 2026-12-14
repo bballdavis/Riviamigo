@@ -7,6 +7,8 @@
 -- column is nullable with no default, so adding it does not rewrite the
 -- hypertable. Undo deletes by (vehicle_id, ts) range and import_id, which the
 -- existing unique (vehicle_id, ts) index serves, so no new index is needed.
+-- Native ingestion replaces an imported row it writes into (see
+-- ingestion::worker::write_telemetry), so a row is never part imported.
 
 ALTER TABLE timeseries.telemetry
     ADD COLUMN IF NOT EXISTS import_id uuid;
@@ -30,8 +32,15 @@ CREATE TABLE riviamigo.history_imports (
     rows_written bigint DEFAULT 0 NOT NULL,
     samples_skipped bigint DEFAULT 0 NOT NULL,
     metric_counts jsonb DEFAULT '{}'::jsonb NOT NULL,
+    -- The time range this import may have written. Each insert batch widens
+    -- it in the same transaction that writes the rows, so undo always covers
+    -- every committed row, even after a crash.
     range_start timestamp with time zone,
     range_end timestamp with time zone,
+    -- The rollups over range_start..range_end still need refreshing: set with
+    -- every write or undo, cleared once a refresh finishes. An interrupted
+    -- import keeps it, and the refresh is retried after it stops.
+    rollups_pending boolean DEFAULT false NOT NULL,
     error text,
     cancel_requested boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,

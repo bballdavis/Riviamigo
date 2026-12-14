@@ -7,6 +7,14 @@ use std::{
     time::Duration,
 };
 use url::Url;
+const RESPONSE_TOO_LARGE: &str = "response exceeded the limit";
+
+/// Whether `error` is [`read_response_limited`] refusing an answer larger than
+/// its limit, so a caller can ask for less at a time.
+pub fn is_response_too_large(error: &AppError) -> bool {
+    matches!(error, AppError::DependencyUnavailable(message) if message.ends_with(RESPONSE_TOO_LARGE))
+}
+
 pub async fn read_response_limited(
     mut response: reqwest::Response,
     limit: usize,
@@ -17,7 +25,7 @@ pub async fn read_response_limited(
         .is_some_and(|length| length > limit as u64)
     {
         return Err(AppError::DependencyUnavailable(format!(
-            "{label} response exceeded the limit"
+            "{label} {RESPONSE_TOO_LARGE}"
         )));
     }
     let mut bytes = Vec::new();
@@ -28,7 +36,7 @@ pub async fn read_response_limited(
     {
         if bytes.len().saturating_add(chunk.len()) > limit {
             return Err(AppError::DependencyUnavailable(format!(
-                "{label} response exceeded the limit"
+                "{label} {RESPONSE_TOO_LARGE}"
             )));
         }
         bytes.extend_from_slice(&chunk);

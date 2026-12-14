@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE timeseries.telemetry\n               SET charge_session_id = $1\n               WHERE vehicle_id = $2\n                 AND ts >= $3\n                 AND ts <= $4\n                 AND charge_session_id IS NULL\n                 AND import_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "02bff314cff8d6fcc7fd5834654e18a795972d8a47aa9d8f0e3ba0e93b0e9bd6"
+}

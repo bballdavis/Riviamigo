@@ -20,10 +20,10 @@ use crate::{
     middleware::auth::{AppState, AuthUser},
     services::history_import::{
         catalog::{self, Catalog},
-        file_format::{self, FileFormat, MAX_FILE_BYTES},
+        file_format::{FileFormat, MAX_FILE_BYTES},
         home_assistant::{self, discovery::Discovery, AccessToken, HomeAssistant},
-        job::{self, FileSummary, HomeAssistantPlan},
-        rows::ImportMode,
+        job::{self, FileImport, FileSummary, HomeAssistantPlan},
+        rows::{ImportMode, NativeSpan},
         store::{self, HistoryImport, NewImport},
     },
 };
@@ -75,10 +75,22 @@ async fn list_imports(
     Path(vehicle_id): Path<Uuid>,
 ) -> Result<Json<ImportList>, AppError> {
     require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
+    let imports = store::list(&state.pool, vehicle_id).await?;
+    // Finish the rollup refresh of any import that was interrupted.
+    job::refresh_pending_in_background(state.pool.clone(), vehicle_id);
     Ok(Json(ImportList {
-        imports: store::list(&state.pool, vehicle_id).await?,
-        native_first_ts: store::native_first_ts(&state.pool, vehicle_id).await?,
+        imports,
+        native_first_ts: store::native_first_ts_cached(&state.pool, vehicle_id).await?,
     }))
+}
+
+/// The vehicle's collected telemetry span, read exactly where an import is
+/// planned.
+async fn native_span(state: &AppState, vehicle_id: Uuid) -> Result<NativeSpan, AppError> {
+    Ok(NativeSpan {
+        first: store::native_first_ts(&state.pool, vehicle_id).await?,
+        last: store::native_last_ts(&state.pool, vehicle_id).await?,
+    })
 }
 
 #[derive(Deserialize)]
@@ -135,8 +147,8 @@ async fn start_home_assistant(
     let metrics = catalog::resolve_selection(&request.metrics).map_err(AppError::Validation)?;
     let mode = request.mode.unwrap_or(ImportMode::BeforeNative);
     let use_statistics = request.use_statistics.unwrap_or(true);
-    let native_first = store::native_first_ts(&state.pool, vehicle_id).await?;
-    let (start, end) = job::plan_range(mode, request.start, request.end, native_first, Utc::now())?;
+    let native = native_span(&state, vehicle_id).await?;
+    let (start, end) = job::plan_range(mode, request.start, request.end, native, Utc::now())?;
 
     let home_assistant = connect(&request.connection).await?;
     let vin = job::vehicle_vin(&state.pool, vehicle_id).await?;
@@ -193,7 +205,7 @@ async fn start_home_assistant(
         mode,
         start,
         end,
-        native_first,
+        native,
         use_statistics,
     };
     tokio::spawn(job::run_home_assistant(
@@ -261,23 +273,27 @@ async fn import_file(
             FileFormat::Csv
         }
     });
-    let selected = metrics.clone();
-    let parsed = tokio::task::spawn_blocking(move || file_format::parse(format, &body, &selected))
-        .await
-        .map_err(|error| AppError::Internal(error.into()))?
-        .map_err(AppError::Validation)?;
-    let native_first = store::native_first_ts(&state.pool, vehicle_id).await?;
-    let summary = job::summarize(&parsed, mode, native_first);
+    let native = native_span(&state, vehicle_id).await?;
+    // Read the file once without keeping its samples; the job reads it again
+    // slice by slice, so memory holds the file and one slice.
+    let scan = {
+        let body = body.clone();
+        let selected = metrics.clone();
+        tokio::task::spawn_blocking(move || job::scan_file(format, &body, &selected, mode, native))
+            .await
+            .map_err(|error| AppError::Internal(error.into()))?
+            .map_err(AppError::Validation)?
+    };
     if query.dry_run {
         return Ok((
             StatusCode::OK,
             Json(FileImportResponse {
-                summary,
+                summary: scan.summary,
                 import: None,
             }),
         ));
     }
-    if summary.accepted == 0 {
+    if scan.summary.accepted == 0 {
         return Err(AppError::Validation(
             "The file has no samples that can be imported".into(),
         ));
@@ -292,7 +308,11 @@ async fn import_file(
             source_label: &label,
             mode,
             metrics: metrics.iter().map(|metric| metric.id.to_string()).collect(),
-            options: serde_json::json!({ "format": format, "first_ts": summary.first_ts, "last_ts": summary.last_ts }),
+            options: serde_json::json!({
+                "format": format,
+                "first_ts": scan.summary.first_ts,
+                "last_ts": scan.summary.last_ts,
+            }),
         },
     )
     .await?;
@@ -300,16 +320,21 @@ async fn import_file(
         vehicle_id = %vehicle_id,
         user_id = %auth.user_id,
         import_id = %import.id,
-        samples = summary.accepted,
+        samples = scan.summary.accepted,
         "history file import started"
     );
+    let summary = scan.summary.clone();
     tokio::spawn(job::run_file(
         state.pool.clone(),
         import.clone(),
         mode,
-        native_first,
-        parsed.samples,
-        parsed.rejected,
+        native,
+        FileImport {
+            format,
+            body,
+            selected: metrics,
+            scan,
+        },
     ));
     Ok((
         StatusCode::ACCEPTED,

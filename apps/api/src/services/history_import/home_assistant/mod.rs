@@ -10,6 +10,7 @@ pub mod discovery;
 pub mod history;
 pub mod websocket;
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -17,6 +18,7 @@ use url::Url;
 
 use crate::errors::AppError;
 use crate::services::outbound::{self, ResolvedOutbound};
+use history::HistoryState;
 
 /// Recorder history and registry responses are capped at this size.
 pub const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
@@ -214,14 +216,22 @@ impl HomeAssistant {
     }
 
     /// Recorder history for some entities, as Home Assistant returns it: one
-    /// list of states per entity.
+    /// list of states per entity, starting with the state at `start`.
+    ///
+    /// Sensors use `minimal_response`: only each entity's first state carries
+    /// `entity_id` and attributes (and so its unit), the rest are just `state`
+    /// and `last_changed`. `full_states` returns every state with attributes,
+    /// which the location tracker needs for its coordinates.
+    ///
+    /// An answer over [`MAX_RESPONSE_BYTES`] fails with an error that
+    /// [`outbound::is_response_too_large`] recognizes.
     pub async fn history(
         &self,
         entity_ids: &[String],
         start: DateTime<Utc>,
         end: DateTime<Utc>,
-        with_attributes: bool,
-    ) -> Result<Vec<Vec<serde_json::Value>>, AppError> {
+        full_states: bool,
+    ) -> Result<Vec<Vec<HistoryState>>, AppError> {
         if entity_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -231,10 +241,30 @@ impl HomeAssistant {
             end.to_rfc3339_opts(SecondsFormat::Secs, true),
             entity_ids.join(","),
         );
-        if !with_attributes {
-            path.push_str("&minimal_response&no_attributes");
+        if !full_states {
+            path.push_str("&minimal_response");
         }
         self.get_json(&path).await
+    }
+
+    /// Each entity's `unit_of_measurement` at `at`, read from the state Home
+    /// Assistant had then (the first state of a one-second history window).
+    /// An entity with no state at that time, or no unit, maps to `None`.
+    pub async fn units_at(
+        &self,
+        entity_ids: &[String],
+        at: DateTime<Utc>,
+    ) -> Result<HashMap<String, Option<String>>, AppError> {
+        let lists = self
+            .history(entity_ids, at, at + chrono::Duration::seconds(1), false)
+            .await?;
+        Ok(lists
+            .iter()
+            .filter_map(|list| {
+                let first = list.first()?;
+                Some((first.entity_id.clone()?, first.unit().map(str::to_string)))
+            })
+            .collect())
     }
 
     /// Open an authenticated WebSocket session on the same pinned address.

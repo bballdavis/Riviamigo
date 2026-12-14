@@ -202,7 +202,7 @@ async fn backfill_state_periods_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> 
         -- Partial rows without power state (a door or tire update) say
         -- nothing about the vehicle state; counting them as unknown split
         -- the timeline into seconds-long periods.
-        WHERE vehicle_id = $1 AND power_state IS NOT NULL
+        WHERE vehicle_id = $1 AND power_state IS NOT NULL AND import_id IS NULL
         ORDER BY ts
         "#,
     )
@@ -295,6 +295,7 @@ async fn repair_charge_sessions_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> 
                 LAG(t.ts) OVER (ORDER BY t.ts) AS prev_ts
             FROM timeseries.telemetry t
             WHERE t.vehicle_id = $1
+              AND t.import_id IS NULL
               AND (
                   t.charger_state = 'charging'
                   OR t.charger_status = 'chrgr_sts_connected_charging'
@@ -516,6 +517,7 @@ async fn repair_charge_sessions_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> 
             SET charge_session_id = repaired.id
             FROM repaired
             WHERE t.vehicle_id = repaired.vehicle_id
+              AND t.import_id IS NULL
               AND t.ts >= repaired.started_at
               AND t.ts <= repaired.ended_at
               AND (
@@ -641,7 +643,7 @@ async fn replay_trips_for_vehicle(pool: &PgPool, vehicle_id: Uuid, client: &Clie
             drive_mode, gear_status, cabin_temp_c, outside_temp_c,
             power_kw, regen_power_kw, heading_deg, odometer_miles, is_online
         FROM timeseries.telemetry
-        WHERE vehicle_id = $1
+        WHERE vehicle_id = $1 AND import_id IS NULL
         ORDER BY ts
         "#,
     )
@@ -977,6 +979,7 @@ async fn backfill_trip_ids_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> Resul
         UPDATE timeseries.telemetry
         SET trip_id = $1
         WHERE vehicle_id = $2
+          AND import_id IS NULL
           AND ts >= $3
           AND ts <= $4
           AND (

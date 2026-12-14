@@ -39,7 +39,16 @@ and trends without disturbing what Riviamigo collected itself.
 - No trips, charging sessions, state periods or costs are derived from imported
   samples. Home Assistant history is change-driven and too sparse to rebuild
   trips reliably. Trends that read trips or sessions start where Riviamigo's
-  own collection starts.
+  own collection starts. Every query that derives records from
+  `timeseries.telemetry` (charging-session recovery and repair, charge window
+  trimming and pricing, state-period reconciliation, trip battery fallback,
+  vehicle facing, trip location and weather enrichment, route previews, and the
+  operator backfill and rebuild binaries) filters `import_id IS NULL`, and so
+  do the live and latest reads (overview live tile, vehicle health, field
+  freshness). Read-only charts keep reading imported rows. The cost of a
+  native charging session reads `telemetry_1min`, which cannot tell imported
+  minutes apart; `fill_gaps` only writes where no collected row is within 30
+  minutes, so this matters only for a session with an hour-long collection gap.
 - Riviamigo never reuses the Home Assistant integration's Rivian login. Home
   Assistant does not expose it, and it is not needed: the history lives in Home
   Assistant's recorder.
@@ -61,17 +70,35 @@ the existing `telemetry_unique_sample (vehicle_id, ts)` index serves.
 
 Native ingestion's upsert sets `import_id = NULL` when it writes into an
 existing row, so a row that native collection ever touches becomes native and
-is never removed by an undo.
+is never removed by an undo. When the existing row was imported, the collected
+frame replaces it: no imported value is kept (on a native row, a frame still
+fills in only the values it carries). The upsert stays one statement. A unit
+test checks that every catalog column is replaced this way.
 
 ### `riviamigo.history_imports`
 
 One row per import run: vehicle, source (`home_assistant` or `file`), a
 non-secret source label (Home Assistant host or file name), options (mode,
 metrics, requested range), status, phase, progress counters, per-metric
-counts, the time range actually written, error text, and timestamps. A partial
-unique index allows one active (`running` or `undoing`) import per vehicle.
-A row left active longer than the stale window by a restart is reported as
-interrupted and no longer blocks a new run.
+counts, the time range it covered, whether its rollup refresh is still pending
+(`rollups_pending`, internal), error text, and timestamps. A partial unique
+index allows one active (`running` or `undoing`) import per vehicle.
+
+- Each insert statement (2,000 rows) runs in a transaction that first widens
+  `range_start`/`range_end` over the batch, sets `rollups_pending`, and
+  requires the import to still be `running`. The range therefore covers every
+  committed row even after a crash, including minutes a re-run found already
+  written, and an import that is no longer running writes nothing more.
+- A running import or undo heartbeats every minute, so long steps (a rollup
+  refresh over years) do not look stale. A row left active for 15 minutes
+  without a heartbeat (its process died) is reported as interrupted and no
+  longer blocks a new run. Progress reports and the final status only update
+  a row that is still `running` (or `undoing`), so a job that outlived that
+  window stops instead of overwriting the status.
+- The earliest collected row has to skip every older imported row, so the
+  import list reads it from a per-process cache (10 minutes, cleared when an
+  import or undo finishes); planning an import reads it exactly. No index was
+  added for it.
 
 The Home Assistant access token is never stored. It lives only in the memory of
 the request and the background task, is never logged, and is dropped when the
@@ -92,18 +119,23 @@ task ends.
    - `before_native` (default): only buckets strictly before the vehicle's
      earliest native telemetry row.
    - `fill_gaps`: also buckets inside native history where no native row
-     exists within 30 minutes either side.
+     exists within 30 minutes either side, up to the latest native row when
+     the import starts. Imported rows are never newer than collected ones.
 5. Rows are inserted with
    `ON CONFLICT (vehicle_id, ts) DO UPDATE ... WHERE telemetry.import_id = <this import>`
    so a bucket can be filled in across Home Assistant's raw history and
    statistics within the same run, while any native row, or a row written by a
    different import, is left exactly as it was (counted as skipped).
-6. After writing, the `telemetry_1min` and `odometer_daily` continuous
-   aggregates are refreshed for the written range, because their policies only
-   refresh the last 7 days.
+6. When an import ends (completed, cancelled or failed), the
+   `telemetry_1min` and `odometer_daily` continuous aggregates are refreshed
+   over its recorded range, because their policies only refresh the last 7
+   days. An import that was interrupted, or whose refresh failed, keeps
+   `rollups_pending`; listing the vehicle's imports refreshes those in the
+   background and clears the mark.
 
-Undo deletes the import's rows in monthly slices, refreshes the same
-aggregates, and marks the import `undone`.
+Undo deletes the import's rows in monthly slices over its recorded range,
+refreshes the same aggregates, and marks the import `undone`. An import that
+recorded no range wrote nothing and is marked `undone` at once.
 
 ## Metric catalog
 
@@ -156,17 +188,38 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
   whose VIN matches the Riviamigo vehicle is preselected. Units come from each
   entity's current `unit_of_measurement`.
 - Raw history: `GET /api/history/period/<start>?end_time=&filter_entity_id=...
-  &minimal_response&no_attributes&significant_changes_only=0`, in 7-day chunks,
-  oldest first. `unavailable` and `unknown` states are skipped. The location
-  tracker is read with attributes in a separate request (latitude, longitude),
-  only when the location group is selected.
+  &minimal_response&significant_changes_only=0`, in 7-day chunks, oldest
+  first. A chunk whose answer exceeds the 64 MiB response limit is split in
+  half, down to one day, before the import fails. Answers are parsed into
+  typed states, not kept as JSON. `unavailable` and `unknown` states are
+  skipped. The location tracker is read with every state's attributes in a
+  separate request (latitude, longitude), only when the location group is
+  selected.
+- Units of raw history: Home Assistant records a state in the unit the entity
+  showed at the time, but `minimal_response` keeps attributes only on each
+  entity's first state of a chunk. That state's `unit_of_measurement` is used
+  for the chunk, and the unit in effect at the chunk's end is read with a
+  one-second history request. When the two differ, the change is narrowed down
+  by asking for the unit at midpoints (at most 24 small requests, to the
+  second); states before it use the old unit, states after it the new one, and
+  states that could be in either are rejected. A unit that changes and changes
+  back inside one chunk is not detected. Converted values must also pass the
+  per-metric plausibility ranges, and odometer readings must pass the odometer
+  guard (below).
 - Long-term statistics (optional, on by default): WebSocket
-  `recorder/statistics_during_period`, `period: "hour"`, in 30-day chunks, with
-  `units` set so Home Assistant converts to the catalog unit. Measurement
-  sensors use `mean`; `total_increasing` (odometer) uses `max`. A metric's
-  statistics are only used before the first raw-history sample of that metric,
-  so detailed history always wins. Statistics are what make history older than
-  the recorder's `purge_keep_days` (10 days by default) available.
+  `recorder/statistics_during_period`, `period: "hour"`, `types: ["mean",
+  "state"]`, in 30-day chunks, with `units` set so Home Assistant converts to
+  the catalog unit. Measurement sensors use the hourly `mean`, placed
+  mid-hour. The odometer (`vehicle_mileage`) is `total_increasing`, for which
+  Home Assistant compiles only `state` and `sum`, so its hourly `state` is
+  used, placed at the end of the hour. A metric's statistics are only used
+  before the first raw-history sample of that metric, so detailed history
+  always wins. Statistics are what make history older than the recorder's
+  `purge_keep_days` (10 days by default) available.
+- Odometer guard: within raw history, within statistics, and within a file,
+  an odometer reading more than 1 mile below the last accepted one, or rising
+  faster than 100 mph on average plus 50 miles since it, is rejected and
+  counted as skipped.
 - Cancellation is checked between chunks.
 
 ## File format
@@ -179,6 +232,10 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
 - JSON: `{"format":"riviamigo.history.v1","samples":[{"ts":...,"metric":...,"value":...,"unit":...}]}`.
 - Up to 64 MiB per upload. Unknown metrics and invalid values are rejected per
   line and reported (first 20 with line numbers); the rest imports.
+- The file is parsed as a stream (JSON entries one at a time) and its samples
+  are not kept: the preview and the start read it once to count, and the job
+  reads it again per slice of whole days holding about 500,000 samples, sorts
+  that slice, and writes it. Memory holds the upload plus one slice.
 - `dry_run=true` returns the preview without writing.
 
 ## HTTP surface
@@ -200,16 +257,25 @@ All routes are session-only and require the vehicle `owner` or `manager` role
 
 - Unit: unit conversion, value normalization per metric, CSV and JSON parsing
   with line-numbered rejects, minute bucketing and last-wins, consecutive
-  duplicate suppression, mode filtering, Home Assistant registry parsing (VIN
-  and key mapping, multiple vehicles), history and statistics response parsing,
-  and statistics-before-raw precedence.
+  duplicate suppression, mode filtering (including the `fill_gaps` end),
+  odometer guard, file slice planning, Home Assistant registry parsing (VIN
+  and key mapping, multiple vehicles), history parsing with per-chunk and
+  changed units, statistics parsing against the documented
+  `statistics_during_period` shape, statistics-before-raw precedence, and that
+  the native upsert replaces every importable column.
 - Home Assistant client: URL normalization, token redaction, WebSocket URL
   and command-error mapping. An end-to-end run against a mock Home Assistant
   is not automated, because the outbound guard always refuses loopback
   addresses; check it by hand against a real instance.
 - Database (CI TimescaleDB): native rows are never changed, re-runs insert
-  nothing new, `fill_gaps` respects the 30-minute guard, undo removes only the
-  import's rows, aggregates show imported data, and the one-active-import rule.
+  nothing new, `fill_gaps` respects the 30-minute guard and the latest
+  collected row, undo removes only the import's rows, aggregates show imported
+  data, the one-active-import rule, undo after a crash covers committed rows
+  and an empty import still ends `undone`, an interrupted import's rollups are
+  refreshed (by a re-run that writes nothing, and by the pending refresh), an
+  interrupted import can no longer be written or closed, native collection
+  replaces an imported row, and charging-session recovery ignores imported
+  rows.
 - Frontend: Settings > Import history (progress, cancel, undo, Home
   Assistant discovery and start, file preview).
 
@@ -218,7 +284,7 @@ All routes are session-only and require the vehicle `owner` or `manager` role
 - Optional: derive daily distance trends from imported odometer for periods
   without trips.
 - Optional: InfluxDB direct source, if the file format proves insufficient.
-- Home Assistant history is recorded in the unit an entity showed at the
-  time; the import uses each entity's current unit. A unit changed in Home
-  Assistant partway through history can make older raw values out of range,
-  and those are rejected rather than imported wrong.
+- A unit that changes and changes back within one 7-day chunk of Home
+  Assistant history is not detected; values recorded in the other unit are
+  imported only if they pass plausibility (and, for the odometer, the guard).
+  A temperature in °F read as °C usually passes plausibility.

@@ -28,6 +28,13 @@ pub struct WriteOutcome {
 
 /// Insert rows for one import. Collected rows and other imports' rows are
 /// never changed; a minute this import already wrote is filled in.
+///
+/// Each statement runs in a transaction that first widens the import's
+/// recorded range over the batch and marks its rollups stale, so the range
+/// that undo and the rollup refresh use always covers every committed row,
+/// even when the job stops or the process dies right after a batch. The same
+/// statement locks the import row and requires it to still be `running`, so an
+/// import that was marked interrupted (or is being undone) writes nothing more.
 pub async fn write_rows(
     pool: &PgPool,
     vehicle_id: Uuid,
@@ -37,7 +44,34 @@ pub async fn write_rows(
 ) -> Result<WriteOutcome, AppError> {
     let mut outcome = WriteOutcome::default();
     for batch in rows.chunks(WRITE_BATCH_ROWS) {
-        let written = write_batch(pool, vehicle_id, import_id, mode, batch).await?;
+        let (Some(first), Some(last)) = (
+            batch.iter().map(|(ts, _)| *ts).min(),
+            batch.iter().map(|(ts, _)| *ts).max(),
+        ) else {
+            continue;
+        };
+        let mut tx = pool.begin().await?;
+        let claimed = sqlx::query(
+            "UPDATE riviamigo.history_imports
+             SET range_start = LEAST(COALESCE(range_start, $2), $2),
+                 range_end = GREATEST(COALESCE(range_end, $3), $3),
+                 rollups_pending = TRUE, updated_at = now()
+             WHERE id = $1 AND status = 'running'",
+        )
+        .bind(import_id)
+        .bind(first)
+        .bind(last)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if claimed == 0 {
+            return Err(AppError::Conflict(
+                "The import stopped before it finished. Run it again; rows already written are kept and not duplicated."
+                    .into(),
+            ));
+        }
+        let written = write_batch(&mut tx, vehicle_id, import_id, mode, batch).await?;
+        tx.commit().await?;
         outcome.written += written;
         outcome.skipped += batch.len() as u64 - written;
     }
@@ -94,7 +128,7 @@ fn insert_sql() -> String {
 }
 
 async fn write_batch(
-    pool: &PgPool,
+    connection: &mut sqlx::PgConnection,
     vehicle_id: Uuid,
     import_id: Uuid,
     mode: ImportMode,
@@ -139,7 +173,7 @@ async fn write_batch(
     }
     let written = query
         .bind(mode == ImportMode::FillGaps)
-        .fetch_all(pool)
+        .fetch_all(connection)
         .await?
         .len() as u64;
     Ok(written)
@@ -195,5 +229,34 @@ mod tests {
         assert!(sql.contains(&last));
         assert!(sql.contains("round(u.time_to_end_of_charge_min)::integer"));
         assert!(sql.contains("WHERE timeseries.telemetry.import_id = EXCLUDED.import_id"));
+    }
+
+    /// Native ingestion must replace, not adopt, every column an import can
+    /// write; otherwise an imported value would survive in a native row.
+    #[test]
+    fn native_upsert_replaces_every_importable_column() {
+        let sql = crate::ingestion::worker::WRITE_TELEMETRY_SQL;
+        assert!(sql.contains("import_id                 = NULL"));
+        for metric in METRICS {
+            let kept_only_when_native = format!(
+                "CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.{} END",
+                metric.id
+            );
+            assert!(
+                sql.contains(&kept_only_when_native),
+                "native upsert would adopt imported `{}`",
+                metric.id
+            );
+        }
+        let conflict = sql.split("DO UPDATE").nth(1).unwrap();
+        for line in conflict
+            .lines()
+            .filter(|line| line.contains("timeseries.telemetry."))
+        {
+            if line.contains("import_id IS NULL") || line.trim_start().starts_with("--") {
+                continue;
+            }
+            panic!("native upsert keeps an old value without checking import_id: {line}");
+        }
     }
 }

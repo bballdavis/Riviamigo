@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, TimeZone, Utc};
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
 
 use super::discovery::DiscoveredEntity;
@@ -35,6 +36,98 @@ fn parse_time(value: Option<&Value>) -> Option<DateTime<Utc>> {
     }
 }
 
+/// A time in a history answer, RFC 3339 text or epoch seconds. Anything else
+/// reads as missing and the state is rejected.
+fn history_time<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<DateTime<Utc>>, D::Error> {
+    let value = Option::<Value>::deserialize(deserializer)?;
+    Ok(parse_time(value.as_ref()))
+}
+
+/// One state in an `/api/history/period` answer. Typed rather than kept as
+/// JSON so a large answer stays small in memory. With `minimal_response`, only
+/// an entity's first state carries `entity_id` and `attributes`.
+#[derive(Debug, Default, Deserialize)]
+pub struct HistoryState {
+    #[serde(default)]
+    pub entity_id: Option<String>,
+    /// Absent or not text (never the case for Home Assistant) is rejected.
+    #[serde(default, deserialize_with = "state_text")]
+    pub state: Option<String>,
+    #[serde(default, deserialize_with = "history_time")]
+    pub last_changed: Option<DateTime<Utc>>,
+    #[serde(default, deserialize_with = "history_time")]
+    pub last_updated: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub attributes: Option<Map<String, Value>>,
+}
+
+fn state_text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    Ok(match Option::<Value>::deserialize(deserializer)? {
+        Some(Value::String(text)) => Some(text),
+        _ => None,
+    })
+}
+
+impl HistoryState {
+    /// The `unit_of_measurement` attribute, when this state carries it.
+    pub fn unit(&self) -> Option<&str> {
+        self.attributes
+            .as_ref()?
+            .get("unit_of_measurement")?
+            .as_str()
+            .map(str::trim)
+            .filter(|unit| !unit.is_empty())
+    }
+}
+
+/// The unit an entity's raw history was recorded in across one history
+/// window.
+///
+/// Home Assistant records each state in the unit the entity showed at the
+/// time, but `minimal_response` drops the attributes of every state except an
+/// entity's first, so the unit of a middle state is not in the answer. The job
+/// reads the unit at the start and end of each window; when they differ it
+/// narrows down when the change happened (see `job::unit_change`), and states
+/// recorded in between, which could be in either unit, are rejected.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WindowUnit {
+    /// The same unit across the window (or the entity's current unit when the
+    /// answer did not say).
+    Fixed(Option<String>),
+    /// `from` at or before `last_before`, `to` at or after `first_after`.
+    Changed {
+        from: String,
+        last_before: DateTime<Utc>,
+        to: String,
+        first_after: DateTime<Utc>,
+    },
+}
+
+impl WindowUnit {
+    /// The unit of a state recorded at `ts`, or `Err` when it cannot be known.
+    fn at(&self, ts: DateTime<Utc>) -> Result<Option<&str>, ()> {
+        match self {
+            Self::Fixed(unit) => Ok(unit.as_deref()),
+            Self::Changed {
+                from,
+                last_before,
+                to,
+                first_after,
+            } => {
+                if ts <= *last_before {
+                    Ok(Some(from))
+                } else if ts >= *first_after {
+                    Ok(Some(to))
+                } else {
+                    Err(())
+                }
+            }
+        }
+    }
+}
+
 struct Target<'a> {
     entity: &'a DiscoveredEntity,
     metrics: Vec<&'static MetricDef>,
@@ -57,38 +150,48 @@ fn targets<'a>(
         .collect()
 }
 
-/// Parse `/api/history/period` output. Each inner list belongs to one entity;
-/// with `minimal_response` only the first state names it, so the name is
-/// carried down the list. Sensors are timed by `last_changed`; the location
-/// tracker by `last_updated`, because a moving vehicle keeps its `home` or
-/// `not_home` state while its coordinates change.
+/// The entity a history list belongs to: with `minimal_response` only the
+/// first state names it.
+pub fn list_entity(list: &[HistoryState]) -> Option<&str> {
+    list.first()?.entity_id.as_deref()
+}
+
+/// Parse `/api/history/period` output. Each inner list belongs to one entity.
+/// Sensors are timed by `last_changed`; the location tracker by
+/// `last_updated`, because a moving vehicle keeps its `home` or `not_home`
+/// state while its coordinates change. `units` gives each sensor's unit across
+/// the window; an entity missing from it uses its first state's unit, then
+/// its current unit.
 pub fn parse_history(
-    lists: &[Vec<Value>],
+    lists: &[Vec<HistoryState>],
     entities: &[&DiscoveredEntity],
     selected: &[&'static MetricDef],
+    units: &HashMap<String, WindowUnit>,
 ) -> Parsed {
     let targets = targets(entities, selected);
     let mut parsed = Parsed::default();
     for list in lists {
-        let Some(entity_id) = list
-            .first()
-            .and_then(|first| first.get("entity_id"))
-            .and_then(Value::as_str)
-        else {
+        let Some(entity_id) = list_entity(list) else {
             continue;
         };
         let Some(target) = targets.get(entity_id) else {
             continue;
         };
         let tracker = entity_id.starts_with("device_tracker.");
+        let fallback = WindowUnit::Fixed(
+            list.first()
+                .and_then(HistoryState::unit)
+                .or(target.entity.unit.as_deref())
+                .map(str::to_string),
+        );
+        let unit = units.get(entity_id).unwrap_or(&fallback);
         for state in list {
-            let time_key = if tracker {
-                "last_updated"
+            let time = if tracker {
+                state.last_updated.or(state.last_changed)
             } else {
-                "last_changed"
+                state.last_changed.or(state.last_updated)
             };
-            let Some(ts) = parse_time(state.get(time_key).or_else(|| state.get("last_changed")))
-            else {
+            let Some(ts) = time else {
                 parsed.rejected += 1;
                 continue;
             };
@@ -96,12 +199,16 @@ pub fn parse_history(
                 push_location(&mut parsed, ts, state, &target.metrics);
                 continue;
             }
-            let Some(raw) = state.get("state").and_then(Value::as_str) else {
+            let Some(raw) = state.state.as_deref() else {
                 parsed.rejected += 1;
                 continue;
             };
+            let Ok(unit) = unit.at(ts) else {
+                parsed.rejected += target.metrics.len() as u64;
+                continue;
+            };
             for metric in &target.metrics {
-                match normalize_home_assistant(metric, raw, target.entity.unit.as_deref()) {
+                match normalize_home_assistant(metric, raw, unit) {
                     Ok(Some(value)) => parsed.samples.push(Sample {
                         ts,
                         metric: metric.id,
@@ -120,10 +227,10 @@ pub fn parse_history(
 fn push_location(
     parsed: &mut Parsed,
     ts: DateTime<Utc>,
-    state: &Value,
+    state: &HistoryState,
     metrics: &[&'static MetricDef],
 ) {
-    let attributes = state.get("attributes");
+    let attributes = state.attributes.as_ref();
     for metric in metrics {
         let Some(number) = attributes
             .and_then(|attributes| attributes.get(metric.id))
@@ -182,9 +289,12 @@ pub fn statistics_units(targets: &[(String, &'static MetricDef)]) -> Map<String,
     units
 }
 
-/// Parse a `recorder/statistics_during_period` result. Hourly means are
-/// placed mid-hour and hourly maxima at the end of the hour, and nothing at
-/// or after `cutoff[metric]` (where raw history takes over) is kept.
+/// Parse a `recorder/statistics_during_period` result. Each row covers one
+/// hour from `start` (epoch milliseconds). Measurement sensors carry `mean`,
+/// placed mid-hour. `total_increasing` sensors (the odometer) carry no mean,
+/// min or max, only `state` and `sum`; `state` is the reading at the end of the
+/// hour and is placed there. Nothing at or after `cutoff[metric]` (where raw
+/// history takes over) is kept.
 pub fn parse_statistics(
     result: &Value,
     targets: &[(String, &'static MetricDef)],
@@ -200,7 +310,7 @@ pub fn parse_statistics(
         };
         let (field, offset) = match metric.statistics {
             Some(StatisticKind::Mean) => ("mean", Duration::minutes(30)),
-            Some(StatisticKind::Max) => ("max", Duration::minutes(59)),
+            Some(StatisticKind::State) => ("state", Duration::minutes(59)),
             None => continue,
         };
         let unit = metric.home_assistant_statistics_unit().or(metric.unit);
@@ -231,9 +341,12 @@ pub fn parse_statistics(
     parsed
 }
 
-/// The `types` argument of `recorder/statistics_during_period`.
+/// The `types` argument of `recorder/statistics_during_period`: `mean` for
+/// measurement sensors and `state` for `total_increasing` ones. Home Assistant
+/// only compiles `mean`, `min` and `max` for measurements and `state` and
+/// `sum` for totals, so asking a total for `max` returns nulls.
 pub fn statistics_types() -> Vec<Value> {
-    vec![Value::from("mean"), Value::from("max")]
+    vec![Value::from("mean"), Value::from("state")]
 }
 
 #[cfg(test)]
@@ -266,6 +379,14 @@ mod tests {
             .collect()
     }
 
+    fn lists(value: Value) -> Vec<Vec<HistoryState>> {
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn no_units() -> HashMap<String, WindowUnit> {
+        HashMap::new()
+    }
+
     #[test]
     fn parses_minimal_history_and_converts_units() {
         let tire = entity("sensor.tire", vec!["tire_fl_psi"], Some("bar"), false);
@@ -275,20 +396,20 @@ mod tests {
             None,
             false,
         );
-        let lists = vec![
-            vec![
-                json!({"entity_id": "sensor.tire", "state": "2.9", "last_changed": "2024-03-01T10:00:00+00:00"}),
-                json!({"state": "unavailable", "last_changed": "2024-03-01T11:00:00+00:00"}),
-                json!({"state": "abc", "last_changed": "2024-03-01T12:00:00+00:00"}),
+        let lists = lists(json!([
+            [
+                {"entity_id": "sensor.tire", "state": "2.9", "last_changed": "2024-03-01T10:00:00+00:00"},
+                {"state": "unavailable", "last_changed": "2024-03-01T11:00:00+00:00"},
+                {"state": "abc", "last_changed": "2024-03-01T12:00:00+00:00"}
             ],
-            vec![
-                json!({"entity_id": "binary_sensor.door", "state": "on", "last_changed": 1709290800.0}),
+            [
+                {"entity_id": "binary_sensor.door", "state": "on", "last_changed": 1709290800.0}
             ],
-            vec![
-                json!({"entity_id": "sensor.unrelated", "state": "1", "last_changed": "2024-03-01T10:00:00+00:00"}),
-            ],
-        ];
-        let parsed = parse_history(&lists, &[&tire, &door], &all_metrics());
+            [
+                {"entity_id": "sensor.unrelated", "state": "1", "last_changed": "2024-03-01T10:00:00+00:00"}
+            ]
+        ]));
+        let parsed = parse_history(&lists, &[&tire, &door], &all_metrics(), &no_units());
         assert_eq!(parsed.rejected, 1);
         assert_eq!(parsed.samples.len(), 2);
         let tire_sample = parsed
@@ -309,13 +430,53 @@ mod tests {
     }
 
     #[test]
+    fn the_first_states_unit_wins_over_the_current_unit() {
+        // Home Assistant now shows miles, but this window was recorded in km;
+        // minimal_response keeps the attributes of the first state only.
+        let odometer = entity("sensor.odo", vec!["odometer_miles"], Some("mi"), false);
+        let lists = lists(json!([[
+            {"entity_id": "sensor.odo", "state": "16093.44",
+             "attributes": {"unit_of_measurement": "km", "friendly_name": "R1T Odometer"},
+             "last_changed": "2024-03-01T10:00:00+00:00", "last_updated": "2024-03-01T10:00:00+00:00"},
+            {"state": "16100.0", "last_changed": "2024-03-01T11:00:00+00:00"}
+        ]]));
+        let parsed = parse_history(&lists, &[&odometer], &all_metrics(), &no_units());
+        assert_eq!(parsed.samples.len(), 2);
+        assert_eq!(parsed.samples[0].value, V::Number(10_000.0));
+    }
+
+    #[test]
+    fn states_inside_an_unresolved_unit_change_are_rejected() {
+        let odometer = entity("sensor.odo", vec!["odometer_miles"], Some("mi"), false);
+        let lists = lists(json!([[
+            {"entity_id": "sensor.odo", "state": "16093.44", "last_changed": "2024-03-01T10:00:00Z"},
+            {"state": "16095", "last_changed": "2024-03-01T10:30:00Z"},
+            {"state": "10001", "last_changed": "2024-03-01T11:00:00Z"}
+        ]]));
+        let mut units = HashMap::new();
+        units.insert(
+            "sensor.odo".to_string(),
+            WindowUnit::Changed {
+                from: "km".into(),
+                last_before: "2024-03-01T10:15:00Z".parse().unwrap(),
+                to: "mi".into(),
+                first_after: "2024-03-01T10:45:00Z".parse().unwrap(),
+            },
+        );
+        let parsed = parse_history(&lists, &[&odometer], &all_metrics(), &units);
+        assert_eq!(parsed.rejected, 1);
+        let values: Vec<_> = parsed.samples.iter().map(|s| s.value.clone()).collect();
+        assert_eq!(values, vec![V::Number(10_000.0), V::Number(10_001.0)]);
+    }
+
+    #[test]
     fn unselected_metrics_are_ignored() {
         let tire = entity("sensor.tire", vec!["tire_fl_psi"], Some("psi"), false);
-        let lists = vec![vec![
-            json!({"entity_id": "sensor.tire", "state": "42", "last_changed": "2024-03-01T10:00:00Z"}),
-        ]];
+        let lists = lists(json!([[
+            {"entity_id": "sensor.tire", "state": "42", "last_changed": "2024-03-01T10:00:00Z"}
+        ]]));
         let selected = resolve_selection(&["battery_level".into()]).unwrap();
-        assert!(parse_history(&lists, &[&tire], &selected)
+        assert!(parse_history(&lists, &[&tire], &selected, &no_units())
             .samples
             .is_empty());
     }
@@ -328,13 +489,13 @@ mod tests {
             None,
             false,
         );
-        let lists = vec![vec![
-            json!({"entity_id": "device_tracker.r1t", "state": "home", "attributes": {"latitude": 37.1, "longitude": -122.2},
-                   "last_changed": "2024-03-01T09:00:00Z", "last_updated": "2024-03-01T10:00:00Z"}),
-            json!({"entity_id": "device_tracker.r1t", "state": "home", "attributes": {"latitude": 37.2},
-                   "last_changed": "2024-03-01T09:00:00Z", "last_updated": "2024-03-01T10:05:00Z"}),
-        ]];
-        let parsed = parse_history(&lists, &[&tracker], &all_metrics());
+        let lists = lists(json!([[
+            {"entity_id": "device_tracker.r1t", "state": "home", "attributes": {"latitude": 37.1, "longitude": -122.2},
+             "last_changed": "2024-03-01T09:00:00Z", "last_updated": "2024-03-01T10:00:00Z"},
+            {"entity_id": "device_tracker.r1t", "state": "home", "attributes": {"latitude": 37.2},
+             "last_changed": "2024-03-01T09:00:00Z", "last_updated": "2024-03-01T10:05:00Z"}
+        ]]));
+        let parsed = parse_history(&lists, &[&tracker], &all_metrics(), &no_units());
         assert_eq!(parsed.samples.len(), 3);
         assert_eq!(
             parsed.samples[2].ts.to_rfc3339(),
@@ -342,8 +503,15 @@ mod tests {
         );
     }
 
+    /// The shape `recorder/statistics_during_period` answers with for
+    /// `types: ["mean", "state"]` and `period: "hour"` (Home Assistant
+    /// `recorder/statistics.py`, `_sorted_statistics_to_dict`): epoch
+    /// millisecond `start` and `end`, every requested column present, null
+    /// where the statistic does not compile it. The odometer is
+    /// `total_increasing`, so it has `state` and no `mean`; the battery is a
+    /// measurement, so it has `mean` and no `state`.
     #[test]
-    fn statistics_respect_cutoffs_and_kinds() {
+    fn statistics_use_mean_for_measurements_and_state_for_totals() {
         let odo = entity("sensor.odo", vec!["odometer_miles"], Some("mi"), true);
         let battery = entity("sensor.battery", vec!["battery_level"], Some("%"), true);
         let limit = entity("sensor.limit", vec!["battery_limit"], Some("%"), true);
@@ -353,29 +521,41 @@ mod tests {
         assert_eq!(targets.len(), 2);
         let units = statistics_units(&targets);
         assert_eq!(units.get("distance"), Some(&json!("mi")));
+        assert_eq!(statistics_types(), vec![json!("mean"), json!("state")]);
         let hour = 1_709_280_000_000_i64; // 2024-03-01T08:00:00Z
         let result = json!({
-            "sensor.odo": [{"start": hour, "max": 12000.4, "mean": null}],
+            "sensor.odo": [
+                {"start": hour, "end": hour + 3_600_000, "mean": null, "mean_weight": null, "state": 12000.4},
+                {"start": hour + 3_600_000, "end": hour + 7_200_000, "mean": null, "mean_weight": null, "state": 12003.1}
+            ],
             "sensor.battery": [
-                {"start": hour, "mean": 80.0},
-                {"start": "2024-03-01T09:00:00+00:00", "mean": 79.0}
+                {"start": hour, "end": hour + 3_600_000, "mean": 80.0, "mean_weight": null, "state": null},
+                {"start": hour + 3_600_000, "end": hour + 7_200_000, "mean": 79.0, "mean_weight": null, "state": null}
             ]
         });
         let mut cutoff = HashMap::new();
         cutoff.insert("battery_level", "2024-03-01T09:00:00Z".parse().unwrap());
         let parsed = parse_statistics(&result, &targets, &cutoff);
-        assert_eq!(parsed.samples.len(), 2);
-        let odo_sample = parsed
+        assert_eq!(parsed.rejected, 0);
+        let odometer: Vec<_> = parsed
             .samples
             .iter()
-            .find(|s| s.metric == "odometer_miles")
-            .unwrap();
-        assert_eq!(odo_sample.ts.to_rfc3339(), "2024-03-01T08:59:00+00:00");
-        let battery_sample = parsed
+            .filter(|s| s.metric == "odometer_miles")
+            .map(|s| (s.ts.to_rfc3339(), s.value.clone()))
+            .collect();
+        assert_eq!(
+            odometer,
+            vec![
+                ("2024-03-01T08:59:00+00:00".into(), V::Number(12000.4)),
+                ("2024-03-01T09:59:00+00:00".into(), V::Number(12003.1)),
+            ]
+        );
+        let battery: Vec<_> = parsed
             .samples
             .iter()
-            .find(|s| s.metric == "battery_level")
-            .unwrap();
-        assert_eq!(battery_sample.ts.to_rfc3339(), "2024-03-01T08:30:00+00:00");
+            .filter(|s| s.metric == "battery_level")
+            .collect();
+        assert_eq!(battery.len(), 1);
+        assert_eq!(battery[0].ts.to_rfc3339(), "2024-03-01T08:30:00+00:00");
     }
 }

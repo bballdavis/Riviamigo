@@ -34,9 +34,9 @@ pub struct LineError {
     pub message: String,
 }
 
-#[derive(Debug, Default)]
-pub struct ParsedFile {
-    pub samples: Vec<Sample>,
+/// What reading a file found, apart from the samples themselves.
+#[derive(Debug, Default, Clone)]
+pub struct FileStats {
     /// Data lines (CSV) or array entries (JSON) read.
     pub read: usize,
     pub rejected: usize,
@@ -45,29 +45,47 @@ pub struct ParsedFile {
     pub errors: Vec<LineError>,
 }
 
-impl ParsedFile {
+/// A whole file parsed into memory. Imports stream with [`parse_each`]
+/// instead; this is for tests and small callers.
+#[derive(Debug, Default)]
+pub struct ParsedFile {
+    pub samples: Vec<Sample>,
+    pub read: usize,
+    pub rejected: usize,
+    pub ignored: usize,
+    pub errors: Vec<LineError>,
+}
+
+struct Reader<'a> {
+    stats: FileStats,
+    selected: &'a [&'static MetricDef],
+    sink: &'a mut dyn FnMut(Sample),
+}
+
+impl Reader<'_> {
     fn reject(&mut self, line: usize, message: String) {
-        self.rejected += 1;
-        if self.errors.len() < MAX_REPORTED_ERRORS {
-            self.errors.push(LineError { line, message });
+        self.stats.rejected += 1;
+        if self.stats.errors.len() < MAX_REPORTED_ERRORS {
+            self.stats.errors.push(LineError { line, message });
         }
     }
 
-    fn accept(
-        &mut self,
-        line: usize,
-        selected: &[&'static MetricDef],
-        ts: &str,
-        metric: &str,
-        value: Raw<'_>,
-        unit: Option<&str>,
-    ) {
+    /// Count one more data line; `Err` once the file has too many.
+    fn next_line(&mut self) -> Result<(), String> {
+        self.stats.read += 1;
+        if self.stats.read > MAX_SAMPLES {
+            return Err(format!("the file has more than {MAX_SAMPLES} samples"));
+        }
+        Ok(())
+    }
+
+    fn accept(&mut self, line: usize, ts: &str, metric: &str, value: Raw<'_>, unit: Option<&str>) {
         let Some(def) = catalog::metric(metric.trim()) else {
             self.reject(line, format!("unknown metric `{}`", metric.trim()));
             return;
         };
-        if !selected.iter().any(|picked| picked.id == def.id) {
-            self.ignored += 1;
+        if !self.selected.iter().any(|picked| picked.id == def.id) {
+            self.stats.ignored += 1;
             return;
         }
         let ts = match parse_timestamp(ts) {
@@ -75,39 +93,63 @@ impl ParsedFile {
             Err(message) => return self.reject(line, message),
         };
         match normalize(def, value, unit) {
-            Ok(Some(value)) => self.samples.push(Sample {
+            Ok(Some(value)) => (self.sink)(Sample {
                 ts,
                 metric: def.id,
                 value,
             }),
-            Ok(None) => self.ignored += 1,
+            Ok(None) => self.stats.ignored += 1,
             Err(message) => self.reject(line, message),
         }
     }
 }
 
-/// Parse an import file. `selected` limits which metrics are kept.
+/// Parse an import file into memory. `selected` limits which metrics are
+/// kept.
 pub fn parse(
     format: FileFormat,
     body: &[u8],
     selected: &[&'static MetricDef],
 ) -> Result<ParsedFile, String> {
+    let mut samples = Vec::new();
+    let stats = parse_each(format, body, selected, &mut |sample| samples.push(sample))?;
+    Ok(ParsedFile {
+        samples,
+        read: stats.read,
+        rejected: stats.rejected,
+        ignored: stats.ignored,
+        errors: stats.errors,
+    })
+}
+
+/// Parse an import file, handing each accepted sample to `sink` as it is
+/// read, so neither the samples nor (for JSON) the document are held in
+/// memory. `selected` limits which metrics are kept. A file that cannot be
+/// read at all is an `Err`, after `sink` may already have seen samples.
+pub fn parse_each(
+    format: FileFormat,
+    body: &[u8],
+    selected: &[&'static MetricDef],
+    sink: &mut dyn FnMut(Sample),
+) -> Result<FileStats, String> {
     if body.len() > MAX_FILE_BYTES {
         return Err("the file is larger than 64 MiB".into());
     }
     let text = std::str::from_utf8(body).map_err(|_| "the file is not UTF-8 text".to_string())?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let parsed = match format {
-        FileFormat::Csv => parse_csv(text, selected)?,
-        FileFormat::Json => parse_json(text, selected)?,
+    let mut reader = Reader {
+        stats: FileStats::default(),
+        selected,
+        sink,
     };
-    if parsed.read > MAX_SAMPLES {
-        return Err(format!("the file has more than {MAX_SAMPLES} samples"));
+    match format {
+        FileFormat::Csv => parse_csv(text, &mut reader)?,
+        FileFormat::Json => parse_json(text, &mut reader)?,
     }
-    Ok(parsed)
+    Ok(reader.stats)
 }
 
-fn parse_csv(text: &str, selected: &[&'static MetricDef]) -> Result<ParsedFile, String> {
+fn parse_csv(text: &str, reader: &mut Reader<'_>) -> Result<(), String> {
     let mut lines = text
         .lines()
         .enumerate()
@@ -129,17 +171,13 @@ fn parse_csv(text: &str, selected: &[&'static MetricDef]) -> Result<ParsedFile, 
     let value_col = column(&["value"]).ok_or("the header needs a `value` column")?;
     let unit_col = column(&["unit"]);
 
-    let mut parsed = ParsedFile::default();
     for (index, line) in lines {
         let number = index + 1;
-        parsed.read += 1;
-        if parsed.read > MAX_SAMPLES {
-            break;
-        }
+        reader.next_line()?;
         let fields = match split_csv_line(line) {
             Ok(fields) => fields,
             Err(message) => {
-                parsed.reject(number, message);
+                reader.reject(number, message);
                 continue;
             }
         };
@@ -147,15 +185,15 @@ fn parse_csv(text: &str, selected: &[&'static MetricDef]) -> Result<ParsedFile, 
         let (Some(ts), Some(metric), Some(value)) =
             (field(ts_col), field(metric_col), field(value_col))
         else {
-            parsed.reject(number, "the line has too few columns".into());
+            reader.reject(number, "the line has too few columns".into());
             continue;
         };
         let unit = unit_col
             .and_then(field)
             .filter(|unit| !unit.trim().is_empty());
-        parsed.accept(number, selected, ts, metric, Raw::Text(value), unit);
+        reader.accept(number, ts, metric, Raw::Text(value), unit);
     }
-    Ok(parsed)
+    Ok(())
 }
 
 /// Split one CSV line, honouring double-quoted fields with `""` escapes.
@@ -187,68 +225,144 @@ fn split_csv_line(line: &str) -> Result<Vec<String>, String> {
     Ok(fields)
 }
 
-#[derive(Deserialize)]
-struct JsonFile {
-    format: Option<String>,
-    samples: Vec<serde_json::Value>,
-}
-
-fn parse_json(text: &str, selected: &[&'static MetricDef]) -> Result<ParsedFile, String> {
-    let file: JsonFile = serde_json::from_str(text)
-        .map_err(|error| format!("the JSON does not match the format: {error}"))?;
-    if let Some(format) = file.format.as_deref() {
+/// Read the JSON document as a stream: the `samples` array is walked one
+/// entry at a time and each entry is dropped once it is read.
+fn parse_json(text: &str, reader: &mut Reader<'_>) -> Result<(), String> {
+    use serde::de::Deserializer as _;
+    let mut deserializer = serde_json::Deserializer::from_str(text);
+    let mut limit = None;
+    let format = (&mut deserializer)
+        .deserialize_map(JsonFile {
+            reader,
+            limit: &mut limit,
+        })
+        .and_then(|format| deserializer.end().map(|()| format));
+    if let Some(limit) = limit {
+        return Err(limit);
+    }
+    let format = format.map_err(|error| format!("the JSON does not match the format: {error}"))?;
+    if let Some(format) = format.as_deref() {
         if format != FILE_FORMAT {
             return Err(format!(
                 "unsupported format `{format}`; expected `{FILE_FORMAT}`"
             ));
         }
     }
-    let mut parsed = ParsedFile::default();
-    for (index, entry) in file.samples.iter().enumerate() {
-        let number = index + 1;
-        parsed.read += 1;
-        if parsed.read > MAX_SAMPLES {
-            break;
-        }
-        let Some(object) = entry.as_object() else {
-            parsed.reject(number, "a sample must be an object".into());
-            continue;
-        };
-        let ts = match object.get("ts").or_else(|| object.get("timestamp")) {
-            Some(serde_json::Value::String(ts)) => ts.clone(),
-            Some(serde_json::Value::Number(ts)) => ts.to_string(),
-            _ => {
-                parsed.reject(number, "a sample needs `ts`".into());
-                continue;
-            }
-        };
-        let Some(metric) = object.get("metric").and_then(|metric| metric.as_str()) else {
-            parsed.reject(number, "a sample needs `metric`".into());
-            continue;
-        };
-        let value = match object.get("value") {
-            Some(serde_json::Value::Number(value)) => match value.as_f64() {
-                Some(value) => Raw::Number(value),
-                None => {
-                    parsed.reject(number, "the value is not a number".into());
-                    continue;
-                }
-            },
-            Some(serde_json::Value::Bool(value)) => Raw::Bool(*value),
-            Some(serde_json::Value::String(value)) => Raw::Text(value),
-            Some(serde_json::Value::Null) | None => {
-                parsed.ignored += 1;
-                continue;
-            }
-            Some(_) => {
-                parsed.reject(number, "the value must be a number, text or boolean".into());
-                continue;
-            }
-        };
-        let unit = object.get("unit").and_then(|unit| unit.as_str());
-        parsed.accept(number, selected, &ts, metric, value, unit);
+    Ok(())
+}
+
+/// The top-level object: `format` (optional) and `samples` (required).
+struct JsonFile<'r, 'a> {
+    reader: &'r mut Reader<'a>,
+    /// Set when the file has too many samples, to report that and not a JSON
+    /// error.
+    limit: &'r mut Option<String>,
+}
+
+impl<'de> serde::de::Visitor<'de> for JsonFile<'_, '_> {
+    type Value = Option<String>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("an object with a `samples` array")
     }
-    Ok(parsed)
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut format = None;
+        let mut samples = false;
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "format" => format = map.next_value::<Option<String>>()?,
+                "samples" => {
+                    map.next_value_seed(JsonSamples {
+                        reader: &mut *self.reader,
+                        limit: &mut *self.limit,
+                    })?;
+                    samples = true;
+                }
+                _ => {
+                    map.next_value::<serde::de::IgnoredAny>()?;
+                }
+            }
+        }
+        if !samples {
+            return Err(serde::de::Error::missing_field("samples"));
+        }
+        Ok(format)
+    }
+}
+
+struct JsonSamples<'r, 'a> {
+    reader: &'r mut Reader<'a>,
+    limit: &'r mut Option<String>,
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for JsonSamples<'_, '_> {
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+}
+
+impl<'de> serde::de::Visitor<'de> for JsonSamples<'_, '_> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("an array of samples")
+    }
+
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        let mut index = 0;
+        while let Some(entry) = seq.next_element::<serde_json::Value>()? {
+            index += 1;
+            if let Err(message) = self.reader.next_line() {
+                *self.limit = Some(message.clone());
+                return Err(serde::de::Error::custom(message));
+            }
+            json_entry(self.reader, index, &entry);
+        }
+        Ok(())
+    }
+}
+
+fn json_entry(reader: &mut Reader<'_>, number: usize, entry: &serde_json::Value) {
+    let Some(object) = entry.as_object() else {
+        reader.reject(number, "a sample must be an object".into());
+        return;
+    };
+    let ts = match object.get("ts").or_else(|| object.get("timestamp")) {
+        Some(serde_json::Value::String(ts)) => ts.clone(),
+        Some(serde_json::Value::Number(ts)) => ts.to_string(),
+        _ => {
+            reader.reject(number, "a sample needs `ts`".into());
+            return;
+        }
+    };
+    let Some(metric) = object.get("metric").and_then(|metric| metric.as_str()) else {
+        reader.reject(number, "a sample needs `metric`".into());
+        return;
+    };
+    let value = match object.get("value") {
+        Some(serde_json::Value::Number(value)) => match value.as_f64() {
+            Some(value) => Raw::Number(value),
+            None => {
+                reader.reject(number, "the value is not a number".into());
+                return;
+            }
+        },
+        Some(serde_json::Value::Bool(value)) => Raw::Bool(*value),
+        Some(serde_json::Value::String(value)) => Raw::Text(value),
+        Some(serde_json::Value::Null) | None => {
+            reader.stats.ignored += 1;
+            return;
+        }
+        Some(_) => {
+            reader.reject(number, "the value must be a number, text or boolean".into());
+            return;
+        }
+    };
+    let unit = object.get("unit").and_then(|unit| unit.as_str());
+    reader.accept(number, &ts, metric, value, unit);
 }
 
 /// The earliest timestamp an import accepts. No Rivian reported data before.

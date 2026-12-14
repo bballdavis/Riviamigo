@@ -318,7 +318,7 @@ async fn enrich_trip(
     let route = sqlx::query_as::<_, RoutePoint>(
         r#"SELECT ts, latitude AS lat, longitude AS lng
            FROM timeseries.telemetry
-           WHERE vehicle_id=$1 AND ts >= $2 AND ts <= $3
+           WHERE vehicle_id=$1 AND ts >= $2 AND ts <= $3 AND import_id IS NULL
              AND latitude IS NOT NULL AND longitude IS NOT NULL
              AND latitude <> 0 AND longitude <> 0
              AND (trip_id=$4 OR trip_id IS NULL)
@@ -340,6 +340,7 @@ async fn enrich_trip(
     let raw = sqlx::query_as::<_, RawOutsideTemp>(
         r#"SELECT ts, outside_temp_c FROM timeseries.telemetry
            WHERE vehicle_id=$1 AND ts >= $2 AND ts <= $3 AND outside_temp_c IS NOT NULL
+             AND import_id IS NULL
            ORDER BY ts"#,
     )
     .bind(trip.vehicle_id)

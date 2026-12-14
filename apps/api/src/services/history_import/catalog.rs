@@ -67,8 +67,10 @@ pub struct MetricDef {
 pub enum StatisticKind {
     /// `state_class: measurement`; the hourly `mean` is used.
     Mean,
-    /// `state_class: total_increasing`; the hourly `max` is used.
-    Max,
+    /// `state_class: total_increasing`; Home Assistant compiles only `state`
+    /// and `sum` for these, and the hourly `state` (the reading at the end of
+    /// the hour) is used.
+    State,
 }
 
 impl MetricDef {
@@ -209,7 +211,7 @@ const fn boolean(
 }
 
 use Conversion as C;
-use StatisticKind::{Max, Mean};
+use StatisticKind::{Mean, State};
 
 #[rustfmt::skip]
 pub const METRICS: &[MetricDef] = &[
@@ -220,7 +222,7 @@ pub const METRICS: &[MetricDef] = &[
     number("distance_to_empty_mi", "Estimated range", "battery", "mi", C::Distance, &["distance_to_empty"], Some(Mean)),
     number("time_to_end_of_charge_min", "Time to end of charge", "battery", "min", C::None, &["time_to_end_of_charge"], None),
     // Odometer
-    number("odometer_miles", "Odometer", "odometer", "mi", C::Distance, &["vehicle_mileage"], Some(Max)),
+    number("odometer_miles", "Odometer", "odometer", "mi", C::Distance, &["vehicle_mileage"], Some(State)),
     // Tires
     number("tire_fl_psi", "Front left tire pressure", "tires", "psi", C::Pressure, &["tire_pressure_front_left"], Some(Mean)),
     number("tire_fr_psi", "Front right tire pressure", "tires", "psi", C::Pressure, &["tire_pressure_front_right"], Some(Mean)),
