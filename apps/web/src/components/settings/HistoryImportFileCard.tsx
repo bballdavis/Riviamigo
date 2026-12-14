@@ -44,6 +44,9 @@ export function FileImportCard({ vehicleId, catalog, catalogError, onStarted }: 
   const summary = run.data?.summary ?? preview.data?.summary ?? null;
   const error = run.isError ? run.error : preview.isError ? preview.error : null;
   const busy = preview.isPending || run.isPending;
+  const previewed = preview.data?.summary ?? null;
+  const nothingToImport = previewed != null && previewed.accepted === previewed.outside_mode;
+  const nothingId = `${id}-nothing`;
 
   return (
     <Card>
@@ -104,7 +107,8 @@ export function FileImportCard({ vehicleId, catalog, catalogError, onStarted }: 
               variant="primary"
               size="sm"
               loading={run.isPending}
-              disabled={file == null || metrics.length === 0 || busy}
+              disabled={file == null || metrics.length === 0 || busy || nothingToImport}
+              aria-describedby={nothingToImport ? nothingId : undefined}
               onClick={() => { if (file) run.mutate(file); }}
             >
               Import
@@ -113,7 +117,10 @@ export function FileImportCard({ vehicleId, catalog, catalogError, onStarted }: 
           {error ? (
             <p role="alert" className="text-sm text-status-danger">{apiErrorMessage(error, 'Could not read this file.')}</p>
           ) : null}
-          {summary ? <FileSummary summary={summary} catalog={catalog} /> : null}
+          {summary ? <FileSummary summary={summary} catalog={catalog} mode={mode} /> : null}
+          {nothingToImport ? (
+            <p id={nothingId} className="text-sm text-fg-secondary">{nothingToImportText(previewed, mode)}</p>
+          ) : null}
           {notice ? <p role="status" className="text-sm text-fg-secondary">{notice}</p> : null}
         </div>
       </CardContent>
@@ -121,7 +128,29 @@ export function FileImportCard({ vehicleId, catalog, catalogError, onStarted }: 
   );
 }
 
-function FileSummary({ summary, catalog }: { summary: HistoryImportFileSummary; catalog: HistoryImportCatalog | undefined }) {
+function outsideModeText(summary: HistoryImportFileSummary, mode: HistoryImportMode) {
+  const samples = `${count(summary.outside_mode)} ${summary.outside_mode === 1 ? 'sample' : 'samples'}`;
+  return mode === 'fill_gaps'
+    ? `${samples} ${summary.outside_mode === 1 ? 'comes' : 'come'} after the latest data Riviamigo collected and will be skipped.`
+    : `${samples} ${summary.outside_mode === 1 ? 'falls' : 'fall'} where Riviamigo's own history begins or later and will be skipped.`;
+}
+
+function nothingToImportText(summary: HistoryImportFileSummary, mode: HistoryImportMode) {
+  if (summary.accepted === 0) return 'Nothing to import: this file has no usable samples for the chosen metrics.';
+  return mode === 'fill_gaps'
+    ? 'Nothing to import: every sample comes after the latest data Riviamigo collected.'
+    : "Nothing to import: every sample falls where Riviamigo's own history begins or later. Try Fill gaps to add history inside it.";
+}
+
+function FileSummary({
+  summary,
+  catalog,
+  mode,
+}: {
+  summary: HistoryImportFileSummary;
+  catalog: HistoryImportCatalog | undefined;
+  mode: HistoryImportMode;
+}) {
   const labels = new Map((catalog?.metrics ?? []).map((metric) => [metric.id, metric.label]));
   const counts = Object.entries(summary.metric_counts);
   return (
@@ -135,9 +164,7 @@ function FileSummary({ summary, catalog }: { summary: HistoryImportFileSummary; 
         </p>
       ) : null}
       {summary.outside_mode > 0 ? (
-        <p className="text-xs text-status-warning">
-          {count(summary.outside_mode)} {summary.outside_mode === 1 ? 'sample falls' : 'samples fall'} inside Riviamigo's own history and will be skipped.
-        </p>
+        <p className="text-xs text-status-warning">{outsideModeText(summary, mode)}</p>
       ) : null}
       {counts.length > 0 ? (
         <ul className="grid gap-0.5 text-xs text-fg-secondary sm:grid-cols-2">

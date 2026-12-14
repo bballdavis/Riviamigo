@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use futures::{SinkExt, StreamExt};
+use futures::{SinkExt, Stream, StreamExt};
 use serde_json::{json, Map, Value};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::{
@@ -19,6 +19,13 @@ use crate::services::outbound::ResolvedOutbound;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MESSAGE_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long one command may take in total, however many unrelated messages
+/// arrive while it waits.
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// Messages that are not the command's result tolerated while waiting for it.
+/// Riviamigo subscribes to nothing, so Home Assistant has no reason to send
+/// any.
+pub const MAX_SKIPPED_MESSAGES: usize = 1_000;
 
 pub struct Session {
     stream: WebSocketStream<MaybeTlsStream<TcpStream>>,
@@ -137,24 +144,53 @@ impl Session {
         message.insert("id".into(), json!(id));
         message.insert("type".into(), json!(command));
         self.send(Value::Object(message)).await?;
-        loop {
-            let answer = self.receive().await?;
-            if answer.get("id").and_then(Value::as_u64) != Some(id) {
-                continue;
-            }
-            if answer.get("type").and_then(Value::as_str) != Some("result") {
-                continue;
-            }
-            if answer.get("success").and_then(Value::as_bool) == Some(true) {
-                return Ok(answer.get("result").cloned().unwrap_or(Value::Null));
-            }
-            return Err(command_error(command, &answer));
-        }
+        let messages = futures::stream::unfold(&mut *self, |session| async move {
+            Some((session.receive().await, session))
+        });
+        await_result(messages, command, id, CALL_TIMEOUT).await
     }
 
     pub async fn close(mut self) {
         let _ = self.stream.close(None).await;
     }
+}
+
+/// Wait for the result of command `id`, skipping other messages, within
+/// `timeout` overall and at most [`MAX_SKIPPED_MESSAGES`] skipped.
+async fn await_result<S>(
+    messages: S,
+    command: &str,
+    id: u64,
+    timeout: Duration,
+) -> Result<Value, AppError>
+where
+    S: Stream<Item = Result<Value, AppError>>,
+{
+    let wait = async {
+        let mut messages = std::pin::pin!(messages);
+        let mut skipped = 0;
+        while let Some(answer) = messages.next().await {
+            let answer = answer?;
+            let is_result = answer.get("id").and_then(Value::as_u64) == Some(id)
+                && answer.get("type").and_then(Value::as_str) == Some("result");
+            if is_result {
+                if answer.get("success").and_then(Value::as_bool) == Some(true) {
+                    return Ok(answer.get("result").cloned().unwrap_or(Value::Null));
+                }
+                return Err(command_error(command, &answer));
+            }
+            skipped += 1;
+            if skipped > MAX_SKIPPED_MESSAGES {
+                return Err(unavailable(&format!(
+                    "sent too many unrelated messages instead of the {command} result"
+                )));
+            }
+        }
+        Err(unavailable("closed the connection"))
+    };
+    tokio::time::timeout(timeout, wait)
+        .await
+        .map_err(|_| unavailable(&format!("did not finish {command} in time")))?
 }
 
 fn command_error(command: &str, answer: &Value) -> AppError {
@@ -190,6 +226,80 @@ mod tests {
         assert_eq!(
             websocket_url(&base).unwrap().as_str(),
             "wss://ha.example.com/api/websocket"
+        );
+    }
+
+    fn noise(count: usize) -> Vec<Result<Value, AppError>> {
+        (0..count)
+            .map(|n| Ok(json!({"id": 99, "type": "event", "n": n})))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn call_skips_unrelated_messages_until_its_result() {
+        let mut messages = noise(3);
+        messages.push(Ok(
+            json!({"id": 7, "type": "result", "success": true, "result": [1]}),
+        ));
+        let answer = await_result(
+            futures::stream::iter(messages),
+            "get_states",
+            7,
+            CALL_TIMEOUT,
+        )
+        .await
+        .unwrap();
+        assert_eq!(answer, json!([1]));
+    }
+
+    #[tokio::test]
+    async fn call_gives_up_after_too_many_unrelated_messages() {
+        let mut messages = noise(MAX_SKIPPED_MESSAGES + 1);
+        messages.push(Ok(json!({"id": 7, "type": "result", "success": true})));
+        let error = await_result(
+            futures::stream::iter(messages),
+            "get_states",
+            7,
+            CALL_TIMEOUT,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(&error, AppError::DependencyUnavailable(message) if message.contains("unrelated messages")),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn call_has_an_overall_deadline() {
+        // Unrelated messages keep arriving (each well inside the per-message
+        // timeout), and the result never does.
+        let messages = futures::stream::iter(noise(10)).then(|message| async move {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            message
+        });
+        let messages = messages.chain(futures::stream::pending());
+        let error = await_result(messages, "get_states", 7, CALL_TIMEOUT)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&error, AppError::DependencyUnavailable(message) if message.contains("in time")),
+            "{error:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_closed_stream_is_an_error() {
+        let error = await_result(
+            futures::stream::iter(noise(2)),
+            "get_states",
+            7,
+            CALL_TIMEOUT,
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(error, AppError::DependencyUnavailable(message) if message.contains("closed"))
         );
     }
 

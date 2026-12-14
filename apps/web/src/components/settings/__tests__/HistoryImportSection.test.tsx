@@ -128,17 +128,45 @@ const discovery: HomeAssistantDiscovery = {
   ],
 };
 
-function vehicle(id: string, name: string): Vehicle {
-  return { id, display_name: name, model: 'R1S', membership_role: 'owner' } as Vehicle;
+function vehicle(id: string, name: string, role: Vehicle['membership_role'] | null = 'owner'): Vehicle {
+  return { id, display_name: name, model: 'R1S', membership_role: role } as Vehicle;
 }
 
+let queryClient: QueryClient;
+
 function renderSection(vehicles: Vehicle[] = [vehicle('vehicle-1', 'Castor')]) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
-    <QueryClientProvider client={client}>
+    <QueryClientProvider client={queryClient}>
       <HistoryImportSection vehicles={vehicles} />
     </QueryClientProvider>,
   );
+}
+
+/** The interval the imports list asks React Query to poll at, for the query's current state. */
+function pollInterval() {
+  const query = queryClient.getQueryCache().find({ queryKey: ['history-imports', 'vehicle', 'vehicle-1'] });
+  const interval = (query?.options as { refetchInterval?: unknown } | undefined)?.refetchInterval;
+  if (typeof interval !== 'function') throw new Error('expected a refetchInterval function');
+  return (interval as (query: unknown) => number | false)(query);
+}
+
+const previewSummary = {
+  read: 10,
+  accepted: 8,
+  rejected: 0,
+  ignored: 0,
+  errors: [],
+  first_ts: '2025-01-01T00:00:00Z',
+  last_ts: '2025-06-30T00:00:00Z',
+  outside_mode: 0,
+  metric_counts: { battery_level: 8 },
+};
+
+function chooseFile(name = 'history.csv') {
+  const file = new File(['timestamp,metric,value\n'], name, { type: 'text/csv' });
+  fireEvent.change(screen.getByLabelText('History file'), { target: { files: [file] } });
+  return file;
 }
 
 async function rowFor(text: string) {
@@ -276,9 +304,150 @@ describe('HistoryImportSection', () => {
     }));
     const preview = await screen.findByRole('region', { name: 'File preview' });
     expect(within(preview).getByText('120 accepted · 2 rejected · 1 ignored')).toBeInTheDocument();
-    expect(within(preview).getByText("5 samples fall inside Riviamigo's own history and will be skipped.")).toBeInTheDocument();
+    expect(within(preview).getByText("5 samples fall where Riviamigo's own history begins or later and will be skipped.")).toBeInTheDocument();
     expect(within(preview).getByText('Battery level: 80')).toBeInTheDocument();
     expect(within(preview).getByText('Line 3: Unknown metric "range_km"')).toBeInTheDocument();
+  });
+
+  it('imports a file without previewing it first', async () => {
+    api.importFile.mockResolvedValue({ summary: previewSummary, import: historyImport({ id: 'import-4', source: 'file' }) });
+    renderSection();
+    await rowFor('castor-history.csv');
+    const listCalls = api.list.mock.calls.length;
+
+    const file = chooseFile();
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+    await waitFor(() => expect(api.importFile).toHaveBeenCalledWith('vehicle-1', file, {
+      format: 'csv',
+      mode: 'before_native',
+      dryRun: false,
+      fileName: 'history.csv',
+      metrics: ['battery_level', 'odometer_miles'],
+    }));
+    await waitFor(() => expect(screen.getAllByRole('status').some((node) => node.textContent?.startsWith('Import started.'))).toBe(true));
+    expect(screen.getByText('No file chosen')).toBeInTheDocument();
+    await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(listCalls));
+  });
+
+  it('describes skipped samples by mode and blocks an import with nothing to write', async () => {
+    api.importFile.mockResolvedValue({ summary: { ...previewSummary, accepted: 8, outside_mode: 8 }, import: null });
+    renderSection();
+    await rowFor('castor-history.csv');
+
+    chooseFile();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const preview = await screen.findByRole('region', { name: 'File preview' });
+    expect(within(preview).getByText("8 samples fall where Riviamigo's own history begins or later and will be skipped.")).toBeInTheDocument();
+    const importButton = screen.getByRole('button', { name: 'Import' });
+    expect(importButton).toBeDisabled();
+    expect(screen.getByText(/Nothing to import: every sample falls where Riviamigo's own history begins or later\./)).toBeInTheDocument();
+    expect(importButton).toHaveAccessibleDescription(/Nothing to import/);
+
+    expect(screen.getByRole('group', { name: 'File import mode' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Fill gaps' }));
+    expect(screen.queryByRole('region', { name: 'File preview' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fill gaps' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await waitFor(() => expect(api.importFile).toHaveBeenLastCalledWith('vehicle-1', expect.any(File), expect.objectContaining({ mode: 'fill_gaps', dryRun: true })));
+    const fillPreview = await screen.findByRole('region', { name: 'File preview' });
+    expect(within(fillPreview).getByText('8 samples come after the latest data Riviamigo collected and will be skipped.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing to import: every sample comes after the latest data Riviamigo collected.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled();
+  });
+
+  it('allows the import when only some samples are skipped', async () => {
+    api.importFile.mockResolvedValue({ summary: { ...previewSummary, accepted: 8, outside_mode: 3 }, import: null });
+    renderSection();
+    await rowFor('castor-history.csv');
+    chooseFile();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await screen.findByRole('region', { name: 'File preview' });
+    expect(screen.getByRole('button', { name: 'Import' })).toBeEnabled();
+    expect(screen.queryByText(/Nothing to import/)).not.toBeInTheDocument();
+  });
+
+  it('shows the API message when an undo fails', async () => {
+    api.undo.mockRejectedValue(Object.assign(new Error('409 conflict'), {
+      detail: { status: 409, code: 'conflict', message: 'another import is already running for this vehicle' },
+    }));
+    renderSection();
+    const row = await rowFor('castor-history.csv');
+    fireEvent.click(within(row).getByRole('button', { name: 'Undo import from castor-history.csv' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Undo import' }));
+
+    await waitFor(() => expect(api.undo).toHaveBeenCalledWith('vehicle-1', 'import-2'));
+    const alert = await within(await rowFor('castor-history.csv')).findByRole('alert');
+    expect(alert).toHaveTextContent('Another import is already running for this vehicle.');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('accepts a bare address in the URL field and starts with statistics off when switched off', async () => {
+    api.discoverHomeAssistant.mockResolvedValue(discovery);
+    api.startHomeAssistant.mockResolvedValue(historyImport({ id: 'import-3' }));
+    renderSection();
+    await rowFor('castor-history.csv');
+
+    const url = screen.getByLabelText('Home Assistant URL');
+    expect(url).toHaveAttribute('type', 'text');
+    expect(url).toHaveAttribute('inputmode', 'url');
+    expect(url).toHaveAttribute('placeholder', 'http://192.168.1.20:8123');
+    fireEvent.change(url, { target: { value: '192.168.1.20:8123' } });
+    fireEvent.change(screen.getByLabelText('Long-lived access token'), { target: { value: 'secret-token' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Find vehicles' }));
+    await waitFor(() => expect(api.discoverHomeAssistant).toHaveBeenCalledWith('vehicle-1', {
+      base_url: '192.168.1.20:8123',
+      access_token: 'secret-token',
+    }));
+
+    const statistics = await screen.findByRole('switch', { name: 'Use long-term statistics for older history' });
+    expect(statistics).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(statistics);
+    expect(statistics).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Start import' }));
+    await waitFor(() => expect(api.startHomeAssistant).toHaveBeenCalledWith('vehicle-1', expect.objectContaining({ use_statistics: false })));
+  });
+
+  it('polls every 3 seconds only while an import is active, and never while the list errors', async () => {
+    renderSection();
+    await rowFor('castor-history.csv');
+    expect(pollInterval()).toBe(3_000);
+
+    api.list.mockResolvedValue({ imports: [completed], native_first_ts: null });
+    await queryClient.invalidateQueries({ queryKey: ['history-imports', 'vehicle', 'vehicle-1'] });
+    await waitFor(() => expect(screen.queryByText('Running')).not.toBeInTheDocument());
+    expect(pollInterval()).toBe(false);
+
+    api.list.mockRejectedValue(Object.assign(new Error('403 forbidden'), { detail: { status: 403, code: 'forbidden', message: 'owner or manager role required' } }));
+    await queryClient.invalidateQueries({ queryKey: ['history-imports', 'vehicle', 'vehicle-1'] });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Owner or manager role required.');
+    expect(pollInterval()).toBe(false);
+  });
+
+  it('does not poll an errored list even when its last data had an active import', async () => {
+    api.list.mockRejectedValue(new Error('boom'));
+    renderSection();
+    await screen.findByRole('alert');
+    expect(pollInterval()).toBe(false);
+    expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the owner or manager role instead of loading imports for viewer-only vehicles', () => {
+    renderSection([vehicle('vehicle-1', 'Castor', 'viewer')]);
+    expect(screen.getByText(/needs the owner or manager role/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Home Assistant URL')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('History file')).not.toBeInTheDocument();
+    expect(api.list).not.toHaveBeenCalled();
+    expect(api.getCatalog).not.toHaveBeenCalled();
+  });
+
+  it('skips viewer vehicles and treats a missing role as manageable', async () => {
+    renderSection([vehicle('vehicle-1', 'Castor', 'viewer'), vehicle('vehicle-2', 'Pollux', null), vehicle('vehicle-3', 'Helix', 'manager')]);
+    await waitFor(() => expect(api.list).toHaveBeenCalledWith('vehicle-2'));
+    expect(api.list).not.toHaveBeenCalledWith('vehicle-1');
+    expect(screen.getByLabelText('Vehicle')).toBeInTheDocument();
+    expect(screen.queryByText(/needs the owner or manager role/)).not.toBeInTheDocument();
   });
 
   it('says so when there are no vehicles', () => {

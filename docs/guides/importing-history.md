@@ -16,7 +16,7 @@ import can be undone as a whole. Running the same import again does not add
 duplicate rows.
 
 Open **Settings > Import history**. You need the owner or manager role for the
-vehicle.
+vehicle; vehicles where you are only a viewer are not offered.
 
 ## What gets imported
 
@@ -84,17 +84,30 @@ import has finished.
 
 Riviamigo refuses to contact private network addresses unless the person who
 runs your Riviamigo server allows them. If Home Assistant is on your local
-network, add its network to `HOME_ASSISTANT_PRIVATE_NETWORK_ALLOWLIST`, for
-example:
+network, add its address to `HOME_ASSISTANT_PRIVATE_NETWORK_ALLOWLIST`. List
+just Home Assistant's own address as a `/32` rather than your whole network, so
+this setting reaches nothing else, for example:
 
 ```bash
-HOME_ASSISTANT_PRIVATE_NETWORK_ALLOWLIST=192.168.1.0/24
+HOME_ASSISTANT_PRIVATE_NETWORK_ALLOWLIST=192.168.1.20/32
 ```
 
 Then restart Riviamigo. Plain `http://` is allowed only to these addresses; use
 `https://` for a Home Assistant you reach over the internet. Addresses such as
 `localhost` are always refused, so use Home Assistant's LAN address even when
 both run on the same machine. See [environment variables](../environment-variables.md).
+
+Some addresses cannot be used at all, and the allowlist cannot change that:
+
+- The allowlist accepts only private IPv4 ranges (`10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`) and IPv6 unique local addresses
+  (`fc00::/7`). Tailscale and other carrier-grade NAT addresses
+  (`100.64.0.0/10`) are refused and cannot be allowed, so use Home Assistant's
+  LAN address instead.
+- Certificates are verified. A Home Assistant that uses HTTPS with a
+  self-signed or otherwise untrusted certificate is refused. Use its `http://`
+  LAN address (allowlisted as above) or give it a certificate from a trusted
+  authority.
 
 ## From a file
 
@@ -169,9 +182,10 @@ Each import is listed with its progress, the time range it covered and how many
 rows it added. **Cancel** stops a running import and keeps what it already
 wrote. **Undo** removes every row that import added and nothing else.
 
-Only one import or undo can run for a vehicle at a time. If Riviamigo restarts
+Only one import or undo can run for a vehicle at a time, and at most two across
+the whole server. If both are busy, try again when one finishes. If Riviamigo restarts
 during an import, the import is marked as interrupted after 15 minutes; run it
 again to finish, and rows already written are not duplicated. Undo still
-removes everything an interrupted import wrote, and charts catch up on an
-interrupted import's history the next time you open **Settings > Import
-history**.
+removes everything an interrupted import wrote. Charts catch up on an
+interrupted import's history when Riviamigo starts, or the next time you open
+**Settings > Import history**.

@@ -25,6 +25,7 @@ Use this section after the installation is healthy and receiving vehicle data. I
 | Minimize optional external requests | [External connections](./guides/external-connections.md) and [Privacy](./privacy.md) |
 | See what your Rivian costs to own next to other vehicles (preview, off by default) | [Ownership costs](./guides/features.md#ownership-costs) |
 | Pause Rivian collection for one vehicle | [Pausing data collection](./guides/rivian-account.md#pausing-data-collection) |
+| Bring in earlier history from Home Assistant or a CSV or JSON file | [Importing history](./guides/importing-history.md) |
 | Run repair jobs without a terminal | [Maintenance jobs](./guides/features.md#maintenance-jobs) |
 
 ## Where to go next

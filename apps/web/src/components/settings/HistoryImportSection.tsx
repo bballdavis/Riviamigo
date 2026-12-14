@@ -13,12 +13,19 @@ interface HistoryImportSectionProps {
   vehicles: Vehicle[];
 }
 
-const IDLE_POLL_MS = 15_000;
+/** Poll only while an import is running or undoing; start, cancel and undo refresh the list themselves. */
 const ACTIVE_POLL_MS = 3_000;
 
+/** Same rule as Settings > Jobs: a missing role counts as manageable. */
+function canManageVehicle(vehicle: Vehicle) {
+  return vehicle.membership_role == null || vehicle.membership_role === 'owner' || vehicle.membership_role === 'manager';
+}
+
 /** Settings > Import history: bring in history from Home Assistant or a file, and undo it. */
-export function HistoryImportSection({ vehicles }: HistoryImportSectionProps) {
+export function HistoryImportSection({ vehicles: allVehicles }: HistoryImportSectionProps) {
   const queryClient = useQueryClient();
+  // The import routes are owner/manager only, so a viewer's vehicles would just answer 403.
+  const vehicles = React.useMemo(() => allVehicles.filter(canManageVehicle), [allVehicles]);
   const [selectedId, setSelectedId] = React.useState<string | null>(vehicles[0]?.id ?? null);
   const vehicle = vehicles.find((candidate) => candidate.id === selectedId) ?? vehicles[0] ?? null;
   const vehicleId = vehicle?.id ?? '';
@@ -41,7 +48,11 @@ export function HistoryImportSection({ vehicles }: HistoryImportSectionProps) {
           <CardTitle>Import history</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-fg-tertiary">No vehicles connected yet.</p>
+          <p className="text-sm text-fg-tertiary">
+            {allVehicles.length === 0
+              ? 'No vehicles connected yet.'
+              : 'Importing history needs the owner or manager role on a vehicle. Ask a vehicle owner to change your role.'}
+          </p>
         </CardContent>
       </Card>
     );
@@ -90,7 +101,9 @@ function ImportsCard({
     queryFn: () => historyImportClient.list(vehicleId),
     staleTime: 2_000,
     refetchInterval: (query) =>
-      query.state.data?.imports.some((item) => isActive(item.status)) ? ACTIVE_POLL_MS : IDLE_POLL_MS,
+      query.state.error == null && query.state.data?.imports.some((item) => isActive(item.status))
+        ? ACTIVE_POLL_MS
+        : false,
   });
   const cancel = useMutation({
     mutationFn: (importId: string) => historyImportClient.cancel(vehicleId, importId),

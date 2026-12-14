@@ -6,7 +6,8 @@
 //! import's `rollups_generation` is unchanged. Every write and every undo
 //! bumps the generation, so a refresh that raced with an undo (or with an
 //! undo that failed after deleting rows) leaves the mark for the next retry
-//! instead of hiding stale rollups.
+//! instead of hiding stale rollups. A refresh that fails keeps its lease as
+//! a growing backoff (see [`settle`]).
 
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
@@ -60,9 +61,21 @@ async fn renew(pool: &PgPool, import_id: Uuid) -> Result<bool, AppError> {
     Ok(updated.rows_affected() > 0)
 }
 
+/// A failed refresh is not retried for at least this long.
+pub const RETRY_BACKOFF_MINUTES: i32 = 15;
+/// The longest wait between retries of a refresh that keeps failing.
+pub const MAX_RETRY_BACKOFF_MINUTES: i32 = 240;
+
 /// Release a claim after its refresh. With `refreshed`, the pending mark is
 /// cleared unless a write or undo bumped the generation (or started) since
-/// the claim. Returns whether the mark was cleared.
+/// the claim, and the claim is dropped so a raced refresh is retried at once.
+/// Returns whether the mark was cleared.
+///
+/// A failed refresh keeps its claim as a backoff, so the polling import list
+/// and every restart do not retry a refresh over years back to back. The
+/// wait is a quarter of the time since the import stopped (its last status
+/// change), between [`RETRY_BACKOFF_MINUTES`] and
+/// [`MAX_RETRY_BACKOFF_MINUTES`]: each retry that fails again waits longer.
 pub async fn settle(
     pool: &PgPool,
     claim: &PendingRefresh,
@@ -70,7 +83,10 @@ pub async fn settle(
 ) -> Result<bool, AppError> {
     let cleared: Option<bool> = sqlx::query_scalar(
         "UPDATE riviamigo.history_imports
-         SET rollups_claimed_until = NULL,
+         SET rollups_claimed_until = CASE WHEN $3 THEN NULL ELSE now() + LEAST(
+                 $5::int * interval '1 minute',
+                 GREATEST($4::int * interval '1 minute', (now() - updated_at) / 4)
+             ) END,
              rollups_pending = rollups_pending
                  AND NOT ($3 AND rollups_generation = $2
                           AND status NOT IN ('running', 'undoing'))
@@ -80,6 +96,8 @@ pub async fn settle(
     .bind(claim.id)
     .bind(claim.rollups_generation)
     .bind(refreshed)
+    .bind(RETRY_BACKOFF_MINUTES)
+    .bind(MAX_RETRY_BACKOFF_MINUTES)
     .fetch_optional(pool)
     .await?;
     Ok(cleared.unwrap_or(false))

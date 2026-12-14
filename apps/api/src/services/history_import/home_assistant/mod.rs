@@ -25,6 +25,12 @@ use history::HistoryState;
 /// Recorder history and registry responses are capped at this size.
 pub const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// One answer for every address that responds, but not like Home Assistant
+/// (a redirect, a 404 or other client error, or not HTTP at all), so probing
+/// ports inside the allowlist tells little about what listens there.
+const NOT_HOME_ASSISTANT: &str = "That address did not answer like Home Assistant. \
+     Check the scheme (http or https), host and port, and enter the address \
+     Home Assistant itself uses rather than one that redirects.";
 
 /// A long-lived access token. Never printed, logged or stored.
 #[derive(Clone)]
@@ -105,6 +111,23 @@ fn allowlist() -> Result<Vec<ipnet::IpNet>, AppError> {
     outbound::operator_allowlist(&security.home_assistant_private_network_allowlist)
 }
 
+/// The error for a REST answer that is not `200 OK`. A refused token and a
+/// server error keep their own messages because people can act on them;
+/// everything else reads as [`NOT_HOME_ASSISTANT`].
+fn status_error(status: u16) -> Option<AppError> {
+    match status {
+        200 => None,
+        401 | 403 => Some(AppError::Validation(
+            "Home Assistant refused the access token. Create a new long-lived access token and try again."
+                .into(),
+        )),
+        500..=599 => Some(AppError::DependencyUnavailable(format!(
+            "Home Assistant answered with a server error (HTTP {status}). Try again later."
+        ))),
+        _ => Some(AppError::Validation(NOT_HOME_ASSISTANT.into())),
+    }
+}
+
 /// Explain a refused destination in terms of the setting that allows it.
 fn explain_network_error(error: AppError) -> AppError {
     match error {
@@ -176,38 +199,16 @@ impl HomeAssistant {
             .send()
             .await
             .map_err(|error| {
-                let reason = if error.is_timeout() {
-                    "did not answer in time"
+                if error.is_timeout() {
+                    AppError::DependencyUnavailable("Home Assistant did not answer in time".into())
                 } else if error.is_connect() {
-                    "could not be reached"
+                    AppError::DependencyUnavailable("Home Assistant could not be reached".into())
                 } else {
-                    "request failed"
-                };
-                AppError::DependencyUnavailable(format!("Home Assistant {reason}"))
+                    AppError::Validation(NOT_HOME_ASSISTANT.into())
+                }
             })?;
-        match response.status().as_u16() {
-            200 => {}
-            401 | 403 => {
-                return Err(AppError::Validation(
-                    "Home Assistant refused the access token. Create a new long-lived access token and try again."
-                        .into(),
-                ))
-            }
-            301 | 302 | 307 | 308 => {
-                return Err(AppError::Validation(
-                    "Home Assistant redirected the request. Enter the address Home Assistant itself uses.".into(),
-                ))
-            }
-            404 => {
-                return Err(AppError::Validation(
-                    "That address answered, but not like Home Assistant. Check the URL and port.".into(),
-                ))
-            }
-            status => {
-                return Err(AppError::DependencyUnavailable(format!(
-                    "Home Assistant answered with HTTP {status}"
-                )))
-            }
+        if let Some(error) = status_error(response.status().as_u16()) {
+            return Err(error);
         }
         outbound::read_json(response, MAX_RESPONSE_BYTES, "Home Assistant").await
     }
@@ -299,6 +300,24 @@ mod tests {
     fn label_has_no_scheme_or_path() {
         let url = parse_base_url("http://192.168.1.20:8123/x").unwrap();
         assert_eq!(source_label(&url), "192.168.1.20:8123");
+    }
+
+    #[test]
+    fn answers_that_are_not_home_assistant_read_the_same() {
+        assert!(status_error(200).is_none());
+        let message = |status| status_error(status).map(|error| error.to_string());
+        for status in [301, 302, 307, 308, 400, 404, 405, 418] {
+            assert_eq!(
+                message(status),
+                Some(AppError::Validation(NOT_HOME_ASSISTANT.into()).to_string()),
+                "HTTP {status}"
+            );
+        }
+        assert!(message(401).unwrap().contains("access token"));
+        assert!(matches!(
+            status_error(503),
+            Some(AppError::DependencyUnavailable(_))
+        ));
     }
 
     #[test]
