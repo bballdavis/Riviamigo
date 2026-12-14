@@ -22,9 +22,14 @@ const ADDRESS_CACHE_RADIUS_METERS: f64 = 100.0;
 const RECONCILIATION_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 const RECONCILIATION_ADDRESS_BATCH_SIZE: i64 = 100;
 const RECONCILIATION_COORDINATE_BATCH_SIZE: i64 = 500;
-/// How far from a trip or session boundary a telemetry GPS fix may be and
-/// still stand in for the missing coordinates.
-const TELEMETRY_FIX_WINDOW_SECS: f64 = 600.0;
+/// How soon after a boundary a later fix may still stand in for a missing one.
+const TELEMETRY_FIX_AFTER_SECS: f64 = 600.0;
+
+/// The earliest fix that still places a parked vehicle at `at`: it stays
+/// where its last fix put it, for up to 12 hours.
+pub fn parked_fix_floor(at: DateTime<Utc>) -> DateTime<Utc> {
+    at - chrono::Duration::hours(12)
+}
 
 /// Recover enrichment skipped while a sanitized restore or provider outage left
 /// completed trips without weather or address data. The existing provider
@@ -715,32 +720,47 @@ pub async fn backfill_trip_addresses(
     Ok(stats)
 }
 
-/// Closest usable GPS fix the vehicle reported within
-/// `TELEMETRY_FIX_WINDOW_SECS` of `at`. Charging frames usually carry no GPS,
-/// so a session that opens without coordinates borrows the surrounding fix.
+/// Where the vehicle was at `at`: its latest usable GPS fix at or before `at`
+/// and no earlier than `not_before`, since a parked vehicle makes no new fixes;
+/// failing that, its first fix within 10 minutes after `at`. Charging frames
+/// usually carry no GPS, so a session that opens without coordinates borrows
+/// the fix the vehicle last reported.
 pub async fn nearest_telemetry_fix(
     pool: &PgPool,
     vehicle_id: Uuid,
     at: DateTime<Utc>,
+    not_before: DateTime<Utc>,
 ) -> Result<Option<(f64, f64)>> {
-    let fix = sqlx::query_as::<_, (f64, f64)>(
-        r#"SELECT latitude, longitude
-           FROM timeseries.telemetry
-           WHERE vehicle_id = $1
-             AND import_id IS NULL
-             AND ts BETWEEN $2 - make_interval(secs => $3) AND $2 + make_interval(secs => $3)
-             AND latitude IS NOT NULL
-             AND longitude IS NOT NULL
-             AND NOT (latitude = 0 AND longitude = 0)
-           ORDER BY ABS(EXTRACT(EPOCH FROM (ts - $2)))
-           LIMIT 1"#,
-    )
+    macro_rules! fix_sql {
+        ($window:literal) => {
+            concat!(
+                "SELECT latitude, longitude FROM timeseries.telemetry
+                 WHERE vehicle_id = $1 AND import_id IS NULL
+                   AND latitude IS NOT NULL AND longitude IS NOT NULL
+                   AND NOT (latitude = 0 AND longitude = 0) ",
+                $window
+            )
+        };
+    }
+    let before = sqlx::query_as::<_, (f64, f64)>(fix_sql!(
+        "AND ts <= $2 AND ts >= $3 ORDER BY ts DESC LIMIT 1"
+    ))
     .bind(vehicle_id)
     .bind(at)
-    .bind(TELEMETRY_FIX_WINDOW_SECS)
+    .bind(not_before)
     .fetch_optional(pool)
     .await?;
-    Ok(fix)
+    if before.is_some() {
+        return Ok(before);
+    }
+    Ok(sqlx::query_as::<_, (f64, f64)>(fix_sql!(
+        "AND ts > $2 AND ts <= $2 + make_interval(secs => $3) ORDER BY ts ASC LIMIT 1"
+    ))
+    .bind(vehicle_id)
+    .bind(at)
+    .bind(TELEMETRY_FIX_AFTER_SECS)
+    .fetch_optional(pool)
+    .await?)
 }
 
 /// Recover trip start/end coordinates that were never recorded from the
@@ -769,12 +789,19 @@ pub async fn backfill_trip_coordinates(
 
     for trip in &trips {
         let start = if trip.start_lat.is_none() || trip.start_lng.is_none() {
-            nearest_telemetry_fix(pool, trip.vehicle_id, trip.started_at).await?
+            nearest_telemetry_fix(
+                pool,
+                trip.vehicle_id,
+                trip.started_at,
+                parked_fix_floor(trip.started_at),
+            )
+            .await?
         } else {
             None
         };
         let end = if trip.end_lat.is_none() || trip.end_lng.is_none() {
-            nearest_telemetry_fix(pool, trip.vehicle_id, trip.ended_at).await?
+            // A trip that stored no fixes must not end where the car was parked before it.
+            nearest_telemetry_fix(pool, trip.vehicle_id, trip.ended_at, trip.started_at).await?
         } else {
             None
         };
@@ -832,7 +859,13 @@ pub async fn backfill_charge_session_coordinates(
     };
 
     for (session_id, session_vehicle_id, started_at) in sessions {
-        let Some((lat, lng)) = nearest_telemetry_fix(pool, session_vehicle_id, started_at).await?
+        let Some((lat, lng)) = nearest_telemetry_fix(
+            pool,
+            session_vehicle_id,
+            started_at,
+            parked_fix_floor(started_at),
+        )
+        .await?
         else {
             stats.skipped += 1;
             continue;

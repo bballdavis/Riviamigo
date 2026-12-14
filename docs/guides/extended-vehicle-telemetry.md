@@ -201,7 +201,9 @@ Parallax GNSS frames carry the vehicle's own ground speed and heading, which
 Riviamigo records as speed and heading. Position and speed take the time of
 the fix itself. Some vehicles send it in GPS time, which is recognised by its
 distance from the frame's timestamp and converted, and a fix time more than
-ten minutes from the frame's timestamp is ignored. A fix that leaves speed off
+ten minutes from the frame's timestamp is ignored, with the capture note
+naming the raw value and how far it lands from the frame under each reading, so
+a vehicle on a different clock can be identified. A fix that leaves speed off
 (proto3 omits zero, as when parked) reports no speed rather than zero until
 the vehicle's GNSS frames have carried a speed at least once; after that it
 means stopped. A vehicle that never sends speed keeps its derived estimate.
@@ -220,6 +222,23 @@ not end the trip. The shift into gear (or into Go) anchors the backdated start
 at the time the vehicle reported it, so late power frames no longer move the
 start. Gear keeps the same freshness rule as power: change-only Parallax gear
 holds until the next change, periodic legacy gear is fresh for two minutes.
+
+Gear also ends a trip. When the vehicle reports park and stays in park, not
+moving, for two minutes, the trip ends and its end time is the moment it
+shifted into park, not when the two minutes ran out. Two minutes absorbs a
+drive, park, reverse parking manoeuvre or a quick drop-off, while a parked and
+locked errand still splits from the next one instead of waiting for the
+five-minute stopped rule or sleep. The two minutes are measured on the
+readings' own times: a later frame that shows the vehicle left park (a newer
+drive or reverse gear, a newer drive or go power state, or speed above 2 mph)
+ends the trip only if the park had already lasted two minutes by then, and
+otherwise cancels the pending end and keeps one trip. A frame that arrives
+much later, such as the wake hours after parking, closes the old trip at the
+park time first and can start the next trip. A park reading from before the
+trip began, or more than 30 seconds before the latest movement, is a latched
+leftover and is ignored. A newer idle power reading does not hide the park.
+Vehicles that never report gear keep the sleep rule and the five-minute
+stopped rule, and sleep after a park also ends the trip at the park time.
 
 Trip processing uses the vehicle's direct numeric speed when one is present.
 Only when direct speed is absent can shared telemetry fusion estimate speed:
