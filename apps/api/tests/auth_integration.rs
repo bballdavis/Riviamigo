@@ -3021,8 +3021,13 @@ async fn trip_track_starts_at_the_stored_trip_start_when_early_fixes_are_missing
     .fetch_one(&app.pool)
     .await
     .expect("user id");
-    let vehicle_id =
-        insert_vehicle(&app.pool, user_id, "trip-track-anchor-vehicle", "Anchor Truck").await;
+    let vehicle_id = insert_vehicle(
+        &app.pool,
+        user_id,
+        "trip-track-anchor-vehicle",
+        "Anchor Truck",
+    )
+    .await;
     sqlx::query(
         "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
          VALUES ($1, $2, 'owner', TRUE)
