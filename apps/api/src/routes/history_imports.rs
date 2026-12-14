@@ -173,6 +173,7 @@ async fn start_home_assistant(
     }
 
     let label = home_assistant::source_label(home_assistant.base());
+    let slot = job::reserve_slot()?;
     let import = store::create(
         &state.pool,
         NewImport {
@@ -208,11 +209,10 @@ async fn start_home_assistant(
         native,
         use_statistics,
     };
-    tokio::spawn(job::run_home_assistant(
-        state.pool.clone(),
-        import.clone(),
-        plan,
-    ));
+    job::spawn_with_slot(
+        slot,
+        job::run_home_assistant(state.pool.clone(), import.clone(), plan),
+    );
     Ok((StatusCode::ACCEPTED, Json(import)))
 }
 
@@ -244,6 +244,24 @@ fn file_label(name: Option<&str>) -> String {
         })
         .filter(|name| !name.trim().is_empty());
     name.unwrap_or_else(|| "Uploaded file".into())
+}
+
+/// Refuse to start a file import that would write nothing: no sample was
+/// accepted, or every accepted sample falls where `mode` keeps collected
+/// history. The preview (`dry_run`) still returns these counts.
+fn check_importable(summary: &FileSummary, mode: ImportMode) -> Result<(), AppError> {
+    if summary.accepted == 0 {
+        return Err(AppError::Validation(
+            "The file has no samples that can be imported".into(),
+        ));
+    }
+    if summary.outside_mode >= summary.accepted {
+        return Err(AppError::Validation(match mode {
+            ImportMode::BeforeNative => "Every sample in the file is from after Riviamigo's own history starts, so nothing would be imported. Use \"fill gaps\" mode to import into gaps in collected history.".into(),
+            ImportMode::FillGaps => "Every sample in the file is newer than the latest history Riviamigo collected, so nothing would be imported.".into(),
+        }));
+    }
+    Ok(())
 }
 
 async fn import_file(
@@ -293,12 +311,9 @@ async fn import_file(
             }),
         ));
     }
-    if scan.summary.accepted == 0 {
-        return Err(AppError::Validation(
-            "The file has no samples that can be imported".into(),
-        ));
-    }
+    check_importable(&scan.summary, mode)?;
     let label = file_label(query.file_name.as_deref());
+    let slot = job::reserve_slot()?;
     let import = store::create(
         &state.pool,
         NewImport {
@@ -324,18 +339,21 @@ async fn import_file(
         "history file import started"
     );
     let summary = scan.summary.clone();
-    tokio::spawn(job::run_file(
-        state.pool.clone(),
-        import.clone(),
-        mode,
-        native,
-        FileImport {
-            format,
-            body,
-            selected: metrics,
-            scan,
-        },
-    ));
+    job::spawn_with_slot(
+        slot,
+        job::run_file(
+            state.pool.clone(),
+            import.clone(),
+            mode,
+            native,
+            FileImport {
+                format,
+                body,
+                selected: metrics,
+                scan,
+            },
+        ),
+    );
     Ok((
         StatusCode::ACCEPTED,
         Json(FileImportResponse {
@@ -362,6 +380,7 @@ async fn undo_import(
     Path((vehicle_id, import_id)): Path<(Uuid, Uuid)>,
 ) -> Result<(StatusCode, Json<HistoryImport>), AppError> {
     require_vehicle_manager_access(&state.pool, &auth, vehicle_id).await?;
+    let slot = job::reserve_slot()?;
     let import = store::claim_undo(&state.pool, vehicle_id, import_id).await?;
     tracing::info!(
         vehicle_id = %vehicle_id,
@@ -369,7 +388,7 @@ async fn undo_import(
         import_id = %import_id,
         "history import undo started"
     );
-    tokio::spawn(job::run_undo(state.pool.clone(), import.clone()));
+    job::spawn_with_slot(slot, job::run_undo(state.pool.clone(), import.clone()));
     Ok((StatusCode::ACCEPTED, Json(import)))
 }
 
@@ -386,5 +405,29 @@ mod tests {
         assert_eq!(file_label(Some("/tmp/x/history.json")), "history.json");
         assert_eq!(file_label(Some("  ")), "Uploaded file");
         assert_eq!(file_label(None), "Uploaded file");
+    }
+
+    fn summary(accepted: usize, outside_mode: usize) -> FileSummary {
+        FileSummary {
+            read: accepted,
+            accepted,
+            rejected: 0,
+            ignored: 0,
+            errors: Vec::new(),
+            first_ts: None,
+            last_ts: None,
+            outside_mode,
+            metric_counts: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_file_that_would_write_nothing_does_not_start() {
+        let mode = ImportMode::BeforeNative;
+        assert!(check_importable(&summary(0, 0), mode).is_err());
+        let error = check_importable(&summary(5, 5), mode).unwrap_err();
+        assert!(matches!(error, AppError::Validation(message) if message.contains("fill gaps")));
+        assert!(check_importable(&summary(5, 5), ImportMode::FillGaps).is_err());
+        assert!(check_importable(&summary(5, 4), mode).is_ok());
     }
 }

@@ -147,7 +147,15 @@ task ends.
    refreshes it at a time, and clears the mark only if `rollups_generation`
    is unchanged. Every write and every undo bumps the generation, so a retry
    that overlapped an undo (even one that failed after deleting rows) leaves
-   the mark for the next retry.
+   the mark for the next retry. A failed retry keeps its claim as a wait: a
+   quarter of the time since the import stopped, at least 15 minutes and at
+   most 4 hours, so neither polling the list nor restarts repeat a failing
+   refresh back to back.
+
+At most 2 imports or undos run at once across the server. The slot is taken
+before the import row is created (or the undo is claimed) and held until the
+job ends, so no row is ever `running` without a job behind it; a request when
+both are busy gets 409 and nothing is queued.
 
 Undo deletes the import's rows in monthly slices over its recorded range,
 refreshes the same aggregates, and marks the import `undone`. An import that
@@ -206,7 +214,8 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
 - Raw history: `GET /api/history/period/<start>?end_time=&filter_entity_id=...
   &minimal_response&significant_changes_only=0`, in 7-day chunks, oldest
   first. A chunk whose answer exceeds the 64 MiB response limit is split in
-  half, down to one day, before the import fails. Answers are parsed into
+  half, down to one day, before the import fails. Each WebSocket command gives
+  up after 5 minutes overall or 1,000 unrelated messages. Answers are parsed into
   typed states, not kept as JSON. `unavailable` and `unknown` states are
   skipped. The location tracker is read with every state's attributes in a
   separate request (latitude, longitude), only when the location group is
@@ -254,13 +263,47 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
   sample per line. Timestamps are RFC 3339 with an offset, or Unix epoch
   seconds or milliseconds.
 - JSON: `{"format":"riviamigo.history.v1","samples":[{"ts":...,"metric":...,"value":...,"unit":...}]}`.
-- Up to 64 MiB per upload. Unknown metrics and invalid values are rejected per
+- Up to 64 MiB per upload. The bundled nginx allows 64 MiB and a 300 s
+  timeout on the file route only; every other API request keeps its 10 MiB
+  limit. Starting an import whose accepted samples all fall outside the mode
+  is refused (422); the preview still returns the counts.
+- Unknown metrics and invalid values are rejected per
   line and reported (first 20 with line numbers); the rest imports.
 - The file is parsed as a stream (JSON entries one at a time) and its samples
   are not kept: the preview and the start read it once to count, and the job
   reads it again per slice of whole days holding about 500,000 samples, sorts
   that slice, and writes it. Memory holds the upload plus one slice.
 - `dry_run=true` returns the preview without writing.
+
+## Settings UI
+
+`apps/web/src/components/settings/HistoryImportSection.tsx` (the imports list,
+vehicle picker and polling), `HistoryImportForms.tsx` (the Home Assistant card
+and the shared metric and mode options) and `HistoryImportFileCard.tsx` (the
+file card and preview).
+
+- Vehicles: only vehicles where the person is an owner or manager (or has no
+  recorded role, as in Settings > Jobs) are offered. When none qualify the
+  section shows a message that the owner or manager role is needed and renders
+  no forms, so a viewer never triggers the 403 on the list route.
+- Polling: the imports list polls every 3 seconds only while an import is
+  `running` or `undoing`. Otherwise it does not poll and relies on the
+  invalidation after start, cancel and undo. It also stops polling while the
+  list query is in error.
+- Home Assistant URL: a text field with `inputMode="url"`, not `type="url"`,
+  because the API adds `http://` to a bare `192.168.1.20:8123` and a URL input
+  inside a form would block it. The placeholder is an IP address, since mDNS
+  names such as `homeassistant.local` rarely resolve inside Docker.
+- Options: **Use long-term statistics** is the shared `Switch`; **Mode** is the
+  shared `SegmentedControl`. Metric groups stay checkboxes because they are a
+  multi-select, not a single boolean setting.
+- File preview: `outside_mode` is described by mode, because the two modes
+  skip different samples. In `before_native` mode it counts samples at or after
+  where Riviamigo's own history begins; in `fill_gaps` mode it counts samples
+  after the latest collected row. When every accepted sample is outside the
+  mode (`accepted === outside_mode`, including no accepted samples at all) the
+  **Import** button is disabled with an explanation, since nothing would be
+  written. Changing the file, metrics or mode clears the preview.
 
 ## HTTP surface
 
@@ -302,10 +345,16 @@ All routes are session-only and require the vehicle `owner` or `manager` role
   interrupted import can no longer be written or closed, a retried refresh
   that overlapped a failed undo keeps the mark, a later write to an import's
   own minute wins, native collection
-  replaces an imported row, and charging-session recovery ignores imported
-  rows.
-- Frontend: Settings > Import history (progress, cancel, undo, Home
-  Assistant discovery and start, file preview).
+  replaces an imported row, charging-session recovery ignores imported
+  rows, and a failed rollup retry waits before the next one.
+- HTTP (`tests/history_import_routes_integration.rs`): viewers get 403 on
+  list, start and undo, API keys are refused, another vehicle's import id
+  returns 404 on cancel and undo, and an owner can list.
+- Frontend: Settings > Import history (progress, cancel, undo and an undo
+  error, Home Assistant discovery and start, a bare-address URL, the
+  statistics switch, file preview, direct file import, the nothing-to-import
+  block, viewer-only vehicles, and the polling rules), plus the
+  `historyImportClient` request shapes (`apps/web/src/test/historyImportClient.test.ts`).
 
 ## Follow-ups
 

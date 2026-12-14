@@ -703,3 +703,106 @@ async fn a_refresh_that_raced_a_failed_undo_stays_pending() {
     assert!(!rollups_pending(&pool, import.id).await);
     assert_eq!(odometer_days(&pool, vehicle_id).await, 0);
 }
+
+/// Seconds until an import's rollup claim (lease or backoff) expires.
+async fn claim_seconds_left(pool: &PgPool, import_id: Uuid) -> f64 {
+    sqlx::query_scalar(
+        "SELECT EXTRACT(EPOCH FROM rollups_claimed_until - now())::float8
+         FROM riviamigo.history_imports WHERE id = $1",
+    )
+    .bind(import_id)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Finding: a failed refresh cleared its lease, so every poll of the import
+/// list and every restart retried a refresh over years back to back.
+#[tokio::test]
+async fn a_failed_refresh_backs_off_before_it_is_retried() {
+    let (_database, pool) = test_pool().await;
+    let (vehicle_id, user_id) = insert_vehicle(&pool).await;
+    let import = store::create(
+        &pool,
+        new_import(vehicle_id, user_id, ImportMode::BeforeNative),
+    )
+    .await
+    .unwrap();
+    let rows = vec![battery_row("2024-05-01T11:00:00Z", 80.0, 10_000.0)];
+    store::write_rows(
+        &pool,
+        vehicle_id,
+        import.id,
+        ImportMode::BeforeNative,
+        &rows,
+    )
+    .await
+    .unwrap();
+    make_stale(&pool, import.id).await;
+    store::list(&pool, vehicle_id).await.unwrap();
+
+    // The refresh fails just after the import stopped: the claim stays as a
+    // 15-minute backoff, and nothing claims or refreshes it meanwhile.
+    sqlx::query("UPDATE riviamigo.history_imports SET updated_at = now() WHERE id = $1")
+        .bind(import.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let claims = rollups::claim_pending(&pool, vehicle_id).await.unwrap();
+    assert_eq!(claims.len(), 1);
+    assert!(!rollups::settle(&pool, &claims[0], false).await.unwrap());
+    let left = claim_seconds_left(&pool, import.id).await;
+    assert!((14.0 * 60.0..=15.0 * 60.0).contains(&left), "{left}");
+    assert!(rollups::claim_pending(&pool, vehicle_id)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        rollups::refresh_pending_rollups(&pool, vehicle_id)
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(rollups_pending(&pool, import.id).await);
+
+    // A refresh that keeps failing waits a quarter of the time since the
+    // import stopped, at most four hours.
+    for (stopped_hours_ago, expected_minutes) in [(8.0, 120.0), (72.0, 240.0)] {
+        sqlx::query(
+            "UPDATE riviamigo.history_imports
+             SET rollups_claimed_until = now() - interval '1 second',
+                 updated_at = now() - ($2::float8 * interval '1 hour')
+             WHERE id = $1",
+        )
+        .bind(import.id)
+        .bind(stopped_hours_ago)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let claims = rollups::claim_pending(&pool, vehicle_id).await.unwrap();
+        assert_eq!(claims.len(), 1);
+        rollups::settle(&pool, &claims[0], false).await.unwrap();
+        let left = claim_seconds_left(&pool, import.id).await / 60.0;
+        assert!(
+            (left - expected_minutes).abs() < 1.0,
+            "{stopped_hours_ago} h: {left} min"
+        );
+    }
+
+    // Once the backoff has passed, a retry that succeeds clears the mark.
+    sqlx::query(
+        "UPDATE riviamigo.history_imports
+         SET rollups_claimed_until = now() - interval '1 second' WHERE id = $1",
+    )
+    .bind(import.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rollups::refresh_pending_rollups(&pool, vehicle_id)
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(!rollups_pending(&pool, import.id).await);
+}

@@ -7,7 +7,7 @@ import type {
   HistoryImportMode,
   HomeAssistantVehicle,
 } from '@riviamigo/types';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, SelectPicker } from '@riviamigo/ui/primitives';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, SegmentedControl, Switch } from '@riviamigo/ui/primitives';
 import { appDatePartsToDate } from '@riviamigo/ui/lib/dateTime';
 
 export interface ImportFormProps {
@@ -117,9 +117,13 @@ export function HomeAssistantImportCard({ vehicleId, catalog, catalogError, onSt
             <Input
               id={`${id}-url`}
               label="Home Assistant URL"
-              type="url"
+              type="text"
               inputMode="url"
-              placeholder="http://homeassistant.local:8123"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              placeholder="http://192.168.1.20:8123"
+              hint="The address you open Home Assistant at. A bare address such as 192.168.1.20:8123 works too."
               value={baseUrl}
               onChange={(event) => { setBaseUrl(event.target.value); discover.reset(); }}
             />
@@ -189,7 +193,7 @@ export function HomeAssistantImportCard({ vehicleId, catalog, catalogError, onSt
                 value={start}
                 onChange={(event) => setStart(event.target.value)}
               />
-              <CheckboxField
+              <SwitchField
                 id={`${id}-statistics`}
                 label="Use long-term statistics for older history"
                 description="Hourly averages Home Assistant keeps after it purges detailed history."
@@ -312,10 +316,10 @@ export function ImportOptions({
       </fieldset>
       <div className="grid gap-1.5">
         <span className="text-sm font-medium text-fg-secondary">Mode</span>
-        <SelectPicker<HistoryImportMode>
-          aria-label={modeLabel}
-          size="sm"
-          className="w-full sm:w-72"
+        <SegmentedControl<HistoryImportMode>
+          label={modeLabel}
+          fullWidth
+          className="sm:max-w-md"
           value={mode}
           options={[
             { value: 'before_native', label: "Before Riviamigo's own history" },
@@ -360,6 +364,37 @@ function CheckboxField({
         <label htmlFor={id} className="block text-sm text-fg">{label}</label>
         <p id={`${id}-description`} className="text-xs text-fg-tertiary">{description}</p>
       </div>
+    </div>
+  );
+}
+
+function SwitchField({
+  id,
+  label,
+  description,
+  checked,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-3 rounded-lg border border-border px-3 py-2">
+      <div className="min-w-0">
+        <span id={`${id}-label`} className="block text-sm text-fg">{label}</span>
+        <p id={`${id}-description`} className="text-xs text-fg-tertiary">{description}</p>
+      </div>
+      <Switch
+        id={id}
+        checked={checked}
+        onChange={onChange}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={`${id}-description`}
+        className="mt-0.5"
+      />
     </div>
   );
 }

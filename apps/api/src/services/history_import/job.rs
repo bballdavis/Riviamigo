@@ -2,9 +2,13 @@
 //! file imports and undo. The runners live in `home_assistant::import` and
 //! `file_import`; their shared write path is in `writer`.
 
+use std::future::Future;
+use std::sync::{Arc, LazyLock};
+
 use chrono::{DateTime, Duration, SecondsFormat, TimeZone, Utc};
 use serde_json::{Map, Value};
 use sqlx::PgPool;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 use super::heartbeat::spawn_heartbeat;
@@ -17,6 +21,52 @@ use crate::errors::AppError;
 
 pub use super::file_import::{run_file, scan_file, FileImport, FileScan, FileSummary};
 pub use super::home_assistant::import::{run_home_assistant, HomeAssistantPlan};
+
+/// At most this many history imports and undos run at once on this server,
+/// across all vehicles. Each one holds its slot from before its ledger row
+/// is created (or claimed for undo) until its background task ends, so no
+/// row is `running` or `undoing` without a job working on it and
+/// heartbeating; a request that finds no free slot is refused.
+pub const MAX_CONCURRENT_JOBS: usize = 2;
+
+const BUSY_MESSAGE: &str = "Two history imports or undos are already running on this server. \
+     Try again when one of them finishes.";
+
+static JOB_SLOTS: LazyLock<Arc<Semaphore>> =
+    LazyLock::new(|| Arc::new(Semaphore::new(MAX_CONCURRENT_JOBS)));
+
+/// A reserved place for one import or undo. Dropping it frees the place,
+/// also when the job fails or panics.
+#[must_use = "the slot is freed as soon as it drops"]
+pub struct JobSlot {
+    _permit: OwnedSemaphorePermit,
+}
+
+fn reserve_from(slots: &Arc<Semaphore>) -> Result<JobSlot, AppError> {
+    slots
+        .clone()
+        .try_acquire_owned()
+        .map(|permit| JobSlot { _permit: permit })
+        .map_err(|_| AppError::Conflict(BUSY_MESSAGE.into()))
+}
+
+/// Reserve a slot for an import or undo, or refuse when
+/// [`MAX_CONCURRENT_JOBS`] already run. Reserve before creating or claiming
+/// the ledger row.
+pub fn reserve_slot() -> Result<JobSlot, AppError> {
+    reserve_from(&JOB_SLOTS)
+}
+
+/// Run `job` in the background, holding `slot` until it ends.
+pub fn spawn_with_slot<F>(slot: JobSlot, job: F)
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    tokio::spawn(async move {
+        let _slot = slot;
+        job.await;
+    });
+}
 
 /// The earliest default start: before the first Rivian deliveries.
 pub fn default_start() -> DateTime<Utc> {
@@ -218,6 +268,28 @@ mod tests {
         assert_eq!(found.len(), 3);
         assert_eq!(found[0].1, found[1].0);
         assert_eq!(found[2].1, at("2024-01-20T00:00:00Z"));
+    }
+
+    #[tokio::test]
+    async fn job_slots_are_capped_and_freed_when_a_job_ends() {
+        let slots = Arc::new(Semaphore::new(MAX_CONCURRENT_JOBS));
+        let first = reserve_from(&slots).unwrap();
+        let second = reserve_from(&slots).unwrap();
+        let refused = reserve_from(&slots).err().unwrap();
+        assert!(
+            matches!(refused, AppError::Conflict(message) if message.contains("Two history imports"))
+        );
+        drop(first);
+        let (done, finished) = tokio::sync::oneshot::channel();
+        spawn_with_slot(reserve_from(&slots).unwrap(), async move {
+            let _ = done.send(());
+        });
+        finished.await.unwrap();
+        tokio::task::yield_now().await;
+        // The finished job freed its slot; `second` still holds the other.
+        let third = reserve_from(&slots).unwrap();
+        assert!(reserve_from(&slots).is_err());
+        drop((second, third));
     }
 
     #[test]

@@ -31,6 +31,7 @@ Riviamigo's repository documentation is the source of truth for the application,
 | Review deployment security | [Security](./security.md) |
 | Customize an installed dashboard | [Using Riviamigo](./using-riviamigo.md) |
 | Choose or create an account theme | [Appearance and custom themes](./guides/themes.md) |
+| Import earlier history from Home Assistant or a file | [Importing history](./guides/importing-history.md) |
 | Install Riviamigo on a phone or computer | [Install Riviamigo as an app](./guides/install-app.md) |
 | Update or recover an installation | [Operations](./operations.md) |
 | Understand the repository structure | [Architecture overview](./architecture/overview.md) |
