@@ -927,7 +927,7 @@ async fn get_trip_map(
                 let fallback = sqlx::query_as::<_, (f64, f64)>(
                     r#"SELECT latitude, longitude
                        FROM timeseries.telemetry
-                       WHERE vehicle_id=$1 AND ts>=$2 AND ts<=$3
+                       WHERE vehicle_id=$1 AND ts>=$2 AND ts<=$3 AND import_id IS NULL
                          AND latitude IS NOT NULL AND longitude IS NOT NULL
                          AND NOT (latitude = 0 AND longitude = 0)
                        ORDER BY ts LIMIT 5000"#,
@@ -1333,7 +1333,6 @@ async fn get_track(
         }
     }
 
-    // Dynamically pick bucket — use 1hr agg for very long trips as fallback
     let mut points: Vec<TrackPoint> = match bucket {
         "1 second" => sqlx::query_as::<_, TrackPoint>(
             "SELECT ts, latitude AS lat, longitude AS lng, speed_mph, altitude_m \

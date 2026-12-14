@@ -7,6 +7,14 @@ use std::{
     time::Duration,
 };
 use url::Url;
+const RESPONSE_TOO_LARGE: &str = "response exceeded the limit";
+
+/// Whether `error` is [`read_response_limited`] refusing an answer larger than
+/// its limit, so a caller can ask for less at a time.
+pub fn is_response_too_large(error: &AppError) -> bool {
+    matches!(error, AppError::DependencyUnavailable(message) if message.ends_with(RESPONSE_TOO_LARGE))
+}
+
 pub async fn read_response_limited(
     mut response: reqwest::Response,
     limit: usize,
@@ -17,7 +25,7 @@ pub async fn read_response_limited(
         .is_some_and(|length| length > limit as u64)
     {
         return Err(AppError::DependencyUnavailable(format!(
-            "{label} response exceeded the limit"
+            "{label} {RESPONSE_TOO_LARGE}"
         )));
     }
     let mut bytes = Vec::new();
@@ -28,7 +36,7 @@ pub async fn read_response_limited(
     {
         if bytes.len().saturating_add(chunk.len()) > limit {
             return Err(AppError::DependencyUnavailable(format!(
-                "{label} response exceeded the limit"
+                "{label} {RESPONSE_TOO_LARGE}"
             )));
         }
         bytes.extend_from_slice(&chunk);
@@ -182,11 +190,25 @@ pub fn is_ipv6_unicast_link_local(ip: std::net::Ipv6Addr) -> bool {
     (ip.segments()[0] & 0xffc0) == 0xfe80
 }
 
-pub async fn outbound_client_for_url(
+/// A validated outbound destination: the host and the addresses every
+/// connection to it must use, so DNS cannot change between the check and the
+/// request.
+#[derive(Debug, Clone)]
+pub struct ResolvedOutbound {
+    pub host: String,
+    pub addresses: Vec<SocketAddr>,
+    pub private: bool,
+}
+
+/// Validate an outbound URL and resolve and pin its addresses. Private
+/// addresses must be inside `allowlist`; loopback, link-local and metadata
+/// addresses are always refused; plain HTTP is allowed only to a private
+/// destination.
+pub async fn resolve_outbound(
     url: &Url,
     allowlist: &[IpNet],
-) -> Result<reqwest::Client, AppError> {
-    if !matches!(url.scheme(), "http" | "https")
+) -> Result<ResolvedOutbound, AppError> {
+    if !matches!(url.scheme(), "http" | "https" | "ws" | "wss")
         || !url.username().is_empty()
         || url.password().is_some()
         || url.fragment().is_some()
@@ -223,17 +245,34 @@ pub async fn outbound_client_for_url(
         ));
     }
     let private = validate_addresses(&addresses, allowlist)?;
-    if url.scheme() == "http" && !private {
+    if matches!(url.scheme(), "http" | "ws") && !private {
         return Err(AppError::Validation(
             "HTTP is permitted only for an explicitly allowed private destination".into(),
         ));
     }
+    Ok(ResolvedOutbound {
+        host: host.to_string(),
+        addresses,
+        private,
+    })
+}
+
+pub async fn outbound_client_for_url(
+    url: &Url,
+    allowlist: &[IpNet],
+) -> Result<reqwest::Client, AppError> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(AppError::Validation(
+            "Outbound endpoint must use HTTP(S) without credentials or fragments".into(),
+        ));
+    }
+    let resolved = resolve_outbound(url, allowlist).await?;
     reqwest::Client::builder()
         .no_proxy()
         .connect_timeout(Duration::from_secs(5))
         .timeout(Duration::from_secs(20))
         .redirect(reqwest::redirect::Policy::none())
-        .resolve_to_addrs(host, &addresses)
+        .resolve_to_addrs(&resolved.host, &resolved.addresses)
         .build()
         .map_err(|error| AppError::Internal(error.into()))
 }

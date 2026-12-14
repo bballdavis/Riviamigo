@@ -36,6 +36,7 @@ import { BackupSection } from '../../components/settings/BackupSection';
 import { ExternalConnectionsSection } from '../../components/settings/ExternalConnectionsSection';
 import { OwnershipSettingsSection } from '../ownership/OwnershipSettingsSection';
 import { JobsSection } from '../../components/settings/JobsSection';
+import { HistoryImportSection } from '../../components/settings/HistoryImportSection';
 import { PlacesSection } from '../../components/settings/PlacesSection';
 import { ChargingSection } from '../../components/settings/ChargingSection';
 import { AppearanceSection } from './AppearanceSection';
@@ -55,10 +56,10 @@ import { canManageSystemDashboards } from '../../components/dashboard/DashboardP
 import { useDashboardEditButtonPreference } from '../../components/dashboard/useDashboardEditButtonPreference';
 import { PASSWORD_MIN_LENGTH, PasswordRequirements } from '../../components/auth/PasswordRequirements';
 import {
-  Car, ChartLine, CircleDollarSign, Clipboard, Database, DatabaseBackup, Globe2, KeyRound, ListChecks, Lock, LogOut, MapPin, Ruler, ShieldCheck, Zap,
+  Car, ChartLine, CircleDollarSign, Clipboard, Database, DatabaseBackup, Globe2, History, KeyRound, ListChecks, Lock, LogOut, MapPin, Ruler, ShieldCheck, Zap,
 } from 'lucide-react';
 
-type SettingsSection = 'vehicles' | 'dashboards' | 'charts' | 'units' | 'places' | 'charging' | 'ownership' | 'external' | 'api' | 'jobs' | 'raw' | 'backup' | 'appearance' | 'account' | 'authentication';
+type SettingsSection = 'vehicles' | 'dashboards' | 'charts' | 'units' | 'places' | 'charging' | 'ownership' | 'external' | 'api' | 'jobs' | 'imports' | 'raw' | 'backup' | 'appearance' | 'account' | 'authentication';
 
 const baseSections: Array<{ id: SettingsSection; label: string; icon: React.ElementType }> = [
   { id: 'vehicles', label: 'Vehicles', icon: Car },
@@ -71,6 +72,7 @@ const baseSections: Array<{ id: SettingsSection; label: string; icon: React.Elem
   { id: 'external', label: 'External Connections', icon: Globe2 },
   { id: 'api', label: 'API Access', icon: KeyRound },
   { id: 'jobs', label: 'Jobs', icon: ListChecks },
+  { id: 'imports', label: 'Import history', icon: History },
   { id: 'raw', label: 'Raw Data', icon: Database },
   { id: 'appearance', label: 'Appearance', icon: ShieldCheck },
   { id: 'account', label: 'Account', icon: LogOut },
@@ -679,6 +681,8 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
             {activeSection === 'jobs' && (
               <JobsSection vehicles={vehicles ?? []} canManageInstallation={canManageBackups} />
             )}
+
+            {activeSection === 'imports' && <HistoryImportSection vehicles={vehicles ?? []} />}
 
             {activeSection === 'raw' && (
               <div className="grid gap-6">

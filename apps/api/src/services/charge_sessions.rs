@@ -1082,6 +1082,7 @@ pub async fn diagnose_charge_sessions(
         WITH telemetry_window AS (
             SELECT vehicle_id, MIN(ts) AS min_ts, MAX(ts) AS max_ts
             FROM timeseries.telemetry
+            WHERE import_id IS NULL
             GROUP BY vehicle_id
         )
         SELECT COUNT(DISTINCT COALESCE(payload.rivian_transaction_id, payload.payload ->> 'transactionId'))::int8
@@ -1102,6 +1103,7 @@ pub async fn diagnose_charge_sessions(
         WITH telemetry_window AS (
             SELECT vehicle_id, MIN(ts) AS min_ts, MAX(ts) AS max_ts
             FROM timeseries.telemetry
+            WHERE import_id IS NULL
             GROUP BY vehicle_id
         )
         SELECT COUNT(DISTINCT COALESCE(payload.rivian_transaction_id, payload.payload ->> 'transactionId'))::int8

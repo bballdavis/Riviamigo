@@ -94,6 +94,7 @@ Most installations need only `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, and `ALLOWED
 | `OIDC_MAX_RESPONSE_BYTES` | `2097152` | Discovery, token and JWKS response-body byte limit. |
 | `OIDC_PRIVATE_NETWORK_ALLOWLIST` | Empty | Operator-owned comma-separated private CIDRs for HTTPS OIDC providers. Restores cannot populate this policy. |
 | `S3_PRIVATE_NETWORK_ALLOWLIST` | Empty | Operator-owned comma-separated private CIDRs for custom S3 endpoints. |
+| `HOME_ASSISTANT_PRIVATE_NETWORK_ALLOWLIST` | Empty | Operator-owned comma-separated private CIDRs that [history import](./guides/importing-history.md) may reach for a Home Assistant on your network, for example `192.168.1.0/24`. Plain HTTP is allowed only to these addresses. Loopback addresses are always refused. |
 | `S3_ALLOW_INSECURE_PRIVATE_HTTP` | `false` | Explicit trusted-LAN S3 HTTP exception; also requires matching private CIDRs. Public HTTP is always rejected. |
 | `S3_ALLOW_DEVELOPMENT_GARAGE` | `false` | Development-only exception for the exact operator-configured `S3_ENDPOINT` origin resolving exclusively to local/private addresses. The dev launcher and dev Compose enable it for Garage. Ignored in production. |
 | `DEV_HOST_BIND_ADDRESS` | `127.0.0.1` | Development Compose publication address for API, PostgreSQL, Redis and Garage ports. Override only for intentional network sharing. |

@@ -120,6 +120,7 @@ async fn summarize(pool: &sqlx::PgPool, scope: &RepairScope) -> Result<RepairSum
             FROM timeseries.telemetry t
             JOIN riviamigo.vehicles v ON v.id = t.vehicle_id
             WHERE t.distance_to_empty_mi IS NOT NULL
+              AND t.import_id IS NULL
               AND t.battery_level IS NOT NULL
               AND t.battery_level > 0
               AND t.battery_capacity_wh IS NOT NULL
@@ -184,6 +185,7 @@ async fn apply_repairs(pool: &sqlx::PgPool, scope: &RepairScope) -> Result<u64> 
             FROM timeseries.telemetry t
             JOIN riviamigo.vehicles v ON v.id = t.vehicle_id
             WHERE t.distance_to_empty_mi IS NOT NULL
+              AND t.import_id IS NULL
               AND t.battery_level IS NOT NULL
               AND t.battery_level > 0
               AND t.battery_capacity_wh IS NOT NULL

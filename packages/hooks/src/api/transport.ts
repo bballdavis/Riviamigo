@@ -564,7 +564,7 @@ export class AuthenticatedTransport {
         headers: { ...(this.headers(path) as Record<string, string>), ...extraHeaders },
         credentials: 'include',
         ...(signal ? { signal } : {}),
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        ...(body !== undefined ? { body: body instanceof Blob ? body : JSON.stringify(body) } : {}),
       });
     } catch (error) {
       if (!isFetchConnectionError(error)) {

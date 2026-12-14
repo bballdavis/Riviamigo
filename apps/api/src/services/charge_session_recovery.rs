@@ -155,6 +155,8 @@ async fn fetch_finished_windows(pool: &PgPool, vehicle_id: Uuid) -> Result<Vec<C
                       LAG(t.ts) OVER (ORDER BY t.ts) AS prev_ts
                FROM timeseries.telemetry t
                WHERE t.vehicle_id = $1
+                 -- Imported history (history imports) never creates sessions.
+                 AND t.import_id IS NULL
                  AND (t.charger_state = 'charging'
                       OR t.charger_status = 'chrgr_sts_connected_charging'
                       OR COALESCE(t.time_to_end_of_charge_min, 0) > 0)
@@ -296,6 +298,7 @@ async fn stamp_telemetry(pool: &PgPool, vehicle_id: Uuid, session_id: Uuid) -> R
            FROM riviamigo.charge_sessions cs
            WHERE cs.id = $2
              AND t.vehicle_id = $1
+             AND t.import_id IS NULL
              AND t.ts >= cs.started_at
              AND t.ts <= cs.ended_at
              AND (t.charge_session_id IS NULL

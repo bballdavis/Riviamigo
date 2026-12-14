@@ -72,7 +72,7 @@ async fn process_vehicle(pool: &PgPool, vehicle_id: Uuid) -> Result<()> {
         TelemetryRow,
         r#"SELECT ts, power_state
            FROM timeseries.telemetry
-           WHERE vehicle_id = $1
+           WHERE vehicle_id = $1 AND import_id IS NULL
            ORDER BY ts"#,
         vehicle_id
     )

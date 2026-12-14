@@ -167,6 +167,8 @@ async fn run() -> anyhow::Result<()> {
         pool.clone(),
         charge_identity_backfill_config,
     );
+    let _history_import_rollup_sweep =
+        services::history_import::rollups::start_startup_sweep(pool.clone());
     tracing::info!("background tasks started");
 
     let app = routes::build_router(state);

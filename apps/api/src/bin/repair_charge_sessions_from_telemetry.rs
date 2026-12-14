@@ -54,9 +54,10 @@ async fn repair_charge_sessions_from_telemetry(pool: &sqlx::PgPool) -> Result<u6
                 t.*,
                 LAG(t.ts) OVER (PARTITION BY t.vehicle_id ORDER BY t.ts) AS prev_ts
             FROM timeseries.telemetry t
-            WHERE t.charger_state = 'charging'
-               OR t.charger_status = 'chrgr_sts_connected_charging'
-               OR COALESCE(t.time_to_end_of_charge_min, 0) > 0
+            WHERE t.import_id IS NULL
+              AND (t.charger_state = 'charging'
+                   OR t.charger_status = 'chrgr_sts_connected_charging'
+                   OR COALESCE(t.time_to_end_of_charge_min, 0) > 0)
         ),
         marked AS (
             SELECT
@@ -271,6 +272,7 @@ async fn repair_charge_sessions_from_telemetry(pool: &sqlx::PgPool) -> Result<u6
             SET charge_session_id = repaired.id
             FROM repaired
             WHERE t.vehicle_id = repaired.vehicle_id
+              AND t.import_id IS NULL
               AND t.ts >= repaired.started_at
               AND t.ts <= repaired.ended_at
               AND (
