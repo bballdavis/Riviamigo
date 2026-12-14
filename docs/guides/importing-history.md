@@ -189,3 +189,14 @@ again to finish, and rows already written are not duplicated. Undo still
 removes everything an interrupted import wrote. Charts catch up on an
 interrupted import's history when Riviamigo starts, or the next time you open
 **Settings > Import history**.
+
+## Reporting a problem
+
+The Home Assistant import is new, and there are many setups it hasn't been
+tested against yet. If an import fails, skips more than you expect, or
+something looks off in your charts afterwards, please
+[open a bug report](https://github.com/bballdavis/Riviamigo/issues/new?template=bug-report.yml&title=bug%3A+History+import%3A+).
+Include your Home Assistant and Rivian integration versions, how Riviamigo
+reaches Home Assistant, which groups and mode you picked, and the error or
+skipped count shown in **Settings > Import history**. Leave out your access
+token and anything that shows where you live or park.
