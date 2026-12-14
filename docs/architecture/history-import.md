@@ -170,7 +170,7 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
 
 ## Home Assistant connector
 
-`services/history_import/home_assistant/` (`mod.rs` REST client, `websocket.rs`, `discovery.rs` registry mapping, `history.rs` parsing). The runner is `services/history_import/job.rs`; ledger SQL is in `store.rs` and telemetry writes in `telemetry_write.rs`.
+`services/history_import/home_assistant/` (`mod.rs` REST client, `websocket.rs`, `discovery.rs` registry mapping, `history.rs` raw history parsing, `statistics.rs` long-term statistics parsing, `import.rs` the import runner: window splitting, unit-change search, statistics). In `services/history_import/`, `job.rs` plans imports, re-exports the runners and runs undo; `file_import.rs` scans and writes files; `writer.rs` holds the shared batch writer, heartbeat and close; ledger SQL is in `store.rs` and telemetry writes in `telemetry_write.rs`.
 
 - Authentication: `Authorization: Bearer <long-lived access token>` for REST,
   and the `auth` message for the WebSocket API.

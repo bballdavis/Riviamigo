@@ -8,6 +8,8 @@
 
 pub mod discovery;
 pub mod history;
+pub mod import;
+pub mod statistics;
 pub mod websocket;
 
 use std::collections::HashMap;
