@@ -270,7 +270,11 @@ async function main() {
   installPreUpgradeMigrations();
   resetUpgradeDatabase();
   run('cargo', ['sqlx', 'migrate', 'run', '--source', migrationDir]);
-  run('cargo', ['build', '--bin', 'riviamigo-api', '--bin', 'charge_identity_upgrade_fixture']);
+  // The database is deliberately on an old schema here, so compile-time
+  // queries are checked against the committed SQLx metadata, not this database.
+  run('cargo', ['build', '--bin', 'riviamigo-api', '--bin', 'charge_identity_upgrade_fixture'], {
+    env: { ...commandEnv, SQLX_OFFLINE: 'true' },
+  });
   const seeded = runFixture('--seed');
   if (!seeded) throw new Error('Synthetic charge payload fixture seeding failed.');
   process.stdout.write(seeded);
