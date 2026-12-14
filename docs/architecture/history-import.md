@@ -90,7 +90,9 @@ index allows one active (`running` or `undoing`) import per vehicle.
   committed row even after a crash, including minutes a re-run found already
   written, and an import that is no longer running writes nothing more.
 - A running import or undo heartbeats every minute, so long steps (a rollup
-  refresh over years) do not look stale. A row left active for 15 minutes
+  refresh over years) do not look stale. The heartbeat task belongs to a
+  guard that aborts it when the job ends, and it stops by itself once the row
+  leaves `running`/`undoing`. A row left active for 15 minutes
   without a heartbeat (its process died) is reported as interrupted and no
   longer blocks a new run. Progress reports and the final status only update
   a row that is still `running` (or `undoing`), so a job that outlived that
@@ -99,6 +101,12 @@ index allows one active (`running` or `undoing`) import per vehicle.
   import list reads it from a per-process cache (10 minutes, cleared when an
   import or undo finishes); planning an import reads it exactly. No index was
   added for it.
+- Reads of the latest collected row (overview live tile, health tiles, the
+  trip battery lookup in ingestion) are bounded below by the ledger: no
+  collected row is older than a `before_native` import's
+  `LEAST(range_end, created_at)`, and the newest collected row is never older
+  than any import's. The backward scan therefore stops at imported history
+  instead of walking it, and costs the same when a vehicle has no imports.
 
 The Home Assistant access token is never stored. It lives only in the memory of
 the request and the background task, is never logged, and is dropped when the
@@ -114,7 +122,8 @@ task ends.
    wins. Bucketing keeps row counts bounded and makes timestamps deterministic,
    which is what makes re-runs idempotent.
 3. Consecutive identical values for a metric are dropped before bucketing,
-   except the first and last sample of a source chunk.
+   except the first and last sample of a source chunk (a Home Assistant
+   history window, or a file slice).
 4. Mode decides which buckets are eligible:
    - `before_native` (default): only buckets strictly before the vehicle's
      earliest native telemetry row.
@@ -124,14 +133,21 @@ task ends.
 5. Rows are inserted with
    `ON CONFLICT (vehicle_id, ts) DO UPDATE ... WHERE telemetry.import_id = <this import>`
    so a bucket can be filled in across Home Assistant's raw history and
-   statistics within the same run, while any native row, or a row written by a
-   different import, is left exactly as it was (counted as skipped).
+   statistics, or across batches, within the same run: a later write's values
+   replace the import's earlier ones and its empty columns keep them, matching
+   rule 2. Any native row, or a row written by a different import, is left
+   exactly as it was (counted as skipped).
 6. When an import ends (completed, cancelled or failed), the
    `telemetry_1min` and `odometer_daily` continuous aggregates are refreshed
    over its recorded range, because their policies only refresh the last 7
    days. An import that was interrupted, or whose refresh failed, keeps
-   `rollups_pending`; listing the vehicle's imports refreshes those in the
-   background and clears the mark.
+   `rollups_pending`; listing the vehicle's imports, and API startup for every
+   vehicle, retry those in the background. A retry claims the import with a
+   lease (`rollups_claimed_until`, renewed while it works) so one process
+   refreshes it at a time, and clears the mark only if `rollups_generation`
+   is unchanged. Every write and every undo bumps the generation, so a retry
+   that overlapped an undo (even one that failed after deleting rows) leaves
+   the mark for the next retry.
 
 Undo deletes the import's rows in monthly slices over its recorded range,
 refreshes the same aggregates, and marks the import `undone`. An import that
@@ -170,7 +186,7 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
 
 ## Home Assistant connector
 
-`services/history_import/home_assistant/` (`mod.rs` REST client, `websocket.rs`, `discovery.rs` registry mapping, `history.rs` raw history parsing, `statistics.rs` long-term statistics parsing, `import.rs` the import runner: window splitting, unit-change search, statistics). In `services/history_import/`, `job.rs` plans imports, re-exports the runners and runs undo; `file_import.rs` scans and writes files; `writer.rs` holds the shared batch writer, heartbeat and close; ledger SQL is in `store.rs` and telemetry writes in `telemetry_write.rs`.
+`services/history_import/home_assistant/` (`mod.rs` REST client, `websocket.rs`, `discovery.rs` registry mapping, `history.rs` raw history parsing, `statistics.rs` long-term statistics parsing, `import.rs` the import runner: window splitting, unit-change search, statistics). In `services/history_import/`, `job.rs` plans imports, re-exports the runners and runs undo; `file_import.rs` scans and writes files; `writer.rs` holds the shared batch writer and close; `heartbeat.rs` the heartbeat guard; `odometer.rs` the odometer guard; ledger SQL is in `store.rs`, telemetry writes in `telemetry_write.rs`, and the retried rollup refresh (lease, generation, startup sweep) in `rollups.rs`.
 
 - Authentication: `Authorization: Bearer <long-lived access token>` for REST,
   and the `auth` message for the WebSocket API.
@@ -216,10 +232,18 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
   before the first raw-history sample of that metric, so detailed history
   always wins. Statistics are what make history older than the recorder's
   `purge_keep_days` (10 days by default) available.
-- Odometer guard: within raw history, within statistics, and within a file,
-  an odometer reading more than 1 mile below the last accepted one, or rising
-  faster than 100 mph on average plus 50 miles since it, is rejected and
-  counted as skipped.
+- Odometer guard (`odometer.rs`): within raw history, within statistics, and
+  within a file, a reading is accepted at once when it is an ordinary step
+  from the last accepted one: at most 1 mile lower, and rising no faster than
+  100 mph on average plus 50 miles, and by no more than 100 miles. Any other
+  reading is held. Held readings that agree with each other form a run; a run
+  of three is adopted as the new reference (a long drive across a gap, a first
+  reading that was a glitch, a lasting change of level), and every held run
+  is refused as soon as a later reading is an ordinary step from the
+  reference again (a single wrong-unit reading, even after a gap long enough
+  to have driven the difference). When the source ends, a held run is still
+  written if nothing was accepted yet, or if the reference allows it and a
+  second reading agrees with it. Refused readings count as skipped.
 - Cancellation is checked between chunks.
 
 ## File format
@@ -258,7 +282,9 @@ All routes are session-only and require the vehicle `owner` or `manager` role
 - Unit: unit conversion, value normalization per metric, CSV and JSON parsing
   with line-numbered rejects, minute bucketing and last-wins, consecutive
   duplicate suppression, mode filtering (including the `fill_gaps` end),
-  odometer guard, file slice planning, Home Assistant registry parsing (VIN
+  odometer guard (wrong-unit reading after a gap, first-reading glitch, a
+  long drive across a gap, a lasting change of level), heartbeat stop on
+  guard drop and on status change, file slice planning, Home Assistant registry parsing (VIN
   and key mapping, multiple vehicles), history parsing with per-chunk and
   changed units, statistics parsing against the documented
   `statistics_during_period` shape, statistics-before-raw precedence, and that
@@ -273,7 +299,9 @@ All routes are session-only and require the vehicle `owner` or `manager` role
   data, the one-active-import rule, undo after a crash covers committed rows
   and an empty import still ends `undone`, an interrupted import's rollups are
   refreshed (by a re-run that writes nothing, and by the pending refresh), an
-  interrupted import can no longer be written or closed, native collection
+  interrupted import can no longer be written or closed, a retried refresh
+  that overlapped a failed undo keeps the mark, a later write to an import's
+  own minute wins, native collection
   replaces an imported row, and charging-session recovery ignores imported
   rows.
 - Frontend: Settings > Import history (progress, cancel, undo, Home

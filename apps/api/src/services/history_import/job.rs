@@ -7,11 +7,12 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use super::heartbeat::spawn_heartbeat;
 use super::home_assistant::discovery::{self, Discovery};
 use super::home_assistant::HomeAssistant;
+use super::rollups;
 use super::rows::{minute_of, ImportMode, NativeSpan};
 use super::store::{self, HistoryImport};
-use super::writer::spawn_heartbeat;
 use crate::errors::AppError;
 
 pub use super::file_import::{run_file, scan_file, FileImport, FileScan, FileSummary};
@@ -133,10 +134,10 @@ pub fn failure_message(error: &AppError) -> String {
 }
 
 /// Refresh, in the background, the rollups of a vehicle's stopped imports
-/// whose refresh never finished (see [`store::refresh_pending_rollups`]).
+/// whose refresh never finished (see [`rollups::refresh_pending_rollups`]).
 pub fn refresh_pending_in_background(pool: PgPool, vehicle_id: Uuid) {
     tokio::spawn(async move {
-        match store::refresh_pending_rollups(&pool, vehicle_id).await {
+        match rollups::refresh_pending_rollups(&pool, vehicle_id).await {
             Ok(0) => {}
             Ok(refreshed) => {
                 tracing::info!(vehicle_id = %vehicle_id, imports = refreshed, "history import rollups refreshed")
@@ -150,7 +151,7 @@ pub fn refresh_pending_in_background(pool: PgPool, vehicle_id: Uuid) {
 
 /// Remove an import's rows in the background.
 pub async fn run_undo(pool: PgPool, import: HistoryImport) {
-    let heartbeat = spawn_heartbeat(pool.clone(), import.id, "undoing");
+    let _heartbeat = spawn_heartbeat(pool.clone(), import.id, "undoing");
     match store::run_undo(&pool, &import).await {
         Ok(removed) => {
             tracing::info!(import_id = %import.id, rows_removed = removed, "history import undone")
@@ -162,7 +163,6 @@ pub async fn run_undo(pool: PgPool, import: HistoryImport) {
             }
         }
     }
-    heartbeat.abort();
 }
 
 #[cfg(test)]

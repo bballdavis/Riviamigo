@@ -103,6 +103,12 @@ async fn fetch_live(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<LiveTile>, 
                   outside_temp_c, ts
            FROM timeseries.telemetry
            WHERE vehicle_id = $1 AND import_id IS NULL
+             -- The newest collected row is never below where an import
+             -- started or ended, so imported history is not walked.
+             AND ts >= COALESCE((SELECT max(LEAST(h.range_end, h.created_at))
+                                 FROM riviamigo.history_imports h
+                                 WHERE h.vehicle_id = $1 AND h.range_end IS NOT NULL),
+                                '-infinity')
            ORDER BY ts DESC LIMIT 1"#,
         vid
     )

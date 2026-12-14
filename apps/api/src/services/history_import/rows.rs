@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use chrono::{DateTime, DurationRound, TimeDelta, Utc};
 
 use super::normalize::Value;
+pub use super::odometer::OdometerGuard;
 
 /// One normalized reading of one metric.
 #[derive(Debug, Clone, PartialEq)]
@@ -135,65 +136,6 @@ pub fn eligible(mode: ImportMode, minute: DateTime<Utc>, native: NativeSpan) -> 
     }
 }
 
-/// An odometer reading lower than the last accepted one by more than this is
-/// refused.
-const ODOMETER_DECREASE_TOLERANCE_MI: f64 = 1.0;
-/// A rise is refused when it needs more than this average speed over the time
-/// since the last accepted reading, plus [`ODOMETER_RISE_SLACK_MI`].
-const ODOMETER_MAX_AVERAGE_MPH: f64 = 100.0;
-const ODOMETER_RISE_SLACK_MI: f64 = 50.0;
-
-/// Refuses odometer readings that go backwards or rise faster than a vehicle
-/// can drive. A reading converted with the wrong unit (kilometres read as
-/// miles, or the reverse) fails one of the two against the readings around
-/// it, so it is counted as rejected instead of drawn as a spike. Feed it one
-/// source's samples in time order; the last accepted reading carries over
-/// between calls.
-#[derive(Debug, Default)]
-pub struct OdometerGuard {
-    last: Option<(DateTime<Utc>, f64)>,
-}
-
-impl OdometerGuard {
-    pub fn admit(&mut self, ts: DateTime<Utc>, miles: f64) -> bool {
-        if let Some((last_ts, last_miles)) = self.last {
-            if miles < last_miles - ODOMETER_DECREASE_TOLERANCE_MI {
-                return false;
-            }
-            let hours = (ts - last_ts).num_seconds().max(0) as f64 / 3_600.0;
-            if miles - last_miles > ODOMETER_RISE_SLACK_MI + ODOMETER_MAX_AVERAGE_MPH * hours {
-                return false;
-            }
-            if ts >= last_ts {
-                self.last = Some((ts, miles.max(last_miles)));
-            }
-        } else {
-            self.last = Some((ts, miles));
-        }
-        true
-    }
-
-    /// Drop refused odometer samples; other metrics pass. Returns the kept
-    /// samples and how many were refused.
-    pub fn filter(&mut self, samples: Vec<Sample>) -> (Vec<Sample>, u64) {
-        let mut refused = 0;
-        let kept = samples
-            .into_iter()
-            .filter(|sample| match (&sample.metric, &sample.value) {
-                (&"odometer_miles", Value::Number(miles)) => {
-                    let admitted = self.admit(sample.ts, *miles);
-                    if !admitted {
-                        refused += 1;
-                    }
-                    admitted
-                }
-                _ => true,
-            })
-            .collect();
-        (kept, refused)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,38 +219,5 @@ mod tests {
             at(23, 0, 0),
             NativeSpan::default()
         ));
-    }
-
-    #[test]
-    fn odometer_guard_refuses_decreases_and_impossible_rises() {
-        let mut guard = OdometerGuard::default();
-        let (kept, refused) = guard.filter(vec![
-            sample(at(1, 0, 0), "odometer_miles", 10_000.0),
-            // Kilometres read as miles after a unit change: an impossible rise.
-            sample(at(1, 10, 0), "odometer_miles", 16_094.0),
-            sample(at(1, 20, 0), "battery_level", 70.0),
-            // Miles read as kilometres: a decrease.
-            sample(at(2, 0, 0), "odometer_miles", 6_214.0),
-            // Rounding noise and a plausible drive are kept.
-            sample(at(3, 0, 0), "odometer_miles", 9_999.5),
-            sample(at(5, 0, 0), "odometer_miles", 10_150.0),
-        ]);
-        assert_eq!(refused, 2);
-        let miles: Vec<_> = kept
-            .iter()
-            .filter(|s| s.metric == "odometer_miles")
-            .map(|s| s.value.clone())
-            .collect();
-        assert_eq!(
-            miles,
-            vec![
-                Value::Number(10_000.0),
-                Value::Number(9_999.5),
-                Value::Number(10_150.0)
-            ]
-        );
-        // The guard carries over to the next chunk.
-        let (_, refused) = guard.filter(vec![sample(at(6, 0, 0), "odometer_miles", 9_000.0)]);
-        assert_eq!(refused, 1);
     }
 }

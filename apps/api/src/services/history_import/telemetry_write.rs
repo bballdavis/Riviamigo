@@ -27,7 +27,9 @@ pub struct WriteOutcome {
 }
 
 /// Insert rows for one import. Collected rows and other imports' rows are
-/// never changed; a minute this import already wrote is filled in.
+/// never changed. In a minute this import already wrote, a later write's
+/// values replace the earlier ones and its gaps keep them, so a minute split
+/// across batches ends with the last sample per metric, as within a batch.
 ///
 /// Each statement runs in a transaction that first widens the import's
 /// recorded range over the batch and marks its rollups stale, so the range
@@ -55,7 +57,8 @@ pub async fn write_rows(
             "UPDATE riviamigo.history_imports
              SET range_start = LEAST(COALESCE(range_start, $2), $2),
                  range_end = GREATEST(COALESCE(range_end, $3), $3),
-                 rollups_pending = TRUE, updated_at = now()
+                 rollups_pending = TRUE, rollups_generation = rollups_generation + 1,
+                 updated_at = now()
              WHERE id = $1 AND status = 'running'",
         )
         .bind(import_id)
@@ -101,7 +104,7 @@ fn insert_sql() -> String {
             selects.push(format!("u.{column}"));
         }
         updates.push(format!(
-            "{column} = COALESCE(timeseries.telemetry.{column}, EXCLUDED.{column})"
+            "{column} = COALESCE(EXCLUDED.{column}, timeseries.telemetry.{column})"
         ));
     }
     format!(
@@ -224,6 +227,12 @@ mod tests {
                 "{}",
                 metric.id
             );
+            // The later write wins; its gaps keep what the import wrote.
+            let later_wins = format!(
+                "{id} = COALESCE(EXCLUDED.{id}, timeseries.telemetry.{id})",
+                id = metric.id
+            );
+            assert!(sql.contains(&later_wins), "{}", metric.id);
         }
         let last = format!("${}::boolean", METRICS.len() + 4);
         assert!(sql.contains(&last));

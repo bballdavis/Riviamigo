@@ -69,9 +69,10 @@ Home Assistant records each value in the unit the entity showed at the time.
 If you changed a sensor's unit (for example kilometres to miles), Riviamigo
 finds when it changed and converts each side with its own unit; readings it
 cannot place on either side are skipped. Values outside what a Rivian can
-report, and odometer readings that go backwards or jump further than the
-vehicle could drive, are skipped as well and counted in the import's skipped
-total. A unit changed and changed back within the same week is not noticed,
+report, and odometer readings that go backwards or jump in a way the
+readings after them do not confirm, are skipped as well and counted in the
+import's skipped total. A long drive across a gap in the history is kept once
+the following readings agree with it. A unit changed and changed back within the same week is not noticed,
 and a temperature in the wrong unit can still look plausible, so check a
 temperature chart after importing.
 
@@ -122,8 +123,9 @@ timestamp,metric,value,unit
   `1`/`0` also work). Empty values, `unknown` and `unavailable` are skipped.
 - `unit` (optional): the value's unit. Without one, the metric's own unit is
   assumed. Values outside what a Rivian can report are rejected, and so are
-  odometer readings that go backwards or jump further than the vehicle could
-  drive.
+  odometer readings that go backwards or jump in a way the readings after
+  them do not confirm. Repeated identical values for a metric are thinned to
+  where the value changes.
 
 ### JSON format
 

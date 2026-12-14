@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use chrono::{DateTime, Duration, DurationRound, SecondsFormat, Utc};
 use serde_json::{json, Map, Value};
 use sqlx::PgPool;
 
@@ -14,10 +14,13 @@ use super::statistics::{parse_statistics, statistic_targets, statistics_types, s
 use super::HomeAssistant;
 use crate::errors::AppError;
 use crate::services::history_import::catalog::MetricDef;
+use crate::services::history_import::heartbeat::spawn_heartbeat;
 use crate::services::history_import::job::windows;
-use crate::services::history_import::rows::{drop_repeats, ImportMode, NativeSpan, OdometerGuard};
+use crate::services::history_import::rows::{
+    drop_repeats, ImportMode, NativeSpan, OdometerGuard, Sample,
+};
 use crate::services::history_import::store::{HistoryImport, Progress};
-use crate::services::history_import::writer::{spawn_heartbeat, Writer};
+use crate::services::history_import::writer::Writer;
 use crate::services::outbound;
 
 /// Raw history is read a week at a time.
@@ -45,7 +48,7 @@ pub struct HomeAssistantPlan {
 
 /// Run a Home Assistant import to the end.
 pub async fn run_home_assistant(pool: PgPool, import: HistoryImport, plan: HomeAssistantPlan) {
-    let heartbeat = spawn_heartbeat(pool.clone(), import.id, "running");
+    let _heartbeat = spawn_heartbeat(pool.clone(), import.id, "running");
     let mut writer = Writer {
         pool: &pool,
         vehicle_id: import.vehicle_id,
@@ -56,7 +59,6 @@ pub async fn run_home_assistant(pool: PgPool, import: HistoryImport, plan: HomeA
     };
     let outcome = import_home_assistant(&mut writer, &plan).await;
     writer.close(outcome).await;
-    heartbeat.abort();
     tracing::info!(import_id = %import.id, vehicle_id = %import.vehicle_id, "history import finished");
 }
 
@@ -128,6 +130,10 @@ async fn window_units(
 /// (at `end`), by asking Home Assistant for the unit in effect at midpoints.
 /// States between the last `from` and first `to` probe are rejected; a third
 /// unit, or a missing one, stops the search with a wider rejected span.
+fn whole_second(at: DateTime<Utc>) -> DateTime<Utc> {
+    at.duration_trunc(Duration::seconds(1)).unwrap_or(at)
+}
+
 async fn unit_change(
     home_assistant: &HomeAssistant,
     entity_id: &str,
@@ -137,12 +143,14 @@ async fn unit_change(
     to: String,
 ) -> Result<WindowUnit, AppError> {
     let ids = [entity_id.to_string()];
-    let (mut low, mut high) = (start, end);
+    // Home Assistant is asked to the whole second, so the bounds are the
+    // whole seconds that were actually probed.
+    let (mut low, mut high) = (whole_second(start), whole_second(end));
     for _ in 0..UNIT_PROBES {
         if high - low <= Duration::seconds(1) {
             break;
         }
-        let middle = low + (high - low) / 2;
+        let middle = whole_second(low + (high - low) / 2);
         let unit = home_assistant
             .units_at(&ids, middle)
             .await?
@@ -243,9 +251,7 @@ async fn import_home_assistant(
             writer.progress.samples_skipped += parsed.rejected as i64;
             let (samples, refused) = odometer.filter(parsed.samples);
             writer.refuse(refused);
-            for sample in &samples {
-                first_raw.entry(sample.metric).or_insert(sample.ts);
-            }
+            note_first(&mut first_raw, &samples);
             writer.write(drop_repeats(samples)).await?;
             if writer.report().await? {
                 return Ok(true);
@@ -255,6 +261,14 @@ async fn import_home_assistant(
         if writer.report().await? {
             return Ok(true);
         }
+    }
+    // Odometer readings still held for confirmation.
+    let (samples, refused) = odometer.finish();
+    writer.refuse(refused);
+    note_first(&mut first_raw, &samples);
+    writer.write(samples).await?;
+    if writer.report().await? {
+        return Ok(true);
     }
 
     if statistics_windows.is_empty() {
@@ -299,5 +313,18 @@ async fn import_home_assistant(
         }
     }
     session.close().await;
-    Ok(false)
+    let (samples, refused) = odometer.finish();
+    writer.refuse(refused);
+    writer.write(samples).await?;
+    writer.report().await
+}
+
+/// Remember where each metric's raw history begins.
+fn note_first(first_raw: &mut HashMap<&'static str, DateTime<Utc>>, samples: &[Sample]) {
+    for sample in samples {
+        first_raw
+            .entry(sample.metric)
+            .and_modify(|first| *first = (*first).min(sample.ts))
+            .or_insert(sample.ts);
+    }
 }

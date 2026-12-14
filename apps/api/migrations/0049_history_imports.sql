@@ -41,6 +41,13 @@ CREATE TABLE riviamigo.history_imports (
     -- every write or undo, cleared once a refresh finishes. An interrupted
     -- import keeps it, and the refresh is retried after it stops.
     rollups_pending boolean DEFAULT false NOT NULL,
+    -- Bumped every time rollups_pending is set. A retried refresh clears the
+    -- mark only if no write or undo happened while it ran.
+    rollups_generation bigint DEFAULT 0 NOT NULL,
+    -- A process that is retrying the refresh holds this lease (renewed while
+    -- it works), so only one refreshes an import at a time. An expired lease
+    -- belongs to a process that died.
+    rollups_claimed_until timestamp with time zone,
     error text,
     cancel_requested boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,

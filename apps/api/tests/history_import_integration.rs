@@ -2,8 +2,9 @@
 //! collected telemetry, re-running is idempotent, `fill_gaps` keeps clear of
 //! collected rows and stops at the latest one, undo removes only the import's
 //! rows (also after a crash), interrupted imports still refresh their
-//! rollups, native collection replaces a row it writes into, and imported
-//! rows never become charging sessions. Needs the local TimescaleDB.
+//! rollups (and a retried refresh that raced an undo does not hide stale
+//! ones), native collection replaces a row it writes into, and imported rows
+//! never become charging sessions. Needs the local TimescaleDB.
 
 mod support;
 
@@ -18,6 +19,7 @@ use riviamigo_api::services::history_import::{
     file_format::FileFormat,
     job::{self, FileImport},
     normalize::Value,
+    rollups,
     rows::{ImportMode, NativeSpan, Row},
     store::{self, NewImport},
 };
@@ -401,13 +403,13 @@ async fn interrupted_imports_still_refresh_their_rollups() {
 
     // The interrupted import's own refresh is still owed and is done once.
     assert_eq!(
-        store::refresh_pending_rollups(&pool, vehicle_id)
+        rollups::refresh_pending_rollups(&pool, vehicle_id)
             .await
             .unwrap(),
         1
     );
     assert_eq!(
-        store::refresh_pending_rollups(&pool, vehicle_id)
+        rollups::refresh_pending_rollups(&pool, vehicle_id)
             .await
             .unwrap(),
         0
@@ -596,4 +598,108 @@ async fn cancel_is_reported_between_batches() {
             .is_err(),
         "an unknown import cannot be cancelled"
     );
+}
+
+async fn rollups_pending(pool: &PgPool, import_id: Uuid) -> bool {
+    sqlx::query_scalar("SELECT rollups_pending FROM riviamigo.history_imports WHERE id = $1")
+        .bind(import_id)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Finding: a retried refresh that started before an undo deleted rows, and
+/// finished after the undo failed, cleared the pending mark although the
+/// rollups still showed the deleted rows.
+#[tokio::test]
+async fn a_refresh_that_raced_a_failed_undo_stays_pending() {
+    let (_database, pool) = test_pool().await;
+    let (vehicle_id, user_id) = insert_vehicle(&pool).await;
+    let import = store::create(
+        &pool,
+        new_import(vehicle_id, user_id, ImportMode::BeforeNative),
+    )
+    .await
+    .unwrap();
+    let mut rows = vec![battery_row("2024-05-01T11:00:00Z", 80.0, 10_000.0)];
+    store::write_rows(
+        &pool,
+        vehicle_id,
+        import.id,
+        ImportMode::BeforeNative,
+        &rows,
+    )
+    .await
+    .unwrap();
+    // A later write to the same minute wins; its gaps keep the earlier values.
+    rows[0].1.insert("battery_level", Value::Number(75.0));
+    rows[0].1.remove("odometer_miles");
+    store::write_rows(
+        &pool,
+        vehicle_id,
+        import.id,
+        ImportMode::BeforeNative,
+        &rows,
+    )
+    .await
+    .unwrap();
+    let (battery, odometer): (f64, f64) = sqlx::query_as(
+        "SELECT battery_level, odometer_miles FROM timeseries.telemetry WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((battery, odometer), (75.0, 10_000.0));
+
+    // The heartbeat renews a running import and reports when it is not.
+    assert!(store::heartbeat(&pool, import.id, "running").await.unwrap());
+    make_stale(&pool, import.id).await;
+    store::list(&pool, vehicle_id).await.unwrap();
+    assert!(!store::heartbeat(&pool, import.id, "running").await.unwrap());
+    assert!(rollups_pending(&pool, import.id).await);
+
+    // A retry claims the refresh; nobody else can while it holds the lease.
+    let claims = rollups::claim_pending(&pool, vehicle_id).await.unwrap();
+    assert_eq!(claims.len(), 1);
+    assert!(rollups::claim_pending(&pool, vehicle_id)
+        .await
+        .unwrap()
+        .is_empty());
+    store::refresh_rollups(
+        &pool,
+        at("2024-05-01T11:00:00Z"),
+        at("2024-05-01T11:00:00Z"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(odometer_days(&pool, vehicle_id).await, 1);
+
+    // Meanwhile an undo deletes the rows and fails before its own refresh.
+    store::claim_undo(&pool, vehicle_id, import.id)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM timeseries.telemetry WHERE import_id = $1")
+        .bind(import.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    store::fail_undo(&pool, import.id, "refresh failed")
+        .await
+        .unwrap();
+
+    // The retry finishes: its refresh predates the delete, so the mark stays.
+    assert!(!rollups::settle(&pool, &claims[0], true).await.unwrap());
+    assert!(rollups_pending(&pool, import.id).await);
+    assert_eq!(odometer_days(&pool, vehicle_id).await, 1);
+
+    // The next retry refreshes over the deletion and clears it.
+    assert_eq!(
+        rollups::refresh_pending_rollups(&pool, vehicle_id)
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(!rollups_pending(&pool, import.id).await);
+    assert_eq!(odometer_days(&pool, vehicle_id).await, 0);
 }

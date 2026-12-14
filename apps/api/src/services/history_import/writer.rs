@@ -1,5 +1,5 @@
-//! What every running import shares: the batch writer, progress reports, the
-//! heartbeat, and closing with a rollup refresh.
+//! What every running import shares: the batch writer, progress reports, and
+//! closing with a rollup refresh. The heartbeat is in `heartbeat`.
 
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -8,32 +8,6 @@ use super::job::failure_message;
 use super::rows::{eligible, minute_of, ImportMode, NativeSpan, RowBuilder, Sample};
 use super::store::{self, Progress};
 use crate::errors::AppError;
-
-/// How often a running job marks itself alive, well inside
-/// [`store::STALE_AFTER_MINUTES`].
-const HEARTBEAT: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// Keep `import_id` from looking interrupted while the job runs: long steps
-/// such as a rollup refresh over years of history report nothing for many
-/// minutes. Stops by itself once the row leaves `status`; abort it when the job
-/// ends.
-pub(crate) fn spawn_heartbeat(
-    pool: PgPool,
-    import_id: Uuid,
-    status: &'static str,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(HEARTBEAT);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        interval.tick().await;
-        loop {
-            interval.tick().await;
-            if let Err(error) = store::heartbeat(&pool, import_id, status).await {
-                tracing::warn!(import_id = %import_id, error = %error, "history import heartbeat failed");
-            }
-        }
-    })
-}
 
 /// Normalize, filter and write one batch of samples.
 pub(crate) struct Writer<'a> {

@@ -1,7 +1,7 @@
 //! The `history_imports` ledger: create, progress, cancel, finish and undo.
 //! Telemetry writes are in `telemetry_write`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 
@@ -65,7 +65,7 @@ pub struct NewImport<'a> {
 /// Mark imports and undos that stopped reporting as interrupted. A running
 /// job heartbeats while it works, so only one whose process died gets here.
 /// Its rollup refresh stays pending (every write marks it) and is done by
-/// [`refresh_pending_rollups`].
+/// [`super::rollups::refresh_pending_rollups`].
 async fn expire_stale(pool: &PgPool, vehicle_id: Uuid) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE riviamigo.history_imports
@@ -263,9 +263,10 @@ pub async fn report(pool: &PgPool, import_id: Uuid, progress: &Progress) -> Resu
 
 /// Keep an active import or undo from looking interrupted while one long step
 /// (a large rollup refresh, a slow Home Assistant answer) runs. Only touches
-/// the row while it is still in `status`.
-pub async fn heartbeat(pool: &PgPool, import_id: Uuid, status: &str) -> Result<(), AppError> {
-    sqlx::query(
+/// the row while it is still in `status`; returns `false` once it is not, so
+/// the caller stops.
+pub async fn heartbeat(pool: &PgPool, import_id: Uuid, status: &str) -> Result<bool, AppError> {
+    let updated = sqlx::query(
         "UPDATE riviamigo.history_imports SET updated_at = now()
          WHERE id = $1 AND status = $2",
     )
@@ -273,7 +274,7 @@ pub async fn heartbeat(pool: &PgPool, import_id: Uuid, status: &str) -> Result<(
     .bind(status)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(updated.rows_affected() > 0)
 }
 
 /// The time range an import recorded, as saved by its writes.
@@ -363,7 +364,8 @@ pub async fn claim_undo(
         "UPDATE riviamigo.history_imports
          SET status = 'undoing', phase = 'Removing imported rows', error = NULL,
              cancel_requested = FALSE, updated_at = now(),
-             rollups_pending = rollups_pending OR range_start IS NOT NULL
+             rollups_pending = rollups_pending OR range_start IS NOT NULL,
+             rollups_generation = rollups_generation + 1
          WHERE vehicle_id = $1 AND id = $2 AND status IN ('completed', 'failed', 'cancelled')
          RETURNING {COLUMNS}"
     );
@@ -407,7 +409,11 @@ pub async fn run_undo(pool: &PgPool, import: &HistoryImport) -> Result<u64, AppE
             .execute(pool)
             .await?
             .rows_affected();
-            heartbeat(pool, import.id, "undoing").await?;
+            if !heartbeat(pool, import.id, "undoing").await? {
+                return Err(AppError::Conflict(
+                    "The undo was interrupted. Undo the import again.".into(),
+                ));
+            }
             slice_start = slice_end;
         }
         refresh_rollups(pool, start, end).await?;
@@ -444,53 +450,4 @@ pub async fn fail_undo(pool: &PgPool, import_id: Uuid, error: &str) -> Result<()
     .execute(pool)
     .await?;
     Ok(())
-}
-
-/// Imports whose pending rollup refresh is being done by this process.
-static REFRESHING: LazyLock<Mutex<HashSet<Uuid>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
-
-/// Refresh the rollups of a vehicle's stopped imports and undos that never
-/// finished their refresh (they were interrupted, or the refresh failed), and
-/// clear the mark. Active ones refresh when they close. Returns how many were
-/// refreshed.
-pub async fn refresh_pending_rollups(pool: &PgPool, vehicle_id: Uuid) -> Result<usize, AppError> {
-    let pending: Vec<(Uuid, MaybeTime, MaybeTime)> = sqlx::query_as(
-        "SELECT id, range_start, range_end FROM riviamigo.history_imports
-         WHERE vehicle_id = $1 AND rollups_pending
-           AND status NOT IN ('running', 'undoing')",
-    )
-    .bind(vehicle_id)
-    .fetch_all(pool)
-    .await?;
-    let mut refreshed = 0;
-    for (import_id, start, end) in pending {
-        if !REFRESHING
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(import_id)
-        {
-            continue;
-        }
-        let result = async {
-            if let (Some(start), Some(end)) = (start, end) {
-                refresh_rollups(pool, start, end).await?;
-            }
-            sqlx::query(
-                "UPDATE riviamigo.history_imports SET rollups_pending = FALSE
-                 WHERE id = $1 AND status NOT IN ('running', 'undoing')",
-            )
-            .bind(import_id)
-            .execute(pool)
-            .await?;
-            Ok::<_, AppError>(())
-        }
-        .await;
-        REFRESHING
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&import_id);
-        result?;
-        refreshed += 1;
-    }
-    Ok(refreshed)
 }

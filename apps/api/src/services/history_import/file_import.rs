@@ -9,9 +9,12 @@ use sqlx::PgPool;
 
 use super::catalog::MetricDef;
 use super::file_format::{self, FileFormat, LineError};
-use super::rows::{eligible, minute_of, ImportMode, NativeSpan, OdometerGuard, Sample};
+use super::heartbeat::spawn_heartbeat;
+use super::rows::{
+    drop_repeats, eligible, minute_of, ImportMode, NativeSpan, OdometerGuard, Sample,
+};
 use super::store::{HistoryImport, Progress};
-use super::writer::{spawn_heartbeat, Writer};
+use super::writer::Writer;
 use crate::errors::AppError;
 
 /// A file import's parse summary, returned with the preview and the start.
@@ -125,7 +128,7 @@ pub async fn run_file<B>(
 ) where
     B: AsRef<[u8]> + Clone + Send + Sync + 'static,
 {
-    let heartbeat = spawn_heartbeat(pool.clone(), import.id, "running");
+    let _heartbeat = spawn_heartbeat(pool.clone(), import.id, "running");
     let summary = &file.scan.summary;
     let mut writer = Writer {
         pool: &pool,
@@ -148,7 +151,6 @@ pub async fn run_file<B>(
     };
     let outcome = write_file(&mut writer, &file).await;
     writer.close(outcome).await;
-    heartbeat.abort();
     tracing::info!(import_id = %import.id, vehicle_id = %import.vehicle_id, "history file import finished");
 }
 
@@ -176,7 +178,7 @@ where
         samples.sort_by_key(|sample| sample.ts);
         let (samples, refused) = odometer.filter(samples);
         writer.refuse(refused);
-        let mut samples = samples.into_iter().peekable();
+        let mut samples = drop_repeats(samples).into_iter().peekable();
         while samples.peek().is_some() {
             let batch: Vec<Sample> = samples.by_ref().take(FILE_SAMPLES_PER_BATCH).collect();
             writer.write(batch).await?;
@@ -186,7 +188,11 @@ where
             }
         }
     }
-    Ok(false)
+    // Odometer readings still held for confirmation.
+    let (samples, refused) = odometer.finish();
+    writer.refuse(refused);
+    writer.write(samples).await?;
+    writer.report().await
 }
 
 #[cfg(test)]

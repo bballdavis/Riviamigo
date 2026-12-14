@@ -3355,6 +3355,12 @@ async fn last_battery_level_at(pool: &PgPool, vehicle_id: Uuid, at: DateTime<Utc
            FROM timeseries.telemetry
            WHERE vehicle_id = $1 AND ts <= $2 AND battery_level IS NOT NULL
              AND import_id IS NULL
+             -- Collected rows are never below a before_native import, so
+             -- the scan never walks imported history.
+             AND ts >= COALESCE((SELECT max(LEAST(h.range_end, h.created_at))
+                                 FROM riviamigo.history_imports h
+                                 WHERE h.vehicle_id = $1 AND h.mode = 'before_native' AND h.range_end IS NOT NULL),
+                                '-infinity')
            ORDER BY ts DESC
            LIMIT 1"#,
     )
