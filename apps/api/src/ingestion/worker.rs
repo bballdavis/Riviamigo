@@ -812,7 +812,7 @@ pub async fn run_vehicle_worker(
         // tire flags must not reach the live stream or the stored status.
         tire_validity.observe(&mut event);
 
-        let trip_id = trip_det.active_trip_id();
+        let trip_id = trip_det.trip_id_for(&event);
         let charge_event = if is_parallax {
             // Parallax frames are partial vehicle state, not charge lifecycle
             // frames. A stream of GNSS updates must not time out a legacy
