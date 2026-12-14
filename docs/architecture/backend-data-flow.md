@@ -16,7 +16,7 @@ This document is canonical for the high-level backend flow. Update it when the A
 4. Parsed telemetry updates a canonical `vehicle_latest_status` row using per-field Rivian timestamps so older partial payloads cannot overwrite fresher SoC, range, charge-state, or odometer values. The same row saves whether the vehicle backed into position (`facing_reversed`); the worker clears it after storing telemetry that can change it, and the next status read works it out from recent drive/reverse telemetry and saves it again (`services/vehicle_facing.rs`).
 5. Supporting poll flows reconcile charging sessions and post-session history into canonical `charge_sessions`, preserving telemetry-backed windows as the public session timeline while storing Rivian aliases and API-only history as enrichment evidence. Canonical `vehicleState` owns charge lifecycle and UUID identity. Fresh, fixture-proven Parallax fields enrich power, curve, energy-breakdown, and time estimates; meaningful legacy `chargingSession` values update the provisional active-session projection before canonical finalization. Empty, stale, or terminal legacy frames never extend the live projection, and canonical termination deletes Redis state immediately. Final cost is computed only after the session has an authoritative end time. When the charging status goes quiet for 30 minutes, or when the vehicle shifts into drive/reverse while not actively charging (GNSS speed alone never closes a live session), the detector ends the session at its last charging sample, or at the highest later battery level if the battery kept rising while parked; non-positive wake-from-sleep `battery_level` dropouts (`<= 0%`) are ignored. Before pricing, `services::charge_window` trims a finished session to its active charging window. The start is the first measured power after an idle reading (never past the first telemetry battery-level rise). Otherwise it is just before the battery began rising, only when a reading at or shortly before the start shows the battery at that level, within one step, and never past the first measured power or charging state. The end is the later of the last measured power and the last battery-level rise, ignoring non-positive wake-from-sleep SoC dropouts, driving telemetry, and implausibly fast multi-step SoC rebounds (`> 400 kW` implied). It moves only when a later reading confirms the stop, and not when a charging state comes well after the end or the battery stands more than one step higher later in the window; on the measured-power path only a charging state that follows a non-charging one counts, since power shows a real resumption. A confirming reading is one of: power near zero; a charger status showing unplugged, done, or idle with no charge time left; shifting into drive/reverse or moving above 1 mph; or a battery reading late enough that continued charging would have raised it, and no more than one step higher. Readings up to 20 minutes either side of the window can show the starting level or confirm a stop, but never set an edge. When the window shrinks, the trim refreshes `soc_start`/`soc_end` (and telemetry-only `energy_added_wh`/`kwh_added`) plus `max_charge_rate_kw` from the trimmed window's evidence, raises an `ac`/`ac_l2` charger type when the shorter window's average rate proves a faster charger, and marks the session checked only after it is repriced. Charge curve and readings queries (`services::charge_curve`) also filter out non-positive `battery_level` wake dropouts. Evidence is read across the detected window kept in `detected_started_at`/`detected_ended_at`, so a repeat check is stable, and the session only ever shortens. The session is marked in `charging_window_checked_at`; the worker checks older sessions in bounded batches at startup. A failed trim is logged and the session is still priced, and it stays unchecked so a later startup retries it.
 6. API routes expose typed data to the frontend through `packages/types` and `packages/hooks`.
-   Charging frames rarely carry GPS, so a completed charge session without coordinates borrows the nearest telemetry fix (within 10 minutes of its start) before its saved place and address are matched. A six-hourly reconciler repeats this for trips and charge sessions that were missed: it recovers missing coordinates from telemetry, matches geofences, and reverse-geocodes the rest. Charge sessions whose location the user edited by hand (`location_override_mode` other than `automatic`) are never touched.
+   Charging frames rarely carry GPS, so a completed charge session without coordinates borrows the vehicle's last telemetry fix (within 12 hours before its start, else within 10 minutes after) before its saved place and address are matched. A six-hourly reconciler repeats this for trips and charge sessions that were missed: it recovers missing coordinates from telemetry (a trip's end never looks back past the trip's start), matches geofences, and reverse-geocodes the rest. Charge sessions whose location the user edited by hand (`location_override_mode` other than `automatic`) are never touched.
 7. Completed trips enqueue an idempotent weather-enrichment job. The worker samples the exact route at endpoints and 15-minute intervals, derives rounded provider cells, batches Open-Meteo requests, stores `trip_weather_samples`, and updates the time-weighted `trips.outside_temp_c` summary used by trip and efficiency APIs.
 
 Trip boundaries come from `TripDetectorState` (`ingestion/trip_detector.rs`), which the live worker and the history replay in `rebuild_vehicle_history` both drive with fused samples. A trip starts on speed above 2 mph while power or gear says the vehicle is awake. It ends on the first of: sleep (at the park time when the vehicle had parked), more than five minutes since the vehicle last moved, or two minutes (`PARK_END_HOLD_SECS`) in park without moving. A park-ended trip's `ended_at` is the shift into park, and the hold is measured on the readings' own timestamps (a park reading older than the trip or more than 30 seconds before the last movement is ignored). The pending end is evaluated before an event is folded into the trip, so a late event closes the old trip first and may start the next one; the worker asks `trip_id_for` so that late row is not stamped with the closed trip. Vehicles that never report gear use only the sleep and five-minute rules.
@@ -62,6 +62,44 @@ page and Rivian-reported Parked Energy panel; the existing Phantom Drain
 battery-change estimate remains an independent derived data source.
 The subsystem is integrated and enabled by default, shares only the latest canonical active-session
 context, and can be disabled for emergency rollback with `PARALLAX_ENABLED=false`.
+
+### Telemetry persistence gate
+
+With `RIVIAN_SUPPRESS_DUPLICATE_TELEMETRY` on, `TelemetryPersistenceGate`
+(`apps/api/src/ingestion/worker.rs`, position and speed rules in
+`ingestion/worker/gnss_gate.rs`) decides which samples become telemetry rows.
+The stored row is the event itself, never the merged state. Every position and
+speed keeps its own timestamp:
+
+- A reading is valid only if its time is within 10 minutes of the frame's
+  arrival (`received_at`), the same bound `parallax.rs` puts on a fix time, so
+  a stalled worker loop does not age queued fixes. A frame's own `ts` is not
+  used: the parser sets it to the latest timestamp inside the frame, so a
+  replayed reading never looks old next to it. Live data and Parallax (about 10
+  s late at most) always pass; history import writes through its own path. A
+  reading stripped for its age is logged at debug level with its age, at most
+  once a minute per vehicle.
+- A valid reading is new only if its time is later than the newest valid one
+  already seen, stored or not (`newest_seen_fix_at`, `newest_seen_speed_at`,
+  seeded at worker start from `riviamigo.vehicle_latest_status`, ignoring times
+  more than 10 minutes ahead of now). Both clocks advance when the event is sanitized, so
+  they move even with suppression off.
+- Readings that are invalid or not new are removed before the gate and the
+  write: position, altitude, bearing and fix time together, or speed alone. The
+  bearing is kept only with a valid new position in the same frame. This drops
+  the frozen position and zero speed that some vehicles (Authorized Driver and
+  Gen 1 accounts) repeat in every legacy full-state frame, including one whose
+  frozen time rolls over at midnight, once it is more than 10 minutes old. Trip detection, live status, and Redis
+  read the original event.
+- A new position becomes a row when at least 5 s of fix time have passed since
+  the last stored fix, and the vehicle is moving (above 2 mph, or 25 m or more
+  from the stored position when no speed is reported) or stopped but 100 m or
+  more away, which skips garage multipath. The first stopped fix after a stored
+  moving one is always stored (after the 5 s gap), so the place the vehicle
+  parked is recorded. Rows from other sources never block a fix. Activity mode does not affect positions.
+- Other fields keep their rules: immediate changes (power, gear, odometer,
+  closures, and so on), and while driving a speed change of 1 mph or a battery
+  change of 0.1 % at least 5 s after the last stored row.
 
 ## Major Backend Areas
 

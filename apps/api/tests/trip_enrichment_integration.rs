@@ -21,7 +21,8 @@ use riviamigo_api::{
     services::trip_enrichment::{
         backfill_charge_session_coordinates, backfill_charge_session_locations,
         backfill_trip_coordinates, backfill_trip_outside_temps_with_lookup,
-        enrich_trip_history_for_vehicle_with_lookup, report_trip_enrichment_gaps,
+        enrich_trip_history_for_vehicle_with_lookup, nearest_telemetry_fix, parked_fix_floor,
+        report_trip_enrichment_gaps,
     },
 };
 use serde_json::{json, Value};
@@ -778,5 +779,82 @@ async fn reconciler_recovers_coordinates_and_places_for_charge_sessions_and_trip
     .fetch_one(&app.pool)
     .await
     .expect("trip");
-    assert_eq!(trip, (Some(29.81848_f64), Some(29.81848_f64)));
+    // The only fix predates the trip, so it places the start but not the end.
+    assert_eq!(trip, (Some(29.81848_f64), None));
+}
+
+#[tokio::test]
+async fn nearest_fix_is_where_the_vehicle_last_was_then_the_first_fix_soon_after() {
+    let app = TestApp::new().await;
+    let email = "nearest-fix@example.com";
+    register_and_login(&app, email).await;
+    let user_id = lookup_user_id(&app.pool, email).await;
+    let vehicle_id = insert_vehicle(&app.pool, user_id, "nearest-fix-vehicle", "Fix Truck").await;
+    let at = "2026-09-30T21:00:00Z".parse().unwrap();
+
+    assert_eq!(
+        nearest_telemetry_fix(&app.pool, vehicle_id, at, parked_fix_floor(at))
+            .await
+            .unwrap(),
+        None
+    );
+    // Older than 12 hours does not count; a fix after the window does not either.
+    insert_telemetry_fix(&app.pool, vehicle_id, "2026-09-30T08:59:00Z", 1.0, 1.0).await;
+    insert_telemetry_fix(&app.pool, vehicle_id, "2026-09-30T21:10:01Z", 2.0, 2.0).await;
+    assert_eq!(
+        nearest_telemetry_fix(&app.pool, vehicle_id, at, parked_fix_floor(at))
+            .await
+            .unwrap(),
+        None
+    );
+    // The first fix soon after is the fallback.
+    insert_telemetry_fix(&app.pool, vehicle_id, "2026-09-30T21:09:00Z", 3.0, 3.0).await;
+    insert_telemetry_fix(&app.pool, vehicle_id, "2026-09-30T21:05:00Z", 4.0, 4.0).await;
+    assert_eq!(
+        nearest_telemetry_fix(&app.pool, vehicle_id, at, parked_fix_floor(at))
+            .await
+            .unwrap(),
+        Some((4.0, 4.0))
+    );
+    // A parked vehicle is where its last fix put it, however long ago.
+    insert_telemetry_fix(&app.pool, vehicle_id, "2026-09-30T10:00:00Z", 5.0, 5.0).await;
+    insert_telemetry_fix(&app.pool, vehicle_id, "2026-09-30T11:00:00Z", 6.0, 6.0).await;
+    insert_telemetry_fix(&app.pool, vehicle_id, "2026-09-30T11:30:00Z", 0.0, 0.0).await;
+    assert_eq!(
+        nearest_telemetry_fix(&app.pool, vehicle_id, at, parked_fix_floor(at))
+            .await
+            .unwrap(),
+        Some((6.0, 6.0))
+    );
+}
+
+#[tokio::test]
+async fn a_trip_with_no_fixes_does_not_end_where_the_car_was_parked_before_it() {
+    let app = TestApp::new().await;
+    let email = "trip-end-fix@example.com";
+    register_and_login(&app, email).await;
+    let user_id = lookup_user_id(&app.pool, email).await;
+    let vehicle_id = insert_vehicle(&app.pool, user_id, "trip-end-vehicle", "End Truck").await;
+    insert_telemetry_fix(&app.pool, vehicle_id, "2026-09-30T08:00:00Z", 7.0, 7.0).await;
+    let trip_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO riviamigo.trips (vehicle_id, started_at, ended_at)
+         VALUES ($1, '2026-09-30T09:00:00Z', '2026-09-30T09:30:00Z') RETURNING id",
+    )
+    .bind(vehicle_id)
+    .fetch_one(&app.pool)
+    .await
+    .expect("insert trip");
+
+    backfill_trip_coordinates(&app.pool, Some(vehicle_id))
+        .await
+        .expect("trip coordinates");
+    let (start, end) = sqlx::query_as::<_, (Option<f64>, Option<f64>)>(
+        "SELECT start_lat, end_lat FROM riviamigo.trips WHERE id = $1",
+    )
+    .bind(trip_id)
+    .fetch_one(&app.pool)
+    .await
+    .expect("trip");
+    assert_eq!(start, Some(7.0), "the start is where the car was parked");
+    assert_eq!(end, None, "the end is not the spot from before the trip");
 }

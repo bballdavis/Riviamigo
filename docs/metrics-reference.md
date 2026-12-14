@@ -69,7 +69,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Drive mode | enum | Per trip | Sport / All-Purpose / Conserve / Off-Road |
 | Outside temp | °C / °F | Per trip | Snapshot at trip start |
 | Elevation gain | ft / m | Per trip | From GPS track |
-| Route map (GPS track) | path | Per trip | Lat/lng polyline. It begins and ends at the trip's stored start and end points when the first or last position fix lands more than 25 m from them, as the trip list map does. `GET /v1/trips/{id}/track` adds those points at `started_at` and `ended_at` with no speed or altitude; a trip with no fixes returns an empty track. |
+| Route map (GPS track) | path | Per trip | Lat/lng polyline. It begins and ends at the trip's stored start and end points when the first or last position fix lands more than 25 m from them, as the trip list map does. `GET /v1/trips/{id}/track` adds those points at `started_at` and `ended_at` with no speed or altitude; a trip with no fixes returns an empty track. Track points are the stored position samples: a new GPS fix is stored at least 5 s after the last one and only when the vehicle is moving or has moved 100 m, so a once-a-minute source gives about one point per minute while driving; see [Telemetry persistence gate](./architecture/backend-data-flow.md#telemetry-persistence-gate). |
 | Speed profile | mph over time | Per trip | For speed-over-elapsed chart |
 | Altitude profile | ft over dist | Per trip | Elevation vs distance |
 | Signed net power (estimated) | kW over time | Per trip | Derived from bounded SoC changes and median battery capacity when direct power is unavailable; positive = pack discharge, negative = net regeneration |

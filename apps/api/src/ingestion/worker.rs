@@ -34,8 +34,10 @@ use crate::{
     },
 };
 
+mod gnss_gate;
 mod state_decisions;
 
+use gnss_gate::GnssClock;
 use state_decisions::{is_synthetic_control, runtime_health_update_for_ws_control};
 
 const MIN_TRIP_DISTANCE_MILES: f64 = 0.1;
@@ -595,6 +597,7 @@ pub async fn run_vehicle_worker(
     // OTA available version tracking (triggers release notes fetch on change).
     let mut last_ota_available_version: Option<String> = None;
     let mut persistence_gate = TelemetryPersistenceGate::new(vehicle_id);
+    persistence_gate.gnss = GnssClock::seeded(&pool, vehicle_id).await;
     let mut facing_inputs = crate::services::vehicle_facing::FacingInputs::default();
     let mut raw_cleanup_tick: u64 = 0;
     // Shared counter batch — flushed every 50 events to amortize DB upserts.
@@ -963,10 +966,17 @@ pub async fn run_vehicle_worker(
         // Re-learned state is a re-sent value, not a new reading: it adds no
         // telemetry history row (counted as a duplicate) and no state-period
         // transition dated now.
+        // Readings that are invalid or not newer than ones already seen are
+        // dropped from the stored event; trip detection reads the original.
+        let stored_event = if is_snapshot {
+            event.clone()
+        } else {
+            persistence_gate.gnss.sanitize(&event, inbound.received_at)
+        };
         let persistence_decision = if is_snapshot {
             PersistenceDecision::Suppress(SuppressionReason::Duplicate)
         } else if config.rivian_suppress_duplicate_telemetry {
-            persistence_gate.decide(&event)
+            persistence_gate.decide(&stored_event)
         } else {
             PersistenceDecision::Persist
         };
@@ -977,7 +987,7 @@ pub async fn run_vehicle_worker(
             "telemetry frame persistence decided"
         );
         if matches!(persistence_decision, PersistenceDecision::Persist) {
-            let written = write_telemetry(&pool, &event, trip_id, session_id).await;
+            let written = write_telemetry(&pool, &stored_event, trip_id, session_id).await;
             match (frame_writes.telemetry.observe(written.is_ok()), &written) {
                 (OutageTransition::Failed, Err(error)) => tracing::error!(
                     vehicle_id=%vehicle_id,
@@ -1537,7 +1547,8 @@ struct TelemetryPersistenceGate {
     latest: Option<TelemetryEvent>,
     last_persisted: Option<TelemetryEvent>,
     last_persisted_at: Option<DateTime<Utc>>,
-    last_persisted_location: Option<(f64, f64)>,
+    /// Position and speed are judged on their own timestamps.
+    gnss: GnssClock,
 }
 
 impl TelemetryPersistenceGate {
@@ -1547,7 +1558,7 @@ impl TelemetryPersistenceGate {
             latest: None,
             last_persisted: None,
             last_persisted_at: None,
-            last_persisted_location: None,
+            gnss: GnssClock::default(),
         }
     }
 
@@ -1576,12 +1587,14 @@ impl TelemetryPersistenceGate {
                 immediate_change(event, prev)
                     || self.active_threshold_change(event, &next)
                     || self.parked_threshold_change(event, &next)
+                    || self.gnss.wants_row(event)
             }
         };
 
         if should_persist {
-            self.last_persisted_at = Some(event.ts);
-            self.last_persisted_location = next.latitude.zip(next.longitude);
+            // The stored row is the event itself.
+            self.last_persisted_at = self.last_persisted_at.max(Some(event.ts));
+            self.gnss.stored(event);
             self.last_persisted = Some(next);
             PersistenceDecision::Persist
         } else {
@@ -1599,22 +1612,15 @@ impl TelemetryPersistenceGate {
         match mode {
             ActivityMode::Driving => {
                 elapsed >= 5
-                    && (location_moved_m(
-                        self.last_persisted_location,
-                        next.latitude,
-                        next.longitude,
-                    )
-                    .is_some_and(|meters| meters >= 25.0)
-                        || changed_f64(
-                            event.speed_mph,
-                            latest_f64(&self.last_persisted, |e| e.speed_mph),
-                            1.0,
-                        )
-                        || changed_f64(
-                            event.battery_level,
-                            latest_f64(&self.last_persisted, |e| e.battery_level),
-                            0.1,
-                        ))
+                    && (changed_f64(
+                        event.speed_mph,
+                        latest_f64(&self.last_persisted, |e| e.speed_mph),
+                        1.0,
+                    ) || changed_f64(
+                        event.battery_level,
+                        latest_f64(&self.last_persisted, |e| e.battery_level),
+                        0.1,
+                    ))
             }
             ActivityMode::Charging => {
                 elapsed >= 15
@@ -1641,9 +1647,7 @@ impl TelemetryPersistenceGate {
             event.battery_level,
             latest_f64(&self.last_persisted, |e| e.battery_level),
             0.5,
-        ) || location_moved_m(self.last_persisted_location, next.latitude, next.longitude)
-            .is_some_and(|meters| meters >= 100.0)
-            || tire_material_change(event, &self.last_persisted)
+        ) || tire_material_change(event, &self.last_persisted)
             || changed_f64(
                 event.cabin_temp_c,
                 latest_f64(&self.last_persisted, |e| e.cabin_temp_c),
@@ -2054,16 +2058,6 @@ fn latest_bool(
     getter: impl Fn(&TelemetryEvent) -> Option<bool>,
 ) -> Option<bool> {
     event.as_ref().and_then(getter)
-}
-
-fn location_moved_m(
-    previous: Option<(f64, f64)>,
-    latitude: Option<f64>,
-    longitude: Option<f64>,
-) -> Option<f64> {
-    let (prev_lat, prev_lon) = previous?;
-    let (lat, lon) = latitude.zip(longitude)?;
-    Some(haversine_m(prev_lat, prev_lon, lat, lon))
 }
 
 fn haversine_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
@@ -3580,6 +3574,7 @@ async fn charge_session_coordinates(
         pool,
         session.vehicle_id,
         session.started_at,
+        crate::services::trip_enrichment::parked_fix_floor(session.started_at),
     )
     .await
     {
