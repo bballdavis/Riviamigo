@@ -1333,7 +1333,6 @@ async fn get_track(
         }
     }
 
-    // Dynamically pick bucket — use 1hr agg for very long trips as fallback
     let mut points: Vec<TrackPoint> = match bucket {
         "1 second" => sqlx::query_as::<_, TrackPoint>(
             "SELECT ts, latitude AS lat, longitude AS lng, speed_mph, altitude_m \
