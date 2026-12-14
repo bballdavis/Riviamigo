@@ -120,7 +120,10 @@ candidate image exists instead of rebuilding it. Stable and preview release
 workflows repeat the same check against the promoted `linux/amd64` image before
 creating the GitHub release. The ARM64 image is built natively from the same
 source and Dockerfile and passes the smoke test on an ARM64 runner, but is not
-run through the populated-upgrade check. A failure blocks release
+run through the populated-upgrade check. The harness builds its fixture binaries
+with `SQLX_OFFLINE=true`: its database is deliberately on an old schema, so
+compile-time queries are checked against the committed SQLx metadata instead.
+A failure blocks release
 creation; do not emulate the check by adding another application container or
 by rewriting immutable migration files in the workflow.
 
