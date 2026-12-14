@@ -3011,6 +3011,84 @@ async fn trip_track_omits_zero_zero_coordinates() {
 }
 
 #[tokio::test]
+async fn trip_track_starts_at_the_stored_trip_start_when_early_fixes_are_missing() {
+    let app = TestApp::new().await;
+    let token = register_and_login(&app, "trip-track-anchor@example.com").await;
+    let user_id: uuid::Uuid = sqlx::query_scalar!(
+        "SELECT id FROM riviamigo.users WHERE email = $1",
+        "trip-track-anchor@example.com"
+    )
+    .fetch_one(&app.pool)
+    .await
+    .expect("user id");
+    let vehicle_id =
+        insert_vehicle(&app.pool, user_id, "trip-track-anchor-vehicle", "Anchor Truck").await;
+    sqlx::query(
+        "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+         VALUES ($1, $2, 'owner', TRUE)
+         ON CONFLICT (vehicle_id, user_id) DO UPDATE SET role = EXCLUDED.role",
+    )
+    .bind(vehicle_id)
+    .bind(user_id)
+    .execute(&app.pool)
+    .await
+    .expect("seed vehicle membership");
+
+    // #158: a round trip whose first stored fix is about a mile from the
+    // parked start; the stored end matches the last fix.
+    let started_at = chrono::Utc::now() - chrono::Duration::minutes(20);
+    let ended_at = started_at + chrono::Duration::minutes(15);
+    let trip_id = insert_trip(&app.pool, vehicle_id, started_at, ended_at).await;
+    sqlx::query(
+        "UPDATE riviamigo.trips
+         SET start_lat = 40.7450, start_lng = -111.8900, end_lat = 40.7451, end_lng = -111.8900
+         WHERE id = $1",
+    )
+    .bind(trip_id)
+    .execute(&app.pool)
+    .await
+    .expect("set trip endpoints");
+    for (minutes, lat, lng) in [
+        (4_i64, 40.7600_f64, -111.8900_f64),
+        (8, 40.7600, -111.8700),
+        (12, 40.7451, -111.8900),
+    ] {
+        sqlx::query(
+            "INSERT INTO timeseries.telemetry (ts, vehicle_id, latitude, longitude, speed_mph)
+             VALUES ($1, $2, $3, $4, 40)",
+        )
+        .bind(started_at + chrono::Duration::minutes(minutes))
+        .bind(vehicle_id)
+        .bind(lat)
+        .bind(lng)
+        .execute(&app.pool)
+        .await
+        .expect("insert telemetry");
+    }
+
+    let res = app
+        .request(
+            Method::GET,
+            &format!("/v1/trips/{trip_id}/track?vehicle_id={vehicle_id}"),
+            None,
+            Some(&token),
+            None,
+        )
+        .await;
+
+    assert_eq!(res.status, StatusCode::OK, "response: {}", res.body);
+    let points = res.body.as_array().expect("track array");
+    assert_eq!(points.len(), 4, "response: {}", res.body);
+    assert_eq!(points[0]["lat"], json!(40.745));
+    assert_eq!(points[0]["lng"], json!(-111.89));
+    assert_eq!(points[0]["speed_mph"], Value::Null);
+    let first_ts: chrono::DateTime<chrono::Utc> =
+        serde_json::from_value(points[0]["ts"].clone()).expect("anchor ts");
+    assert_eq!(first_ts.timestamp_micros(), started_at.timestamp_micros());
+    assert_eq!(points[3]["lat"], json!(40.7451));
+}
+
+#[tokio::test]
 async fn charging_sessions_surface_home_geofence_location() {
     let app = TestApp::new().await;
     let token = register_and_login(&app, "charging-home@example.com").await;
