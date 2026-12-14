@@ -802,6 +802,7 @@ async fn load_evidence(
            UNION ALL
            SELECT ts, abs(power_kw) FROM timeseries.telemetry
            WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3 AND power_kw IS NOT NULL
+             AND import_id IS NULL
              AND lower(coalesce(gear_status, '')) NOT IN ('drive', 'reverse')"#,
     )
     .bind(vehicle_id)
@@ -820,7 +821,7 @@ async fn load_evidence(
     let mut soc = load_soc(
         pool,
         r#"SELECT ts, battery_level FROM timeseries.telemetry
-           WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3
+           WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3 AND import_id IS NULL
              AND battery_level > 0 AND battery_level <= 100
              AND lower(coalesce(gear_status, '')) NOT IN ('drive', 'reverse')
              AND coalesce(speed_mph, 0) <= 1.0"#,
@@ -863,7 +864,7 @@ async fn load_evidence(
                             OR speed_mph > 1.0 THEN false
                       END AS charging
                FROM timeseries.telemetry
-               WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3
+               WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3 AND import_id IS NULL
            ) states
            WHERE charging IS NOT NULL"#,
     )
@@ -881,7 +882,7 @@ async fn load_evidence(
                (SELECT battery_capacity_wh FROM riviamigo.vehicles
                 WHERE id = $1 AND battery_capacity_wh IS NOT NULL LIMIT 1),
                (SELECT max(battery_capacity_wh) FROM timeseries.telemetry
-                WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3
+                WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3 AND import_id IS NULL
                   AND battery_capacity_wh IS NOT NULL))"#,
     )
     .bind(vehicle_id)

@@ -2831,7 +2831,7 @@ async fn vehicle_status(
           max(ts) FILTER (WHERE door_rear_left_closed IS NOT NULL) AS door_rear_left_closed_at,
           max(ts) FILTER (WHERE door_rear_right_closed IS NOT NULL) AS door_rear_right_closed_at
         FROM timeseries.telemetry
-        WHERE vehicle_id = $1
+        WHERE vehicle_id = $1 AND import_id IS NULL
         "#,
     )
     .bind(vid)

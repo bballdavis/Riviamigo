@@ -15,6 +15,20 @@ describe('network proxy URL resolution', () => {
     expect(nginxConfig).toMatch(/location\s+\^~\s+\/v2\//);
   });
 
+  it('lets history import files through at the API limit and keeps 10 MiB elsewhere', () => {
+    const nginxConfig = readFileSync(resolve(process.cwd(), '../../compose/nginx/nginx.conf'), 'utf8');
+    const v1Start = nginxConfig.search(/location\s+\^~\s+\/v1\/\s*\{/);
+    const v2Start = nginxConfig.search(/location\s+\^~\s+\/v2\/\s*\{/);
+    expect(v1Start).toBeGreaterThan(-1);
+    // Nested inside `^~ /v1/`: a top-level regex location would never be consulted.
+    const v1Block = nginxConfig.slice(v1Start, v2Start);
+    const fileRoute = v1Block.match(
+      /location\s+~\s+\^\/v1\/vehicles\/\[\^\/\]\+\/history-imports\/file\$\s*\{([^}]*)\}/,
+    );
+    expect(fileRoute?.[1]).toMatch(/client_max_body_size\s+64m;/);
+    expect(nginxConfig).toMatch(/^\s{8}client_max_body_size\s+10m;/m);
+  });
+
   it('keeps the SPA shell uncached and only caches existing Vite assets immutably', () => {
     const nginxConfig = readFileSync(resolve(process.cwd(), '../../compose/nginx/nginx.conf'), 'utf8');
 

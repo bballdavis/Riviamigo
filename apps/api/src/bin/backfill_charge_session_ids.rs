@@ -51,7 +51,8 @@ async fn backfill_charge_session_ids(pool: &PgPool) -> Result<()> {
                WHERE vehicle_id = $2
                  AND ts >= $3
                  AND ts <= $4
-                 AND charge_session_id IS NULL"#,
+                 AND charge_session_id IS NULL
+                 AND import_id IS NULL"#,
             session.id,
             session.vehicle_id,
             session.started_at,

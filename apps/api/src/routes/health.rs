@@ -374,7 +374,13 @@ async fn fetch_latest(
         r#"SELECT ts, twelve_volt_health, hv_thermal_event, ota_current_version,
                   ota_available_version, ota_status, ota_current_status, is_online
            FROM timeseries.telemetry
-           WHERE vehicle_id = $1
+           WHERE vehicle_id = $1 AND import_id IS NULL
+             -- Collected rows are never below a before_native import, so
+             -- imported history is not walked.
+             AND ts >= COALESCE((SELECT max(LEAST(h.range_end, h.created_at))
+                                 FROM riviamigo.history_imports h
+                                 WHERE h.vehicle_id = $1 AND h.mode = 'before_native' AND h.range_end IS NOT NULL),
+                                '-infinity')
              AND (twelve_volt_health IS NOT NULL
                   OR hv_thermal_event IS NOT NULL
                   OR ota_current_version IS NOT NULL
@@ -397,7 +403,13 @@ async fn fetch_tires(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<TirePressu
                   tire_fl_psi, tire_fr_psi, tire_rl_psi, tire_rr_psi,
                   tire_fl_status, tire_fr_status, tire_rl_status, tire_rr_status
            FROM timeseries.telemetry
-           WHERE vehicle_id = $1
+           WHERE vehicle_id = $1 AND import_id IS NULL
+             -- Collected rows are never below a before_native import, so
+             -- imported history is not walked.
+             AND ts >= COALESCE((SELECT max(LEAST(h.range_end, h.created_at))
+                                 FROM riviamigo.history_imports h
+                                 WHERE h.vehicle_id = $1 AND h.mode = 'before_native' AND h.range_end IS NOT NULL),
+                                '-infinity')
              AND (tire_fl_psi IS NOT NULL
                   OR tire_fr_psi IS NOT NULL
                   OR tire_rl_psi IS NOT NULL
@@ -418,7 +430,13 @@ async fn fetch_closures(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<Closure
                   door_front_left_closed, door_front_right_closed,
                   door_rear_left_closed, door_rear_right_closed
            FROM timeseries.telemetry
-           WHERE vehicle_id = $1
+           WHERE vehicle_id = $1 AND import_id IS NULL
+             -- Collected rows are never below a before_native import, so
+             -- imported history is not walked.
+             AND ts >= COALESCE((SELECT max(LEAST(h.range_end, h.created_at))
+                                 FROM riviamigo.history_imports h
+                                 WHERE h.vehicle_id = $1 AND h.mode = 'before_native' AND h.range_end IS NOT NULL),
+                                '-infinity')
              AND (closure_frunk_closed IS NOT NULL
                   OR closure_liftgate_closed IS NOT NULL
                   OR closure_tailgate_closed IS NOT NULL

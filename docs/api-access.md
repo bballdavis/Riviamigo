@@ -144,6 +144,8 @@ The exact inbound Rivian websocket stream is intentionally separate: signed-in v
 
 Owners and managers can record an ingestion capture for a vehicle. `GET /v1/vehicles/{id}/ingestion-diagnostics` returns the latest capture's `state` (`idle`, `capturing`, or `stopped`), `started_at`, `ends_at`, `stopped_at`, `stop_reason` (`user` or `expired`), `event_count`, `last_event_at`, and `truncated`. `POST /v1/vehicles/{id}/ingestion-diagnostics/start` starts a capture for a non-demo vehicle linked to a Rivian account, replacing the previous one; it stops on its own after one hour. `POST /v1/vehicles/{id}/ingestion-diagnostics/stop` ends it early. `GET /v1/vehicles/{id}/ingestion-diagnostics/export` downloads the latest capture as `application/x-ndjson`: a header line, then one line per event. Each vehicle keeps only its latest capture, which is deleted 24 hours after it stops, and exports never contain the vehicle ID, VIN, names, coordinates, or credentials. These session-only routes are unavailable to integration keys.
 
+The history import routes under `/v1/vehicles/{id}/history-imports` are session-only and limited to vehicle owners and managers, so integration API keys are refused (the metric catalog at `GET /v1/history-imports/catalog` needs only a signed-in session); see [Importing history](./guides/importing-history.md).
+
 All historical endpoints accept a bounded timeframe where applicable. Use UTC
 RFC 3339 timestamps and URL-encode query parameters.
 

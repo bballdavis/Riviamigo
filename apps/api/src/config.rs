@@ -73,6 +73,8 @@ pub struct SecurityConfig {
     pub oidc_private_network_allowlist: String,
     #[serde(default)]
     pub s3_private_network_allowlist: String,
+    #[serde(default)]
+    pub home_assistant_private_network_allowlist: String,
     #[serde(default, deserialize_with = "deserialize_from_str")]
     pub s3_allow_insecure_private_http: bool,
     #[serde(default, deserialize_with = "deserialize_from_str")]
@@ -95,6 +97,7 @@ impl Default for SecurityConfig {
             oidc_max_response_bytes: 2097152,
             oidc_private_network_allowlist: String::new(),
             s3_private_network_allowlist: String::new(),
+            home_assistant_private_network_allowlist: String::new(),
             s3_allow_insecure_private_http: false,
             s3_allow_development_garage: false,
         }
@@ -518,6 +521,8 @@ impl Config {
             .map_err(|e| anyhow::anyhow!("OIDC_PRIVATE_NETWORK_ALLOWLIST: {e}"))?;
         crate::services::outbound::operator_allowlist(&s.s3_private_network_allowlist)
             .map_err(|e| anyhow::anyhow!("S3_PRIVATE_NETWORK_ALLOWLIST: {e}"))?;
+        crate::services::outbound::operator_allowlist(&s.home_assistant_private_network_allowlist)
+            .map_err(|e| anyhow::anyhow!("HOME_ASSISTANT_PRIVATE_NETWORK_ALLOWLIST: {e}"))?;
         anyhow::ensure!(
             s.ws_max_per_user > 0 && s.ws_max_per_vehicle > 0 && s.ws_max_global > 0,
             "WS_MAX_PER_USER, WS_MAX_PER_VEHICLE and WS_MAX_GLOBAL must be positive"

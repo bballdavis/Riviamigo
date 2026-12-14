@@ -26,7 +26,7 @@ import {
 } from '@riviamigo/ui/lib/utils';
 import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
-import { resolveTripLocation, TRIP_LOCATION_UNAVAILABLE_COPY } from '@riviamigo/ui/lib/tripPresentation';
+import { anchorRouteEndpoints, resolveTripLocation, TRIP_LOCATION_UNAVAILABLE_COPY } from '@riviamigo/ui/lib/tripPresentation';
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { parseISO } from 'date-fns';
 import { ArrowLeft, Eraser, Save, Tag } from 'lucide-react';
@@ -112,13 +112,16 @@ export function TripDetailContent() {
     [trip?.started_at, samples],
   );
 
-  const mapTrack = React.useMemo(
-    () => (samples?.lat ?? []).flatMap((lat, index) => {
+  const mapTrack = React.useMemo(() => {
+    const sampled = (samples?.lat ?? []).flatMap((lat, index) => {
       const lng = samples?.lng[index] ?? null;
       return lat != null && lng != null ? [{ lat, lng }] : [];
-    }),
-    [samples],
-  );
+    });
+    // Without samples the map shows its empty state, not a lone start/end line.
+    return sampled.length > 0
+      ? anchorRouteEndpoints(trip as unknown as Record<string, unknown> | undefined, sampled)
+      : sampled;
+  }, [samples, trip]);
 
   // Formatters read preferences at render time; re-render (and recompute the
   // display-unit memos below) whenever Settings > Units changes.

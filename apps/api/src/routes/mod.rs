@@ -41,6 +41,7 @@ pub mod efficiency_math;
 pub mod external_connections;
 pub mod grafana;
 pub mod health;
+pub mod history_imports;
 pub mod idle_drain;
 pub mod live;
 pub mod locations;
@@ -280,6 +281,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(parked_energy::router())
         .merge(state_timeline::router())
         .merge(health::router())
+        .merge(history_imports::router())
         .merge(idle_drain::router())
         .merge(locations::router())
         .merge(grafana::router())
@@ -298,6 +300,7 @@ pub fn build_router(state: AppState) -> Router {
         .layer(RequestBodyLimitLayer::new(64 * 1024));
 
     let protected_upload = backups::upload_router()
+        .merge(history_imports::upload_router())
         .layer(GovernorLayer::new(auth_read_identity_config.clone()))
         .layer(GovernorLayer::new(auth_write_identity_config.clone()));
 

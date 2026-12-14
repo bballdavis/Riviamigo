@@ -48,6 +48,10 @@ Eight reference vehicles are built in: Kia EV9, Tesla Model Y, Chevrolet Tahoe, 
 
 Fuel prices and vehicle search are optional [external connections](../guides/external-connections.md). With **Fuel prices** disabled, months already stored keep their price and the rest use your flat gas price. With **Vehicle lookup** disabled, vehicles can still be added by hand.
 
+## Import history
+
+**Settings > Import history** brings earlier vehicle history into Riviamigo from the Home Assistant Rivian integration or from a CSV or JSON file, fills the same telemetry Riviamigo collects, and can be undone one import at a time. Owners and managers can use it. See [Importing history](./importing-history.md).
+
 ## Maintenance jobs
 
 **Settings > Jobs** shows the background work Riviamigo does on its own and the repairs you can run without a terminal. Each job shows its status, when it last ran, and what that run did.

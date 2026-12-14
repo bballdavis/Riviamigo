@@ -36,6 +36,7 @@ const authorizationMatrix = new Map([
   ['external_connections', 'session_admin'],
   ['grafana', 'vehicle_read'],
   ['health', 'vehicle_read'],
+  ['history_imports', 'session_vehicle_manager'],
   ['idle_drain', 'vehicle_read'],
   ['ownership', 'session_vehicle_member'],
   ['live', 'vehicle_read'],

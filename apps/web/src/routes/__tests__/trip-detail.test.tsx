@@ -12,6 +12,11 @@ vi.mock('@riviamigo/ui/hooks', () => ({
   useDocumentPalette: () => 'classic',
 }));
 
+const mapHarness = vi.hoisted(() => ({
+  tracks: [] as Array<Array<{ lat: number; lng: number }>>,
+  tripOverrides: {} as Record<string, unknown>,
+}));
+
 const mockNavigate = vi.fn();
 const mockUpdateAssignments = vi.fn(async () => undefined);
 
@@ -29,7 +34,10 @@ vi.mock('@riviamigo/ui/charts', () => ({
   DEFAULT_CHART_TIME_FILTER: '15m',
   DEFAULT_SPRITE_TIME_FILTER: '24h',
   getChartColor: () => '#fff',
-  TripMapChart: () => <div data-testid="trip-map-chart" />,
+  TripMapChart: ({ track }: { track: Array<{ lat: number; lng: number }> }) => {
+    mapHarness.tracks.push(track);
+    return <div data-testid="trip-map-chart" />;
+  },
   RichTimeSeriesChart: () => <div data-testid="trip-drive-chart" />,
   CHART_COLORS: {
     accent: '#fff', success: '#fff', sky: '#fff', emerald: '#fff', warning: '#fff', teal: '#fff',
@@ -61,6 +69,7 @@ vi.mock('@riviamigo/hooks', () => ({
       soc_end: 68,
       duration_seconds: 3600,
       tags: [{ id: 'school', vehicle_id: 'vehicle-1', name: 'school', color_token: 'accent', created_by: 'user-1', created_at: '', updated_at: '' }],
+      ...mapHarness.tripOverrides,
       },
       sample_interval_seconds: 30,
       samples: {
@@ -101,6 +110,20 @@ describe('Trip detail page', () => {
     expect(screen.getByText('Temperature')).toBeInTheDocument();
     expect(screen.getByText('Tire Pressure')).toBeInTheDocument();
     expect(screen.getByTestId('trip-map-chart')).toBeInTheDocument();
+  });
+
+  it('starts the route map at the trip start when the first fix came later', () => {
+    // #158: the first stored fix was well into the drive; the trip's own start
+    // (where the vehicle was parked) begins the drawn route.
+    mapHarness.tripOverrides = { start_lat: 1.01, start_lng: 2 };
+    mapHarness.tracks.length = 0;
+    try {
+      render(<TripDetailContent />);
+    } finally {
+      mapHarness.tripOverrides = {};
+    }
+
+    expect(mapHarness.tracks.at(-1)).toEqual([{ lat: 1.01, lng: 2 }, { lat: 1, lng: 2 }]);
   });
 
   it('navigates back to the trips page', () => {

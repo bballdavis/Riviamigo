@@ -51,6 +51,10 @@ export const queryKeys = {
     detail: (tripId: string | null, vehicleId: string | null) => ['trips', 'detail', tripId, vehicleId] as const,
     detailData: (tripId: string | null, vehicleId: string | null) => ['trips', 'detail-data', 'v1', tripId, vehicleId] as const,
   },
+  historyImports: {
+    catalog: ['history-imports', 'catalog'] as const,
+    byVehicle: (vehicleId: string | null) => ['history-imports', 'vehicle', vehicleId] as const,
+  },
   charging: {
     detail: (sessionId: string | null, vehicleId: string | null) => ['charging', 'detail', sessionId, vehicleId] as const,
   },

@@ -727,6 +727,7 @@ pub async fn nearest_telemetry_fix(
         r#"SELECT latitude, longitude
            FROM timeseries.telemetry
            WHERE vehicle_id = $1
+             AND import_id IS NULL
              AND ts BETWEEN $2 - make_interval(secs => $3) AND $2 + make_interval(secs => $3)
              AND latitude IS NOT NULL
              AND longitude IS NOT NULL

@@ -45,7 +45,8 @@ async fn backfill_trip_ids(pool: &PgPool) -> Result<()> {
                WHERE vehicle_id = $2
                  AND ts >= $3
                  AND ts <= $4
-                 AND trip_id IS NULL"#,
+                 AND trip_id IS NULL
+                 AND import_id IS NULL"#,
             trip.id,
             trip.vehicle_id,
             trip.started_at,

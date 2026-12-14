@@ -191,6 +191,7 @@ const FACING_EVIDENCE_SQL: &str = r#"WITH motion AS (
                FROM timeseries.telemetry
                WHERE vehicle_id = $1
                  AND ts > now() - interval '30 days'
+                 AND import_id IS NULL
                  AND lower(gear_status) IN ('drive', 'reverse')
                ORDER BY ts DESC
                LIMIT $5
@@ -228,6 +229,7 @@ const FACING_EVIDENCE_SQL: &str = r#"WITH motion AS (
                     FROM timeseries.telemetry t
                     WHERE t.vehicle_id = $1
                       AND t.ts > now() - interval '31 days'
+                      AND t.import_id IS NULL
                       AND t.ts < p.ts
                       AND t.ts > p.ts - interval '1 day'
                       AND t.heading_deg IS NOT NULL
@@ -237,6 +239,7 @@ const FACING_EVIDENCE_SQL: &str = r#"WITH motion AS (
                     FROM timeseries.telemetry t
                     WHERE t.vehicle_id = $1
                       AND t.ts > now() - interval '31 days'
+                      AND t.import_id IS NULL
                       AND t.ts = p.ts
                       AND t.heading_deg IS NOT NULL
                     LIMIT 1)
@@ -247,6 +250,7 @@ const FACING_EVIDENCE_SQL: &str = r#"WITH motion AS (
                FROM timeseries.telemetry t
                WHERE t.vehicle_id = $1
                  AND t.ts > now() - interval '31 days'
+                 AND t.import_id IS NULL
                  AND t.ts >= p.ts
                  AND t.ts < p.ended_at
                  AND t.heading_deg IS NOT NULL
@@ -260,6 +264,7 @@ const FACING_EVIDENCE_SQL: &str = r#"WITH motion AS (
                WHERE p.gear = 'drive'
                  AND t.vehicle_id = $1
                  AND t.ts > now() - interval '31 days'
+                 AND t.import_id IS NULL
                  AND t.ts >= p.ts
                  AND t.ts < LEAST(p.ended_at, p.ts + interval '15 minutes')
                  AND t.speed_mph >= $4

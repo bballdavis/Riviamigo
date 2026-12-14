@@ -2504,14 +2504,12 @@ async fn release_collector_lock(
     Ok(())
 }
 
-async fn write_telemetry(
-    pool: &PgPool,
-    e: &TelemetryEvent,
-    trip_id: Option<Uuid>,
-    charge_session_id: Option<Uuid>,
-) -> anyhow::Result<()> {
-    sqlx::query(
-        r#"INSERT INTO timeseries.telemetry
+/// Native telemetry upsert. On a conflict with a row native collection wrote,
+/// the new frame fills in its values and keeps the row's others. On a
+/// conflict with a row a history import wrote, the frame replaces the row: its
+/// imported values are dropped rather than adopted, so they can no longer
+/// outlive an undo or count as collected.
+pub(crate) const WRITE_TELEMETRY_SQL: &str = r#"INSERT INTO timeseries.telemetry
            (ts, vehicle_id, latitude, longitude, altitude_m, speed_mph,
             battery_level, battery_capacity_wh, distance_to_empty_mi, battery_limit,
             power_state, charger_state, charger_status, time_to_end_of_charge_min,
@@ -2544,98 +2542,113 @@ async fn write_telemetry(
                     $81,$82,$83,$84,$85,$86,$87,$88,$89,$90)
             ON CONFLICT (vehicle_id, ts) DO UPDATE
             SET
-              latitude                  = COALESCE(EXCLUDED.latitude, timeseries.telemetry.latitude),
-              longitude                 = COALESCE(EXCLUDED.longitude, timeseries.telemetry.longitude),
-              altitude_m                = COALESCE(EXCLUDED.altitude_m, timeseries.telemetry.altitude_m),
-              speed_mph                 = COALESCE(EXCLUDED.speed_mph, timeseries.telemetry.speed_mph),
-              battery_level             = COALESCE(EXCLUDED.battery_level, timeseries.telemetry.battery_level),
-              battery_capacity_wh       = COALESCE(EXCLUDED.battery_capacity_wh, timeseries.telemetry.battery_capacity_wh),
-              distance_to_empty_mi      = COALESCE(EXCLUDED.distance_to_empty_mi, timeseries.telemetry.distance_to_empty_mi),
-              battery_limit             = COALESCE(EXCLUDED.battery_limit, timeseries.telemetry.battery_limit),
-              power_state               = COALESCE(EXCLUDED.power_state, timeseries.telemetry.power_state),
-              charger_state             = COALESCE(EXCLUDED.charger_state, timeseries.telemetry.charger_state),
-              charger_status            = COALESCE(EXCLUDED.charger_status, timeseries.telemetry.charger_status),
-              time_to_end_of_charge_min = COALESCE(EXCLUDED.time_to_end_of_charge_min, timeseries.telemetry.time_to_end_of_charge_min),
+              -- A row native collection touches becomes native, so history import
+              -- undo never removes it. When the row was imported, every value is
+              -- the collected one (the old value is kept only where the existing
+              -- row is itself native): imported values never survive in a native
+              -- row. All SET expressions read the row as it was, so import_id
+              -- below is still the imported value.
+              import_id                 = NULL,
+              latitude                  = COALESCE(EXCLUDED.latitude, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.latitude END),
+              longitude                 = COALESCE(EXCLUDED.longitude, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.longitude END),
+              altitude_m                = COALESCE(EXCLUDED.altitude_m, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.altitude_m END),
+              speed_mph                 = COALESCE(EXCLUDED.speed_mph, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.speed_mph END),
+              battery_level             = COALESCE(EXCLUDED.battery_level, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.battery_level END),
+              battery_capacity_wh       = COALESCE(EXCLUDED.battery_capacity_wh, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.battery_capacity_wh END),
+              distance_to_empty_mi      = COALESCE(EXCLUDED.distance_to_empty_mi, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.distance_to_empty_mi END),
+              battery_limit             = COALESCE(EXCLUDED.battery_limit, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.battery_limit END),
+              power_state               = COALESCE(EXCLUDED.power_state, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.power_state END),
+              charger_state             = COALESCE(EXCLUDED.charger_state, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.charger_state END),
+              charger_status            = COALESCE(EXCLUDED.charger_status, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.charger_status END),
+              time_to_end_of_charge_min = COALESCE(EXCLUDED.time_to_end_of_charge_min, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.time_to_end_of_charge_min END),
               drive_mode                = CASE
                                            WHEN EXCLUDED.drive_mode IS NOT NULL AND EXCLUDED.drive_mode <> 'unknown' THEN EXCLUDED.drive_mode
-                                           ELSE COALESCE(timeseries.telemetry.drive_mode, EXCLUDED.drive_mode)
+                                           ELSE COALESCE(CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.drive_mode END, EXCLUDED.drive_mode)
                                          END,
-              gear_status               = COALESCE(EXCLUDED.gear_status, timeseries.telemetry.gear_status),
-              cabin_temp_c              = COALESCE(EXCLUDED.cabin_temp_c, timeseries.telemetry.cabin_temp_c),
-              driver_temp_c             = COALESCE(EXCLUDED.driver_temp_c, timeseries.telemetry.driver_temp_c),
-              outside_temp_c            = COALESCE(EXCLUDED.outside_temp_c, timeseries.telemetry.outside_temp_c),
-              hvac_active               = COALESCE(EXCLUDED.hvac_active, timeseries.telemetry.hvac_active),
-              power_kw                  = COALESCE(EXCLUDED.power_kw, timeseries.telemetry.power_kw),
-              regen_power_kw            = COALESCE(EXCLUDED.regen_power_kw, timeseries.telemetry.regen_power_kw),
-              heading_deg               = COALESCE(EXCLUDED.heading_deg, timeseries.telemetry.heading_deg),
-              odometer_miles            = COALESCE(EXCLUDED.odometer_miles, timeseries.telemetry.odometer_miles),
-              tire_fl_psi                 = COALESCE(EXCLUDED.tire_fl_psi, timeseries.telemetry.tire_fl_psi),
-              tire_fr_psi                 = COALESCE(EXCLUDED.tire_fr_psi, timeseries.telemetry.tire_fr_psi),
-              tire_rl_psi                 = COALESCE(EXCLUDED.tire_rl_psi, timeseries.telemetry.tire_rl_psi),
-              tire_rr_psi                 = COALESCE(EXCLUDED.tire_rr_psi, timeseries.telemetry.tire_rr_psi),
-              tire_fl_status              = COALESCE(EXCLUDED.tire_fl_status, timeseries.telemetry.tire_fl_status),
-              tire_fr_status              = COALESCE(EXCLUDED.tire_fr_status, timeseries.telemetry.tire_fr_status),
-              tire_rl_status              = COALESCE(EXCLUDED.tire_rl_status, timeseries.telemetry.tire_rl_status),
-              tire_rr_status              = COALESCE(EXCLUDED.tire_rr_status, timeseries.telemetry.tire_rr_status),
-              tire_fl_valid               = COALESCE(EXCLUDED.tire_fl_valid, timeseries.telemetry.tire_fl_valid),
-              tire_fr_valid               = COALESCE(EXCLUDED.tire_fr_valid, timeseries.telemetry.tire_fr_valid),
-              tire_rl_valid               = COALESCE(EXCLUDED.tire_rl_valid, timeseries.telemetry.tire_rl_valid),
-              tire_rr_valid               = COALESCE(EXCLUDED.tire_rr_valid, timeseries.telemetry.tire_rr_valid),
-              door_front_left_locked      = COALESCE(EXCLUDED.door_front_left_locked, timeseries.telemetry.door_front_left_locked),
-              door_front_right_locked     = COALESCE(EXCLUDED.door_front_right_locked, timeseries.telemetry.door_front_right_locked),
-              door_rear_left_locked       = COALESCE(EXCLUDED.door_rear_left_locked, timeseries.telemetry.door_rear_left_locked),
-              door_rear_right_locked      = COALESCE(EXCLUDED.door_rear_right_locked, timeseries.telemetry.door_rear_right_locked),
-              door_front_left_closed      = COALESCE(EXCLUDED.door_front_left_closed, timeseries.telemetry.door_front_left_closed),
-              door_front_right_closed     = COALESCE(EXCLUDED.door_front_right_closed, timeseries.telemetry.door_front_right_closed),
-              door_rear_left_closed       = COALESCE(EXCLUDED.door_rear_left_closed, timeseries.telemetry.door_rear_left_closed),
-              door_rear_right_closed      = COALESCE(EXCLUDED.door_rear_right_closed, timeseries.telemetry.door_rear_right_closed),
-              closure_frunk_locked        = COALESCE(EXCLUDED.closure_frunk_locked, timeseries.telemetry.closure_frunk_locked),
-              closure_frunk_closed        = COALESCE(EXCLUDED.closure_frunk_closed, timeseries.telemetry.closure_frunk_closed),
-              closure_liftgate_locked     = COALESCE(EXCLUDED.closure_liftgate_locked, timeseries.telemetry.closure_liftgate_locked),
-              closure_liftgate_closed     = COALESCE(EXCLUDED.closure_liftgate_closed, timeseries.telemetry.closure_liftgate_closed),
-              closure_tailgate_locked     = COALESCE(EXCLUDED.closure_tailgate_locked, timeseries.telemetry.closure_tailgate_locked),
-              closure_tailgate_closed     = COALESCE(EXCLUDED.closure_tailgate_closed, timeseries.telemetry.closure_tailgate_closed),
-              ota_current_version         = COALESCE(EXCLUDED.ota_current_version, timeseries.telemetry.ota_current_version),
-              ota_available_version       = COALESCE(EXCLUDED.ota_available_version, timeseries.telemetry.ota_available_version),
-              ota_status                  = COALESCE(EXCLUDED.ota_status, timeseries.telemetry.ota_status),
-              ota_current_status          = COALESCE(EXCLUDED.ota_current_status, timeseries.telemetry.ota_current_status),
-              hv_thermal_event            = COALESCE(EXCLUDED.hv_thermal_event, timeseries.telemetry.hv_thermal_event),
-              twelve_volt_health          = COALESCE(EXCLUDED.twelve_volt_health, timeseries.telemetry.twelve_volt_health),
-              trip_id                     = COALESCE(EXCLUDED.trip_id, timeseries.telemetry.trip_id),
-              charge_session_id           = COALESCE(EXCLUDED.charge_session_id, timeseries.telemetry.charge_session_id),
-              charge_port_open            = COALESCE(EXCLUDED.charge_port_open, timeseries.telemetry.charge_port_open),
-              charger_derate_active       = COALESCE(EXCLUDED.charger_derate_active, timeseries.telemetry.charger_derate_active),
-              cabin_precon_status         = COALESCE(EXCLUDED.cabin_precon_status, timeseries.telemetry.cabin_precon_status),
-              cabin_precon_type           = COALESCE(EXCLUDED.cabin_precon_type, timeseries.telemetry.cabin_precon_type),
-              pet_mode_active             = COALESCE(EXCLUDED.pet_mode_active, timeseries.telemetry.pet_mode_active),
-              pet_mode_temp_ok            = COALESCE(EXCLUDED.pet_mode_temp_ok, timeseries.telemetry.pet_mode_temp_ok),
-              defrost_active              = COALESCE(EXCLUDED.defrost_active, timeseries.telemetry.defrost_active),
-              steering_wheel_heat         = COALESCE(EXCLUDED.steering_wheel_heat, timeseries.telemetry.steering_wheel_heat),
-              seat_fl_heat                = COALESCE(EXCLUDED.seat_fl_heat, timeseries.telemetry.seat_fl_heat),
-              seat_fr_heat                = COALESCE(EXCLUDED.seat_fr_heat, timeseries.telemetry.seat_fr_heat),
-              seat_rl_heat                = COALESCE(EXCLUDED.seat_rl_heat, timeseries.telemetry.seat_rl_heat),
-              seat_rr_heat                = COALESCE(EXCLUDED.seat_rr_heat, timeseries.telemetry.seat_rr_heat),
-              seat_fl_vent                = COALESCE(EXCLUDED.seat_fl_vent, timeseries.telemetry.seat_fl_vent),
-              seat_fr_vent                = COALESCE(EXCLUDED.seat_fr_vent, timeseries.telemetry.seat_fr_vent),
-              tonneau_locked              = COALESCE(EXCLUDED.tonneau_locked, timeseries.telemetry.tonneau_locked),
-              tonneau_closed              = COALESCE(EXCLUDED.tonneau_closed, timeseries.telemetry.tonneau_closed),
-              side_bin_left_locked        = COALESCE(EXCLUDED.side_bin_left_locked, timeseries.telemetry.side_bin_left_locked),
-              side_bin_right_locked       = COALESCE(EXCLUDED.side_bin_right_locked, timeseries.telemetry.side_bin_right_locked),
-              side_bin_left_closed        = COALESCE(EXCLUDED.side_bin_left_closed, timeseries.telemetry.side_bin_left_closed),
-              side_bin_right_closed       = COALESCE(EXCLUDED.side_bin_right_closed, timeseries.telemetry.side_bin_right_closed),
-              window_fl_closed            = COALESCE(EXCLUDED.window_fl_closed, timeseries.telemetry.window_fl_closed),
-              window_fr_closed            = COALESCE(EXCLUDED.window_fr_closed, timeseries.telemetry.window_fr_closed),
-              window_rl_closed            = COALESCE(EXCLUDED.window_rl_closed, timeseries.telemetry.window_rl_closed),
-              window_rr_closed            = COALESCE(EXCLUDED.window_rr_closed, timeseries.telemetry.window_rr_closed),
-              window_rear_closed          = COALESCE(EXCLUDED.window_rear_closed, timeseries.telemetry.window_rear_closed),
-              gear_guard_locked           = COALESCE(EXCLUDED.gear_guard_locked, timeseries.telemetry.gear_guard_locked),
-              gear_guard_video_status     = COALESCE(EXCLUDED.gear_guard_video_status, timeseries.telemetry.gear_guard_video_status),
-              wiper_fluid_low             = COALESCE(EXCLUDED.wiper_fluid_low, timeseries.telemetry.wiper_fluid_low),
-              brake_fluid_low             = COALESCE(EXCLUDED.brake_fluid_low, timeseries.telemetry.brake_fluid_low),
-              alarm_active                = COALESCE(EXCLUDED.alarm_active, timeseries.telemetry.alarm_active),
-              service_mode                = COALESCE(EXCLUDED.service_mode, timeseries.telemetry.service_mode),
-              is_online                 = COALESCE(EXCLUDED.is_online, timeseries.telemetry.is_online)"#,
-    )
+              gear_status               = COALESCE(EXCLUDED.gear_status, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.gear_status END),
+              cabin_temp_c              = COALESCE(EXCLUDED.cabin_temp_c, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.cabin_temp_c END),
+              driver_temp_c             = COALESCE(EXCLUDED.driver_temp_c, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.driver_temp_c END),
+              outside_temp_c            = COALESCE(EXCLUDED.outside_temp_c, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.outside_temp_c END),
+              hvac_active               = COALESCE(EXCLUDED.hvac_active, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.hvac_active END),
+              power_kw                  = COALESCE(EXCLUDED.power_kw, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.power_kw END),
+              regen_power_kw            = COALESCE(EXCLUDED.regen_power_kw, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.regen_power_kw END),
+              heading_deg               = COALESCE(EXCLUDED.heading_deg, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.heading_deg END),
+              odometer_miles            = COALESCE(EXCLUDED.odometer_miles, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.odometer_miles END),
+              tire_fl_psi                 = COALESCE(EXCLUDED.tire_fl_psi, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tire_fl_psi END),
+              tire_fr_psi                 = COALESCE(EXCLUDED.tire_fr_psi, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tire_fr_psi END),
+              tire_rl_psi                 = COALESCE(EXCLUDED.tire_rl_psi, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tire_rl_psi END),
+              tire_rr_psi                 = COALESCE(EXCLUDED.tire_rr_psi, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tire_rr_psi END),
+              tire_fl_status              = COALESCE(EXCLUDED.tire_fl_status, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tire_fl_status END),
+              tire_fr_status              = COALESCE(EXCLUDED.tire_fr_status, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tire_fr_status END),
+              tire_rl_status              = COALESCE(EXCLUDED.tire_rl_status, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tire_rl_status END),
+              tire_rr_status              = COALESCE(EXCLUDED.tire_rr_status, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tire_rr_status END),
+              tire_fl_valid               = COALESCE(EXCLUDED.tire_fl_valid, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tire_fl_valid END),
+              tire_fr_valid               = COALESCE(EXCLUDED.tire_fr_valid, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tire_fr_valid END),
+              tire_rl_valid               = COALESCE(EXCLUDED.tire_rl_valid, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tire_rl_valid END),
+              tire_rr_valid               = COALESCE(EXCLUDED.tire_rr_valid, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tire_rr_valid END),
+              door_front_left_locked      = COALESCE(EXCLUDED.door_front_left_locked, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.door_front_left_locked END),
+              door_front_right_locked     = COALESCE(EXCLUDED.door_front_right_locked, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.door_front_right_locked END),
+              door_rear_left_locked       = COALESCE(EXCLUDED.door_rear_left_locked, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.door_rear_left_locked END),
+              door_rear_right_locked      = COALESCE(EXCLUDED.door_rear_right_locked, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.door_rear_right_locked END),
+              door_front_left_closed      = COALESCE(EXCLUDED.door_front_left_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.door_front_left_closed END),
+              door_front_right_closed     = COALESCE(EXCLUDED.door_front_right_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.door_front_right_closed END),
+              door_rear_left_closed       = COALESCE(EXCLUDED.door_rear_left_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.door_rear_left_closed END),
+              door_rear_right_closed      = COALESCE(EXCLUDED.door_rear_right_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.door_rear_right_closed END),
+              closure_frunk_locked        = COALESCE(EXCLUDED.closure_frunk_locked, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.closure_frunk_locked END),
+              closure_frunk_closed        = COALESCE(EXCLUDED.closure_frunk_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.closure_frunk_closed END),
+              closure_liftgate_locked     = COALESCE(EXCLUDED.closure_liftgate_locked, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.closure_liftgate_locked END),
+              closure_liftgate_closed     = COALESCE(EXCLUDED.closure_liftgate_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.closure_liftgate_closed END),
+              closure_tailgate_locked     = COALESCE(EXCLUDED.closure_tailgate_locked, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.closure_tailgate_locked END),
+              closure_tailgate_closed     = COALESCE(EXCLUDED.closure_tailgate_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.closure_tailgate_closed END),
+              ota_current_version         = COALESCE(EXCLUDED.ota_current_version, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_current_version END),
+              ota_available_version       = COALESCE(EXCLUDED.ota_available_version, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_available_version END),
+              ota_status                  = COALESCE(EXCLUDED.ota_status, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_status END),
+              ota_current_status          = COALESCE(EXCLUDED.ota_current_status, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_current_status END),
+              hv_thermal_event            = COALESCE(EXCLUDED.hv_thermal_event, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.hv_thermal_event END),
+              twelve_volt_health          = COALESCE(EXCLUDED.twelve_volt_health, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.twelve_volt_health END),
+              trip_id                     = COALESCE(EXCLUDED.trip_id, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.trip_id END),
+              charge_session_id           = COALESCE(EXCLUDED.charge_session_id, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.charge_session_id END),
+              charge_port_open            = COALESCE(EXCLUDED.charge_port_open, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.charge_port_open END),
+              charger_derate_active       = COALESCE(EXCLUDED.charger_derate_active, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.charger_derate_active END),
+              cabin_precon_status         = COALESCE(EXCLUDED.cabin_precon_status, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.cabin_precon_status END),
+              cabin_precon_type           = COALESCE(EXCLUDED.cabin_precon_type, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.cabin_precon_type END),
+              pet_mode_active             = COALESCE(EXCLUDED.pet_mode_active, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.pet_mode_active END),
+              pet_mode_temp_ok            = COALESCE(EXCLUDED.pet_mode_temp_ok, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.pet_mode_temp_ok END),
+              defrost_active              = COALESCE(EXCLUDED.defrost_active, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.defrost_active END),
+              steering_wheel_heat         = COALESCE(EXCLUDED.steering_wheel_heat, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.steering_wheel_heat END),
+              seat_fl_heat                = COALESCE(EXCLUDED.seat_fl_heat, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.seat_fl_heat END),
+              seat_fr_heat                = COALESCE(EXCLUDED.seat_fr_heat, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.seat_fr_heat END),
+              seat_rl_heat                = COALESCE(EXCLUDED.seat_rl_heat, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.seat_rl_heat END),
+              seat_rr_heat                = COALESCE(EXCLUDED.seat_rr_heat, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.seat_rr_heat END),
+              seat_fl_vent                = COALESCE(EXCLUDED.seat_fl_vent, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.seat_fl_vent END),
+              seat_fr_vent                = COALESCE(EXCLUDED.seat_fr_vent, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.seat_fr_vent END),
+              tonneau_locked              = COALESCE(EXCLUDED.tonneau_locked, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tonneau_locked END),
+              tonneau_closed              = COALESCE(EXCLUDED.tonneau_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.tonneau_closed END),
+              side_bin_left_locked        = COALESCE(EXCLUDED.side_bin_left_locked, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.side_bin_left_locked END),
+              side_bin_right_locked       = COALESCE(EXCLUDED.side_bin_right_locked, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.side_bin_right_locked END),
+              side_bin_left_closed        = COALESCE(EXCLUDED.side_bin_left_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.side_bin_left_closed END),
+              side_bin_right_closed       = COALESCE(EXCLUDED.side_bin_right_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.side_bin_right_closed END),
+              window_fl_closed            = COALESCE(EXCLUDED.window_fl_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.window_fl_closed END),
+              window_fr_closed            = COALESCE(EXCLUDED.window_fr_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.window_fr_closed END),
+              window_rl_closed            = COALESCE(EXCLUDED.window_rl_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.window_rl_closed END),
+              window_rr_closed            = COALESCE(EXCLUDED.window_rr_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.window_rr_closed END),
+              window_rear_closed          = COALESCE(EXCLUDED.window_rear_closed, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.window_rear_closed END),
+              gear_guard_locked           = COALESCE(EXCLUDED.gear_guard_locked, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.gear_guard_locked END),
+              gear_guard_video_status     = COALESCE(EXCLUDED.gear_guard_video_status, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.gear_guard_video_status END),
+              wiper_fluid_low             = COALESCE(EXCLUDED.wiper_fluid_low, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.wiper_fluid_low END),
+              brake_fluid_low             = COALESCE(EXCLUDED.brake_fluid_low, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.brake_fluid_low END),
+              alarm_active                = COALESCE(EXCLUDED.alarm_active, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.alarm_active END),
+              service_mode                = COALESCE(EXCLUDED.service_mode, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.service_mode END),
+              is_online                 = COALESCE(EXCLUDED.is_online, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.is_online END)"#;
+
+/// Write one telemetry frame (see [`WRITE_TELEMETRY_SQL`]).
+pub async fn write_telemetry(
+    pool: &PgPool,
+    e: &TelemetryEvent,
+    trip_id: Option<Uuid>,
+    charge_session_id: Option<Uuid>,
+) -> anyhow::Result<()> {
+    sqlx::query(WRITE_TELEMETRY_SQL)
         .bind(e.ts)
         .bind(e.vehicle_id)
         .bind(e.latitude)
@@ -2646,8 +2659,16 @@ async fn write_telemetry(
         .bind(e.battery_capacity_wh)
         .bind(e.distance_to_empty_mi)
         .bind(e.battery_limit)
-        .bind(e.power_state.as_ref().map(|p| format!("{p:?}").to_lowercase()))
-        .bind(e.charger_state.as_ref().map(|c| format!("{c:?}").to_lowercase()))
+        .bind(
+            e.power_state
+                .as_ref()
+                .map(|p| format!("{p:?}").to_lowercase()),
+        )
+        .bind(
+            e.charger_state
+                .as_ref()
+                .map(|c| format!("{c:?}").to_lowercase()),
+        )
         .bind(&e.charger_status)
         .bind(e.time_to_end_of_charge_min)
         .bind(e.drive_mode.as_ref().map(|d| d.as_str()))
@@ -2727,8 +2748,8 @@ async fn write_telemetry(
         .bind(e.alarm_active)
         .bind(e.service_mode)
         .bind(e.window_rear_closed)
-    .execute(pool)
-    .await?;
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -3333,6 +3354,13 @@ async fn last_battery_level_at(pool: &PgPool, vehicle_id: Uuid, at: DateTime<Utc
         r#"SELECT battery_level
            FROM timeseries.telemetry
            WHERE vehicle_id = $1 AND ts <= $2 AND battery_level IS NOT NULL
+             AND import_id IS NULL
+             -- Collected rows are never below a before_native import, so
+             -- the scan never walks imported history.
+             AND ts >= COALESCE((SELECT max(LEAST(h.range_end, h.created_at))
+                                 FROM riviamigo.history_imports h
+                                 WHERE h.vehicle_id = $1 AND h.mode = 'before_native' AND h.range_end IS NOT NULL),
+                                '-infinity')
            ORDER BY ts DESC
            LIMIT 1"#,
     )
@@ -4086,7 +4114,7 @@ async fn reconcile_state_period_tail(
         // (a door or tire update) would otherwise read as Unknown.
         r#"SELECT ts, power_state, charger_state, ota_status, ota_current_status, is_online
            FROM timeseries.telemetry
-           WHERE vehicle_id = $1 AND ts >= $2
+           WHERE vehicle_id = $1 AND ts >= $2 AND import_id IS NULL
              AND (power_state IS NOT NULL OR charger_state IS NOT NULL OR is_online IS NOT NULL
                   OR ota_status IS NOT NULL OR ota_current_status IS NOT NULL)
            ORDER BY ts DESC
