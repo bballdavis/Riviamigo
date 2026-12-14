@@ -10,6 +10,13 @@ use super::location::valid_location_pair;
 
 const STOPPED_SPEED_MPH: f64 = 2.0;
 const STOPPED_DURATION_SECS: i64 = 300; // 5 min
+/// How long the vehicle must sit in park before the trip ends. Long enough to
+/// absorb a drive -> park -> reverse parking manoeuvre or a quick drop-off
+/// (shifting through park takes seconds), short enough that a real stop, such
+/// as an errand that is parked and locked, splits the trip well before the
+/// 5-minute stopped rule or sleep would. The trip ends at the shift into
+/// park, not when the hold elapses.
+const PARK_END_HOLD_SECS: i64 = 120;
 #[allow(dead_code)]
 const MIN_TRIP_DISTANCE_MI: f64 = 0.1;
 
@@ -122,6 +129,9 @@ pub struct TripDetectorState {
 
     drive_modes: Vec<String>,
     last_moving_at: Option<DateTime<Utc>>,
+    // When the active trip's vehicle shifted into park and has stayed there
+    // (not moving). The trip ends at this time once the hold elapses.
+    parked_since: Option<DateTime<Utc>>,
 
     // Odometer when the vehicle last shifted into gear (or ended a trip while
     // still in gear). Sparse vehicles report motion only after the first
@@ -134,6 +144,23 @@ pub struct TripDetectorState {
     last_parked_fix: Option<TrackPoint>,
     // Last start decision seen, so a deferred start is logged once per change.
     last_start_decision: &'static str,
+}
+
+/// A park reading more than this long before the last movement predates it:
+/// the vehicle moved after that shift, so the reading is latched or carried.
+const PARK_STALE_AFTER_MOTION_SECS: i64 = 30;
+
+/// Outcome of the pending-park check for one event.
+#[derive(Debug, PartialEq)]
+enum ParkCheck {
+    /// No park is pending.
+    Idle,
+    /// Parked, but not yet for the hold.
+    Held,
+    /// The vehicle left park before the hold elapsed.
+    Cancelled,
+    /// Parked for the hold: the trip ended at this shift into park.
+    Closes(DateTime<Utc>),
 }
 
 /// A gear shift older than this no longer describes the trip that starts
@@ -159,6 +186,42 @@ fn gear_is_current(event: &TelemetryEvent) -> bool {
             gear_at >= power_at
         }
     }
+}
+
+/// When the vehicle shifted into park, if the event shows it parked now.
+/// Unlike `gear_is_current`, a newer idle power reading (legacy telemetry
+/// repeats "ready" while parked) does not hide the park; only a newer drive or
+/// go power state contradicts it.
+fn parked_gear_observed_at(event: &TelemetryEvent) -> Option<DateTime<Utc>> {
+    if !event.gear_status.as_deref()?.eq_ignore_ascii_case("park") {
+        return None;
+    }
+    let gear_at = event.gear_status_ts.unwrap_or(event.ts);
+    let power_at = event.power_state_ts.unwrap_or(event.ts);
+    if matches!(event.power_state, Some(PowerState::Drive | PowerState::Go)) && power_at > gear_at {
+        return None;
+    }
+    Some(gear_at)
+}
+
+/// When this event shows the vehicle left park after `parked_at`: a newer
+/// drive or reverse gear, else a newer drive or go power state, else movement.
+fn park_left_at(event: &TelemetryEvent, parked_at: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let gear_at = event.gear_status_ts.unwrap_or(event.ts);
+    if gear_engaged(event.gear_status.as_deref()) == Some(true) && gear_at > parked_at {
+        return Some(gear_at);
+    }
+    let power_at = event.power_state_ts.unwrap_or(event.ts);
+    if matches!(event.power_state, Some(PowerState::Drive | PowerState::Go)) && power_at > parked_at
+    {
+        return Some(power_at);
+    }
+    // A late speed reading from before the park does not end it.
+    let speed_at = event.speed_mph_ts.unwrap_or(event.ts);
+    event
+        .speed_mph
+        .filter(|speed| *speed > STOPPED_SPEED_MPH && speed_at > parked_at)
+        .map(|_| speed_at)
 }
 
 /// In drive or reverse according to the newest of power and gear.
@@ -225,7 +288,89 @@ impl TripDetectorState {
         }
     }
 
+    /// The trip id to stamp on a row about to be processed: `None` when this
+    /// event closes the active trip by the park rule (a wake long after the
+    /// park belongs to no trip yet). Pure; `process` makes the same decision.
+    pub fn trip_id_for(&self, event: &TelemetryEvent) -> Option<Uuid> {
+        match self.check_park(event) {
+            ParkCheck::Closes(_) => None,
+            _ => self.active_trip_id,
+        }
+    }
+
+    /// Decides the pending park end on the readings' own times. If the vehicle
+    /// left park (a newer drive or reverse gear, a newer drive or go power, or
+    /// movement), the park counts only if it had lasted the hold by then;
+    /// otherwise it counts once this frame is the hold past the shift.
+    fn check_park(&self, event: &TelemetryEvent) -> ParkCheck {
+        let (Some(parked_at), Some(_)) = (self.parked_since, self.active_trip_id) else {
+            return ParkCheck::Idle;
+        };
+        let until = match park_left_at(event, parked_at) {
+            Some(left_at) if (left_at - parked_at).num_seconds() < PARK_END_HOLD_SECS => {
+                return ParkCheck::Cancelled;
+            }
+            Some(left_at) => left_at,
+            None => event.ts,
+        };
+        if (until - parked_at).num_seconds() >= PARK_END_HOLD_SECS {
+            ParkCheck::Closes(parked_at)
+        } else {
+            ParkCheck::Held
+        }
+    }
+
+    /// Tracks the shift into park while a trip is active; moving or leaving
+    /// park cancels the pending end. An event with no gear reading changes
+    /// nothing, so legacy gear that has aged out does not cancel it. A park
+    /// reading from before the trip, or more than 30 s before the last
+    /// movement, is a latched or carried-forward leftover and is ignored.
+    fn track_park(&mut self, event: &TelemetryEvent, is_moving: bool) {
+        if is_moving {
+            let speed_at = event.speed_mph_ts.unwrap_or(event.ts);
+            if self
+                .parked_since
+                .is_none_or(|parked_at| speed_at > parked_at)
+            {
+                self.parked_since = None;
+            }
+            return;
+        }
+        match parked_gear_observed_at(event) {
+            Some(shifted_at) => {
+                let fresh = self
+                    .trip_started_at
+                    .is_some_and(|start| shifted_at >= start)
+                    && self.last_moving_at.is_none_or(|moved| {
+                        (moved - shifted_at).num_seconds() <= PARK_STALE_AFTER_MOTION_SECS
+                    });
+                // Periodic legacy gear re-stamps every poll; the first fresh park
+                // reading is the shift, and leaving park clears it.
+                if fresh && self.parked_since.is_none() {
+                    self.parked_since = Some(shifted_at);
+                }
+            }
+            None if event.gear_status.is_some() => self.parked_since = None,
+            None => {}
+        }
+    }
+
     pub fn process(&mut self, event: &TelemetryEvent) -> TripEvent {
+        let closed_on_arrival = match self.check_park(event) {
+            ParkCheck::Closes(parked_at) => {
+                tracing::debug!(
+                    vehicle_id = %self.vehicle_id,
+                    reason = "parked",
+                    "trip detector left driving"
+                );
+                Some(self.close_trip(parked_at))
+            }
+            ParkCheck::Cancelled => {
+                self.parked_since = None;
+                None
+            }
+            ParkCheck::Held | ParkCheck::Idle => None,
+        };
         let start_decision = self.start_decision(event);
         if start_decision != self.last_start_decision {
             if !matches!(start_decision, "eligible" | "already_active") {
@@ -408,6 +553,7 @@ impl TripDetectorState {
             }
             self.range_at_start = self.last_range;
             self.last_moving_at = Some(ts);
+            self.parked_since = None;
             self.last_altitude = event.altitude_m;
             self.elevation_gain_acc = 0.0;
             self.elevation_loss_acc = 0.0;
@@ -437,12 +583,16 @@ impl TripDetectorState {
                 in_gear = self.in_gear,
                 speed_mph = speed,
                 backdated,
+                closed_previous = closed_on_arrival.is_some(),
                 "trip detector moved to driving"
             );
-            return TripEvent::TripStarted {
+            // The worker and replay act on TripEnded alone; when this event
+            // also closed the previous trip, that close is what is reported
+            // and the new trip is already active.
+            return closed_on_arrival.unwrap_or(TripEvent::TripStarted {
                 trip_id,
                 started_at,
-            };
+            });
         }
 
         // ── Trip END ────────────────────────────────────────────────────────
@@ -450,6 +600,7 @@ impl TripDetectorState {
             if is_moving {
                 self.last_moving_at = Some(ts);
             }
+            self.track_park(event, is_moving);
 
             let stopped_long_enough = self
                 .last_moving_at
@@ -465,11 +616,12 @@ impl TripDetectorState {
                         "trip detector left driving"
                     );
                 }
-                return self.close_trip(ts);
+                // A trip that parked ended when it parked.
+                return self.close_trip(self.parked_since.unwrap_or(ts));
             }
         }
 
-        TripEvent::NoChange
+        closed_on_arrival.unwrap_or(TripEvent::NoChange)
     }
 
     fn close_trip(&mut self, ended_at: DateTime<Utc>) -> TripEvent {
@@ -528,6 +680,7 @@ impl TripDetectorState {
         self.trip_started_at = None;
         self.soc_at_start = None;
         self.last_moving_at = None;
+        self.parked_since = None;
         self.start_odometer = None;
         self.range_at_start = None;
         self.power_max = None;
@@ -711,6 +864,367 @@ mod tests {
                 panic!("expected the trip to end");
             };
             assert_eq!(trip.start_odometer_mi, Some(100.0));
+        }
+    }
+
+    mod park_end {
+        use super::super::*;
+        use chrono::Duration;
+
+        fn at() -> DateTime<Utc> {
+            "2024-01-15T18:00:00Z".parse().unwrap()
+        }
+
+        /// A fused-style sample: gear and power both stamped with the event
+        /// time, as legacy periodic telemetry reports them.
+        fn frame(secs: i64, gear: Option<&str>, speed: f64, odo: f64) -> TelemetryEvent {
+            let ts = at() + Duration::seconds(secs);
+            let mut event = TelemetryEvent::empty(Uuid::nil(), ts);
+            event.power_state = Some(if gear == Some("park") || speed == 0.0 && gear.is_none() {
+                PowerState::Ready
+            } else {
+                PowerState::Drive
+            });
+            event.power_state_ts = Some(ts);
+            event.gear_status = gear.map(str::to_string);
+            event.gear_status_ts = gear.map(|_| ts);
+            event.speed_mph = Some(speed);
+            event.odometer_miles = Some(odo);
+            event.latitude = Some(30.0);
+            event.longitude = Some(-97.0);
+            event
+        }
+
+        fn ended(
+            detector: &mut TripDetectorState,
+            event: &TelemetryEvent,
+        ) -> Option<CompletedTripData> {
+            match detector.process(event) {
+                TripEvent::TripEnded { trip } => Some(trip),
+                _ => None,
+            }
+        }
+
+        #[test]
+        fn two_errands_split_at_the_park_after_a_short_stop() {
+            let mut d = TripDetectorState::new(Uuid::nil());
+            for (secs, odo) in [(0, 100.0), (30, 100.5), (60, 101.0)] {
+                d.process(&frame(secs, Some("drive"), 30.0, odo));
+            }
+            let first_id = d.active_trip_id().expect("first trip active");
+            // Shift into park at +90 s, then 3 min 45 s of parked frames.
+            let mut first = None;
+            for secs in (90..=90 + 225).step_by(10) {
+                if let Some(trip) = ended(&mut d, &frame(secs, Some("park"), 0.0, 101.2)) {
+                    first = Some((secs, trip));
+                    break;
+                }
+            }
+            let (closed_at, first) = first.expect("park ends the first trip");
+            assert_eq!(first.trip_id, first_id);
+            assert_eq!(first.ended_at, at() + Duration::seconds(90));
+            assert_eq!(
+                closed_at,
+                90 + PARK_END_HOLD_SECS,
+                "closed once the hold elapsed"
+            );
+            assert_eq!(first.end_odometer_mi, Some(101.2));
+            assert!(d.active_trip_id().is_none());
+
+            // Second errand: reverse, then drive.
+            d.process(&frame(90 + 225, Some("reverse"), 0.0, 101.2));
+            d.process(&frame(90 + 240, Some("drive"), 20.0, 101.4));
+            let second_id = d.active_trip_id().expect("second trip active");
+            assert_ne!(second_id, first_id);
+            let sleep = {
+                let mut event = frame(90 + 400, Some("park"), 0.0, 102.0);
+                event.power_state = Some(PowerState::Sleep);
+                event
+            };
+            let second = ended(&mut d, &sleep).expect("sleep ends the second trip");
+            assert_eq!(second.trip_id, second_id);
+            // Anchored to the shift out of park, and the odometer before it.
+            assert_eq!(second.started_at, at() + Duration::seconds(90 + 225));
+            assert_eq!(second.start_odometer_mi, Some(101.2));
+        }
+
+        #[test]
+        fn drive_park_reverse_manoeuvre_under_the_hold_stays_one_trip() {
+            let mut d = TripDetectorState::new(Uuid::nil());
+            d.process(&frame(0, Some("drive"), 30.0, 100.0));
+            for (secs, gear, speed) in [
+                (60, "park", 0.0),
+                (70, "park", 0.0),
+                (75, "reverse", 0.0),
+                (80, "reverse", 3.0),
+                (95, "drive", 5.0),
+                (150, "drive", 25.0),
+                (300, "park", 0.0),
+                (310, "park", 0.0),
+            ] {
+                assert_eq!(
+                    d.process(&frame(secs, Some(gear), speed, 100.5)),
+                    TripEvent::NoChange,
+                    "{gear} at {secs}"
+                );
+            }
+            assert!(d.active_trip_id().is_some());
+            let trip = ended(
+                &mut d,
+                &frame(300 + PARK_END_HOLD_SECS, Some("park"), 0.0, 100.5),
+            )
+            .expect("a real park ends the trip");
+            assert_eq!(trip.ended_at, at() + Duration::seconds(300));
+        }
+
+        #[test]
+        fn a_wake_hours_after_park_ends_at_the_park_and_starts_the_next_trip() {
+            let mut d = TripDetectorState::new(Uuid::nil());
+            d.process(&frame(0, Some("drive"), 30.0, 100.0));
+            let first_id = d.active_trip_id().unwrap();
+            d.process(&frame(60, Some("park"), 0.0, 101.0));
+            // Nothing for five hours, then the vehicle is driven away.
+            let wake = frame(60 + 5 * 3600, Some("drive"), 25.0, 101.0);
+            assert_eq!(
+                d.trip_id_for(&wake),
+                None,
+                "the wake row belongs to no old trip"
+            );
+            assert_eq!(
+                d.trip_id_for(&frame(90, Some("park"), 0.0, 101.0)),
+                Some(first_id)
+            );
+            let trip = ended(&mut d, &wake).expect("the wake closes the old trip first");
+            assert_eq!(trip.trip_id, first_id);
+            assert_eq!(trip.ended_at, at() + Duration::seconds(60));
+            assert!(
+                trip.points.iter().all(|p| p.ts <= trip.ended_at),
+                "the wake frame is not part of the old trip"
+            );
+            let second_id = d
+                .active_trip_id()
+                .expect("the same frame starts a new trip");
+            assert_ne!(second_id, first_id);
+            let sleep = {
+                let mut event = frame(60 + 5 * 3600 + 60, Some("park"), 0.0, 102.0);
+                event.power_state = Some(PowerState::Sleep);
+                event
+            };
+            let second = ended(&mut d, &sleep).expect("second trip ends");
+            assert_eq!(second.start_odometer_mi, Some(101.0));
+            assert_eq!(second.started_at, wake.ts);
+        }
+
+        #[test]
+        fn sleep_after_park_ends_at_the_park() {
+            let mut d = TripDetectorState::new(Uuid::nil());
+            d.process(&frame(0, Some("drive"), 30.0, 100.0));
+            d.process(&frame(60, Some("park"), 0.0, 101.0));
+            let mut sleep = frame(90, Some("park"), 0.0, 101.0);
+            sleep.power_state = Some(PowerState::Sleep);
+            let trip = ended(&mut d, &sleep).expect("sleep ends the trip");
+            assert_eq!(trip.ended_at, at() + Duration::seconds(60));
+        }
+
+        #[test]
+        fn a_stale_park_reading_does_not_end_a_trip_mid_drive() {
+            let mut d = TripDetectorState::new(Uuid::nil());
+            let mut start = frame(0, Some("park"), 30.0, 100.0);
+            start.power_state = Some(PowerState::Go);
+            d.process(&start);
+            // Stopped at a light with the same old park reading carried.
+            for secs in [100, 150, 200, 250] {
+                let mut stopped = frame(secs, Some("park"), 0.0, 100.5);
+                stopped.gear_status_ts = Some(at());
+                stopped.power_state = Some(PowerState::Go);
+                stopped.power_state_ts = Some(at() + Duration::seconds(secs));
+                assert_eq!(d.process(&stopped), TripEvent::NoChange, "{secs}");
+            }
+        }
+
+        /// Parallax frames are partial: gear and power are latched until they
+        /// change, and a frame often carries only speed.
+        mod latched {
+            use super::super::super::*;
+            use crate::ingestion::trip_signals::TripSignalFusion;
+            use chrono::Duration;
+
+            fn base() -> DateTime<Utc> {
+                "2024-01-15T18:00:00Z".parse().unwrap()
+            }
+
+            fn partial(secs: i64) -> TelemetryEvent {
+                TelemetryEvent::empty(Uuid::nil(), base() + Duration::seconds(secs))
+            }
+
+            fn state(secs: i64, gear: &str, power: PowerState) -> TelemetryEvent {
+                let mut event = partial(secs);
+                event.gear_status = Some(gear.into());
+                event.gear_status_ts = Some(event.ts);
+                event.power_state = Some(power);
+                event.power_state_ts = Some(event.ts);
+                event
+            }
+
+            fn speed(secs: i64, mph: f64) -> TelemetryEvent {
+                let mut event = partial(secs);
+                event.speed_mph = Some(mph);
+                event.odometer_miles = Some(100.0 + secs as f64 / 100.0);
+                event
+            }
+
+            fn run(
+                d: &mut TripDetectorState,
+                fusion: &mut TripSignalFusion,
+                event: &TelemetryEvent,
+            ) -> TripEvent {
+                d.process(&fusion.fuse(event))
+            }
+
+            /// Drive, then park at +100 s (latched), ready for the gap cases.
+            fn parked_at_100() -> (TripDetectorState, TripSignalFusion, Uuid) {
+                let mut d = TripDetectorState::new(Uuid::nil());
+                let mut fusion = TripSignalFusion::new(true);
+                run(&mut d, &mut fusion, &state(0, "drive", PowerState::Go));
+                run(&mut d, &mut fusion, &speed(10, 30.0));
+                run(&mut d, &mut fusion, &speed(90, 20.0));
+                run(&mut d, &mut fusion, &state(100, "park", PowerState::Ready));
+                run(&mut d, &mut fusion, &speed(101, 0.0));
+                let id = d.active_trip_id().expect("trip active");
+                assert_eq!(d.parked_since, Some(base() + Duration::seconds(100)));
+                (d, fusion, id)
+            }
+
+            #[test]
+            fn a_stale_latched_park_does_not_end_a_trip_mid_drive() {
+                let mut d = TripDetectorState::new(Uuid::nil());
+                let mut fusion = TripSignalFusion::new(true);
+                // Parked and ready long before the drive; the trip then starts
+                // on speed alone while that park is still latched.
+                run(&mut d, &mut fusion, &state(-300, "park", PowerState::Ready));
+                assert!(matches!(
+                    run(&mut d, &mut fusion, &speed(0, 30.0)),
+                    TripEvent::TripStarted { .. }
+                ));
+                for secs in [60, 120, 180, 250] {
+                    assert_eq!(
+                        run(&mut d, &mut fusion, &speed(secs, 0.0)),
+                        TripEvent::NoChange,
+                        "stopped at {secs}"
+                    );
+                    assert_eq!(d.parked_since, None);
+                }
+                // A park that predates the last movement is stale too.
+                run(&mut d, &mut fusion, &speed(260, 30.0));
+                run(&mut d, &mut fusion, &state(200, "park", PowerState::Ready));
+                assert_eq!(d.parked_since, None);
+            }
+
+            #[test]
+            fn a_moving_frame_after_a_gap_stays_one_trip_when_park_was_short() {
+                let (mut d, mut fusion, id) = parked_at_100();
+                // The next frame arrives 4 minutes on, but its own readings
+                // say the car shifted into drive 60 s after parking.
+                let mut moving = speed(340, 40.0);
+                moving.gear_status = Some("drive".into());
+                moving.gear_status_ts = Some(base() + Duration::seconds(160));
+                assert_eq!(run(&mut d, &mut fusion, &moving), TripEvent::NoChange);
+                assert_eq!(d.active_trip_id(), Some(id));
+                assert_eq!(d.parked_since, None);
+            }
+
+            #[test]
+            fn a_moving_frame_after_a_long_park_closes_at_the_park_and_starts_a_trip() {
+                let (mut d, mut fusion, id) = parked_at_100();
+                let mut moving = speed(340, 40.0);
+                moving.gear_status = Some("drive".into());
+                moving.gear_status_ts = Some(base() + Duration::seconds(230));
+                assert_eq!(d.trip_id_for(&moving), None);
+                let TripEvent::TripEnded { trip } = run(&mut d, &mut fusion, &moving) else {
+                    panic!("the old trip closes first");
+                };
+                assert_eq!(trip.trip_id, id);
+                assert_eq!(trip.ended_at, base() + Duration::seconds(100));
+                let next = d
+                    .active_trip_id()
+                    .expect("the same frame starts the next trip");
+                assert_ne!(next, id);
+                assert_eq!(d.trip_id_for(&fusion.fuse(&speed(345, 40.0))), Some(next));
+            }
+
+            #[test]
+            fn a_late_speed_reading_from_before_the_park_does_not_cancel_it() {
+                let (mut d, mut fusion, id) = parked_at_100();
+                let mut late = speed(130, 40.0);
+                late.speed_mph_ts = Some(base() + Duration::seconds(95));
+                assert_eq!(d.process(&late), TripEvent::NoChange);
+                assert_eq!(d.parked_since, Some(base() + Duration::seconds(100)));
+                let TripEvent::TripEnded { trip } = run(&mut d, &mut fusion, &speed(225, 0.0))
+                else {
+                    panic!("the park still ends the trip");
+                };
+                assert_eq!(trip.trip_id, id);
+                assert_eq!(trip.ended_at, base() + Duration::seconds(100));
+            }
+
+            #[test]
+            fn a_frame_from_before_the_trip_never_sets_parked_since() {
+                let mut d = TripDetectorState::new(Uuid::nil());
+                let mut fusion = TripSignalFusion::new(true);
+                run(&mut d, &mut fusion, &state(100, "drive", PowerState::Go));
+                run(&mut d, &mut fusion, &speed(110, 30.0));
+                let started = d.trip_started_at.expect("started");
+                let mut early = state(120, "park", PowerState::Ready);
+                early.gear_status_ts = Some(started - Duration::seconds(1));
+                early.speed_mph = Some(0.0);
+                d.process(&early);
+                assert_eq!(d.parked_since, None);
+            }
+        }
+
+        #[test]
+        fn replay_rows_without_gear_or_power_times_keep_the_old_rules() {
+            use crate::ingestion::trip_signals::TripSignalFusion;
+            // Stored rows carry no *_ts fields; fusion stamps them with the
+            // row time, so a parked row ends the trip 120 s after the shift.
+            let mut fusion = TripSignalFusion::default();
+            let mut d = TripDetectorState::new(Uuid::nil());
+            let row = |secs: i64, gear: &str, speed: f64| {
+                let mut event = frame(secs, Some(gear), speed, 100.0);
+                event.gear_status_ts = None;
+                event.power_state_ts = None;
+                event
+            };
+            let mut ended_at = None;
+            for event in [
+                row(0, "drive", 30.0),
+                row(60, "park", 0.0),
+                row(120, "park", 0.0),
+                row(180, "park", 0.0),
+            ] {
+                if let TripEvent::TripEnded { trip } = d.process(&fusion.fuse_from(&event, false).0)
+                {
+                    ended_at = Some((event.ts, trip.ended_at));
+                }
+            }
+            let (closed_on, trip_end) = ended_at.expect("park ends the replayed trip");
+            assert_eq!(trip_end, at() + Duration::seconds(60));
+            assert_eq!(closed_on, at() + Duration::seconds(180));
+        }
+
+        #[test]
+        fn without_gear_the_sleep_and_five_minute_rules_are_unchanged() {
+            let mut d = TripDetectorState::new(Uuid::nil());
+            d.process(&frame(0, None, 30.0, 100.0));
+            // A 3 min 45 s stop does not end a trip that never reports gear.
+            for secs in [60, 120, 285] {
+                assert_eq!(
+                    d.process(&frame(secs, None, 0.0, 100.8)),
+                    TripEvent::NoChange
+                );
+            }
+            let trip = ended(&mut d, &frame(60 + 301, None, 0.0, 100.8)).expect("5 min rule");
+            assert_eq!(trip.ended_at, at() + Duration::seconds(361));
         }
     }
 
