@@ -17,7 +17,9 @@ use crate::{
         parse_tag_filter as parse_shared_tag_filter, require_known_vehicle_tags, sql_predicate,
         TripTagFilter, TripTagMatch,
     },
-    services::trip_routes::build_route_preview,
+    services::trip_routes::{
+        anchor_track_endpoints, build_route_preview, TrackEndpoints, TrackPoint,
+    },
 };
 
 pub fn router() -> Router<AppState> {
@@ -196,20 +198,17 @@ struct TripMapRow {
     tags: serde_json::Value,
 }
 
-#[derive(Debug, Deserialize, Serialize, sqlx::FromRow)]
-struct TrackPoint {
-    ts: DateTime<Utc>,
-    lat: Option<f64>,
-    lng: Option<f64>,
-    speed_mph: Option<f64>,
-    altitude_m: Option<f64>,
+#[derive(Debug, sqlx::FromRow)]
+struct TrackTripRow {
+    duration_seconds: Option<i32>,
+    #[sqlx(flatten)]
+    endpoints: TrackEndpoints,
 }
 
 #[derive(Debug, sqlx::FromRow)]
 struct TripWindowRow {
     started_at: DateTime<Utc>,
     ended_at: DateTime<Utc>,
-    duration_seconds: Option<i32>,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -1290,8 +1289,8 @@ async fn get_track(
     require_vehicle_access(&auth, vid)?;
     require_vehicle_read_access(&state.pool, &auth, vid).await?;
 
-    let trip = sqlx::query_as::<_, TripWindowRow>(
-        "SELECT started_at, ended_at, duration_seconds FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2"
+    let trip = sqlx::query_as::<_, TrackTripRow>(
+        "SELECT started_at, ended_at, duration_seconds, start_lat, start_lng, end_lat, end_lng FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2",
     )
     .bind(id)
     .bind(vid)
@@ -1308,7 +1307,7 @@ async fn get_track(
         "15 seconds"
     };
 
-    let cache_key = format!("trips:track:v2:{vid}:{id}:{bucket}");
+    let cache_key = format!("trips:track:v3:{vid}:{id}:{bucket}");
     let mut redis_conn = state
         .redis
         .get_multiplexed_async_connection()
@@ -1335,7 +1334,7 @@ async fn get_track(
     }
 
     // Dynamically pick bucket — use 1hr agg for very long trips as fallback
-    let points: Vec<TrackPoint> = match bucket {
+    let mut points: Vec<TrackPoint> = match bucket {
         "1 second" => sqlx::query_as::<_, TrackPoint>(
             "SELECT ts, latitude AS lat, longitude AS lng, speed_mph, altitude_m \
              FROM timeseries.telemetry \
@@ -1345,8 +1344,8 @@ async fn get_track(
              ORDER BY ts LIMIT 5000",
         )
         .bind(vid)
-        .bind(trip.started_at)
-        .bind(trip.ended_at)
+        .bind(trip.endpoints.started_at)
+        .bind(trip.endpoints.ended_at)
         .fetch_all(&state.pool)
         .await?,
         _ => sqlx::query_as::<_, TrackPoint>(
@@ -1359,11 +1358,12 @@ async fn get_track(
                GROUP BY 1 ORDER BY 1 LIMIT 5000"#,
         )
         .bind(vid)
-        .bind(trip.started_at)
-        .bind(trip.ended_at)
+        .bind(trip.endpoints.started_at)
+        .bind(trip.endpoints.ended_at)
         .fetch_all(&state.pool)
         .await?,
     };
+    anchor_track_endpoints(&mut points, &trip.endpoints);
 
     if let Some(conn) = redis_conn.as_mut() {
         if let Ok(payload) = serde_json::to_string(&points) {
@@ -1393,7 +1393,7 @@ async fn get_speed_profile(
     require_vehicle_read_access(&state.pool, &auth, vid).await?;
 
     let trip = sqlx::query_as::<_, TripWindowRow>(
-        "SELECT started_at, ended_at, NULL::int4 AS duration_seconds FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2"
+        "SELECT started_at, ended_at FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2",
     )
     .bind(id)
     .bind(vid)
@@ -1435,7 +1435,7 @@ async fn get_elevation_profile(
     require_vehicle_read_access(&state.pool, &auth, vid).await?;
 
     let trip = sqlx::query_as::<_, TripWindowRow>(
-        "SELECT started_at, ended_at, NULL::int4 AS duration_seconds FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2"
+        "SELECT started_at, ended_at FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2",
     )
     .bind(id)
     .bind(vid)
@@ -1502,7 +1502,7 @@ async fn power_profile_response(
     require_vehicle_membership(&state.pool, user_id, vehicle_id).await?;
 
     let trip = sqlx::query_as::<_, TripWindowRow>(
-        "SELECT started_at, ended_at, NULL::int4 AS duration_seconds FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2"
+        "SELECT started_at, ended_at FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2",
     )
     .bind(trip_id)
     .bind(vehicle_id)
@@ -1565,7 +1565,7 @@ async fn trip_series_response(
     require_vehicle_membership(&state.pool, user_id, vehicle_id).await?;
 
     let trip = sqlx::query_as::<_, TripWindowRow>(
-        "SELECT started_at, ended_at, NULL::int4 AS duration_seconds FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2",
+        "SELECT started_at, ended_at FROM riviamigo.trips WHERE id=$1 AND vehicle_id=$2",
     )
     .bind(trip_id)
     .bind(vehicle_id)
