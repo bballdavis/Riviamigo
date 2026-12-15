@@ -2,6 +2,8 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const mockParkedTotals = vi.hoisted(() => ({ kwh: 2.4, rangeKm: 8 }));
+
 const mockCollector = vi.hoisted(() => ({
   running: true,
 }));
@@ -75,12 +77,12 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
           received_at: new Date().toISOString(),
           parked_started_at: '2026-05-01T08:00:00Z',
           duration_minutes: 720,
-          total_kwh: 2.4,
+          total_kwh: mockParkedTotals.kwh,
           vehicle_systems_kwh: 1.2,
           outlets_kwh: 0,
           climate_kwh: 0.8,
           gear_guard_kwh: 0.4,
-          total_range_impact_km: 8,
+          total_range_impact_km: mockParkedTotals.rangeKm,
           vehicle_systems_range_impact_km: 4,
           outlets_range_impact_km: 0,
           climate_range_impact_km: 3,
@@ -187,6 +189,8 @@ import { BatteryPhantomDrainPage } from '../../components/dashboard/BatteryPhant
 
 afterEach(() => {
   mockCollector.running = true;
+  mockParkedTotals.kwh = 2.4;
+  mockParkedTotals.rangeKm = 8;
 });
 
 describe('BatteryPhantomDrainPage', () => {
@@ -228,6 +232,32 @@ describe('BatteryPhantomDrainPage', () => {
 
     fireEvent.change(screen.getByPlaceholderText('Search periods'), { target: { value: '999' } });
     expect(await screen.findByText('No matching phantom drain periods')).toBeInTheDocument();
+  });
+
+  it('rests as a thin strip when nothing was used, and opens and closes on click', () => {
+    mockParkedTotals.kwh = 0;
+    mockParkedTotals.rangeKm = 0;
+
+    render(<BatteryPhantomDrainPage navKey="battery.phantom-drain" slug="battery" title="Phantom Drain" />);
+
+    const strip = screen.getByTestId('parked-energy-collapsed');
+    expect(strip).toHaveAttribute('aria-expanded', 'false');
+    expect(strip).toHaveTextContent('Nothing used since parked');
+    expect(screen.queryByTestId('parked-energy-metrics')).not.toBeInTheDocument();
+
+    fireEvent.click(strip);
+    expect(screen.getByTestId('parked-energy-metrics')).toBeInTheDocument();
+    expect(screen.queryByTestId('parked-energy-collapsed')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Parked Energy' }));
+    expect(screen.getByTestId('parked-energy-collapsed')).toBeInTheDocument();
+  });
+
+  it('stays open, with no collapse control, when energy was used', () => {
+    render(<BatteryPhantomDrainPage navKey="battery.phantom-drain" slug="battery" title="Phantom Drain" />);
+
+    expect(screen.queryByTestId('parked-energy-collapsed')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Collapse Parked Energy' })).not.toBeInTheDocument();
   });
 
   it('hides the Parked Energy panel when the Parallax collector is not running', () => {

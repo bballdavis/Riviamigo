@@ -43,7 +43,12 @@ shows:
   **Outlets**, with the energy for each.
 - When Rivian last updated it, and when the vehicle parked.
 
-If the collector has not received a reading yet, the panel says so instead.
+When Rivian reports no energy used and no range impact for the selected
+window, the panel rests as a thin strip that says nothing was used. Click the
+strip to open the full panel, and use the arrow beside the title to fold it
+again. Once any energy or range impact is reported, the panel stays open. If the
+collector has not received a reading yet, the strip says so, and opening it
+explains how to start the collector.
 
 ### Riviamigo battery-change estimate
 
