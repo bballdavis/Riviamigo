@@ -366,29 +366,22 @@ async fn fetch_runtime(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<RuntimeH
     Ok(row)
 }
 
+/// Each health value's own last known value. Rivian sends only the fields that
+/// changed, so a single newest telemetry row with any of them often lacks the
+/// rest: the 12V health can arrive seconds before a row holding only the HV
+/// thermal or OTA state. `vehicle_latest_status` keeps every field's last
+/// collected value (imports never write it), so it is read instead.
 async fn fetch_latest(
     pool: &sqlx::PgPool,
     vid: Uuid,
 ) -> Result<Option<LatestHealthTelemetry>, AppError> {
     let row = sqlx::query_as::<_, LatestHealthTelemetry>(
-        r#"SELECT ts, twelve_volt_health, hv_thermal_event, ota_current_version,
-                  ota_available_version, ota_status, ota_current_status, is_online
-           FROM timeseries.telemetry
-           WHERE vehicle_id = $1 AND import_id IS NULL
-             -- Collected rows are never below a before_native import, so
-             -- imported history is not walked.
-             AND ts >= COALESCE((SELECT max(LEAST(h.range_end, h.created_at))
-                                 FROM riviamigo.history_imports h
-                                 WHERE h.vehicle_id = $1 AND h.mode = 'before_native' AND h.range_end IS NOT NULL),
-                                '-infinity')
-             AND (twelve_volt_health IS NOT NULL
-                  OR hv_thermal_event IS NOT NULL
-                  OR ota_current_version IS NOT NULL
-                  OR ota_available_version IS NOT NULL
-                  OR ota_status IS NOT NULL
-                  OR ota_current_status IS NOT NULL
-                  OR is_online IS NOT NULL)
-           ORDER BY ts DESC LIMIT 1"#,
+        r#"SELECT COALESCE(ls.ts, ls.updated_at) AS ts, ls.twelve_volt_health, ls.hv_thermal_event, ls.ota_current_version,
+                  ls.ota_available_version, ls.ota_status, ls.ota_current_status,
+                  rs.is_online
+           FROM riviamigo.vehicle_latest_status ls
+           LEFT JOIN riviamigo.vehicle_runtime_state rs ON rs.vehicle_id = ls.vehicle_id
+           WHERE ls.vehicle_id = $1"#,
     )
     .bind(vid)
     .fetch_optional(pool)
@@ -482,4 +475,84 @@ async fn fetch_thermal_count(pool: &sqlx::PgPool, vid: Uuid) -> Result<i64, AppE
     .await
     .map_err(AppError::from)?;
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fetch_latest;
+    use sqlx::{postgres::PgPoolOptions, PgPool};
+    use uuid::Uuid;
+
+    async fn seed_vehicle(pool: &PgPool) -> Uuid {
+        let user_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO riviamigo.users (email, password_hash) VALUES ($1, 'test-only') RETURNING id",
+        )
+        .bind(format!("health-test-{}@example.test", Uuid::new_v4()))
+        .fetch_one(pool)
+        .await
+        .expect("seed user");
+        sqlx::query_scalar(
+            "INSERT INTO riviamigo.vehicles (user_id, rivian_vehicle_id, model, name)
+             VALUES ($1, $2, 'R1T', 'Test truck') RETURNING id",
+        )
+        .bind(user_id)
+        .bind(Uuid::new_v4().to_string())
+        .fetch_one(pool)
+        .await
+        .expect("seed vehicle")
+    }
+
+    /// Rivian sends only changed fields: the 12V health arrives on one row
+    /// and a later row holds only the HV thermal and OTA state. Each value on
+    /// the Health page is still its own last known one.
+    #[tokio::test]
+    #[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+    async fn each_health_value_is_its_own_last_known_value() {
+        let database =
+            crate::db::test_database::TestDatabase::create("riviamigo_health_test").await;
+        let pool = PgPoolOptions::new()
+            .max_connections(2)
+            .connect(database.url())
+            .await
+            .expect("connect");
+        crate::db::migrations::run_current_migrations(&pool)
+            .await
+            .expect("migrate");
+        let vehicle_id = seed_vehicle(&pool).await;
+
+        assert!(fetch_latest(&pool, vehicle_id).await.unwrap().is_none());
+
+        // The worker keeps each field's last value in vehicle_latest_status.
+        for (twelve_volt, thermal, ota) in [
+            (Some("NORMAL_OPERATION"), None, None),
+            (None, Some("off"), Some("Idle")),
+        ] {
+            sqlx::query(
+                "INSERT INTO riviamigo.vehicle_latest_status
+                     (vehicle_id, ts, twelve_volt_health, hv_thermal_event, ota_status)
+                 VALUES ($1, now(), $2, $3, $4)
+                 ON CONFLICT (vehicle_id) DO UPDATE SET
+                     ts = EXCLUDED.ts,
+                     twelve_volt_health = COALESCE(EXCLUDED.twelve_volt_health, riviamigo.vehicle_latest_status.twelve_volt_health),
+                     hv_thermal_event = COALESCE(EXCLUDED.hv_thermal_event, riviamigo.vehicle_latest_status.hv_thermal_event),
+                     ota_status = COALESCE(EXCLUDED.ota_status, riviamigo.vehicle_latest_status.ota_status)",
+            )
+            .bind(vehicle_id)
+            .bind(twelve_volt)
+            .bind(thermal)
+            .bind(ota)
+            .execute(&pool)
+            .await
+            .expect("upsert latest status");
+        }
+
+        let latest = fetch_latest(&pool, vehicle_id).await.unwrap().unwrap();
+        assert_eq!(
+            latest.twelve_volt_health.as_deref(),
+            Some("NORMAL_OPERATION")
+        );
+        assert_eq!(latest.hv_thermal_event.as_deref(), Some("off"));
+        assert_eq!(latest.ota_status.as_deref(), Some("Idle"));
+        pool.close().await;
+    }
 }
