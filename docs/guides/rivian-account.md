@@ -44,6 +44,26 @@ Riviamigo stops asking Rivian for these on a driver account and checks again
 once a day, so the app log shows `rivian poll not available to this account`
 at most once a day per request instead of a warning at every connection.
 
+### When Rivian doesn't report the role
+
+Rivian refuses some driver accounts, such as a keyless one, even the request
+that lists the account's role. Riviamigo then can't tell a driver account from
+an owner's, so some refused reads (those Rivian answers with `Unexpected
+error occurred`) keep being logged as warnings at every connection, the rest
+are retried every hour instead of every day, and the
+**Charging** page asks **Is this an Authorized Driver account?** instead of
+showing the note. To fix it, open **Settings > Vehicles** and turn on
+**Authorized Driver account** for the vehicle (owners and managers of the
+vehicle can change it). The vehicle's **Rivian account** row then reads
+**Authorized Driver (set here)**, and from the next check Riviamigo handles
+the account like any other driver account, with no restart needed.
+
+The switch only matters while Rivian hasn't reported a role. If Rivian later
+lists the account as the owner or a driver, its answer wins and the switch is
+ignored. Riviamigo turns the switch off by itself once Rivian lists the
+account as the owner, for example after you refresh the login with the
+owner's account.
+
 ## Vehicle generation and battery capacity
 
 In **Settings > Vehicles**, the R1 battery generation uses the vehicle's model

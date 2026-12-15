@@ -1,6 +1,7 @@
 // Thin typed wrapper around the Riviamigo REST API.
 
 import type {
+  RivianAccountAccess,
   Vehicle,
   VehicleStatus,
   VehicleImages,
@@ -979,6 +980,22 @@ export class AuthenticatedTransport {
     paused: boolean,
   ): Promise<{ ok: boolean; collection_paused: boolean; worker_command_queued: boolean }> {
     return this.request('PUT', `/v1/vehicles/${vehicleId}/collection`, { paused });
+  }
+
+  /**
+   * Declare (or withdraw) that the vehicle's Rivian account is an Authorized
+   * Driver's. Applies only while Rivian has not reported the role itself.
+   */
+  async updateVehicleRivianAccess(
+    vehicleId: string,
+    driverDeclared: boolean,
+  ): Promise<{
+    ok: boolean;
+    rivian_driver_declared: boolean;
+    rivian_access: RivianAccountAccess | null;
+    rivian_access_reported: RivianAccountAccess | null;
+  }> {
+    return this.request('PUT', `/v1/vehicles/${vehicleId}/rivian-access`, { driver_declared: driverDeclared });
   }
 
   async setDefaultVehicle(vehicleId: string): Promise<{ ok: boolean; default_vehicle_id: string }> {

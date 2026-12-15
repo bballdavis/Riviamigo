@@ -24,6 +24,7 @@ use crate::{
     errors::AppError,
     ingestion::{
         rivian_auth::{RivianAuthError, RivianVehicleSummary},
+        rivian_poll::account_access::{effective_access, RivianAccess},
         supervisor::SupervisorCommand,
     },
     middleware::auth::{require_vehicle_access, AppState, AuthUser},
@@ -123,6 +124,10 @@ pub fn router() -> Router<AppState> {
         .route("/vehicles/{id}/battery-config", put(update_battery_config))
         .route("/vehicles/{id}/name", put(update_vehicle_name))
         .route("/vehicles/{id}/collection", put(update_vehicle_collection))
+        .route(
+            "/vehicles/{id}/rivian-access",
+            put(update_vehicle_rivian_access),
+        )
 }
 
 #[derive(Deserialize)]
@@ -489,6 +494,8 @@ struct VehicleListRow {
     auth_state: Option<String>,
     auth_reason_code: Option<String>,
     rivian_access: Option<String>,
+    rivian_driver_declared: bool,
+    rivian_access_refused: Option<bool>,
     token_created_at: Option<chrono::DateTime<chrono::Utc>>,
     membership_role: String,
 }
@@ -1890,6 +1897,59 @@ async fn update_vehicle_collection(
     })))
 }
 
+#[derive(Deserialize)]
+struct UpdateVehicleRivianAccessBody {
+    driver_declared: bool,
+}
+
+/// Declare that the vehicle's Rivian account is an Authorized Driver's, or
+/// withdraw that. Only stands in while Rivian has not reported the role,
+/// which it refuses to a keyless driver account (#201); background reads go
+/// by it from their next run, so the worker needs no restart.
+async fn update_vehicle_rivian_access(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    axum::extract::Path(vid): axum::extract::Path<Uuid>,
+    Json(body): Json<UpdateVehicleRivianAccessBody>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    require_vehicle_role(&state.pool, auth.user_id, vid, &["owner", "manager"]).await?;
+    let row: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT v.rivian_vehicle_id, vrs.rivian_access
+         FROM riviamigo.vehicles v
+         LEFT JOIN riviamigo.vehicle_runtime_state vrs ON vrs.vehicle_id = v.id
+         WHERE v.id = $1",
+    )
+    .bind(vid)
+    .fetch_optional(&state.pool)
+    .await?;
+    let (rivian_vehicle_id, reported) = row.ok_or(AppError::NotFound)?;
+    if is_demo_vehicle_key(&rivian_vehicle_id) {
+        return Err(AppError::Validation(
+            "demo vehicles have no Rivian account".into(),
+        ));
+    }
+    sqlx::query("UPDATE riviamigo.vehicles SET rivian_driver_declared = $2 WHERE id = $1")
+        .bind(vid)
+        .bind(body.driver_declared)
+        .execute(&state.pool)
+        .await?;
+    let reported = reported.as_deref().and_then(RivianAccess::parse);
+    let access = effective_access(reported, body.driver_declared);
+    info!(
+        user_id = %auth.user_id,
+        vehicle_id = %vid,
+        driver_declared = body.driver_declared,
+        reported = reported.map(RivianAccess::as_str),
+        "vehicle rivian account role declared"
+    );
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "rivian_driver_declared": body.driver_declared,
+        "rivian_access": access.map(RivianAccess::as_str),
+        "rivian_access_reported": reported.map(RivianAccess::as_str),
+    })))
+}
+
 async fn update_vehicle_name(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -2375,7 +2435,8 @@ async fn list_vehicles(
                 v.history_backfill_status, v.history_backfilled_at, v.history_session_count, \
                 v.collection_paused, \
                 vrs.worker_health, vrs.worker_health_msg, vrs.auth_state, vrs.auth_reason_code, \
-                vrs.rivian_access, \
+                vrs.rivian_access, v.rivian_driver_declared, \
+                (vrs.rivian_unavailable_operations ->> 'account_role') IS NOT NULL AS rivian_access_refused, \
                 vc.token_created_at, \
                 vm.role AS membership_role \
          FROM riviamigo.vehicles v \
@@ -2446,7 +2507,16 @@ async fn list_vehicles(
             "worker_health_msg":        r.worker_health_msg,
             "auth_state":               r.auth_state,
             "auth_reason_code":         r.auth_reason_code,
-            "rivian_access":            if is_demo { None } else { r.rivian_access },
+            // `rivian_access` is the role background reads go by: the one Rivian
+            // reported, else a declared driver. The parts are listed too, so
+            // Settings can tell them apart.
+            "rivian_access":            if is_demo { None } else {
+                let reported = r.rivian_access.as_deref().and_then(RivianAccess::parse);
+                effective_access(reported, r.rivian_driver_declared).map(RivianAccess::as_str)
+            },
+            "rivian_access_reported":   if is_demo { None } else { r.rivian_access.clone() },
+            "rivian_driver_declared":   !is_demo && r.rivian_driver_declared,
+            "rivian_access_refused":    !is_demo && r.rivian_access_refused.unwrap_or(false),
             "credential_issued_at":     credential_issued_at,
             "expected_renewal_at":      expected_renewal_at,
             "renewal_state":            renewal_state,

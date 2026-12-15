@@ -128,7 +128,31 @@ the owner and `driver` for an Authorized Driver invited by the owner. Riviamigo
 asks for them in a separate request (so a failure there never blocks
 connecting) when a Rivian account signs in and at each worker start, and keeps
 the result in `vehicle_runtime_state.rivian_access` (`owner`, `driver`, or
-NULL when unknown). `GET /v1/vehicles` returns it as `rivian_access`.
+NULL when unknown).
+
+Rivian refuses even this request to a keyless Authorized Driver account: it
+answers `currentUser.vehicles` with `User is unauthenticated`
+[`INTERNAL_SERVER_ERROR`], so the role stays unknown. The worker notes that
+refusal under the `account_role` key of
+`vehicle_runtime_state.rivian_unavailable_operations` (logged once at info
+level, `rivian account role not available to this account`) and clears it
+once Rivian answers. Because the same message also comes from two servers
+sharing an owner's login, the refusal alone is never taken as proof of a
+driver account. Instead, an owner or manager of the vehicle can declare it in
+**Settings > Vehicles** (`PUT /v1/vehicles/{id}/rivian-access` with
+`{"driver_declared": true}`), which sets `vehicles.rivian_driver_declared`.
+The declaration stands in only while Rivian has not reported a role; a role
+Rivian reports always wins, so an owner's account is never treated as a
+driver's. It survives login refreshes and takes effect from the next
+background read, without restarting the worker. Once Rivian reports the
+owner (at sign-in or a worker role read), the declaration is withdrawn, so it
+cannot outlive a switch to the owner's account.
+
+`GET /v1/vehicles` returns `rivian_access` (the role background reads go by:
+the reported one, else `driver` when declared), `rivian_access_reported`,
+`rivian_driver_declared`, and `rivian_access_refused` (Rivian refused the
+role read). Settings and the Charging page use the last one to ask whether the
+account is a driver's.
 
 Rivian refuses an Authorized Driver account owner-level requests: charge
 history, wallboxes, the charging schedule, the vehicle-state baseline and
@@ -142,8 +166,8 @@ unauthenticated` with another code is classified as a refusal
 also appears on an owner's account when two servers poll one Rivian login.
 
 `ingestion::rivian_poll::account_access::gated` wraps the background reads.
-A refused read (a denial, or on a driver account any GraphQL error from one
-of the five reads above; live-session history must be denied outright) is stored
+A refused read (a denial, or on a driver account, reported or declared, any
+GraphQL error from one of the five reads above; live-session history must be denied outright) is stored
 in `vehicle_runtime_state.rivian_unavailable_operations` with its time, logged
 once at info level (`rivian poll not available to this account`), and skipped
 for 24 hours on a driver account or one hour otherwise, then tried again. A

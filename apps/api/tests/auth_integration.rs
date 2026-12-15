@@ -1821,6 +1821,90 @@ async fn vehicles_only_returns_current_users_vehicles() {
 }
 
 #[tokio::test]
+async fn a_vehicle_manager_can_declare_a_driver_account_rivian_will_not_name() {
+    let app = TestApp::new().await;
+    let email = "declared-driver@example.com";
+    let token = register_and_login(&app, email).await;
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email = $1")
+        .bind(email)
+        .fetch_one(&app.pool)
+        .await
+        .expect("user id");
+    let vehicle_id = insert_vehicle(&app.pool, user_id, "declared-driver", "Keyless").await;
+    // Rivian refused the role read (#201): no role, and the refusal noted.
+    sqlx::query(
+        "INSERT INTO riviamigo.vehicle_runtime_state (vehicle_id, rivian_unavailable_operations)
+         VALUES ($1, jsonb_build_object('account_role', now()::text))",
+    )
+    .bind(vehicle_id)
+    .execute(&app.pool)
+    .await
+    .expect("seed runtime state");
+
+    let listed = |token: String| {
+        let app = &app;
+        async move {
+            let res = app
+                .request(Method::GET, "/v1/vehicles", None, Some(&token), None)
+                .await;
+            assert_eq!(res.status, StatusCode::OK);
+            res.body["vehicles"][0].clone()
+        }
+    };
+    let before = listed(token.clone()).await;
+    assert!(before["rivian_access"].is_null());
+    assert!(before["rivian_access_reported"].is_null());
+    assert_eq!(before["rivian_driver_declared"], false);
+    assert_eq!(before["rivian_access_refused"], true);
+
+    let path = format!("/v1/vehicles/{vehicle_id}/rivian-access");
+    let declared = app
+        .request(
+            Method::PUT,
+            &path,
+            Some(json!({ "driver_declared": true })),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(declared.status, StatusCode::OK);
+    assert_eq!(declared.body["rivian_access"], "driver");
+    let after = listed(token.clone()).await;
+    assert_eq!(after["rivian_access"], "driver");
+    assert!(after["rivian_access_reported"].is_null());
+    assert_eq!(after["rivian_driver_declared"], true);
+
+    // A role Rivian reports wins over the declaration.
+    sqlx::query(
+        "UPDATE riviamigo.vehicle_runtime_state SET rivian_access = 'owner' WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .execute(&app.pool)
+    .await
+    .expect("report owner");
+    let reported = listed(token.clone()).await;
+    assert_eq!(reported["rivian_access"], "owner");
+    assert_eq!(reported["rivian_driver_declared"], true);
+
+    // A viewer may not change it.
+    sqlx::query("UPDATE riviamigo.vehicle_memberships SET role = 'viewer' WHERE vehicle_id = $1")
+        .bind(vehicle_id)
+        .execute(&app.pool)
+        .await
+        .expect("demote to viewer");
+    let forbidden = app
+        .request(
+            Method::PUT,
+            &path,
+            Some(json!({ "driver_declared": false })),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn admin_vehicle_options_require_an_admin_role_and_return_picker_safe_fields() {
     let app = TestApp::new().await;
     let user_token = register_and_login(&app, "vehicle-picker@example.com").await;

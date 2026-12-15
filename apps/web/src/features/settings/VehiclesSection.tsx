@@ -11,6 +11,7 @@ import { saveFailure } from './drafts/saveFailure';
 import { ThemeVehicleImage, formatMembershipRole, membershipBadgeVariant } from './vehicleSettingsDisplay';
 import { VehicleBatteryEditor } from './VehicleBatteryEditor';
 import { VehicleConfirmDialogs } from './VehicleConfirmDialogs';
+import { VehicleRivianAccountControl, rivianAccountLabel } from './VehicleRivianAccount';
 import { VehicleSharingPanel } from './VehicleSharingPanel';
 
 export interface VehiclesSectionProps {
@@ -24,7 +25,7 @@ export interface VehiclesSectionProps {
   onLatestInviteTokenChange: (token: string | null) => void;
 }
 
-/** Vehicle list with defaults, artwork, collection pause, editing, sharing, and deletion. */
+/** Vehicle list with defaults, artwork, collection pause, Rivian account role, editing, sharing, and deletion. */
 export function VehiclesSection({
   vehicles,
   defaultVehicleId,
@@ -85,6 +86,15 @@ export function VehiclesSection({
     mutationFn: ({ vehicleId, paused }: { vehicleId: string; paused: boolean }) =>
       api.updateVehicleCollection(vehicleId, paused),
     ...rowAction('Unable to change data collection for the vehicle.'),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.all, exact: true });
+    },
+  });
+
+  const updateVehicleRivianAccess = useMutation({
+    mutationFn: ({ vehicleId, driverDeclared }: { vehicleId: string; driverDeclared: boolean }) =>
+      api.updateVehicleRivianAccess(vehicleId, driverDeclared),
+    ...rowAction('Unable to change the Rivian account role for the vehicle.'),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.all, exact: true });
     },
@@ -332,9 +342,18 @@ export function VehiclesSection({
                           <span className="text-fg">
                             {expectedRenewalDate ? `${expectedRenewalDate} (estimated)` : 'Estimate unavailable'}
                           </span>
+                          <span data-settings-anchor="vehicles-rivian-account" className="whitespace-nowrap text-fg-tertiary">Rivian account</span>
+                          <span className="text-fg">{rivianAccountLabel(v)}</span>
                         </>
                       )}
                     </div>
+                    {canManageVehicle && !isDemo && (
+                      <VehicleRivianAccountControl
+                        vehicle={v}
+                        pending={updateVehicleRivianAccess.isPending && updateVehicleRivianAccess.variables?.vehicleId === v.id}
+                        onChange={(driverDeclared) => updateVehicleRivianAccess.mutate({ vehicleId: v.id, driverDeclared })}
+                      />
+                    )}
                     {renewalNotice ? (
                       <p className="mt-2 max-w-[65ch] text-sm leading-5 text-status-warning">
                         {renewalNotice.message}

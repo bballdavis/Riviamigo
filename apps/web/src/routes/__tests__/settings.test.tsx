@@ -473,6 +473,7 @@ vi.mock('@riviamigo/hooks', () => ({
     getAppTimezone: vi.fn().mockResolvedValue({ timezone: 'America/Chicago' }),
     updateAppTimezone: vi.fn().mockImplementation(async (timezone: string) => ({ timezone })),
     updateVehicleCollection: vi.fn().mockResolvedValue({ ok: true, collection_paused: true, worker_command_queued: true }),
+    updateVehicleRivianAccess: vi.fn().mockResolvedValue({ ok: true, rivian_driver_declared: true, rivian_access: 'driver', rivian_access_reported: null }),
     refreshVehicleArtwork: vi.fn().mockResolvedValue({ ok: true, vehicle_id: 'v1' }),
   },
   useAuth: (selector?: (state: typeof settingsMocks.auth) => unknown) => selector ? selector(settingsMocks.auth) : settingsMocks.auth,
@@ -1032,6 +1033,47 @@ describe('Settings page', () => {
     expect(screen.getByText('Paused')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Resume data collection for Adventure Truck' }));
     await waitFor(() => expect(hooks.api.updateVehicleCollection).toHaveBeenCalledWith('v1', false));
+  });
+
+  it('declares an Authorized Driver account Rivian would not name, and hides the switch once Rivian names it', async () => {
+    settingsMocks.me = { user_id: 'u1', email: 'owner@example.com', role: 'user', default_vehicle_id: 'v1' };
+    const vehicle = {
+      id: 'v1',
+      display_name: 'Adventure Truck',
+      model: 'R1T',
+      year: null,
+      trim: null,
+      vin: null,
+      rivian_vehicle_id: 'rivian-1',
+      battery_capacity_kwh: 135,
+      target_tire_pressure_psi: 48,
+      membership_role: 'owner',
+      is_demo: false,
+      rivian_access: null,
+      rivian_access_reported: null,
+      rivian_driver_declared: false,
+      rivian_access_refused: true,
+    };
+    settingsMocks.vehicles = [vehicle];
+    const hooks = await import('@riviamigo/hooks');
+    const { unmount } = renderSettings();
+
+    expect(screen.getByText('Role not reported by Rivian')).toBeInTheDocument();
+    expect(screen.getByText(/Rivian didn’t say which role this account has/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('switch', { name: 'Authorized Driver account for Adventure Truck' }));
+    await waitFor(() => expect(hooks.api.updateVehicleRivianAccess).toHaveBeenCalledWith('v1', true));
+    unmount();
+
+    settingsMocks.vehicles = [Object.assign({}, vehicle, { rivian_access: 'driver', rivian_driver_declared: true })];
+    const declared = renderSettings();
+    expect(screen.getByText('Authorized Driver (set here)')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Authorized Driver account for Adventure Truck' })).toHaveAttribute('aria-checked', 'true');
+    declared.unmount();
+
+    settingsMocks.vehicles = [Object.assign({}, vehicle, { rivian_access: 'owner', rivian_access_reported: 'owner', rivian_access_refused: false })];
+    renderSettings();
+    expect(screen.getByText('Rivian account').nextElementSibling).toHaveTextContent('Owner');
+    expect(screen.queryByRole('switch', { name: /Authorized Driver account/ })).not.toBeInTheDocument();
   });
 
   it('blocks artwork refresh for a paused vehicle and reports refused row actions', async () => {

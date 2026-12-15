@@ -155,6 +155,45 @@ describe('Charging dashboard page', () => {
     ).toBeTruthy();
   });
 
+  it('asks whether the account is a driver’s when Rivian refused to say', () => {
+    vehicleMocks.vehicles = [{
+      id: 'v1',
+      display_name: 'Forest R1S',
+      rivian_access: null,
+      rivian_access_refused: true,
+      membership_role: 'owner',
+    }];
+    render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
+    const note = screen.getByRole('note');
+    expect(note).toHaveTextContent('Is this an Authorized Driver account?');
+    expect(screen.getByRole('button', { name: 'Open vehicle settings' })).toBeInTheDocument();
+  });
+
+  it('tells a viewer who can mark a driver account instead of linking to Settings', () => {
+    vehicleMocks.vehicles = [{
+      id: 'v1',
+      display_name: 'Forest R1S',
+      rivian_access: null,
+      rivian_access_refused: true,
+      membership_role: 'viewer',
+    }];
+    render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
+    expect(screen.getByRole('note')).toHaveTextContent('owner or a manager can mark it');
+    expect(screen.queryByRole('button', { name: 'Open vehicle settings' })).not.toBeInTheDocument();
+  });
+
+  it('shows the driver note, not the question, once a driver account is declared', () => {
+    vehicleMocks.vehicles = [{
+      id: 'v1',
+      display_name: 'Forest R1S',
+      rivian_access: 'driver',
+      rivian_driver_declared: true,
+      rivian_access_refused: true,
+    }];
+    render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
+    expect(screen.getByRole('note')).toHaveTextContent('Connected with an Authorized Driver account');
+  });
+
   it('shows no account note for an owner account', () => {
     vehicleMocks.vehicles = [{ id: 'v1', display_name: 'Forest R1S', rivian_access: 'owner' }];
     render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
