@@ -57,6 +57,12 @@ export interface Vehicle {
   worker_health_msg?: string | null;
   auth_state?: string | null;
   auth_reason_code?: string | null;
+  /**
+   * The role of the Rivian account Riviamigo collects with: `driver` for an
+   * Authorized Driver account, which Rivian refuses charge history,
+   * wallboxes and the charging schedule. Null when unknown.
+   */
+  rivian_access?: 'owner' | 'driver' | null;
   credential_issued_at?: string | null;
   expected_renewal_at?: string | null;
   renewal_state?: RivianCredentialRenewalState | null;

@@ -1,0 +1,448 @@
+//! What the vehicle's Rivian account may do, and the background polls Rivian
+//! refuses it.
+//!
+//! An Authorized Driver account (invited by the owner) gets the live feed, but
+//! Rivian refuses it owner-level requests such as charge history, wallboxes
+//! and the charging schedule. It answers those with a GraphQL error carrying
+//! `INTERNAL_SERVER_ERROR`, either "User is unauthenticated" or "Unexpected
+//! error occurred", at every session start. The session itself is fine, so
+//! these are never sign-in failures.
+//!
+//! [`gated`] wraps a background poll. Once Rivian refuses one, it is skipped
+//! for a while and then tried again, so an account that gains access recovers
+//! by itself: a day on a driver account ([`DRIVER_RECHECK_AFTER`]), an hour
+//! otherwise ([`RECHECK_AFTER`]). On an owner's account the same "User is
+//! unauthenticated" also comes from two servers sharing one Rivian login, which
+//! clears once one of them is paused. A refusal is a [`RequestError::Denied`],
+//! or any GraphQL error on an account Rivian lists as a driver's. A skipped or refused poll
+//! returns [`OperationUnavailable`], which callers log at debug level; the
+//! refusal itself is logged once here at info level.
+//!
+//! The account's role is read from Rivian at sign-in and at each worker start
+//! and kept in `vehicle_runtime_state.rivian_access`.
+
+use std::future::Future;
+
+use anyhow::Result;
+use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::transport::RequestError;
+
+/// Stable keys for the gated background polls, as stored in
+/// `rivian_unavailable_operations`.
+pub mod operations {
+    pub const VEHICLE_STATE: &str = "vehicle_state";
+    pub const VEHICLE_ENRICHMENT: &str = "vehicle_enrichment";
+    pub const WALLBOXES: &str = "wallboxes";
+    pub const CHARGE_HISTORY: &str = "charge_history";
+    pub const LIVE_SESSION_HISTORY: &str = "live_session_history";
+    pub const CHARGING_SCHEDULE: &str = "charging_schedule";
+}
+
+/// How long a refused poll is skipped before it is tried again on an account
+/// that is not known to be a driver's.
+pub const RECHECK_AFTER: Duration = Duration::hours(1);
+/// The same for an Authorized Driver account, which Rivian refuses for good.
+pub const DRIVER_RECHECK_AFTER: Duration = Duration::hours(24);
+
+fn recheck_after(access: Option<RivianAccess>) -> Duration {
+    if access == Some(RivianAccess::Driver) {
+        DRIVER_RECHECK_AFTER
+    } else {
+        RECHECK_AFTER
+    }
+}
+
+/// The account's role on the vehicle, as Rivian lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RivianAccess {
+    Owner,
+    /// An Authorized Driver account.
+    Driver,
+}
+
+impl RivianAccess {
+    /// Read from the vehicle's `roles` in `getUserInfo`. Rivian sends
+    /// `primary-owner` for the owner and `driver` for an Authorized Driver.
+    /// Any role naming an owner counts as the owner; no roles is unknown.
+    /// Any owner role wins; only an explicit `driver` role makes a driver.
+    /// A role Riviamigo does not recognise leaves the access unknown, so an
+    /// owner is never mistaken for a driver.
+    pub fn from_roles<S: AsRef<str>>(roles: &[S]) -> Option<Self> {
+        let roles: Vec<String> = roles
+            .iter()
+            .map(|role| role.as_ref().trim().to_ascii_lowercase())
+            .collect();
+        if roles.iter().any(|role| role.contains("owner")) {
+            Some(Self::Owner)
+        } else if roles.iter().any(|role| role == "driver") {
+            Some(Self::Driver)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Owner => "owner",
+            Self::Driver => "driver",
+        }
+    }
+
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "owner" => Some(Self::Owner),
+            "driver" => Some(Self::Driver),
+            _ => None,
+        }
+    }
+}
+
+/// A background poll Rivian does not allow this account, skipped or just
+/// refused.
+#[derive(Debug, thiserror::Error)]
+#[error("Rivian {operation} is not available to this account")]
+pub struct OperationUnavailable {
+    pub operation: &'static str,
+    /// Rivian refused it just now; false when it was skipped without asking.
+    pub refused: bool,
+}
+
+/// Whether `error` is a skipped or refused poll.
+pub fn is_unavailable(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<OperationUnavailable>().is_some()
+}
+
+/// Record the account's role, or leave the stored one when Rivian did not
+/// say. Failures are logged and ignored: the role only tunes logging and the
+/// Charging page note.
+pub async fn store_access(pool: &PgPool, vehicle_id: Uuid, access: Option<RivianAccess>) {
+    let Some(access) = access else {
+        return;
+    };
+    let result = sqlx::query(
+        "INSERT INTO riviamigo.vehicle_runtime_state
+             (vehicle_id, rivian_access, rivian_access_checked_at, updated_at)
+         VALUES ($1, $2, now(), now())
+         ON CONFLICT (vehicle_id) DO UPDATE
+             SET rivian_access = EXCLUDED.rivian_access,
+                 rivian_access_checked_at = now(),
+                 updated_at = now()",
+    )
+    .bind(vehicle_id)
+    .bind(access.as_str())
+    .execute(pool)
+    .await;
+    if let Err(error) = result {
+        tracing::warn!(
+            vehicle_id = %vehicle_id,
+            error = %error,
+            "rivian account access update failed"
+        );
+    }
+}
+
+/// Start over for credentials from a different sign-in: record the new
+/// account's role (unknown when Rivian did not say) and forget what Rivian
+/// refused the old one. Logged and ignored on failure, like [`store_access`].
+pub async fn reset_for_new_credentials(
+    pool: &PgPool,
+    vehicle_id: Uuid,
+    access: Option<RivianAccess>,
+) {
+    let result = sqlx::query(
+        "INSERT INTO riviamigo.vehicle_runtime_state
+             (vehicle_id, rivian_access, rivian_access_checked_at, updated_at)
+         VALUES ($1, $2, now(), now())
+         ON CONFLICT (vehicle_id) DO UPDATE
+             SET rivian_access = EXCLUDED.rivian_access,
+                 rivian_access_checked_at = now(),
+                 rivian_unavailable_operations = '{}'::jsonb,
+                 updated_at = now()",
+    )
+    .bind(vehicle_id)
+    .bind(access.map(RivianAccess::as_str))
+    .execute(pool)
+    .await;
+    if let Err(error) = result {
+        tracing::warn!(
+            vehicle_id = %vehicle_id,
+            error = %error,
+            "rivian account access reset failed"
+        );
+    }
+}
+
+/// What is stored for one poll: the account's role and, when Rivian refused
+/// the poll, the stored time of that refusal as text.
+async fn load_state(
+    pool: &PgPool,
+    vehicle_id: Uuid,
+    operation: &str,
+) -> sqlx::Result<(Option<RivianAccess>, Option<String>)> {
+    let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT rivian_access, rivian_unavailable_operations ->> $2
+         FROM riviamigo.vehicle_runtime_state
+         WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .bind(operation)
+    .fetch_optional(pool)
+    .await?;
+    let Some((access, refused_at)) = row else {
+        return Ok((None, None));
+    };
+    Ok((access.as_deref().and_then(RivianAccess::parse), refused_at))
+}
+
+/// A stored refusal time: RFC 3339 as written here, or PostgreSQL's own text
+/// form. Anything else reads as no time, so the poll runs.
+fn parse_refused_at(value: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(value)
+        .or_else(|_| DateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%.f%#z"))
+        .ok()
+        .map(|value| value.with_timezone(&Utc))
+}
+
+async fn mark_refused(pool: &PgPool, vehicle_id: Uuid, operation: &str, at: DateTime<Utc>) {
+    let result = sqlx::query(
+        "INSERT INTO riviamigo.vehicle_runtime_state
+             (vehicle_id, rivian_unavailable_operations, updated_at)
+         VALUES ($1, jsonb_build_object($2::text, $3::text), now())
+         ON CONFLICT (vehicle_id) DO UPDATE
+             SET rivian_unavailable_operations =
+                     vehicle_runtime_state.rivian_unavailable_operations
+                     || jsonb_build_object($2::text, $3::text),
+                 updated_at = now()",
+    )
+    .bind(vehicle_id)
+    .bind(operation)
+    .bind(at.to_rfc3339())
+    .execute(pool)
+    .await;
+    if let Err(error) = result {
+        tracing::warn!(
+            vehicle_id = %vehicle_id,
+            operation,
+            error = %error,
+            "rivian unavailable operation update failed"
+        );
+    }
+}
+
+/// Record that Rivian answered `operation` for a request someone asked for,
+/// such as a manual backfill, so its background poll stops being skipped.
+pub async fn record_allowed(pool: &PgPool, vehicle_id: Uuid, operation: &str) {
+    clear_refused(pool, vehicle_id, operation).await;
+}
+
+async fn clear_refused(pool: &PgPool, vehicle_id: Uuid, operation: &str) {
+    let result = sqlx::query(
+        "UPDATE riviamigo.vehicle_runtime_state
+         SET rivian_unavailable_operations = rivian_unavailable_operations - $2::text,
+             updated_at = now()
+         WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .bind(operation)
+    .execute(pool)
+    .await;
+    if let Err(error) = result {
+        tracing::warn!(
+            vehicle_id = %vehicle_id,
+            operation,
+            error = %error,
+            "rivian unavailable operation update failed"
+        );
+    }
+}
+
+/// Whether Rivian refused `error`'s request for this account.
+fn is_refusal(error: &anyhow::Error, access: Option<RivianAccess>) -> bool {
+    error
+        .chain()
+        .filter_map(|cause| cause.downcast_ref::<RequestError>())
+        .any(|request| match request {
+            RequestError::Denied { .. } => true,
+            RequestError::Graphql { .. } => access == Some(RivianAccess::Driver),
+            _ => false,
+        })
+}
+
+/// Whether a poll refused at `refused_at` is still skipped at `now`.
+fn still_skipped(
+    refused_at: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+    access: Option<RivianAccess>,
+) -> bool {
+    refused_at.is_some_and(|at| now < at + recheck_after(access) && at <= now)
+}
+
+/// Run a background poll unless Rivian recently refused it for this
+/// account. `operation` is a stable key such as `charge_history`. Only for
+/// background reads: a request someone asked for is never skipped.
+pub async fn gated<T, F, Fut>(
+    pool: &PgPool,
+    vehicle_id: Uuid,
+    operation: &'static str,
+    run: F,
+) -> Result<T>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    // Reading the state is best effort: without it the poll simply runs.
+    let (access, stored_refusal) = match load_state(pool, vehicle_id, operation).await {
+        Ok(state) => state,
+        Err(error) => {
+            tracing::debug!(
+                vehicle_id = %vehicle_id,
+                operation,
+                error = %error,
+                "rivian account access state unavailable"
+            );
+            (None, None)
+        }
+    };
+    let now = Utc::now();
+    let refused_at = stored_refusal.as_deref().and_then(parse_refused_at);
+    if still_skipped(refused_at, now, access) {
+        tracing::debug!(
+            vehicle_id = %vehicle_id,
+            operation,
+            reason = "refused_for_account",
+            "rivian poll skipped"
+        );
+        return Err(OperationUnavailable {
+            operation,
+            refused: false,
+        }
+        .into());
+    }
+
+    match run().await {
+        Ok(value) => {
+            if stored_refusal.is_some() {
+                clear_refused(pool, vehicle_id, operation).await;
+                tracing::info!(
+                    vehicle_id = %vehicle_id,
+                    operation,
+                    "rivian poll available to this account again"
+                );
+            }
+            Ok(value)
+        }
+        Err(error) if is_refusal(&error, access) => {
+            mark_refused(pool, vehicle_id, operation, now).await;
+            tracing::info!(
+                vehicle_id = %vehicle_id,
+                operation,
+                access = access.map(RivianAccess::as_str),
+                error = %error,
+                retry_after_minutes = recheck_after(access).num_minutes(),
+                "rivian poll not available to this account"
+            );
+            Err(OperationUnavailable {
+                operation,
+                refused: true,
+            }
+            .into())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn graphql() -> anyhow::Error {
+        RequestError::Graphql {
+            operation: "getRegisteredWallboxes".into(),
+            details: "Unexpected error occurred [INTERNAL_SERVER_ERROR]".into(),
+        }
+        .into()
+    }
+
+    fn denied() -> anyhow::Error {
+        RequestError::Denied {
+            operation: "GetChargingSchedule".into(),
+            details: "User is unauthenticated [INTERNAL_SERVER_ERROR]".into(),
+        }
+        .into()
+    }
+
+    #[test]
+    fn reads_the_role_rivian_lists() {
+        assert_eq!(
+            RivianAccess::from_roles(&["primary-owner"]),
+            Some(RivianAccess::Owner)
+        );
+        assert_eq!(
+            RivianAccess::from_roles(&["driver"]),
+            Some(RivianAccess::Driver)
+        );
+        assert_eq!(
+            RivianAccess::from_roles(&["driver", "owner"]),
+            Some(RivianAccess::Owner)
+        );
+        assert_eq!(RivianAccess::from_roles::<&str>(&[]), None);
+        // A role Riviamigo does not know is not taken for a driver.
+        assert_eq!(RivianAccess::from_roles(&["account-holder"]), None);
+        assert_eq!(
+            RivianAccess::from_roles(&["admin", "driver"]),
+            Some(RivianAccess::Driver)
+        );
+    }
+
+    #[test]
+    fn a_denial_is_a_refusal_for_any_account() {
+        assert!(is_refusal(&denied(), None));
+        assert!(is_refusal(&denied(), Some(RivianAccess::Owner)));
+        assert!(is_refusal(
+            &denied().context("charging schedule sync"),
+            Some(RivianAccess::Owner)
+        ));
+    }
+
+    #[test]
+    fn a_graphql_error_is_a_refusal_only_for_a_driver() {
+        assert!(is_refusal(&graphql(), Some(RivianAccess::Driver)));
+        assert!(!is_refusal(&graphql(), Some(RivianAccess::Owner)));
+        assert!(!is_refusal(&graphql(), None));
+        let network = anyhow::anyhow!("connection reset");
+        assert!(!is_refusal(&network, Some(RivianAccess::Driver)));
+    }
+
+    #[test]
+    fn reads_refusal_times_in_either_form() {
+        let rfc = parse_refused_at("2026-12-14T01:20:17.307579+00:00").unwrap();
+        let postgres = parse_refused_at("2026-12-14 01:20:17.307579+00").unwrap();
+        assert_eq!(rfc, postgres);
+        assert_eq!(parse_refused_at("yesterday"), None);
+    }
+
+    #[test]
+    fn a_refused_poll_is_skipped_for_a_day_on_a_driver_account() {
+        let at = Utc::now();
+        let driver = Some(RivianAccess::Driver);
+        assert!(!still_skipped(None, at, driver));
+        assert!(still_skipped(Some(at), at + Duration::hours(23), driver));
+        assert!(!still_skipped(Some(at), at + Duration::hours(24), driver));
+        // A refusal recorded in the future (a clock change) does not block.
+        assert!(!still_skipped(Some(at + Duration::hours(1)), at, driver));
+    }
+
+    #[test]
+    fn a_refused_poll_is_skipped_for_an_hour_on_other_accounts() {
+        let at = Utc::now();
+        for access in [None, Some(RivianAccess::Owner)] {
+            assert!(still_skipped(Some(at), at + Duration::minutes(59), access));
+            assert!(!still_skipped(Some(at), at + Duration::minutes(60), access));
+        }
+    }
+}

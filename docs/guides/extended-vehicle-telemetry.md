@@ -303,8 +303,9 @@ A capture file contains:
 - `poll`: each Rivian GraphQL fetch (vehicle-state baseline, vehicle details,
   wallboxes, charge history, charging schedule) with its outcome. A failed
   fetch records an error class (`auth_required`, `transport`, `http_status`
-  with the status code, `graphql`, `not_found`, or `other`) instead of the
-  error text. The startup
+  with the status code, `graphql`, `denied` when Rivian refused the request
+  for this account, `unavailable` when it was skipped because Rivian refused
+  it recently, `not_found`, or `other`) instead of the error text. The startup
   fetches run when the vehicle's worker starts, so they appear only in a
   capture that spans an API restart. The baseline's fields also appear as a
   `legacy_frame` with message type `baseline`.
