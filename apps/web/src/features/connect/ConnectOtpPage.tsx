@@ -3,7 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, notifyVehicleCredentialsRefreshed, queryKeys, useAuth, useVehicles } from '@riviamigo/hooks';
 import type { ConnectedRivianVehicle, ConnectResult } from '@riviamigo/types';
-import { PageLayout, Button, Input, Card } from '@riviamigo/ui/primitives';
+import { PageLayout, Button, Input, Card, Badge } from '@riviamigo/ui/primitives';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { ConnectedVehicleSuccess } from '../../components/connect/ConnectedVehicleSuccess';
 import { connectErrorMessage } from '../../components/connect/connectError';
@@ -270,17 +270,15 @@ function VehiclePicker({
             className="flex items-center justify-between rounded-lg border border-border bg-bg-elevated/40 p-4 text-left transition hover:border-accent/50 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <span>
-              <span className="block text-sm font-medium text-fg">
-                {formatVehicleName(vehicle)}
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium text-fg">{formatVehicleName(vehicle)}</span>
+                {vehicle.access === 'driver' ? (
+                  <Badge size="sm">Authorized Driver</Badge>
+                ) : null}
               </span>
               <span className="mt-1 block text-xs text-fg-tertiary">
                 {vehicle.vin ?? vehicle.id}
               </span>
-              {vehicle.access === 'driver' ? (
-                <span className="mt-1 block text-xs text-fg-secondary">
-                  Your role: Authorized Driver
-                </span>
-              ) : null}
             </span>
             <Car className="h-5 w-5 text-accent" />
           </button>

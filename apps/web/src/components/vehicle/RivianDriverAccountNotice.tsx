@@ -10,7 +10,7 @@ const MESSAGES: Record<RivianDriverAccountNoticeProps['context'], string> = {
   connect:
     'Live data works as usual, but Rivian doesn’t share charging history, home chargers or the charging schedule with driver accounts. Charging will show the sessions Riviamigo records while connected.',
   charging:
-    'Rivian doesn’t share charging history, home chargers or the charging schedule with driver accounts, so this page shows only the sessions Riviamigo recorded while connected. Connect with the owner’s Rivian account to sync the rest.',
+    'Rivian doesn’t share charging history, home chargers or schedules with driver accounts. This page shows the sessions Riviamigo recorded; connect with the owner’s account to sync the rest.',
 };
 
 /**
@@ -31,7 +31,7 @@ export function RivianDriverAccountNotice({ context, className = '' }: RivianDri
       </span>
       <div className="min-w-0">
         <p className="text-sm font-semibold text-fg">Connected with an Authorized Driver account</p>
-        <p className="text-sm text-fg-secondary">{MESSAGES[context]}</p>
+        <p className="mt-0.5 text-sm text-fg-secondary">{MESSAGES[context]}</p>
       </div>
     </div>
   );
