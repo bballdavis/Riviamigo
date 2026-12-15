@@ -2500,10 +2500,10 @@ describe('DashboardChartWidget — phantom_drain', () => {
     renderChart('phantom-drain');
     expectChartHasData('No phantom drain data for this period');
     expect(screen.getByTestId('rich-chart').getAttribute('data-series')).toBe(
-      'Drain session 1|Daily average rate|Parked|Drain sessions'
+      'Parked period 1|Daily average rate|Parked time|Parked periods'
     );
     expect(screen.getByTestId('rich-chart').getAttribute('data-tooltip-only-series')).toBe(
-      'Daily average rate|Parked|Drain sessions'
+      'Daily average rate|Parked time|Parked periods'
     );
   });
 
