@@ -32,6 +32,7 @@ import {
 } from '../../lib/dates';
 import { useDashboardEditDraft } from './useDashboardEditDraft';
 import { useDashboardEditButtonPreference } from './useDashboardEditButtonPreference';
+import type { HelpPageId } from '../../lib/helpLinks';
 
 export interface DashboardPageShellRenderState {
   activeConfig: DashboardConfig | undefined;
@@ -56,6 +57,8 @@ export interface DashboardPageShellRenderState {
 
 export interface DashboardPageShellProps {
   navKey: string;
+  /** Help page for pages the nav key does not name on its own (custom dashboards). Edit mode always links to the editing guide. */
+  helpPageId?: HelpPageId;
   slug: string;
   dashboardId?: string | undefined;
   title?: string | undefined;
@@ -165,6 +168,7 @@ export function DashboardPageShell(props: DashboardPageShellProps) {
 
 function DashboardPageShellContent({
   navKey,
+  helpPageId,
   slug,
   dashboardId,
   title,
@@ -407,7 +411,7 @@ function DashboardPageShellContent({
   ) : undefined;
 
   return (
-    <AppLayout activeKey={navKey}>
+    <AppLayout activeKey={navKey} helpPageId={currentEditMode ? 'dashboard.edit' : helpPageId}>
       <PageLayout
         title={title ?? activeConfig?.name ?? slug}
         titleAction={renderTitleAction?.(shellState) ?? defaultTitleAction}

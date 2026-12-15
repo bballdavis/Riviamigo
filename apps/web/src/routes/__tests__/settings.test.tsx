@@ -552,7 +552,9 @@ vi.mock('@riviamigo/dashboards', () => ({
 }));
 
 vi.mock('../../components/layout/AppLayout', () => ({
-  AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  AppLayout: ({ children, helpPageId }: { children: React.ReactNode; helpPageId?: string | null }) => (
+    <div data-testid="app-layout" data-help-page={helpPageId ?? ''}>{children}</div>
+  ),
 }));
 vi.mock('../../components/layout/AuthGuard', () => ({
   AuthGuard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -852,6 +854,17 @@ describe('Settings page', () => {
     renderSettings();
 
     expect(screen.getByRole('option', { name: 'Backups' })).toBeInTheDocument();
+  });
+
+  it('points the help footer at the guide for the open Settings section', () => {
+    renderSettings();
+    expect(screen.getByTestId('app-layout')).toHaveAttribute('data-help-page', 'settings.vehicles');
+
+    navigateSettingsRoute({ section: 'appearance' });
+    expect(screen.getByTestId('app-layout')).toHaveAttribute('data-help-page', 'settings.appearance');
+
+    navigateSettingsRoute({ section: 'units' });
+    expect(screen.getByTestId('app-layout')).toHaveAttribute('data-help-page', 'settings.units');
   });
 
   it('shows Vehicles for a plain /settings navigation after another section was open', () => {

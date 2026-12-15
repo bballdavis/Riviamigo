@@ -26,6 +26,8 @@ import { useGithubReleaseCheck } from '../../hooks/useGithubReleaseCheck';
 import { getRivianCredentialRenewalNotice } from '../../lib/rivianCredentialRenewal';
 import { AppSidebarFooter, type AppReleaseSummary } from './AppSidebarFooter';
 import { AppStatusBanner } from './AppStatusBanner';
+import { HelpFooter } from './HelpFooter';
+import { helpPageIdForNavKey, type HelpPageId } from '../../lib/helpLinks';
 import {
   getFeedHealthIssue,
   resolveVehicleOnlineState,
@@ -41,9 +43,14 @@ export {
 interface AppLayoutProps {
   children: React.ReactNode;
   activeKey: string;
+  /**
+   * The page whose guide the optional help footer links to. Leave it out for
+   * pages that `activeKey` identifies on its own; pass `null` for none.
+   */
+  helpPageId?: HelpPageId | null | undefined;
 }
 
-export function AppLayout({ children, activeKey }: AppLayoutProps) {
+export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
   const releaseCheck = useGithubReleaseCheck();
   const navigate = useNavigate();
   const accessToken = useAuth((s) => s.accessToken);
@@ -211,6 +218,7 @@ export function AppLayout({ children, activeKey }: AppLayoutProps) {
         <div className="rm-app-content p-4 pt-[calc(3.5rem+env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:p-6 sm:pt-[calc(3.5rem+env(safe-area-inset-top,0px))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] lg:p-6 max-w-7xl mx-auto">
           <AppStatusBanner />
           {children}
+          <HelpFooter pageId={helpPageId === undefined ? helpPageIdForNavKey(activeKey) : helpPageId} />
         </div>
       </main>
     </div>

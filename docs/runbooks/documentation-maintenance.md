@@ -22,21 +22,23 @@ This document is canonical for documentation upkeep and publishing.
 1. Update the owning Markdown file in `docs/` with the behavior or structural change.
 2. Keep each document in exactly one logical sidebar path: Overview, Getting Started, Using Riviamigo, Operations, Development, or Reference.
 3. Add frontmatter only when a stable route, title, description, or navigation label is needed.
-4. Run:
+4. When a guide explains an app page or Settings section, list it with `app_page` (and optionally `app_anchor`) front matter, register new ids in `config/help-pages.json`, and run `pnpm docs:links` to regenerate the app's help-link map. Renaming a `slug` or a linked heading changes that map, so the regenerated file belongs in the same change.
+5. Run:
 
    ```bash
+   pnpm docs:links
    pnpm docs:check
    pnpm docs:build
    ```
 
-5. For visual or navigation changes, serve the production output:
+6. For visual or navigation changes, serve the production output:
 
    ```bash
    pnpm docs:serve
    ```
 
-6. Verify desktop and small-screen navigation, light and dark themes, representative deep links, and local search.
-7. Merge through the normal review flow. When the relevant commit reaches `main`, the Pages workflow publishes `apps/docs/build`.
+7. Verify desktop and small-screen navigation, light and dark themes, representative deep links, and local search.
+8. Merge through the normal review flow. When the relevant commit reaches `main`, the Pages workflow publishes `apps/docs/build`.
 
 ## Local authoring
 
@@ -73,6 +75,8 @@ Do not:
   Restore the required file or update the obsolete documentation contract.
 - `pnpm docs:check` reports a broken local link
   Correct the canonical Markdown target; do not suppress the check.
+- `pnpm docs:check` reports a help-link failure (a stale `helpLinks.ts`, an unknown or unguided app page, or an anchor that is not a heading)
+  Run `pnpm docs:links` for a stale file. Otherwise fix the guide's `app_page` or `app_anchor`, or add the id to `config/help-pages.json`.
 - `pnpm docs:build` reports a broken internal route
   Correct the document path, slug, sidebar ID, or anchor.
 - `pnpm docs:build` reports a broken repository link

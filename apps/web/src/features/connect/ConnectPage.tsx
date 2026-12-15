@@ -134,7 +134,7 @@ export function ConnectContent() {
   }
 
   return (
-    <AppLayout activeKey="settings">
+    <AppLayout activeKey="settings" helpPageId="connect">
       <PageLayout
         title={refreshVehicle ? 'Refresh Rivian Login' : 'Add a Vehicle'}
         subtitle={

@@ -3,6 +3,7 @@ title: Riviamigo integration API
 description: Create and use read-only, vehicle-scoped Riviamigo integration keys.
 slug: /reference/api-access/
 sidebar_label: Integration API
+app_page: settings.api
 ---
 
 # Riviamigo integration API

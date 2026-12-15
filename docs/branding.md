@@ -282,6 +282,7 @@ Common usage:
 - Start from shared shell/layout primitives.
 - Use ambient decoration sparingly and keep it `aria-hidden`.
 - Accent color is for interaction, emphasis, and active state, not decorative noise.
+- The optional **Help with this page** footer (`HelpFooter`) is a quiet, centered `text-xs text-fg-tertiary` line with an `ExternalLink` icon at the end of a page's normal content flow, below its last card. It is not sticky, boxed, or a bar, and it never appears in the sidebar or navigation. It opens the page's guide in a new tab (`target="_blank"`, `rel="noopener noreferrer"`, with an sr-only "(opens in a new tab)") and keeps a 44px (`min-h-11`) tap target on phones. It renders nothing unless the user turned on **Show help links on pages** in Settings > Appearance, which is stored per user in the browser. `AppLayout` renders it for every page, so pages and Settings sections name their guide (`helpPageId`) instead of adding their own link; full-screen editors that do not use `AppLayout` render `HelpFooter` directly.
 
 ### Documentation site
 

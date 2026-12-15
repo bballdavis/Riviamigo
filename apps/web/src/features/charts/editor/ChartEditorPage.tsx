@@ -69,6 +69,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ParkColorFields } from './ParkColorFields';
+import { HelpFooter } from '../../../components/layout/HelpFooter';
 
 type EditorSection = 'basics' | 'curves' | 'display' | 'advanced';
 
@@ -467,6 +468,7 @@ export function ChartEditorPage({ mode, chartId }: { mode: 'new' | 'edit'; chart
           )}
         </section>
       </main>
+      <HelpFooter pageId="charts.editor" className="pb-6" />
       {discardRequested ? (
         <div className="fixed inset-0 z-[70] flex items-stretch justify-center bg-bg-page/85 sm:items-center sm:p-4">
           <div

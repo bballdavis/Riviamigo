@@ -60,6 +60,22 @@ describe('ThemeStudioPage', () => {
     mocks.publishRevision.mockResolvedValue({ themeId: 'custom-1', publishedRevision: 2, applied: false, etag: '"theme-custom-1-3"' });
   });
 
+  it('links Theme Studio to its guide only when help links are turned on', async () => {
+    localStorage.clear();
+    const { unmount } = renderStudio();
+    await screen.findByRole('button', { name: 'Save revision' });
+    expect(screen.queryByRole('link', { name: /Help with this page/ })).toBeNull();
+    unmount();
+
+    localStorage.setItem('rm-show-help-links:user-1', 'true');
+    renderStudio();
+    expect(await screen.findByRole('link', { name: /Help with this page/ })).toHaveAttribute(
+      'href',
+      'https://riviamigo.com/docs/guides/themes/#create-a-custom-theme',
+    );
+    localStorage.clear();
+  });
+
   it('publishes the exact revision returned by save even before the resource refetch catches up', async () => {
     renderStudio();
     fireEvent.click(await screen.findByRole('button', { name: 'Save revision' }));

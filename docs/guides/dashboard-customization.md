@@ -3,6 +3,9 @@ title: Manage dashboards
 description: Understand system defaults and personal copies, and reset, export, or restore dashboards.
 slug: /using-riviamigo/dashboard-customization/
 sidebar_label: Manage dashboards
+app_page:
+  - settings.dashboards
+  - admin.dashboards#system-defaults-and-personal-copies
 ---
 
 # Manage dashboards

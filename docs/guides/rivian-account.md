@@ -2,6 +2,10 @@
 title: Rivian account setup
 description: Connect a Rivian account and handle MFA or authentication repair.
 slug: /getting-started/rivian-account/
+app_page:
+  - connect
+  - connect.otp
+  - settings.vehicles
 ---
 
 # Rivian account setup

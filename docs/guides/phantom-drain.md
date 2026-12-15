@@ -3,6 +3,7 @@ title: Phantom Drain
 description: Read the Phantom Drain page, which shows how much charge your Rivian loses while parked, and how Rivian's Parked Energy differs from Riviamigo's estimate.
 slug: /using-riviamigo/phantom-drain/
 sidebar_label: Phantom Drain
+app_page: battery.phantom-drain
 ---
 
 # Phantom Drain

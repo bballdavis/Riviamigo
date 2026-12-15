@@ -62,7 +62,19 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Battery and health pages',
       collapsed: false,
-      items: ['guides/phantom-drain', 'guides/vehicle-health'],
+      items: ['guides/battery', 'guides/phantom-drain', 'guides/vehicle-health'],
+    },
+    {
+      type: 'category',
+      label: 'Driving and charging pages',
+      collapsed: false,
+      items: ['guides/charging', 'guides/trips', 'guides/efficiency'],
+    },
+    {
+      type: 'category',
+      label: 'Accounts, places, and data',
+      collapsed: false,
+      items: ['guides/account', 'guides/user-management', 'guides/places', 'guides/raw-data'],
     },
     {
       type: 'category',

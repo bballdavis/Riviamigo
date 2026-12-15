@@ -3,6 +3,9 @@ title: Edit a dashboard
 description: Turn on edit mode, then move, resize, add, configure, and remove widgets on any Riviamigo dashboard.
 slug: /using-riviamigo/edit-dashboards/
 sidebar_label: Edit a dashboard
+app_page:
+  - dashboard.view
+  - dashboard.edit#move-resize-and-remove-widgets
 ---
 
 # Edit a dashboard

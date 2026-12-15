@@ -2,6 +2,7 @@
 title: Backup and restore
 description: Create, verify, download, and restore complete Riviamigo recovery packages.
 slug: /operations/backup-and-restore/
+app_page: settings.backup
 ---
 
 # Backup and restore

@@ -2,6 +2,7 @@
 title: Importing history
 description: Bring in vehicle history from the Home Assistant Rivian integration or from a CSV or JSON file.
 slug: /using-riviamigo/importing-history/
+app_page: settings.imports
 ---
 
 # Importing history
