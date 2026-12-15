@@ -1,5 +1,8 @@
 //! Rivian authentication flow.
 
+use std::collections::HashMap;
+
+use crate::ingestion::rivian_poll::account_access::RivianAccess;
 use crate::ingestion::session_store::RivianTokenBundle;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -59,6 +62,9 @@ pub struct RivianVehicleSummary {
     pub vin: Option<String>,
     pub model: Option<String>,
     pub model_year: Option<i32>,
+    /// The account's role on the vehicle, when Rivian said.
+    #[serde(default)]
+    pub access: Option<RivianAccess>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -177,6 +183,59 @@ struct UserVehicle {
 #[serde(rename_all = "camelCase")]
 struct UserVehicleDetails {
     model: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct VehicleRolesResponse {
+    data: Option<VehicleRolesData>,
+    errors: Option<Vec<GqlError>>,
+}
+
+/// The `data` of a [`VEHICLE_ROLES_QUERY`] response.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VehicleRolesData {
+    current_user: Option<VehicleRolesUser>,
+}
+
+impl VehicleRolesData {
+    /// The account's access to each vehicle Rivian lists with a known role.
+    pub fn access_by_vehicle(self) -> HashMap<String, RivianAccess> {
+        self.current_user
+            .and_then(|user| user.vehicles)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|vehicle| {
+                let access =
+                    RivianAccess::from_roles(vehicle.roles.as_deref().unwrap_or_default())?;
+                Some((vehicle.id, access))
+            })
+            .collect()
+    }
+}
+
+/// Lists the account's roles (`primary-owner`, `driver`) on each vehicle.
+pub const VEHICLE_ROLES_QUERY: &str = r#"
+      query getUserInfo {
+        currentUser {
+          vehicles {
+            id
+            roles
+          }
+        }
+      }
+    "#;
+
+#[derive(Debug, Deserialize)]
+struct VehicleRolesUser {
+    vehicles: Option<Vec<VehicleRoles>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct VehicleRoles {
+    id: String,
+    #[serde(default)]
+    roles: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -451,11 +510,75 @@ pub async fn rivian_user_vehicles(
                 vin: v.vin,
                 model: v.vehicle.as_ref().and_then(|details| details.model.clone()),
                 model_year,
+                access: None,
             }
         })
-        .collect();
+        .collect::<Vec<_>>();
+
+    // The role comes from a second request so that a failure there never
+    // stops anyone connecting.
+    let mut vehicles = vehicles;
+    match rivian_vehicle_access(client, tokens).await {
+        Ok(access) => {
+            for vehicle in &mut vehicles {
+                vehicle.access = access.get(&vehicle.id).copied();
+            }
+        }
+        Err(error) => {
+            tracing::debug!(error = %error, "rivian vehicle roles unavailable");
+        }
+    }
 
     Ok(vehicles)
+}
+
+/// The account's role on each of its vehicles, by Rivian vehicle id, from the
+/// `roles` Rivian lists in `getUserInfo` (`primary-owner`, `driver`). A
+/// vehicle without roles is left out.
+pub async fn rivian_vehicle_access(
+    client: &reqwest::Client,
+    tokens: &RivianTokenBundle,
+) -> Result<HashMap<String, RivianAccess>, RivianAuthError> {
+    let body = serde_json::json!({
+        "operationName": "getUserInfo",
+        "query": VEHICLE_ROLES_QUERY,
+        "variables": serde_json::Value::Null
+    });
+
+    let mut req = client
+        .post(gateway_url())
+        .header("User-Agent", USER_AGENT)
+        .header("Accept", "application/json")
+        .header("Content-Type", "application/json")
+        .header("Apollographql-Client-Name", APOLLO_CLIENT_NAME)
+        .header("dc-cid", format!("m-ios-{}", Uuid::new_v4()))
+        .header("A-Sess", &tokens.app_session_token)
+        .header("U-Sess", &tokens.user_session_token)
+        .json(&body);
+    if !tokens.csrf_token.is_empty() {
+        req = req.header("Csrf-Token", &tokens.csrf_token);
+    }
+    if !tokens.access_token.is_empty() {
+        req = req.bearer_auth(&tokens.access_token);
+    }
+
+    let response = req.send().await?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(RivianAuthError::InvalidCredentials);
+    }
+    let parsed = bounded_json::<VehicleRolesResponse>(response).await?;
+    if let Some(errors) = parsed.errors {
+        if !errors.is_empty() {
+            return Err(RivianAuthError::UnexpectedResponse(format_gql_error(
+                &errors,
+            )));
+        }
+    }
+
+    Ok(parsed
+        .data
+        .map(VehicleRolesData::access_by_vehicle)
+        .unwrap_or_default())
 }
 
 pub async fn rivian_vehicle_images(
@@ -839,6 +962,7 @@ mod tests {
                 vin: Some("7FCTGAAL0NN000001".into()),
                 model: Some("R1T".into()),
                 model_year: Some(2022),
+                access: Some(RivianAccess::Driver),
             }]
         );
 
@@ -851,7 +975,7 @@ mod tests {
 
         {
             let requests = recorded.lock().unwrap();
-            assert_eq!(requests.len(), 5);
+            assert_eq!(requests.len(), 6);
             assert_eq!(requests[0].operation_name, "CreateCSRFToken");
             assert!(requests[0].headers.get("csrf-token").is_none());
             assert!(requests[0].headers.get("a-sess").is_none());
@@ -880,7 +1004,10 @@ mod tests {
             assert_eq!(requests[3].headers["a-sess"], "app-session-token");
             assert_eq!(requests[3].headers["u-sess"], "user-session-token");
             assert_eq!(requests[3].headers["authorization"], "Bearer access-token");
-            assert_eq!(requests[4].operation_name, "CreateCSRFToken");
+            assert_eq!(requests[4].operation_name, "getUserInfo");
+            let query = requests[4].body["query"].as_str().unwrap();
+            assert!(query.contains("roles"));
+            assert_eq!(requests[5].operation_name, "CreateCSRFToken");
         }
 
         for (vehicle_id, paint) in [
@@ -1001,6 +1128,7 @@ mod tests {
                             "id": "vehicle-123",
                             "vin": "7FCTGAAL0NN000001",
                             "name": "Compass Yellow",
+                            "roles": ["driver"],
                             "vehicle": {
                                 "model": "R1T"
                             }

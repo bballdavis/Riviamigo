@@ -267,6 +267,8 @@ Common usage:
 
 - App-wide connection and update notices use `AppStatusBanner` at the top of the page content: a bordered surface card with a tinted icon tile (warning tone for offline or an expired gateway sign-in, accent tone for an available update), a one-line title, one sentence of consequence, and a single small action (**Retry now**, **Reload**). Gateway sign-in outranks offline, which outranks update; show one banner at a time. Do not use toasts for states that persist until the user acts or the connection returns.
 
+- A persistent fact about the selected vehicle's connection that limits a page, such as an Authorized Driver Rivian account, uses `RivianDriverAccountNotice`: the same bordered surface card and accent icon tile as `AppStatusBanner`, `role="note"`, a one-line title and one or two sentences of consequence, and no action. Pages render it through `DashboardPageShell`'s `renderBeforeDashboard` so it sits at the top of the content; the connect completion screen shows the same card below its readiness message.
+
 - Use `<EmptyState>` and `<Skeleton>` from shared primitives when they fit.
 - Error states should use the established inline treatment rather than plain text.
 - Loading and empty states must match the surrounding page tone and spacing.

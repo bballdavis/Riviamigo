@@ -25,6 +25,7 @@ export function ConnectContent() {
   const [vehicles, setVehicles] = useState<ConnectedRivianVehicle[]>([]);
   const [successVehicleName, setSuccessVehicleName] = useState('');
   const [successVehicleId, setSuccessVehicleId] = useState('');
+  const [successVehicleAccess, setSuccessVehicleAccess] = useState<ConnectedRivianVehicle['access']>(null);
   const [successWaitingMessage, setSuccessWaitingMessage] = useState<string | null>(null);
   const currentStep = successVehicleName ? 2 : loading ? 1 : 0;
   const reportError = (message: string) => {
@@ -81,6 +82,7 @@ export function ConnectContent() {
       notifyVehicleCredentialsRefreshed(refreshVehicleId);
       setSuccessVehicleId(refreshVehicleId);
       setSuccessVehicleName(formatVehicleName(matchingVehicle));
+      setSuccessVehicleAccess(matchingVehicle.access ?? null);
       setSuccessWaitingMessage(refreshed.telemetry_status !== 'connected'
         ? refreshed.telemetry_error ?? 'Credentials were refreshed. Riviamigo is still waiting for vehicle data and will keep retrying.'
         : null);
@@ -117,6 +119,8 @@ export function ConnectContent() {
       ]);
       setSuccessVehicleId(added.vehicle_id);
       setSuccessVehicleName(formatVehicleName(vehicle));
+      // An existing vehicle keeps the credentials it already collects with.
+      setSuccessVehicleAccess(added.telemetry_status === 'unchanged' ? null : vehicle.access ?? null);
       setSuccessWaitingMessage(
         added.telemetry_status === 'unchanged'
           ? 'Your vehicle access is ready. Existing telemetry settings are unchanged.'
@@ -149,6 +153,7 @@ export function ConnectContent() {
                 vehicleId={successVehicleId}
                 vehicleName={successVehicleName}
                 initialWaitingMessage={successWaitingMessage}
+                access={successVehicleAccess}
                 onOpenDashboard={() => navigate({ to: refreshVehicle ? '/settings' : '/' })}
               />
             ) : vehicles.length > 1 ? (
@@ -306,6 +311,11 @@ function VehiclePicker({
               <span className="mt-1 block text-xs text-fg-tertiary">
                 {vehicle.vin ?? vehicle.id}
               </span>
+              {vehicle.access === 'driver' ? (
+                <span className="mt-1 block text-xs text-fg-secondary">
+                  Your role: Authorized Driver
+                </span>
+              ) : null}
             </span>
             <Car className="h-5 w-5 text-accent" />
           </button>

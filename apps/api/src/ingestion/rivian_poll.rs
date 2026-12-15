@@ -28,10 +28,12 @@ use crate::services::charge_sessions::{
     self, ChargeSessionPayloadRef, ChargeSessionSummaryPayload, UnmatchedInsertPolicy,
 };
 
+pub mod account_access;
 mod capture;
 mod live_session;
 mod transport;
 
+use account_access::{gated, is_unavailable, operations as op};
 use capture::capture_poll;
 pub(crate) use live_session::{live_session_redis_key, LIVE_SESSION_TTL_SECONDS};
 pub use live_session::{
@@ -41,7 +43,7 @@ pub use live_session::{
 
 static BASELINE_FORWARD_DROP_LOG_COUNT: AtomicU64 = AtomicU64::new(0);
 
-pub use transport::{gql_request, AuthError};
+pub use transport::{gql_request, AuthError, RequestError};
 
 /// The vehicle has no stored Rivian credentials (never connected, or a
 /// sanitized restore removed them).
@@ -690,18 +692,22 @@ pub async fn fetch_vehicle_enrichment_for_vehicle(
     client: &reqwest::Client,
     age_key: &str,
 ) -> Result<()> {
-    with_vehicle_auth_retry(
-        vehicle_id,
-        pool,
-        client,
-        age_key,
-        "fetch_vehicle_enrichment",
-        move |rivian_vehicle_id, tokens, pool, client| {
-            Box::pin(async move {
-                fetch_vehicle_enrichment(rivian_vehicle_id, vehicle_id, pool, client, tokens).await
-            })
-        },
-    )
+    gated(pool, vehicle_id, op::VEHICLE_ENRICHMENT, || async move {
+        with_vehicle_auth_retry(
+            vehicle_id,
+            pool,
+            client,
+            age_key,
+            "fetch_vehicle_enrichment",
+            move |rivian_vehicle_id, tokens, pool, client| {
+                Box::pin(async move {
+                    fetch_vehicle_enrichment(rivian_vehicle_id, vehicle_id, pool, client, tokens)
+                        .await
+                })
+            },
+        )
+        .await
+    })
     .await
 }
 
@@ -712,18 +718,21 @@ pub async fn fetch_wallboxes_for_vehicle(
     client: &reqwest::Client,
     age_key: &str,
 ) -> Result<()> {
-    with_vehicle_auth_retry(
-        vehicle_id,
-        pool,
-        client,
-        age_key,
-        "fetch_wallboxes",
-        move |_rivian_vehicle_id, tokens, pool, client| {
-            Box::pin(
-                async move { fetch_wallboxes(user_id, vehicle_id, pool, client, tokens).await },
-            )
-        },
-    )
+    gated(pool, vehicle_id, op::WALLBOXES, || async move {
+        with_vehicle_auth_retry(
+            vehicle_id,
+            pool,
+            client,
+            age_key,
+            "fetch_wallboxes",
+            move |_rivian_vehicle_id, tokens, pool, client| {
+                Box::pin(
+                    async move { fetch_wallboxes(user_id, vehicle_id, pool, client, tokens).await },
+                )
+            },
+        )
+        .await
+    })
     .await
 }
 
@@ -858,26 +867,29 @@ pub async fn fetch_charge_history_for_vehicle(
     client: &reqwest::Client,
     age_key: &str,
 ) -> Result<usize> {
-    record_charge_history_sync_started(pool, vehicle_id).await;
-    let result = with_vehicle_auth_retry(
-        vehicle_id,
-        pool,
-        client,
-        age_key,
-        "fetch_charge_history",
-        move |rivian_vehicle_id, tokens, pool, client| {
-            Box::pin(async move {
-                fetch_charge_history(rivian_vehicle_id, vehicle_id, pool, client, tokens).await
-            })
-        },
-    )
-    .await;
+    gated(pool, vehicle_id, op::CHARGE_HISTORY, || async move {
+        record_charge_history_sync_started(pool, vehicle_id).await;
+        let result = with_vehicle_auth_retry(
+            vehicle_id,
+            pool,
+            client,
+            age_key,
+            "fetch_charge_history",
+            move |rivian_vehicle_id, tokens, pool, client| {
+                Box::pin(async move {
+                    fetch_charge_history(rivian_vehicle_id, vehicle_id, pool, client, tokens).await
+                })
+            },
+        )
+        .await;
 
-    if result.is_ok() {
-        record_charge_history_sync_succeeded(pool, vehicle_id).await;
-    }
+        if result.is_ok() {
+            record_charge_history_sync_succeeded(pool, vehicle_id).await;
+        }
 
-    result
+        result
+    })
+    .await
 }
 
 /// Same as [`fetch_charge_history`] but inserts new sessions from the API that
@@ -889,7 +901,11 @@ pub async fn fetch_charge_history_full(
     client: &reqwest::Client,
     tokens: &RivianTokenBundle,
 ) -> Result<usize> {
-    fetch_charge_history_inner_v2(rivian_vehicle_id, vehicle_id, true, pool, client, tokens).await
+    let reconciled =
+        fetch_charge_history_inner_v2(rivian_vehicle_id, vehicle_id, true, pool, client, tokens)
+            .await?;
+    account_access::record_allowed(pool, vehicle_id, op::CHARGE_HISTORY).await;
+    Ok(reconciled)
 }
 
 async fn fetch_charge_history_inner_v2(
@@ -1672,26 +1688,29 @@ pub async fn fetch_live_session_history_for_vehicle(
     client: &reqwest::Client,
     age_key: &str,
 ) -> Result<usize> {
-    with_vehicle_auth_retry(
-        vehicle_id,
-        pool,
-        client,
-        age_key,
-        "fetch_live_session_history",
-        move |rivian_vehicle_id, tokens, pool, client| {
-            Box::pin(async move {
-                fetch_live_session_history(
-                    rivian_vehicle_id,
-                    vehicle_id,
-                    active_session_id,
-                    pool,
-                    client,
-                    tokens,
-                )
-                .await
-            })
-        },
-    )
+    gated(pool, vehicle_id, op::LIVE_SESSION_HISTORY, || async move {
+        with_vehicle_auth_retry(
+            vehicle_id,
+            pool,
+            client,
+            age_key,
+            "fetch_live_session_history",
+            move |rivian_vehicle_id, tokens, pool, client| {
+                Box::pin(async move {
+                    fetch_live_session_history(
+                        rivian_vehicle_id,
+                        vehicle_id,
+                        active_session_id,
+                        pool,
+                        client,
+                        tokens,
+                    )
+                    .await
+                })
+            },
+        )
+        .await
+    })
     .await
 }
 
@@ -1804,18 +1823,22 @@ pub async fn fetch_charging_schedule_for_vehicle(
     client: &reqwest::Client,
     age_key: &str,
 ) -> Result<()> {
-    with_vehicle_auth_retry(
-        vehicle_id,
-        pool,
-        client,
-        age_key,
-        "fetch_charging_schedule",
-        move |rivian_vehicle_id, tokens, pool, client| {
-            Box::pin(async move {
-                fetch_charging_schedule(rivian_vehicle_id, vehicle_id, pool, client, tokens).await
-            })
-        },
-    )
+    gated(pool, vehicle_id, op::CHARGING_SCHEDULE, || async move {
+        with_vehicle_auth_retry(
+            vehicle_id,
+            pool,
+            client,
+            age_key,
+            "fetch_charging_schedule",
+            move |rivian_vehicle_id, tokens, pool, client| {
+                Box::pin(async move {
+                    fetch_charging_schedule(rivian_vehicle_id, vehicle_id, pool, client, tokens)
+                        .await
+                })
+            },
+        )
+        .await
+    })
     .await
 }
 
@@ -2054,7 +2077,10 @@ pub async fn mutate_charging_schedule_for_vehicle(
             })
         },
     )
-    .await
+    .await?;
+    // The mutation re-reads the schedule, so the background read works again.
+    account_access::record_allowed(pool, vehicle_id, op::CHARGING_SCHEDULE).await;
+    Ok(())
 }
 
 // ── Departure schedule mutations ──────────────────────────────────────────────
@@ -2375,6 +2401,60 @@ pub async fn delete_departure_schedule_for_vehicle(
 
 // ── Startup / periodic polls ──────────────────────────────────────────────────
 
+/// Read the account's role on this vehicle from Rivian and store it. Best
+/// effort: on any failure the stored role stays as it was.
+async fn refresh_account_access(
+    vehicle_id: Uuid,
+    pool: &PgPool,
+    client: &reqwest::Client,
+    age_key: &str,
+) {
+    use crate::ingestion::rivian_auth::{VehicleRolesData, VEHICLE_ROLES_QUERY};
+
+    // Rivian answers this for driver accounts too and it is never gated, so it
+    // also serves as the worker's sign-in check: an expired session here counts
+    // toward needs_reauth like any other background read.
+    let result = with_vehicle_auth_retry(
+        vehicle_id,
+        pool,
+        client,
+        age_key,
+        "check_account_access",
+        |rivian_vehicle_id, tokens, _pool, client| {
+            Box::pin(async move {
+                let data: VehicleRolesData = gql_request(
+                    client,
+                    GATEWAY_URL,
+                    tokens,
+                    "getUserInfo",
+                    VEHICLE_ROLES_QUERY,
+                    serde_json::Value::Null,
+                )
+                .await?;
+                Ok(data.access_by_vehicle().get(rivian_vehicle_id).copied())
+            })
+        },
+    )
+    .await;
+    match result {
+        Ok(access) => {
+            tracing::debug!(
+                vehicle_id = %vehicle_id,
+                access = access.map(account_access::RivianAccess::as_str),
+                "rivian account access checked"
+            );
+            account_access::store_access(pool, vehicle_id, access).await;
+        }
+        Err(error) => {
+            tracing::debug!(
+                vehicle_id = %vehicle_id,
+                error = %error,
+                "rivian account access check failed"
+            );
+        }
+    }
+}
+
 /// Run all one-shot startup polls for a vehicle.  Errors are logged but not
 /// fatal — a failure in one poll must not prevent others from running.
 ///
@@ -2422,29 +2502,35 @@ pub async fn run_startup_polls(
         }
     }
 
+    // Read the account's role first: a driver account's refusals below are
+    // then recognized on the first run.
+    refresh_account_access(vehicle_id, &pool, &client, &age_key).await;
+
     // A one-shot baseline fills fields that did not change after the socket
     // subscribed. Keep the selection small and tolerate schema differences.
     const STATE_Q: &str = "query GetVehicleState($vehicleID: String!) { vehicleState(id: $vehicleID) { powerState { timeStamp value } gnssLocation { latitude longitude timeStamp } batteryLevel { timeStamp value } distanceToEmpty { timeStamp value } vehicleMileage { timeStamp value } chargerState { timeStamp value } } }";
-    let baseline = with_vehicle_auth_retry(
-        vehicle_id,
-        &pool,
-        &client,
-        &age_key,
-        "GetVehicleState",
-        |rivian_id, tokens, _, client| {
-            Box::pin(async move {
-                gql_request::<serde_json::Value>(
-                    client,
-                    GATEWAY_URL,
-                    tokens,
-                    "GetVehicleState",
-                    STATE_Q,
-                    serde_json::json!({"vehicleID": rivian_id}),
-                )
-                .await
-            })
-        },
-    )
+    let baseline = gated(&pool, vehicle_id, op::VEHICLE_STATE, || {
+        with_vehicle_auth_retry(
+            vehicle_id,
+            &pool,
+            &client,
+            &age_key,
+            "GetVehicleState",
+            |rivian_id, tokens, _, client| {
+                Box::pin(async move {
+                    gql_request::<serde_json::Value>(
+                        client,
+                        GATEWAY_URL,
+                        tokens,
+                        "GetVehicleState",
+                        STATE_Q,
+                        serde_json::json!({"vehicleID": rivian_id}),
+                    )
+                    .await
+                })
+            },
+        )
+    })
     .await;
     capture_poll(
         vehicle_id,
@@ -2508,6 +2594,12 @@ pub async fn run_startup_polls(
                     source = "vehicle_state_baseline",
                     "vehicle-state baseline skipped: authentication required"
                 );
+            } else if is_unavailable(&error) {
+                tracing::debug!(
+                    vehicle_id = %vehicle_id,
+                    source = "vehicle_state_baseline",
+                    "vehicle-state baseline skipped: not available to this account"
+                );
             } else {
                 tracing::warn!(
                     vehicle_id = %vehicle_id,
@@ -2534,6 +2626,12 @@ pub async fn run_startup_polls(
                 operation = "fetch_vehicle_enrichment",
                 "vehicle enrichment skipped: authentication required"
             );
+        } else if is_unavailable(&e) {
+            tracing::debug!(
+                vehicle_id = %vehicle_id,
+                operation = "fetch_vehicle_enrichment",
+                "vehicle enrichment skipped: not available to this account"
+            );
         } else {
             tracing::warn!(
                 vehicle_id = %vehicle_id,
@@ -2548,12 +2646,20 @@ pub async fn run_startup_polls(
         fetch_wallboxes_for_vehicle(user_id, vehicle_id, &pool, &client, &age_key).await;
     capture_poll(vehicle_id, "wallboxes", &wallboxes, serde_json::Value::Null);
     if let Err(e) = wallboxes {
-        tracing::warn!(
-            vehicle_id = %vehicle_id,
-            operation = "fetch_wallboxes",
-            error = ?e,
-            "wallbox sync failed"
-        );
+        if is_unavailable(&e) {
+            tracing::debug!(
+                vehicle_id = %vehicle_id,
+                operation = "fetch_wallboxes",
+                "wallbox sync skipped: not available to this account"
+            );
+        } else {
+            tracing::warn!(
+                vehicle_id = %vehicle_id,
+                operation = "fetch_wallboxes",
+                error = ?e,
+                "wallbox sync failed"
+            );
+        }
     }
 
     // Check whether this vehicle has already been fully backfilled. If the
@@ -2578,13 +2684,24 @@ pub async fn run_startup_polls(
     };
 
     if needs_full_backfill {
-        tracing::info!(vehicle_id = %vehicle_id, "full charge history backfill started");
-
-        match charge_backfill::run(&pool, &client, &age_key, vehicle_id).await {
-            Ok(count) => {
+        // Rivian refuses charge history to some accounts; the first-start
+        // backfill is skipped like the sync while it does.
+        let backfill = gated(&pool, vehicle_id, op::CHARGE_HISTORY, || async {
+            tracing::info!(vehicle_id = %vehicle_id, "full charge history backfill started");
+            match charge_backfill::run(&pool, &client, &age_key, vehicle_id).await {
+                Ok(count) => Ok(Some(count)),
+                Err(ChargeBackfillError::AlreadyRunning) => Ok(None),
+                // Unwrapped so a refusal in the request is recognized.
+                Err(ChargeBackfillError::Other(error)) => Err(error),
+                Err(error) => Err(anyhow::Error::from(error)),
+            }
+        })
+        .await;
+        match backfill {
+            Ok(Some(count)) => {
                 tracing::info!(vehicle_id = %vehicle_id, count, "full charge history backfill complete");
             }
-            Err(ChargeBackfillError::AlreadyRunning) => {
+            Ok(None) => {
                 tracing::debug!(
                     vehicle_id = %vehicle_id,
                     reason = "backfill_in_progress",
@@ -2601,6 +2718,12 @@ pub async fn run_startup_polls(
                                 operation = "fetch_charge_history",
                                 "charge history sync skipped: authentication required"
                             );
+                        } else if is_unavailable(&e) {
+                            tracing::debug!(
+                                vehicle_id = %vehicle_id,
+                                operation = "fetch_charge_history",
+                                "charge history sync skipped: not available to this account"
+                            );
                         } else {
                             tracing::warn!(
                                 vehicle_id = %vehicle_id,
@@ -2611,6 +2734,13 @@ pub async fn run_startup_polls(
                         }
                     }
                 }
+            }
+            Err(e) if is_unavailable(&e) => {
+                tracing::debug!(
+                    vehicle_id = %vehicle_id,
+                    operation = "charge_history_backfill",
+                    "full charge history backfill skipped: not available to this account"
+                );
             }
             Err(e) => {
                 tracing::warn!(
@@ -2639,6 +2769,12 @@ pub async fn run_startup_polls(
                         operation = "fetch_charge_history",
                         "charge history sync skipped: authentication required"
                     );
+                } else if is_unavailable(&e) {
+                    tracing::debug!(
+                        vehicle_id = %vehicle_id,
+                        operation = "fetch_charge_history",
+                        "charge history sync skipped: not available to this account"
+                    );
                 } else {
                     tracing::warn!(
                         vehicle_id = %vehicle_id,
@@ -2664,6 +2800,12 @@ pub async fn run_startup_polls(
                 vehicle_id = %vehicle_id,
                 operation = "fetch_charging_schedule",
                 "charging schedule sync skipped: authentication required"
+            );
+        } else if is_unavailable(&e) {
+            tracing::debug!(
+                vehicle_id = %vehicle_id,
+                operation = "fetch_charging_schedule",
+                "charging schedule sync skipped: not available to this account"
             );
         } else {
             tracing::warn!(
@@ -2783,6 +2925,16 @@ pub(crate) async fn run_poll_loop(
                             operation = "fetch_charge_history",
                             "periodic charge history sync skipped: authentication required"
                         );
+                    } else if is_unavailable(&error) {
+                        tracing::debug!(
+                            vehicle_id = %vehicle_id,
+                            operation = "fetch_charge_history",
+                            "periodic charge history sync skipped: not available to this account"
+                        );
+                        // Without this read nothing else checks the session on
+                        // this cadence, so an expired sign-in would otherwise
+                        // surface only when the skip ends.
+                        refresh_account_access(vehicle_id, &pool, &client, &age_key).await;
                     } else {
                         // Repeats on every cadence tick while Rivian is failing:
                         // warn once, then count the rest at DEBUG until recovery.

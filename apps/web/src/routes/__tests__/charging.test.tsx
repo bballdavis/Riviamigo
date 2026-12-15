@@ -1,16 +1,20 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { vi, describe, it, expect } from 'vitest';
+import { vi, describe, it, expect, beforeEach } from 'vitest';
 vi.mock('@riviamigo/ui/primitives', async () => {
   const m = await import('../../test/mockPrimitives');
   return m;
 });
 
+const vehicleMocks = vi.hoisted(() => ({
+  vehicles: [{ id: 'v1', display_name: 'Forest R1S' }] as Array<Record<string, unknown>>,
+}));
+
 vi.mock('@riviamigo/hooks', () => ({
   useAuth: () => ({ defaultVehicleId: 'v1', accessToken: 'tok' }),
   useMe: () => ({ data: { role: 'user' } }),
   useCurrentVehicleStatus: () => ({ data: null }),
-  useVehicles: () => ({ data: [{ id: 'v1', display_name: 'Forest R1S' }] }),
+  useVehicles: () => ({ data: vehicleMocks.vehicles }),
   useResolvedVehicleSelection: () => ({
     authReady: true,
     effectiveVehicleId: 'v1',
@@ -125,6 +129,10 @@ vi.mock('@tanstack/react-query', async (importOriginal) => {
 import { ChargingDashboardPage } from '../../components/dashboard/ChargingDashboardPage';
 
 describe('Charging dashboard page', () => {
+  beforeEach(() => {
+    vehicleMocks.vehicles = [{ id: 'v1', display_name: 'Forest R1S' }];
+  });
+
   it('renders the page title', () => {
     render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
     expect(screen.getByText('Charging')).toBeInTheDocument();
@@ -134,5 +142,22 @@ describe('Charging dashboard page', () => {
     render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
     expect(screen.getByTestId('dashboard-renderer')).toBeInTheDocument();
     expect(screen.queryByLabelText('Search charts')).not.toBeInTheDocument();
+  });
+
+  it('explains at the top what an Authorized Driver account cannot sync', () => {
+    vehicleMocks.vehicles = [{ id: 'v1', display_name: 'Forest R1S', rivian_access: 'driver' }];
+    render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
+    const note = screen.getByRole('note');
+    expect(note).toHaveTextContent('Connected with an Authorized Driver account');
+    expect(note).toHaveTextContent('charging history');
+    expect(
+      note.compareDocumentPosition(screen.getByTestId('dashboard-renderer')) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it('shows no account note for an owner account', () => {
+    vehicleMocks.vehicles = [{ id: 'v1', display_name: 'Forest R1S', rivian_access: 'owner' }];
+    render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 });

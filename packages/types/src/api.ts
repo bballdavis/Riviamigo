@@ -1224,12 +1224,17 @@ export interface ApiError {
   message: string;
 }
 
+/** The Rivian account's role on a vehicle: the owner, or an Authorized Driver. */
+export type RivianAccountAccess = 'owner' | 'driver';
+
 export interface ConnectedRivianVehicle {
   id: string;
   name: string | null;
   vin: string | null;
   model: string | null;
   model_year: number | null;
+  /** The signed-in account's role on this vehicle, when Rivian said. */
+  access?: RivianAccountAccess | null;
 }
 
 export interface ConnectResult {
