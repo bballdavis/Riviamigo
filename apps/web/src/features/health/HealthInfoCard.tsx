@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, ArrowRight, CircleCheck, Lightbulb } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CircleCheck, Info, Lightbulb } from 'lucide-react';
 import { cn } from '@riviamigo/ui/lib/utils';
 import type { HealthFact, HealthTileVariant } from './healthTileReasons';
 
@@ -18,6 +18,8 @@ export type HealthInfo = {
   facts?: HealthFact[];
   reasons?: string[];
   actions?: string[];
+  /** Background worth knowing, such as what the signal cannot tell. */
+  notes?: string[] | undefined;
   /** "Updated 4 min ago", or null when nothing has been reported. */
   updated?: string | null;
   /** Where selecting the item leads, such as "Select to open Tire Pressure". */
@@ -49,7 +51,7 @@ export function healthToneText(variant: HealthTileVariant) {
 }
 
 export function HealthInfoCard({ info }: { info: HealthInfo }) {
-  const { title, icon, state, meaning, facts = [], reasons = [], actions = [], updated, hint } = info;
+  const { title, icon, state, meaning, facts = [], reasons = [], actions = [], notes = [], updated, hint } = info;
   const flagged = state.variant === 'warning' || state.variant === 'danger';
   return (
     <span className="grid gap-2.5 text-xs leading-[1.125rem] text-fg-secondary" data-testid="health-info-card">
@@ -103,6 +105,8 @@ export function HealthInfoCard({ info }: { info: HealthInfo }) {
           Nothing to do.
         </span>
       ) : null}
+
+      {notes.length > 0 ? <Section icon={<Info />} title="Good to know" tone="default" items={notes} /> : null}
 
       {updated || hint ? (
         <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border pt-2 text-[11px]">

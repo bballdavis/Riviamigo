@@ -2,6 +2,16 @@ import type { VehicleHealthRuntime } from '@riviamigo/types';
 import type { TireWheel } from '@riviamigo/ui/lib/vehicleTires';
 import { getTireHealthTone } from '@riviamigo/ui/lib/vehicleTires';
 import { formatPressure } from '@riviamigo/ui/lib/utils';
+import {
+  readThermal,
+  readTwelveVolt,
+  THERMAL_MEANING,
+  thermalActions,
+  thermalNotes,
+  TWELVE_VOLT_MEANING,
+  TWELVE_VOLT_NOTES,
+  twelveVoltActions,
+} from './healthSignalGuide';
 
 /**
  * Pure builders for the Health page's four status tiles (Collector, 12V,
@@ -26,6 +36,8 @@ export type HealthTileExplanation = {
   reasons: string[];
   /** Practical next steps; empty when there is nothing to do. */
   actions: string[];
+  /** Background worth knowing, such as what the signal cannot tell. */
+  notes?: string[];
   /** When the tile's data was last reported, for the footer. */
   updatedAt: string | null;
   isNormal: boolean;
@@ -127,28 +139,19 @@ export function explainTwelveVoltTile(
   rawHealth: string | null | undefined,
   updatedAt: string | null | undefined = null
 ): HealthTileExplanation {
-  const meaning =
-    'The 12V battery runs the computers, locks, and lights, and wakes the vehicle. The high-voltage pack keeps it charged, and Rivian grades its health.';
+  const reading = readTwelveVolt(rawHealth);
   const isNormal = isNormalVariant(state);
-  const facts: HealthFact[] = [
-    { label: 'Rivian reports', value: rawHealth ? titleCase(rawHealth) : 'Not reported', tone: state.variant },
-  ];
-  const base = { meaning, facts, isNormal, updatedAt: updatedAt ?? null };
-  if (isNormal) return { ...base, reasons: [], actions: [] };
-  if (!rawHealth) {
-    return {
-      ...base,
-      reasons: ['Rivian has not reported 12V battery health for this vehicle yet.'],
-      actions: ['It usually arrives once the vehicle wakes. Nothing to do unless the vehicle warns you.'],
-    };
-  }
   return {
-    ...base,
-    reasons: [`Rivian grades the 12V battery "${state.label}".`],
-    actions: [
-      'Drive the vehicle or leave it plugged in so the 12V keeps charging.',
-      'If it stays this way or the vehicle shows a 12V warning, book a Rivian Service visit. A weak 12V can keep the vehicle from waking.',
+    meaning: TWELVE_VOLT_MEANING,
+    facts: [
+      { label: 'Rivian reports', value: rawHealth?.trim() || 'Nothing yet' },
+      { label: 'Meaning', value: reading.label, tone: reading.variant },
     ],
+    reasons: isNormal ? [] : [reading.now],
+    actions: twelveVoltActions(reading),
+    notes: TWELVE_VOLT_NOTES,
+    updatedAt: updatedAt ?? null,
+    isNormal,
   };
 }
 
@@ -158,24 +161,20 @@ export function explainThermalTile(
   events30d: number,
   updatedAt: string | null | undefined = null
 ): HealthTileExplanation {
-  const meaning =
-    'Heating and cooling of the high-voltage battery. Events are normal during fast charging and in hot or cold weather, and they protect the pack.';
+  const reading = readThermal(rawEvent);
   const isNormal = isNormalVariant(state);
-  const facts: HealthFact[] = [
-    { label: 'Current state', value: rawEvent ? titleCase(rawEvent) : 'None reported', tone: state.variant },
-    { label: 'Events, last 30 days', value: String(events30d) },
-  ];
-  const base = { meaning, facts, isNormal, updatedAt: updatedAt ?? null };
-  if (isNormal) return { ...base, reasons: [], actions: [] };
   return {
-    ...base,
-    reasons: [
-      rawEvent ? `Rivian is reporting the thermal event "${state.label}".` : 'Rivian has not reported a thermal state yet.',
+    meaning: THERMAL_MEANING,
+    facts: [
+      { label: 'Rivian reports', value: rawEvent?.trim() || 'Nothing yet' },
+      { label: 'Meaning', value: reading.label, tone: reading.variant },
+      { label: 'Events, last 30 days', value: String(events30d), tone: events30d > 0 ? 'warning' : undefined },
     ],
-    actions: [
-      'Usually nothing: it is temperature regulation, and it ends once the pack is back in range.',
-      'If the vehicle shows a battery temperature warning, follow it and contact Rivian Service.',
-    ],
+    reasons: isNormal ? [] : [reading.now],
+    actions: thermalActions(reading),
+    notes: thermalNotes(events30d),
+    updatedAt: updatedAt ?? null,
+    isNormal,
   };
 }
 

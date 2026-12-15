@@ -524,7 +524,7 @@ describe('/vehicle-health page cleanup', () => {
     render(<HealthContent />);
     const image = screen.getByAltText('Vehicle three-quarter view');
     expect(image).toHaveAttribute('src', 'https://example.com/three-quarter.png');
-    expect(screen.getByRole('link', { name: 'View release notes' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Release notes' })).toBeInTheDocument();
     expect(screen.queryByText(/Update .* available/)).not.toBeInTheDocument();
   });
 
@@ -576,7 +576,7 @@ describe('/vehicle-health page cleanup', () => {
       isLoading: false,
     });
     render(<HealthContent />);
-    expect(screen.getByText('Update 2026.11.0 available')).toBeInTheDocument();
+    expect(screen.getByText('2026.11.0 available')).toBeInTheDocument();
   });
 
   it('uses the active session vehicle when health is pointed at a demo truck', () => {
@@ -707,7 +707,7 @@ describe('/vehicle-health page cleanup', () => {
     render(<HealthContent />);
     expect(screen.getByRole('button', { name: 'Collector: Connected' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '12V: Normal' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Thermal: Nominal' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Thermal: No event' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tires: Normal' })).toBeInTheDocument();
     expect(screen.getByTestId('tire-target-note')).toHaveTextContent('Target pressure 40 psi');
   });
