@@ -164,7 +164,11 @@ The database-backed API tests (`cargo test` in `apps/api`, or
 as `riviamigo_test_…` and `riviamigo_backup_test_…`. A test creates its
 database through `TestDatabase` in `apps/api/tests/support/mod.rs`, which
 drops it `WITH (FORCE)` when the test ends, whether it passes or panics. New
-integration tests that need their own database should use it too.
+integration tests that need their own database should use it too. Setting
+`RIVIAMIGO_TEST_KEEP_DATABASES` to any value makes `TestDatabase` skip that
+drop. CI sets it because dropping databases while other tests create theirs
+can stall for about a minute on a TimescaleDB server, and the CI server is
+discarded afterwards. Do not set it against a server you keep.
 
 A test binary that is killed, for example with Ctrl-C, skips that cleanup and
 leaves its databases behind. Each one carries the TimescaleDB extension and

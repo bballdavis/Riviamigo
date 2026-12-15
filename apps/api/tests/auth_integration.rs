@@ -4003,7 +4003,17 @@ async fn live_sockets_enforce_quota_expiry_and_membership_revocation() {
         connect_async,
         tungstenite::{client::IntoClientRequest, Message},
     };
-    let app = TestApp::new().await;
+    // Revocation is noticed on the keepalive tick, so a short interval keeps
+    // this test from waiting out the 30 second default.
+    let app = TestApp::new_with_security(
+        RateLimitConfig::default(),
+        1,
+        SecurityConfig {
+            ws_keepalive_seconds: 1,
+            ..Default::default()
+        },
+    )
+    .await;
     let token = register_and_login(&app, "live-security@example.com").await;
     let user: Uuid = sqlx::query_scalar(
         "SELECT id FROM riviamigo.users WHERE email='live-security@example.com'",
@@ -4055,7 +4065,7 @@ async fn live_sockets_enforce_quota_expiry_and_membership_revocation() {
         .execute(&app.pool)
         .await
         .unwrap();
-    let closed = tokio::time::timeout(std::time::Duration::from_secs(35), async {
+    let closed = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             match socket.next().await {
                 Some(Ok(Message::Close(Some(frame)))) => break frame.code,

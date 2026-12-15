@@ -120,8 +120,19 @@ impl TestDatabase {
     }
 }
 
+/// Set to any value to leave test databases in place when they go out of scope.
+///
+/// Dropping a database while other tests are creating theirs can stall for
+/// about a minute on a TimescaleDB server, so CI sets this and throws the
+/// whole server away afterwards. Use `pnpm db:drop-test-databases` to clear
+/// databases a local run left behind.
+pub const KEEP_DATABASES_ENV: &str = "RIVIAMIGO_TEST_KEEP_DATABASES";
+
 impl Drop for TestDatabase {
     fn drop(&mut self) {
+        if std::env::var_os(KEEP_DATABASES_ENV).is_some() {
+            return;
+        }
         let admin_url = self.admin_url.clone();
         let name = self.name.clone();
         // This runs inside the test's Tokio runtime, which cannot block on a
