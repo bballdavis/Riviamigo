@@ -8,7 +8,7 @@ slug: /getting-started/prerequisites/
 
 Riviamigo runs as a small Docker Compose stack. A home server, NAS that supports Docker Compose, or always-on Linux machine is a good fit.
 
-The release stack pins PostgreSQL 18.7 with TimescaleDB 2.32.2, Redis 8.12, and immutable multi-architecture image digests. Operators do not need to install Node.js, pnpm, or Rust when using the published images.
+The release stack pins PostgreSQL 18.7 with TimescaleDB 2.32.3, Redis 8.12, and immutable multi-architecture image digests. Operators do not need to install Node.js, pnpm, or Rust when using the published images.
 
 ## What you need
 
