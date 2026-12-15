@@ -174,10 +174,16 @@ unit with accepted input units, and the Home Assistant entity keys that feed it.
 | Battery and range | on | `battery_level`, `battery_limit`, `battery_capacity_wh`, `distance_to_empty_mi`, `time_to_end_of_charge_min` |
 | Odometer | on | `odometer_miles` |
 | Tires | on | `tire_{fl,fr,rl,rr}_psi`, `tire_{fl,fr,rl,rr}_status`, `tire_{fl,fr,rl,rr}_valid` |
-| Climate | on | `cabin_temp_c`, `driver_temp_c`, `outside_temp_c`, `defrost_active`, `pet_mode_active` |
+| Climate | on | `cabin_temp_c`, `driver_temp_c`, `outside_temp_c` (files only), `defrost_active`, `pet_mode_active` |
 | Vehicle state | off | `power_state`, `charger_state`, `drive_mode`, `gear_status`, `twelve_volt_health`, `charge_port_open`, `alarm_active` |
 | Doors, closures and locks | off | door, window, frunk, liftgate, tailgate, tonneau and gear tunnel open and lock states |
 | Location and motion | off | `latitude`, `longitude`, `altitude_m`, `heading_deg`, `speed_mph` |
+
+`outside_temp_c` has no Home Assistant entity key. The Rivian integration's
+only outside temperature sensor (`outside_temperature`, an option) is a weather
+lookup from Open-Meteo at the vehicle's approximate location, not a vehicle
+reading, so a Home Assistant import never writes it into vehicle telemetry.
+Riviamigo's own trip weather enrichment covers trip temperatures.
 
 Location and motion are off by default for privacy and because coordinates
 without trips are not shown on trip maps.
