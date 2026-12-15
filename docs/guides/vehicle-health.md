@@ -23,7 +23,7 @@ picture. Four status tiles sit under it:
 | --- | --- |
 | **Collector** | Whether Riviamigo's connection to Rivian is healthy. |
 | **12V** | The 12V battery's health, as Rivian reports it. |
-| **Thermal** | **Nominal**, or the high-voltage thermal event Rivian reports. |
+| **Thermal** | **No event**, or the high-voltage thermal event Rivian reports. |
 | **Tires** | **Normal**, **Check**, **Partial**, or **Unavailable**. |
 
 Each tile shows its state as text, such as **Normal** or **Check**. Hover a
@@ -64,17 +64,26 @@ On the right are two compact panels:
 
 ## Status panels
 
-Three cards follow. Each shows its state as a badge, what it measures, and,
-when it needs a look, the first thing to do:
+Three thin rows follow, each with its state on the right. Hover, focus, or tap
+the info mark beside a title for what its value means and what to do.
 
-- **12V Battery**: Rivian's grade for the low-voltage battery that runs the
-  computers, locks, and lights and wakes the vehicle.
-- **HV Thermal Activity**: the thermal state and the number of thermal
-  regulation events in the last 30 days. These are usually normal temperature
-  control during fast charging or in hot or cold weather. A high count alone
-  does not mean a fault.
-- **Software**: the current version, and an available update, a link to
-  release notes, or a note that it is up to date.
+- **12V Battery**: Rivian's health flag for the small battery that runs the
+  computers, locks, lights, and door handles and wakes the vehicle.
+  `NORMAL_OPERATION` shows as **Normal**. Rivian reports only a pass or fault
+  flag, not a voltage, so there is no charge level to show. Any other value
+  means the vehicle flagged the battery, and the card suggests a Rivian
+  Service visit.
+- **HV Thermal Activity**: Rivian's alert for a thermal event in the
+  high-voltage battery. Rivian sends `off`, `none`, or `undefined` while
+  nothing is happening, which shows as **No event**. The card also counts the
+  readings in the last 30 days that reported an actual event. Readings of
+  `off`, `none`, or `undefined` are not counted.
+- **Software**: the installed version, and a second badge when an update is
+  available. The card shows the available version, the over-the-air update
+  stage in plain words (such as **Ready to download**, **Download paused, no
+  connection**, or **Scheduled to install**), the result of the last install,
+  and what to do next. **Release notes** links to Rivian's notes when they are
+  known.
 
 ## Diagnostics
 

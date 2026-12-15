@@ -34,6 +34,7 @@ const SECTION_SOURCES: Record<SettingsSection, string[]> = {
   appearance: [
     'settings/AppearanceSection.tsx',
     'settings/AppearanceSettings.tsx',
+    'settings/HelpLinksPreference.tsx',
     'settings/InstallAppCard.tsx',
     'settings/ThemeGallery.tsx',
   ],

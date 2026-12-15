@@ -20,7 +20,6 @@ import {
   Gauge,
   HeartPulse,
   Info,
-  Lightbulb,
   Radio,
   Snowflake,
 } from 'lucide-react';
@@ -60,6 +59,7 @@ import {
   summarizeTireHealth,
 } from '@riviamigo/ui/lib/vehicleTires';
 import {
+  cn,
   formatDistanceKm,
   formatEfficiencyFromWhPerKm,
   formatMassKg,
@@ -77,7 +77,8 @@ import {
 import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
 import { diagnosticInfo, summarizeDiagnostics, type DiagnosticRowSummary, type DiagnosticState } from './healthDiagnostics';
-import { HEALTH_INFO_WIDTH, HealthInfoCard } from './HealthInfoCard';
+import { HEALTH_INFO_WIDTH, HealthInfoCard, type HealthInfo } from './HealthInfoCard';
+import { readThermal, readTwelveVolt, SOFTWARE_MEANING, softwareActions, softwareFacts } from './healthSignalGuide';
 import { ReasonBadge, TireTargetNote } from './HealthReasonParts';
 import { HealthStatusTile } from './HealthStatusTile';
 import {
@@ -85,6 +86,7 @@ import {
   explainThermalTile,
   explainTires,
   explainTwelveVoltTile,
+  formatUpdated,
   HEALTH_TILE_TARGETS,
   type HealthTileExplanation,
   titleCase,
@@ -144,11 +146,8 @@ export function VehicleHealthContent() {
   })();
   const freshness = getFreshness(data?.runtime?.last_event_at ?? data?.latest?.ts ?? null);
   const collector = getCollectorState(data?.runtime?.worker_health ?? null);
-  const twelveVolt = getHealthState(data?.latest?.twelve_volt_health ?? null);
-  const thermal = getThermalState(
-    data?.latest?.hv_thermal_event ?? null,
-    data?.thermal_events_30d ?? 0
-  );
+  const twelveVolt = readTwelveVolt(data?.latest?.twelve_volt_health);
+  const thermal = readThermal(data?.latest?.hv_thermal_event);
   const closureModel = data?.vehicle?.model ?? activeVehicle?.model ?? null;
   const targetTirePressurePsi = Math.round(
     activeVehicle?.target_tire_pressure_psi ?? DEFAULT_TARGET_TIRE_PRESSURE_PSI
@@ -427,54 +426,65 @@ export function VehicleHealthContent() {
               </div>
             </section>
 
-            <section className="grid gap-4 lg:grid-cols-3">
+            <section className="grid gap-3 xl:grid-cols-3">
               <StatusPanel
                 icon={<BatteryWarning className="h-4 w-4" />}
                 id={HEALTH_TILE_TARGETS.battery.id}
                 title="12V Battery"
                 value={twelveVolt.label}
-                detailNode={<PanelExplanation explanation={tileExplanations.battery} />}
                 variant={twelveVolt.variant}
                 isLoading={isLoading}
+                info={{
+                  title: '12V battery',
+                  icon: <BatteryWarning />,
+                  state: twelveVolt,
+                  ...explanationInfo(tileExplanations.battery),
+                }}
               />
               <StatusPanel
                 icon={<Gauge className="h-4 w-4" />}
                 id={HEALTH_TILE_TARGETS.thermal.id}
                 title="HV Thermal Activity"
                 value={thermal.label}
-                detailNode={
-                  <PanelExplanation
-                    lead={`${data?.thermal_events_30d ?? 0} thermal regulation ${
-                      data?.thermal_events_30d === 1 ? 'event' : 'events'
-                    } in the last 30 days. A high count alone does not mean a fault.`}
-                    explanation={tileExplanations.thermal}
-                  />
-                }
                 variant={thermal.variant}
                 isLoading={isLoading}
+                info={{
+                  title: 'High-voltage battery thermal',
+                  icon: <Gauge />,
+                  state: thermal,
+                  ...explanationInfo(tileExplanations.thermal),
+                }}
               />
               <StatusPanel
                 icon={<Cpu className="h-4 w-4" />}
                 title="Software"
                 value={currentSoftwareVersion}
-                detailNode={
+                extra={
                   updateVersion ? (
-                    <span>{`Update ${updateVersion} available`}</span>
-                  ) : data?.ota_release_notes_url ? (
-                    <a
-                      className="text-accent underline-offset-2 hover:underline"
-                      href={data.ota_release_notes_url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      View release notes
-                    </a>
-                  ) : (
-                    <span>Current version is up to date.</span>
-                  )
+                    <Badge variant="info" size="sm" className="shrink-0">
+                      {`${updateVersion} available`}
+                    </Badge>
+                  ) : null
                 }
+                link={data?.ota_release_notes_url ? { href: data.ota_release_notes_url, label: 'Release notes' } : null}
                 variant={updateVersion ? 'info' : 'success'}
                 isLoading={isLoading}
+                info={{
+                  title: 'Software',
+                  icon: <Cpu />,
+                  state: updateVersion
+                    ? { label: 'Update available', variant: 'info' }
+                    : { label: 'Up to date', variant: 'success' },
+                  meaning: SOFTWARE_MEANING,
+                  facts: softwareFacts({
+                    currentVersion: currentSoftwareVersion,
+                    availableVersion: updateVersion,
+                    otaStatus: data?.latest?.ota_status,
+                    otaCurrentStatus: data?.latest?.ota_current_status,
+                  }),
+                  actions: softwareActions(data?.latest?.ota_status, data?.latest?.ota_current_status),
+                  updated: formatUpdated(data?.latest?.ts),
+                }}
               />
             </section>
 
@@ -543,20 +553,22 @@ export function VehicleHealthContent() {
                 </CardContent>
               </Card>
 
-              <Card>
+              {/* Beside the taller Tire Pressure card, the rows share the extra height
+                  evenly instead of leaving a gap under them. */}
+              <Card className="flex flex-col">
                 <CardHeader>
                   <CardTitle>Doors &amp; Gates</CardTitle>
                   <Badge variant={closures.variant} dot>
                     {closures.label}
                   </Badge>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="flex flex-1 flex-col">
                   {isLoading ? (
                     <HealthGridSkeleton />
                   ) : !data?.closures ? (
                     <EmptyPanel text="No door and gate telemetry found yet." />
                   ) : (
-                    <div className="grid gap-2 sm:grid-cols-2">
+                    <div data-testid="closure-grid" className="grid flex-1 auto-rows-fr gap-2 sm:grid-cols-2">
                       {closureRows.map((row) => (
                         <ClosureRow
                           key={row.field}
@@ -838,67 +850,75 @@ function formatAcquisitionStatusTooltip(extended: VehicleHealth['extended_teleme
   );
 }
 
-/** A status panel's body: what it measures, and the next step when it needs a look. */
-function PanelExplanation({ explanation, lead }: { explanation: HealthTileExplanation; lead?: string }) {
-  const action = explanation.isNormal ? null : explanation.actions[0];
-  return (
-    <span className="grid gap-1.5">
-      {lead ? <span>{lead}</span> : null}
-      <span>{explanation.meaning}</span>
-      {action ? (
-        <span className="flex gap-1.5 text-fg">
-          <Lightbulb aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
-          {action}
-        </span>
-      ) : null}
-    </span>
-  );
+/** The explanation fields a status panel's info card shares with its tile. */
+function explanationInfo(explanation: HealthTileExplanation) {
+  return {
+    meaning: explanation.meaning,
+    facts: explanation.facts,
+    reasons: explanation.reasons,
+    actions: explanation.actions,
+    notes: explanation.notes,
+    updated: formatUpdated(explanation.updatedAt),
+  };
 }
 
+/**
+ * A thin status row: icon, title, an info button with the rich explanation,
+ * and the state badge. The detail lives in the info card, not under the row.
+ */
 function StatusPanel({
   id,
   icon,
   title,
-  titleAccessory,
   value,
-  detail,
-  detailNode,
   variant,
   isLoading,
+  info,
+  extra,
+  link,
 }: {
   id?: string;
   icon: React.ReactNode;
   title: string;
-  titleAccessory?: React.ReactNode;
   value: string;
-  detail?: string;
-  detailNode?: React.ReactNode;
   variant: BadgeVariant;
   isLoading: boolean;
+  info: HealthInfo;
+  extra?: React.ReactNode;
+  link?: { href: string; label: string } | null;
 }) {
   return (
-    <Card id={id} tabIndex={id ? -1 : undefined} className={id ? TILE_TARGET_CLASS : undefined}>
-      <div className="flex items-start gap-3">
+    <Card id={id} tabIndex={id ? -1 : undefined} className={cn('!p-3 sm:!p-4', id ? TILE_TARGET_CLASS : undefined)}>
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-elevated text-accent">
           {icon}
         </div>
-        <div className="min-w-0 flex-1">
-          {/* The title and the value each get the full width: side by side, a
-              long title squeezed the badge until it clipped ("Nomi…"). */}
-          <p className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-fg-tertiary">
-            {title}
-            {titleAccessory}
-          </p>
-          <div className="mt-1.5">
-            {isLoading ? (
-              <Skeleton className="h-7 w-28" />
-            ) : (
-              <Badge variant={variant} className="max-w-full">
-                {value}
-              </Badge>
-            )}
-          </div>
-          <p className="mt-3 text-sm leading-5 text-fg-secondary">{detailNode ?? detail}</p>
+        {/* The title keeps its width; when space runs out the badge wraps below it. */}
+        <div className="flex flex-none items-center gap-1">
+          <p className="whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-fg-tertiary">{title}</p>
+          <Tooltip content={<HealthInfoCard info={info} />} contentClassName={`${HEALTH_INFO_WIDTH} px-3.5 py-3`}>
+            <button
+              type="button"
+              aria-label={`About ${title}`}
+              className="-m-1.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-fg-tertiary transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <Info className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+        </div>
+        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {link ? (
+            <a
+              className="text-xs text-accent underline-offset-2 hover:underline"
+              href={link.href}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {link.label}
+            </a>
+          ) : null}
+          {extra}
+          {isLoading ? <Skeleton className="h-6 w-20" /> : <Badge variant={variant}>{value}</Badge>}
         </div>
       </div>
     </Card>
@@ -1243,23 +1263,6 @@ function getCollectorState(value: string | null): HealthState {
   if (/connected|healthy|ok/i.test(value)) return { label: titleCase(value), variant: 'success' };
   if (/auth|error|failed/i.test(value)) return { label: titleCase(value), variant: 'danger' };
   return { label: titleCase(value), variant: 'warning' };
-}
-
-function getHealthState(value: string | null): HealthState {
-  if (!value) return { label: 'Unknown', variant: 'default' };
-  if (/normal|good|ok/i.test(value)) return { label: titleCase(value), variant: 'success' };
-  if (/critical|fault|fail/i.test(value)) return { label: titleCase(value), variant: 'danger' };
-  return { label: titleCase(value), variant: 'warning' };
-}
-
-function getThermalState(value: string | null, count: number): HealthState {
-  if (value && /fault|fail|critical|error|overheat|warning/i.test(value))
-    return { label: titleCase(value), variant: 'warning' };
-  if (value && /^(off|none|inactive|normal|ok|good)$/i.test(value))
-    return { label: 'Nominal', variant: 'success' };
-  if (value && !/^none$/i.test(value)) return { label: titleCase(value), variant: 'warning' };
-  if (count >= 0) return { label: 'Nominal', variant: 'success' };
-  return { label: 'Nominal', variant: 'success' };
 }
 
 function getTireState(
