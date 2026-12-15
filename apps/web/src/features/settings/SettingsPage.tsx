@@ -28,6 +28,7 @@ import {
   Button, Badge, Input, SelectPicker,
 } from '@riviamigo/ui/primitives';
 import { AppLayout } from '../../components/layout/AppLayout';
+import { helpPageIdForSettingsSection } from '../../lib/helpLinks';
 import { useReleaseCheckStatus } from '../../hooks/useGithubReleaseCheck';
 import { RELEASES_URL } from '../../lib/releaseCheck';
 import { AccountIdentitySection } from '../../components/settings/AccountIdentitySection';
@@ -512,7 +513,7 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
   }
 
   return (
-    <AppLayout activeKey="settings">
+    <AppLayout activeKey="settings" helpPageId={helpPageIdForSettingsSection(activeSection)}>
       <PageLayout
         title="Settings"
         subtitle="Account, vehicle, and API controls for local troubleshooting."

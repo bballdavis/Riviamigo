@@ -3,6 +3,7 @@ title: OIDC single sign-on
 description: Configure OIDC single sign-on, account linking, safe recovery, and environment overrides.
 slug: /getting-started/oidc-sso/
 sidebar_label: OIDC single sign-on
+app_page: settings.authentication
 ---
 
 # OIDC single sign-on

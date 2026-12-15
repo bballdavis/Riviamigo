@@ -103,6 +103,67 @@ describe('AppearanceSection staged draft', () => {
     mocks.updateMapStyle.mockResolvedValue({ map_style: 'liberty' });
   });
 
+  describe('Show help links on pages', () => {
+    const helpSwitch = () => screen.getByRole('switch', { name: 'Show help links on pages' });
+
+    beforeEach(() => localStorage.clear());
+
+    it('is off by default and describes what it adds', async () => {
+      renderSection();
+      await themesReady();
+
+      expect(helpSwitch()).toHaveAttribute('aria-checked', 'false');
+      expect(screen.getByText('Adds a Help link to the end of each page that opens its guide on riviamigo.com in a new tab.')).toBeInTheDocument();
+      expect(bar()).not.toBeInTheDocument();
+    });
+
+    it('stages the change, then Save keeps it for this user in this browser', async () => {
+      renderSection();
+      await themesReady();
+      fireEvent.click(helpSwitch());
+
+      expect(helpSwitch()).toHaveAttribute('aria-checked', 'true');
+      expect(bar()).toBeInTheDocument();
+      expect(localStorage.getItem('rm-show-help-links:user-1')).toBeNull();
+
+      fireEvent.click(saveButton());
+
+      await waitFor(() => expect(bar()).not.toBeInTheDocument());
+      expect(localStorage.getItem('rm-show-help-links:user-1')).toBe('true');
+      expect(helpSwitch()).toHaveAttribute('aria-checked', 'true');
+      // It is a browser preference, so it makes no account API call.
+      expect(mocks.api.updateThemePreferences).not.toHaveBeenCalled();
+      expect(mocks.themeClient.updatePreferences).not.toHaveBeenCalled();
+    });
+
+    it('Discard returns to the saved value without storing anything', async () => {
+      localStorage.setItem('rm-show-help-links:user-1', 'true');
+      renderSection();
+      await themesReady();
+      expect(helpSwitch()).toHaveAttribute('aria-checked', 'true');
+
+      fireEvent.click(helpSwitch());
+      expect(bar()).toBeInTheDocument();
+      fireEvent.click(discardButton());
+
+      expect(helpSwitch()).toHaveAttribute('aria-checked', 'true');
+      expect(bar()).not.toBeInTheDocument();
+      expect(localStorage.getItem('rm-show-help-links:user-1')).toBe('true');
+    });
+
+    it('saves together with a mode change', async () => {
+      renderSection();
+      await themesReady();
+      fireEvent.click(helpSwitch());
+      fireEvent.change(screen.getByLabelText('Appearance mode'), { target: { value: 'light' } });
+      fireEvent.click(saveButton());
+
+      await waitFor(() => expect(mocks.api.updateThemePreferences).toHaveBeenCalledWith({ mode: 'light', palette: 'classic' }));
+      await waitFor(() => expect(bar()).not.toBeInTheDocument());
+      expect(localStorage.getItem('rm-show-help-links:user-1')).toBe('true');
+    });
+  });
+
   it('stages an appearance mode change: shows the bar, previews it, and makes no API call', async () => {
     renderSection();
     await themesReady();

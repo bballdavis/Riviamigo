@@ -320,7 +320,7 @@ export function TripDetailContent() {
   ) : undefined;
 
   return (
-    <AppLayout activeKey="trips">
+    <AppLayout activeKey="trips" helpPageId="trips.detail">
       <PageLayout
         title={title}
         subtitle={tripSubtitle}

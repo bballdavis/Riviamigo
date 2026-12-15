@@ -3,6 +3,7 @@ title: Vehicle Health
 description: Read the Health page, which shows collector status, 12V and thermal readings, diagnostics, tires, doors, and software history.
 slug: /using-riviamigo/vehicle-health/
 sidebar_label: Vehicle Health
+app_page: health
 ---
 
 # Vehicle Health

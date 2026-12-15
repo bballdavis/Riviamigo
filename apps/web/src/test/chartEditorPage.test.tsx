@@ -35,6 +35,7 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 vi.mock('@riviamigo/hooks', () => ({
+  useAuth: (selector: (state: { userId: string }) => unknown) => selector({ userId: 'user-1' }),
   useChartManager: () => ({ data: managerDataMock.value }),
   useChartSources: () => ({ data: undefined }),
   useChartDatasets: chartDatasetMock,
@@ -61,6 +62,21 @@ describe('ChartEditorPage preview data flow', () => {
     chartDatasetMock.mockReturnValue({ datasets: [], isLoading: false, errors: [] });
     managedRuntimeMock.mockReset();
     managerDataMock.value = [];
+  });
+
+  it('shows the chart editor guide link only when help links are turned on', () => {
+    localStorage.clear();
+    const { unmount } = render(<ChartEditorPage mode="new" />);
+    expect(screen.queryByRole('link', { name: /Help with this page/ })).toBeNull();
+    unmount();
+
+    localStorage.setItem('rm-show-help-links:user-1', 'true');
+    render(<ChartEditorPage mode="new" />);
+    expect(screen.getByRole('link', { name: /Help with this page/ })).toHaveAttribute(
+      'href',
+      'https://riviamigo.com/docs/guides/chart-customization/#editor',
+    );
+    localStorage.clear();
   });
 
   it('keeps custom preview ranges stable across ordinary rerenders', () => {

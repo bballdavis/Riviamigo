@@ -86,7 +86,7 @@ function ChargeSessionContentInner() {
   );
 
   return (
-    <AppLayout activeKey="charging">
+    <AppLayout activeKey="charging" helpPageId="charging.session">
       <PageLayout
         title={title}
         subtitle={locationSubtitle}

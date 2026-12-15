@@ -21,6 +21,14 @@ Use this section after the installation is healthy and receiving vehicle data. I
 | Build or change a sensor chip, including formulas and graphs | [Sensor chips](./guides/sensor-chips.md) |
 | Understand built-in dashboards and personal copies, or reset one | [Manage dashboards](./guides/dashboard-customization.md) |
 | Choose Classic/RAD or build a private theme | [Appearance and custom themes](./guides/themes.md) |
+| Read the Battery page and its charts | [Battery](./guides/battery.md) |
+| Review charging sessions, correct a session's location or cost, or price a charging network | [Charging](./guides/charging.md) |
+| Find a drive on the map, tag trips, or open a trip's details | [Trips](./guides/trips.md) |
+| Compare consumption by temperature, drive mode, or trip tag | [Efficiency](./guides/efficiency.md) |
+| Save a place and give it charging prices | [Places](./guides/places.md) |
+| Change your password, connect SSO, or sign out | [Account](./guides/account.md) |
+| Invite people and choose which vehicles they can see | [User management](./guides/user-management.md) |
+| Capture what Rivian sends, or search stored telemetry, when troubleshooting | [Raw data](./guides/raw-data.md) |
 | Review weather, map, geocoding, or proxy access | [External connections](./guides/external-connections.md) |
 | See how much charge your Rivian loses while parked, and read Rivian's Parked Energy next to Riviamigo's estimate | [Phantom Drain](./guides/phantom-drain.md) |
 | Check 12V, thermal, diagnostics, tires, doors, and software for your Rivian | [Vehicle Health](./guides/vehicle-health.md) |

@@ -2,6 +2,7 @@
 title: External connections
 description: Configure weather, geocoding, basemap, proxy, privacy, and self-hosted providers.
 slug: /using-riviamigo/external-connections/
+app_page: settings.external
 ---
 
 # External connections

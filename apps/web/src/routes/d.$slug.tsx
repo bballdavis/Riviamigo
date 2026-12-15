@@ -33,6 +33,7 @@ function UserDashboardPage() {
   return (
     <DashboardPageShell
       navKey="dashboard"
+      helpPageId="dashboard.view"
       slug={slug}
       dashboardId={search.dashboardId}
       isEditMode={isEditMode}

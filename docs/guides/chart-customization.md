@@ -1,3 +1,9 @@
+---
+app_page:
+  - settings.charts
+  - charts.editor#editor
+---
+
 # Chart customization
 
 Open **Settings > Charts** to manage chart defaults and personal charts. The manager distinguishes app defaults, customized copies, personal charts, disabled charts, locked rows, and unassigned rows.

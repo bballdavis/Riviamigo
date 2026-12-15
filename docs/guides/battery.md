@@ -1,0 +1,31 @@
+---
+title: Battery
+description: Read the Battery page, which shows battery health, capacity, charging totals, and long-term battery charts.
+slug: /using-riviamigo/battery/
+sidebar_label: Battery
+app_page: battery
+---
+
+# Battery
+
+The **Battery** page tracks the long-term condition of your Rivian's battery.
+Open **Battery** in the sidebar.
+
+The date range picker at the top sets the period. With more than one vehicle, a
+vehicle picker sits beside it. Battery is an editable dashboard, so you can
+rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
+
+## What the page shows
+
+- **Summary chips**: **Battery Health**, **Estimated Degradation**, **Usable
+  Capacity**, **Max Range**, **Charges**, **Charging Cycles**, **Energy
+  Added**, and **Charge Efficiency**. Each is a [sensor chip](./sensor-chips.md)
+  you can change.
+- **Battery Charts**, with a dropdown to switch between **Daily Phantom Drain**,
+  **Battery Capacity by Mileage**, and **Projected Range by Mileage**.
+
+While you are on Battery, **Phantom Drain** appears under it in the sidebar. It
+is a separate page with its own guide: [Phantom Drain](./phantom-drain.md).
+
+Riviamigo presents what Rivian reports and calculates. A reading Rivian has not
+sent shows a dash rather than an invented value.

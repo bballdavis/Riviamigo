@@ -3,6 +3,7 @@ title: Vehicle Overview
 description: Read and customize the Vehicle Overview panel, its five stat rows, and the current location map.
 slug: /using-riviamigo/vehicle-overview/
 sidebar_label: Vehicle Overview
+app_page: overview
 ---
 
 # Vehicle Overview

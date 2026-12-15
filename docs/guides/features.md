@@ -2,6 +2,11 @@
 title: Features
 description: Review the dashboards, vehicles, telemetry, and workflows Riviamigo currently supports.
 slug: /overview/features/
+app_page:
+  - ownership#ownership-costs
+  - settings.ownership#maintenance-schedules
+  - settings.units#units
+  - settings.jobs#maintenance-jobs
 ---
 
 # Features

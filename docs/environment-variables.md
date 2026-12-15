@@ -223,4 +223,5 @@ These values do not change the standard production topology.
 | `VITE_RIVIAMIGO_RUN_LIVE_CONTRACT` | `0` | Enables explicitly requested live frontend contract tests. |
 | `VITE_API_URL` | Unset | Legacy frontend API URL compatibility override. |
 | `VITE_WS_URL` | Unset | Legacy frontend websocket URL compatibility override. |
+| `VITE_DOCS_BASE_URL` | `https://riviamigo.com/docs` | Build-time base URL of the published guides that the optional **Help with this page** links open (Settings > Appearance > **Show help links on pages**). Set it when you publish your own copy of the guides; for the image, pass `--build-arg VITE_DOCS_BASE_URL=<url>` against `compose/Dockerfile`. Page paths and anchors come from the guides' `app_page` front matter. |
 | `VITE_PWA_DISABLED` | Unset | Build-time escape hatch. `true` produces a web build that unregisters the installed-app service worker instead of registering it. See [Installable app and offline browsing](./frontend/pwa.md). |

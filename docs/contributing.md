@@ -202,6 +202,7 @@ and [`security-audit.md`](./security-audit.md).
 - Run `pnpm docs:build` when published navigation, links, rendering, search, or branding changes.
 - Run the focused tests closest to the changed seam.
 - Keep user-facing installation and operation docs in `docs/guides/`; do not maintain a separate hosted or generated documentation copy.
+- Every app page and Settings section that shows the optional help footer needs a guide. A guide declares the pages it explains with `app_page` front matter (one id or a YAML list, with an optional `app_anchor` heading slug or `id#anchor` entries), and the ids are registered in `config/help-pages.json`. Adding a page or Settings section means adding its id there and an `app_page` line to a guide. Run `pnpm docs:links` to regenerate `apps/web/src/generated/helpLinks.ts`; `pnpm docs:check` fails when the file is stale, an id is unknown, a registered page has no guide, or an anchor is not a heading in its guide.
 
 ## Doc Debt
 
