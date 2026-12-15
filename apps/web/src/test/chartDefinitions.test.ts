@@ -17,6 +17,7 @@ import {
   resolveSafeExpression,
   validateChartDefinitionAgainstSources,
   validateBundledRendererDefinition,
+  supportsBundledAlternateColor,
   supportsBundledRichEditing,
 } from '@riviamigo/dashboards';
 import type { ChartRecord } from '@riviamigo/types';
@@ -246,6 +247,30 @@ describe('managed chart contracts', () => {
       ])
     );
     expect(validateBundledRendererDefinition('independent-custom-chart', edited)).toEqual([]);
+  });
+
+  it('accepts a second park color only for the Daily Phantom Drain renderer', () => {
+    const phantom = structuredClone(
+      BUNDLED_CHART_DEFINITIONS.find((chart) => chart.slug === 'phantom-drain')
+    ) as ChartRecord['config'];
+    phantom.series[0]!.color = { mode: 'custom', light: '#112233', dark: '#445566' };
+    phantom.series[0]!.alternateColor = { mode: 'token', token: 'series-03' };
+    expect(ChartDefinitionV1Schema.safeParse(phantom).success).toBe(true);
+    expect(validateBundledRendererDefinition('phantom-drain', phantom)).toEqual([]);
+    expect(supportsBundledAlternateColor('phantom-drain')).toBe(true);
+
+    const invalid = structuredClone(phantom);
+    invalid.series[0]!.alternateColor = { mode: 'custom', light: 'url(x)', dark: '#445566' };
+    expect(ChartDefinitionV1Schema.safeParse(invalid).success).toBe(false);
+
+    const sessions = structuredClone(
+      BUNDLED_CHART_DEFINITIONS.find((chart) => chart.slug === 'charging-sessions-energy')
+    ) as ChartRecord['config'];
+    sessions.series[0]!.alternateColor = { mode: 'token', token: 'sky' };
+    expect(supportsBundledAlternateColor('charging-sessions-energy')).toBe(false);
+    expect(validateBundledRendererDefinition('charging-sessions-energy', sessions)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'config.series.0.alternateColor' })])
+    );
   });
 
   it('rejects visual edits that aggregate bundled renderers cannot apply', () => {

@@ -138,6 +138,7 @@ export const ChartSeriesDefinitionSchema = z.object({
   fill: z.boolean().optional(),
   yAxis: z.enum(['y', 'y2']),
   color: ChartColorDefinitionSchema,
+  alternateColor: ChartColorDefinitionSchema.optional(),
   strokeWidth: finiteNumber.pipe(z.number().min(0.5).max(12)).optional(),
   pointSize: finiteNumber.pipe(z.number().min(1).max(24)).optional(),
   stackId: identifier.optional(),

@@ -1,6 +1,8 @@
 import * as React from 'react';
-import type { PhantomDrainPeriod } from '@riviamigo/types';
-import { CHART_COLORS, RichTimeSeriesChart } from '@riviamigo/ui/charts';
+import type { ChartColorDefinition, ChartSeriesDefinition, PhantomDrainPeriod } from '@riviamigo/types';
+import { CHART_COLORS, getChartColor, resolveChartColor, RichTimeSeriesChart } from '@riviamigo/ui/charts';
+import { useDocumentTheme, useThemeRevision } from '@riviamigo/ui/hooks';
+import { formatRgba, mixRgba, parseRgba } from '@riviamigo/ui/lib/color';
 import { formatPercent } from '@riviamigo/ui/lib/utils';
 import {
   formatAppDate,
@@ -13,7 +15,64 @@ import {
 // Two alternating cool hues: the Parked Energy breakdown on the same page uses
 // the accent, amber and green for vehicle systems, so the session bars must
 // not read as those systems, and neighbouring parks in a bar always differ.
-const SESSION_COLORS = [CHART_COLORS.violet, CHART_COLORS.sky] as const;
+export const PHANTOM_DRAIN_DEFAULT_PARK_COLORS = [CHART_COLORS.violet, CHART_COLORS.sky] as const;
+
+/**
+ * The second park color when only the first was chosen: the same hue pulled
+ * lighter on a dark theme and darker on a light one, so neighbouring parks in
+ * a bar stay distinguishable without introducing a second hue.
+ */
+export function phantomDrainParkShade(color: string, isDark: boolean) {
+  const parsed = parseRgba(color);
+  if (!parsed) {
+    return `color-mix(in srgb, ${color} 60%, ${isDark ? 'white' : 'black'})`;
+  }
+  const target = isDark ? { r: 255, g: 255, b: 255, a: parsed.a } : { r: 0, g: 0, b: 0, a: parsed.a };
+  return formatRgba(mixRgba(parsed, target, isDark ? 0.4 : 0.3));
+}
+
+/**
+ * The park colors the stored chart definition sets. The default accent token
+ * is the first curve's unedited value, so it means the established violet; an
+ * absent second color means the established sky or a shade of the first.
+ */
+export function configuredPhantomDrainParkColors(
+  series: Pick<ChartSeriesDefinition, 'color' | 'alternateColor'> | undefined,
+  isDark: boolean
+): { primary?: string; secondary?: string } {
+  const concrete = (color: ChartColorDefinition) =>
+    color.mode === 'token' ? getChartColor(color.token) : isDark ? color.dark : color.light;
+  const color = series?.color;
+  const primary =
+    color && !(color.mode === 'token' && color.token === 'accent') ? concrete(color) : undefined;
+  const secondary = series?.alternateColor ? concrete(series.alternateColor) : undefined;
+  return {
+    ...(primary ? { primary } : {}),
+    ...(secondary ? { secondary } : {}),
+  };
+}
+
+/**
+ * The two colors parked periods alternate through. Unset colors keep the
+ * established violet and sky; a lone first color is paired with a shade of
+ * itself rather than drawing every park in one solid bar.
+ */
+export function resolvePhantomDrainParkColors({
+  primary,
+  secondary,
+  isDark = false,
+  resolve = (value: string) => value,
+}: {
+  primary?: string | undefined;
+  secondary?: string | undefined;
+  isDark?: boolean;
+  resolve?: (color: string) => string;
+}): readonly [string, string] {
+  const [defaultPrimary, defaultSecondary] = PHANTOM_DRAIN_DEFAULT_PARK_COLORS;
+  if (!primary && !secondary) return [defaultPrimary, defaultSecondary];
+  if (!primary) return [defaultPrimary, secondary!];
+  return [primary, secondary ?? phantomDrainParkShade(resolve(primary), isDark)];
+}
 
 export const PHANTOM_DRAIN_AXIS_UNIT = '%';
 
@@ -58,8 +117,10 @@ export interface PhantomDrainChartProps {
   emptyTitle?: string | undefined;
   yRange?: [number, number] | undefined;
   interactionMode?: 'standard' | 'touch-explore' | undefined;
-  /** Optional definition-driven color. Omitted preserves the established session palette. */
+  /** Optional definition-driven color of the first park. Omitted preserves the established violet. */
   seriesColor?: string | undefined;
+  /** Optional definition-driven color of the second park. Omitted preserves sky, or a shade of `seriesColor`. */
+  alternateColor?: string | undefined;
 }
 
 function isFiniteNumber(value: number | null | undefined): value is number {
@@ -152,7 +213,21 @@ export function PhantomDrainChart({
   yRange,
   interactionMode = 'standard',
   seriesColor,
+  alternateColor,
 }: PhantomDrainChartProps) {
+  const isDark = useDocumentTheme();
+  const themeRevision = useThemeRevision();
+  const parkColors = React.useMemo(
+    () =>
+      resolvePhantomDrainParkColors({
+        primary: seriesColor,
+        secondary: alternateColor,
+        isDark,
+        resolve: (color) => resolveChartColor(color),
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a palette change re-resolves the CSS variables
+    [seriesColor, alternateColor, isDark, themeRevision]
+  );
   // Days and park labels are in the app time zone, which can load or change
   // after the periods do.
   const appTimezone = getAppTimezone();
@@ -175,7 +250,7 @@ export function PhantomDrainChart({
     label: `Parked period ${sessionIndex + 1}`,
     // Each day's sessions are different parks; name each by its time range.
     tooltipLabels: data.map((point) => point.sessions[sessionIndex]?.label ?? null),
-    color: seriesColor ?? SESSION_COLORS[sessionIndex % SESSION_COLORS.length]!,
+    color: parkColors[sessionIndex % parkColors.length]!,
     values: data.map((point) => point.sessions[sessionIndex]?.socLost ?? null),
     mode: 'bar' as const,
     stackId: 'phantom-drain-day',

@@ -1625,6 +1625,8 @@ vi.mock('@riviamigo/ui/charts', async (importOriginal) => {
       emerald: '#10b981',
       grid: 'rgba(255,255,255,0.06)',
       muted: '#94a3b8',
+      violet: '#8b5cf6',
+      sky: '#0ea5e9',
     },
     DailyChargeSessionsChart: ({
       daily,
@@ -2563,6 +2565,65 @@ describe('DashboardChartWidget — phantom_drain', () => {
     );
     // The axis ticks carry only the percent sign, not the stored "% SoC lost".
     expect(screen.getByTestId('rich-chart').getAttribute('data-y-unit')).toBe('%');
+  });
+
+  describe('stored park colors', () => {
+    const twoParks = () => {
+      const [first] = mockPhantomDrainPeriods().data.periods;
+      return {
+        data: {
+          vehicle_id: 'vehicle-1',
+          periods: [
+            { ...first!, period_start: '2024-01-01T14:00:00Z', period_end: '2024-01-01T16:00:00Z' },
+            { ...first!, period_start: '2024-01-01T18:00:00Z', period_end: '2024-01-01T20:00:00Z' },
+          ],
+        },
+        isLoading: false,
+      };
+    };
+    const renderWith = (edit: (definition: ReturnType<typeof getBundledChartDefinition>) => void) => {
+      const definition = structuredClone(getBundledChartDefinition('phantom-drain')!);
+      edit(definition);
+      mockPhantomDrainPeriods.mockReturnValue(twoParks() as never);
+      try {
+        render(
+          <DashboardChartRenderer
+            chartId="phantom-drain"
+            managedDefinition={definition}
+            ctx={CTX}
+            height={320}
+          />
+        );
+      } finally {
+        mockPhantomDrainPeriods.mockReset();
+      }
+      return (screen.getByTestId('rich-chart').getAttribute('data-series-colors') ?? '')
+        .split('|')
+        .filter((entry) => /^Parked period \d/.test(entry))
+        .map((entry) => entry.slice(entry.indexOf(':') + 1));
+    };
+
+    it('keeps violet and sky for an unedited chart', () => {
+      expect(renderWith(() => undefined)).toEqual(['#8b5cf6', '#0ea5e9']);
+    });
+
+    it('applies both stored park colors in order', () => {
+      expect(
+        renderWith((definition) => {
+          definition!.series[0]!.color = { mode: 'token', token: 'rose' };
+          definition!.series[0]!.alternateColor = { mode: 'custom', light: '#123456', dark: '#123456' };
+        })
+      ).toEqual(['var(--rm-chart-rose)', '#123456']);
+    });
+
+    it('alternates a shade of a lone first color instead of one solid bar', () => {
+      const [first, second] = renderWith((definition) => {
+        definition!.series[0]!.color = { mode: 'custom', light: '#336699', dark: '#336699' };
+      });
+      expect(first).toBe('#336699');
+      expect(second).toMatch(/^rgba\(/);
+      expect(second).not.toBe(first);
+    });
   });
 
   it('shows empty state when no drain data', () => {

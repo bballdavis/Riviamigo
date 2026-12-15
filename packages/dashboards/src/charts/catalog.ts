@@ -146,6 +146,8 @@ export type BundledRendererCapability = {
   source: DashboardChartSource;
   renderer: string;
   editing: 'rich' | 'color';
+  /** The renderer alternates a second curve color (Daily Phantom Drain's parks). */
+  alternateColor?: boolean;
   x: { sourceId: string; field: string; kind: ChartDefinitionV1['x']['kind'] };
   curves: readonly { sourceId: string; field: string }[];
 };
@@ -174,6 +176,10 @@ export function supportsBundledRendererCurve(
 export function supportsBundledRichEditing(slug: string): boolean | undefined {
   const capability = bundledCapabilityBySlug.get(slug);
   return capability ? capability.editing === 'rich' : undefined;
+}
+
+export function supportsBundledAlternateColor(slug: string): boolean {
+  return bundledCapabilityBySlug.get(slug)?.alternateColor === true;
 }
 
 function sameConfigValue(left: unknown, right: unknown) {
@@ -241,7 +247,7 @@ export function validateBundledRendererDefinition(
       });
     }
     const withoutColors = (series: ChartDefinitionV1['series']) =>
-      series.map(({ color: _color, ...item }) => item);
+      series.map(({ color: _color, alternateColor: _alternateColor, ...item }) => item);
     if (!sameConfigValue(withoutColors(definition.series), withoutColors(canonical.series))) {
       errors.push({
         path: 'config.series',
@@ -295,6 +301,8 @@ export function validateBundledRendererDefinition(
         message: `The ${slug} production renderer does not support this curve.`,
       });
     }
+    if (series.alternateColor && !capability.alternateColor)
+      errors.push({ path: `config.series.${index}.alternateColor`, message: 'This bundled renderer does not use a second curve color.' });
     if (series.x) errors.push({ path: `config.series.${index}.x`, message: 'Per-series X fields are supported only by independent custom charts.' });
     if (series.transforms.some((transform) => transform.kind !== 'none'))
       errors.push({ path: `config.series.${index}.transforms`, message: 'Transforms are not supported by bundled production renderers.' });

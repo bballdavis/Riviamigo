@@ -81,6 +81,13 @@ segment. Hover or tap a bar to see:
 - **Parked time**, in hours.
 - **Parked periods**, the number of parks that day.
 
+Neighbouring parks in a bar alternate between two colors, violet and sky by
+default, so each park is easy to tell apart. To pick your own pair, open
+**Settings > Charts**, edit **Daily Phantom Drain**, and set **Park color A** and
+**Park color B** under **Curves**. See
+[Phantom drain park colors](./chart-customization.md#phantom-drain-park-colors).
+The hover tooltip's color swatches follow your choice.
+
 Days split at midnight in the Riviamigo time zone (an administrator sets it
 under **Settings > Units > Time zone**), not your browser's. A park that runs past midnight is divided
 between the two days in proportion to the time on each. Only validated parks

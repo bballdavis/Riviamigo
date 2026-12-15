@@ -76,7 +76,7 @@ import { normalizeLegacyBundledChartRecord } from '../../charts/legacyBaseline';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
-import { PhantomDrainChart } from './PhantomDrainChart';
+import { PhantomDrainChart, configuredPhantomDrainParkColors } from './PhantomDrainChart';
 import { convertFromDisplay, resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 // Every dashboard chart draws through the unit-aware wrapper (stored units in, user's units out).
 import { UnitAwareRichTimeSeriesChart as RichTimeSeriesChart } from './UnitAwareRichTimeSeriesChart';
@@ -1430,7 +1430,10 @@ function PhantomDrainSource({
 }: ActiveDashboardChartSourceProps) {
   const isDark = useDocumentTheme();
   const { data, isLoading } = usePhantomDrainPeriods(ctx.vehicleId, ctx.from, ctx.to, 500, 6);
-  const seriesColor = editedSeriesColor(chartDefinition, 'accent', isDark);
+  const { primary: seriesColor, secondary: alternateColor } = configuredPhantomDrainParkColors(
+    chartDefinition.series[0],
+    isDark
+  );
   return (
     <PhantomDrainChart
       periods={data?.periods ?? []}
@@ -1444,6 +1447,7 @@ function PhantomDrainSource({
       }
       interactionMode={chartInteractionMode(presentation)}
       {...(seriesColor ? { seriesColor } : {})}
+      {...(alternateColor ? { alternateColor } : {})}
     />
   );
 }
