@@ -1,4 +1,4 @@
-import type { ChargerType, DriveMode, VehicleMember } from './vehicle';
+import type { ChargerType, DriveMode, RivianAccountAccess, VehicleMember } from './vehicle';
 import type { ThemePreferences } from './theme';
 
 export interface DateRange {
@@ -1224,8 +1224,6 @@ export interface ApiError {
   message: string;
 }
 
-/** The Rivian account's role on a vehicle: the owner, or an Authorized Driver. */
-export type RivianAccountAccess = 'owner' | 'driver';
 
 export interface ConnectedRivianVehicle {
   id: string;

@@ -26,11 +26,13 @@ require a project update.
 ## Authorized Driver accounts
 
 You can connect with an Authorized Driver account that the owner invited
-instead of the owner's account. Live vehicle data works the same way, but
+instead of the owner's account. The live feed works the same way, but
 Rivian doesn't give driver accounts the owner's charging history, home
-chargers (wallboxes), or charging schedule. When you add the vehicle,
-Riviamigo reads the account's role from Rivian and says so on the completion
-screen, and the **Charging** page shows a note at the top. Charging then lists
+chargers (wallboxes), charging schedule, the vehicle's starting state snapshot
+or its vehicle details. When you add the vehicle, Riviamigo reads the
+account's role from Rivian and says so on the completion screen (and, when the
+account has several vehicles, with an **Authorized Driver** label in the
+vehicle list), and the **Charging** page shows a note at the top. Charging then lists
 the sessions Riviamigo records while connected; to sync Rivian's full history,
 refresh the Rivian login with the owner's account.
 

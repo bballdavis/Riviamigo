@@ -44,7 +44,8 @@ export interface RichSeries {
   /**
    * Optional per-point label that replaces `label` in the hover row, for series
    * whose meaning changes from point to point. A point without one leaves this
-   * series out of that point's tooltip.
+   * series out of that point's tooltip. Labels are matched to points by index
+   * after the points are sorted by time, so pass the points in time order.
    */
   tooltipLabels?: Array<string | null | undefined>;
   /** Which Y scale this series is drawn on. Default 'y' (left). Use 'y2' for a right axis. */
