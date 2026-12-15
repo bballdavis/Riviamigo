@@ -25,10 +25,22 @@ picture. Four status tiles sit under it:
 | **Thermal** | **Nominal**, or the high-voltage thermal event Rivian reports. |
 | **Tires** | **Normal**, **Check**, **Partial**, or **Unavailable**. |
 
-Hover a tile, focus it with the keyboard, or tap it to see what it means. When
-a tile is not normal, the explanation also says why: for example, "Tires:
-Check. All four tires are below the 48 psi target." The reasons come from the
-same readings the cards below show.
+Each tile shows its state as text, such as **Normal** or **Check**. Hover a
+tile, focus it with the keyboard, or tap it to open its explanation card:
+
+- what the tile measures, in plain words;
+- the readings behind the state, such as the collector status, your Rivian
+  sign-in, and the last vehicle event, or each tire's pressure against the
+  target;
+- **Why**, when it is not normal: for example, "All four tires are below the
+  48 psi target (43 psi).";
+- **What to do**: practical next steps, such as inflating to the pressure on
+  the driver door placard, signing in to Rivian again from **Settings >
+  Vehicles**, or booking a Rivian Service visit for a weak 12V battery. A
+  normal tile says **Nothing to do.**;
+- when it was last updated, and which card selecting it opens.
+
+The reasons come from the same readings the cards below show.
 
 Select a tile to jump to the card with its details: **Collector** to Signal
 Freshness, **12V** to 12V Battery, **Thermal** to HV Thermal Activity, and
@@ -51,13 +63,15 @@ On the right are two compact panels:
 
 ## Status panels
 
-Three cards follow:
+Three cards follow. Each shows its state as a badge, what it measures, and,
+when it needs a look, the first thing to do:
 
-- **12V Battery**: Rivian's low-voltage battery health, when the vehicle
-  reports it.
+- **12V Battery**: Rivian's grade for the low-voltage battery that runs the
+  computers, locks, and lights and wakes the vehicle.
 - **HV Thermal Activity**: the thermal state and the number of thermal
   regulation events in the last 30 days. These are usually normal temperature
-  control. A high count alone does not mean a fault.
+  control during fast charging or in hot or cold weather. A high count alone
+  does not mean a fault.
 - **Software**: the current version, and an available update, a link to
   release notes, or a note that it is up to date.
 
@@ -87,8 +101,15 @@ The badge summarizes the rows Rivian has reported:
 | **Unavailable** | No row has a reading yet. |
 
 Hover or tap a **Check** or **Attention** badge to see the rows behind it,
-such as "Charge Port: Open". Hover a row's badge for its details and when it
-last updated.
+such as "Charge Port: Open".
+
+Hover, focus, or tap any row to open the same kind of explanation card as the
+tiles: what the reading is, what its current value means, and what to do. For
+example, **Charge Port: Open** suggests closing the door when you aren't
+charging, **Brake Fluid** that needs a look suggests a Rivian Service visit
+(low brake fluid can mean worn pads or a leak), and **Defrost: On** explains
+that it turns itself off once the glass is clear. Rows that are fine say so,
+and the card ends with when the reading last updated.
 
 Some rows read differently by model:
 

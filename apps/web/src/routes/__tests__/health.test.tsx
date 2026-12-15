@@ -837,7 +837,8 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.getByText('Est. Efficiency')).toBeInTheDocument();
     expect(screen.getByText('Vehicle mass')).toBeInTheDocument();
     expect(screen.getByText('Cold-weather impact')).toBeInTheDocument();
-    expect(screen.getAllByText('Connected')).toHaveLength(2);
+    // Collector tile state, Signal Freshness acquisition, and the connectivity row.
+    expect(screen.getAllByText('Connected')).toHaveLength(3);
     expect(screen.getByText('Acquisition')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'About acquisition status' })).toBeInTheDocument();
     expect(screen.queryByText(/2 reconnects/)).not.toBeInTheDocument();

@@ -7,6 +7,9 @@ const explanation = {
   meaning: 'Tire pressure compared with your 48 psi target.',
   reasons: ['All four tires are below the 48 psi target (43 psi).'],
   isNormal: false,
+  facts: [{ label: 'Target', value: '48 psi' }],
+  actions: ['Inflate to the pressure on the driver door placard.'],
+  updatedAt: null,
 };
 
 function renderTile() {
@@ -41,7 +44,7 @@ describe('HealthStatusTile', () => {
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip).toHaveTextContent('Tire pressure compared with your 48 psi target.');
     expect(tooltip).toHaveTextContent('All four tires are below the 48 psi target (43 psi).');
-    expect(tooltip).toHaveTextContent('Select to see Tire Pressure.');
+    expect(tooltip).toHaveTextContent('Select to open Tire Pressure');
     fireEvent.mouseLeave(tile);
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     fireEvent.focus(tile);
@@ -67,7 +70,7 @@ describe('HealthStatusTile', () => {
     const tile = screen.getByRole('button', { name: 'Tires: Check' });
     fireEvent.pointerDown(tile, { pointerType: 'touch' });
     fireEvent.click(tile, { detail: 1 });
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Tap again to open Tire Pressure.');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Tap again to open Tire Pressure');
     expect(scrollIntoView).not.toHaveBeenCalled();
 
     fireEvent.pointerDown(tile, { pointerType: 'touch' });
