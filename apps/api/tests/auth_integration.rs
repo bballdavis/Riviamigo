@@ -4188,3 +4188,245 @@ async fn history_import_is_bounded_inert_and_target_catalog_wins_locator_conflic
             .unwrap();
     assert_eq!(checksum, "target-verified");
 }
+
+// ── Chart favorites ───────────────────────────────────────────────────────────
+
+async fn chart_favorites(app: &TestApp, token: &str) -> Value {
+    let response = app
+        .request(
+            Method::GET,
+            "/v1/auth/preferences/chart-favorites",
+            None,
+            Some(token),
+            None,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK);
+    response.body["chart_favorites"].clone()
+}
+
+async fn put_chart_favorite(app: &TestApp, token: &str, body: Value) -> TestResponse {
+    app.request(
+        Method::PUT,
+        "/v1/auth/preferences/chart-favorites",
+        Some(body),
+        Some(token),
+        None,
+    )
+    .await
+}
+
+async fn insert_personal_chart(app: &TestApp, email: &str, slug: &str) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO riviamigo.charts (owner_id, slug, name, config)
+         SELECT id, $2, 'Personal copy', '{}'::jsonb FROM riviamigo.users WHERE email = $1
+         RETURNING id",
+    )
+    .bind(email)
+    .bind(slug)
+    .fetch_one(&app.pool)
+    .await
+    .expect("insert personal chart")
+}
+
+#[tokio::test]
+async fn a_null_chart_clears_one_widgets_favorite_and_leaves_the_rest() {
+    let app = TestApp::new().await;
+    let token = insert_user_and_login(&app, "favorites@example.com", "securepassword").await;
+
+    for (key, chart_id) in [
+        ("overview:a:one", "soc-history"),
+        ("battery:b:two", "projected-range-mileage"),
+    ] {
+        let saved =
+            put_chart_favorite(&app, &token, json!({"key": key, "chart_id": chart_id})).await;
+        assert_eq!(saved.status, StatusCode::OK);
+    }
+
+    let cleared = put_chart_favorite(
+        &app,
+        &token,
+        json!({"key": "overview:a:one", "chart_id": null}),
+    )
+    .await;
+    assert_eq!(cleared.status, StatusCode::OK);
+    assert_eq!(
+        cleared.body["chart_favorites"],
+        json!({"battery:b:two": "projected-range-mileage"})
+    );
+
+    // Leaving the chart out clears too, and clearing what isn't there is fine.
+    let omitted = put_chart_favorite(&app, &token, json!({"key": "battery:b:two"})).await;
+    assert_eq!(omitted.status, StatusCode::OK);
+    let again = put_chart_favorite(&app, &token, json!({"key": "battery:b:two"})).await;
+    assert_eq!(again.status, StatusCode::OK);
+    assert_eq!(chart_favorites(&app, &token).await, json!({}));
+
+    let empty_chart = put_chart_favorite(&app, &token, json!({"key": "x", "chart_id": ""})).await;
+    assert_eq!(empty_chart.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn clearing_a_favorite_before_any_preferences_exist_changes_nothing() {
+    let app = TestApp::new().await;
+    let token = insert_user_and_login(&app, "nopref@example.com", "securepassword").await;
+
+    let cleared = put_chart_favorite(
+        &app,
+        &token,
+        json!({"key": "overview:a:one", "chart_id": null}),
+    )
+    .await;
+
+    assert_eq!(cleared.status, StatusCode::OK);
+    assert_eq!(cleared.body["chart_favorites"], json!({}));
+}
+
+#[tokio::test]
+async fn deleting_a_personal_chart_removes_the_favorites_that_name_it() {
+    let app = TestApp::new().await;
+    let token = insert_user_and_login(&app, "delete@example.com", "securepassword").await;
+    let other_token = insert_user_and_login(&app, "other@example.com", "securepassword").await;
+    let chart_id = insert_personal_chart(&app, "delete@example.com", "battery-health-copy").await;
+    insert_personal_chart(&app, "other@example.com", "battery-health-copy").await;
+
+    for (key, slug) in [
+        ("overview:a:one", "battery-health-copy"),
+        ("battery:b:two", "battery-health-copy"),
+        ("trips:c:three", "soc-history"),
+    ] {
+        put_chart_favorite(&app, &token, json!({"key": key, "chart_id": slug})).await;
+    }
+    put_chart_favorite(
+        &app,
+        &other_token,
+        json!({"key": "overview:a:one", "chart_id": "battery-health-copy"}),
+    )
+    .await;
+
+    let deleted = app
+        .request(
+            Method::DELETE,
+            &format!("/v1/charts/{chart_id}"),
+            None,
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+
+    assert_eq!(
+        chart_favorites(&app, &token).await,
+        json!({"trips:c:three": "soc-history"})
+    );
+    // Another account's own chart with that slug keeps its favorite.
+    assert_eq!(
+        chart_favorites(&app, &other_token).await,
+        json!({"overview:a:one": "battery-health-copy"})
+    );
+}
+
+#[tokio::test]
+async fn deleting_a_personal_override_keeps_favorites_the_bundled_chart_still_answers() {
+    let app = TestApp::new().await;
+    let token = insert_user_and_login(&app, "override@example.com", "securepassword").await;
+    sqlx::query(
+        "INSERT INTO riviamigo.charts (owner_id, slug, name, is_default, config)
+         VALUES (NULL, 'soc-history', 'State of Charge', TRUE, '{}'::jsonb)",
+    )
+    .execute(&app.pool)
+    .await
+    .expect("insert bundled chart");
+    let chart_id = insert_personal_chart(&app, "override@example.com", "soc-history").await;
+    put_chart_favorite(
+        &app,
+        &token,
+        json!({"key": "overview:a:one", "chart_id": "soc-history"}),
+    )
+    .await;
+
+    let deleted = app
+        .request(
+            Method::DELETE,
+            &format!("/v1/charts/{chart_id}"),
+            None,
+            Some(&token),
+            None,
+        )
+        .await;
+
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        chart_favorites(&app, &token).await,
+        json!({"overview:a:one": "soc-history"})
+    );
+}
+
+#[tokio::test]
+async fn migration_0052_prunes_favorites_whose_chart_no_longer_exists() {
+    const PRUNE_SQL: &str = include_str!("../migrations/0052_prune_stale_chart_favorites.sql");
+    let app = TestApp::new().await;
+    insert_user_and_login(&app, "prune@example.com", "securepassword").await;
+    insert_user_and_login(&app, "prune-other@example.com", "securepassword").await;
+    sqlx::query(
+        "INSERT INTO riviamigo.charts (owner_id, slug, name, is_default, config)
+         VALUES (NULL, 'soc-history', 'State of Charge', TRUE, '{}'::jsonb)",
+    )
+    .execute(&app.pool)
+    .await
+    .expect("insert bundled chart");
+    insert_personal_chart(&app, "prune@example.com", "my-chart").await;
+    let seed = |email: &'static str, favorites: Value| {
+        let pool = app.pool.clone();
+        async move {
+            sqlx::query(
+                "INSERT INTO riviamigo.user_preferences (user_id, dashboard_chart_favorites)
+                 SELECT id, $2 FROM riviamigo.users WHERE email = $1
+                 ON CONFLICT (user_id) DO UPDATE SET dashboard_chart_favorites = EXCLUDED.dashboard_chart_favorites",
+            )
+            .bind(email)
+            .bind(favorites)
+            .execute(&pool)
+            .await
+            .expect("seed favorites");
+        }
+    };
+    seed(
+        "prune@example.com",
+        json!({"a": "soc-history", "b": "my-chart", "c": "deleted-copy"}),
+    )
+    .await;
+    // Someone else's personal chart doesn't keep this account's favorite alive.
+    seed(
+        "prune-other@example.com",
+        json!({"a": "my-chart", "b": "soc-history"}),
+    )
+    .await;
+
+    sqlx::raw_sql(PRUNE_SQL)
+        .execute(&app.pool)
+        .await
+        .expect("prune");
+
+    let read = |email: &'static str| {
+        let pool = app.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, Value>(
+                "SELECT dashboard_chart_favorites FROM riviamigo.user_preferences p
+                 JOIN riviamigo.users u ON u.id = p.user_id WHERE u.email = $1",
+            )
+            .bind(email)
+            .fetch_one(&pool)
+            .await
+            .expect("read favorites")
+        }
+    };
+    assert_eq!(
+        read("prune@example.com").await,
+        json!({"a": "soc-history", "b": "my-chart"})
+    );
+    assert_eq!(
+        read("prune-other@example.com").await,
+        json!({"b": "soc-history"})
+    );
+}

@@ -573,9 +573,11 @@ describe('DashboardChartWidget - smoothing controls', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Set Projected Range by Mileage as default' })
     );
+    // Saved now, so its star can clear it, and the chart the widget followed
+    // before no longer carries the default marker.
     expect(
-      screen.getByRole('button', { name: 'Projected Range by Mileage is the default chart' })
-    ).toBeDisabled();
+      screen.getByRole('button', { name: 'Clear Projected Range by Mileage as your default chart' })
+    ).toBeEnabled();
     expect(mockUpdateDashboardChartFavorite).toHaveBeenCalledWith(
       {
         key: 'dashboard:test-soc-history',
@@ -591,6 +593,59 @@ describe('DashboardChartWidget - smoothing controls', () => {
     expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent(
       'Projected Range by Mileage'
     );
+  });
+
+  it('clears a saved favorite from its star so the widget follows its default again', () => {
+    const favoriteKey = 'dashboard:test-soc-history';
+    mockFavoriteState.chart_favorites[favoriteKey] = 'projected-range-mileage';
+    const instance = {
+      ...makeInstance('soc-history', true),
+      options: {
+        chartId: 'soc-history',
+        chartIds: ['soc-history', 'projected-range-mileage'],
+        page: 'overview' as const,
+        showPicker: true,
+      },
+    };
+    renderWidget(instance, { ...CTX, dashboardSlug: 'dashboard' });
+
+    expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent('Projected Range by Mileage');
+    fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+    // The widget's own default is only a marker while a favorite is saved.
+    expect(screen.getByRole('button', { name: 'Set State of Charge as default' })).toBeEnabled();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Clear Projected Range by Mileage as your default chart' })
+    );
+
+    expect(mockUpdateDashboardChartFavorite).toHaveBeenCalledWith(
+      { key: favoriteKey, chartId: null },
+      expect.anything()
+    );
+    // Clearing doesn't switch the chart being looked at; the default marker
+    // moves to the chart the widget follows.
+    expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent('Projected Range by Mileage');
+    expect(screen.getByRole('button', { name: 'State of Charge is the default chart' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^Clear .* as your default chart$/ })).toBeNull();
+  });
+
+  it('keeps a favorite that matches the widget default clearable, so it stops pinning the page', () => {
+    mockFavoriteState.chart_favorites['dashboard:test-soc-history'] = 'soc-history';
+    renderWidget(
+      {
+        ...makeInstance('soc-history', true),
+        options: {
+          chartId: 'soc-history',
+          chartIds: ['soc-history', 'projected-range-mileage'],
+          page: 'overview' as const,
+          showPicker: true,
+        },
+      },
+      { ...CTX, dashboardSlug: 'dashboard' }
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+    expect(screen.getByRole('button', { name: 'Clear State of Charge as your default chart' })).toBeEnabled();
   });
 
   it('does not use the legacy browser storage value for chart defaults', () => {

@@ -234,9 +234,11 @@ export function DashboardChartWidget({
   const {
     chartId: activeChartId,
     defaultChartId,
+    favoriteChartId,
     ready: favoritesReady,
     selectChart,
     setDefault: setChartAsDefault,
+    clearDefault: clearChartDefault,
   } = useFavoriteChartSelection({
     storageKey: chartDefaultStorageKey(ctx, instance),
     chartIds: options.chartIds,
@@ -321,7 +323,9 @@ export function DashboardChartWidget({
       search={search}
       onSearchChange={setSearch}
       defaultChartId={defaultChartId}
+      favoriteChartId={favoriteChartId}
       onSetDefault={setChartAsDefault}
+      onClearDefault={clearChartDefault}
       chartTitle={activeChartTitle}
       settings={activeSettings}
       capabilities={activeCapabilities}
@@ -383,7 +387,9 @@ interface DashboardChartFrameProps {
   search: string;
   onSearchChange: (value: string) => void;
   defaultChartId: string;
+  favoriteChartId: string | null;
   onSetDefault: (value: string) => void;
+  onClearDefault: () => void;
   chartTitle: string;
   settings: ReturnType<typeof resolveChartDisplaySettings>;
   capabilities: DashboardChartSettingsCapabilities;
@@ -405,7 +411,9 @@ function DashboardChartFrame({
   search,
   onSearchChange,
   defaultChartId,
+  favoriteChartId,
   onSetDefault,
+  onClearDefault,
   chartTitle,
   settings,
   capabilities,
@@ -459,7 +467,9 @@ function DashboardChartFrame({
           className="shrink-0"
           trailing={controls}
           defaultValue={defaultChartId}
+          favoriteValue={favoriteChartId}
           onSetDefault={onSetDefault}
+          onClearDefault={onClearDefault}
         />
       ) : instance.title ? (
         <div className="mb-2 flex shrink-0 items-start justify-between gap-3">
@@ -539,7 +549,9 @@ function DashboardChartFrame({
           chartOptions={chartOptions}
           onChartChange={onChartChange}
           defaultChartId={defaultChartId}
+          favoriteChartId={favoriteChartId}
           onSetDefault={onSetDefault}
+          onClearDefault={onClearDefault}
           onClose={() => {
             setViewerOpen(false);
             requestAnimationFrame(() => expandTriggerRef.current?.focus());
@@ -580,9 +592,11 @@ function AssignedChartRuntime({
   const {
     chartId,
     defaultChartId,
+    favoriteChartId,
     ready: favoritesReady,
     selectChart,
     setDefault: setChartAsDefault,
+    clearDefault: clearChartDefault,
   } = useFavoriteChartSelection({
     storageKey: chartDefaultStorageKey(ctx, instance),
     chartIds: availableIds,
@@ -691,7 +705,9 @@ function AssignedChartRuntime({
       search={search}
       onSearchChange={setSearch}
       defaultChartId={defaultChartId}
+      favoriteChartId={favoriteChartId}
       onSetDefault={setChartAsDefault}
+      onClearDefault={clearChartDefault}
       chartTitle={active.name}
       settings={settings}
       capabilities={activeCapabilities}

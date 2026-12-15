@@ -183,10 +183,36 @@ async fn remove(
 ) -> Result<StatusCode, AppError> {
     let row = get_chart(&state, id).await?;
     check_write(&row, auth.user_id, false)?;
+    let mut tx = state.pool.begin().await?;
     sqlx::query("DELETE FROM riviamigo.charts WHERE id=$1")
         .bind(id)
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await?;
+    // A favorite names a chart by slug, so one left behind would be picked up
+    // by the next chart created with the same slug. Keep it when a bundled
+    // chart with that slug still answers to it.
+    sqlx::query(
+        "UPDATE riviamigo.user_preferences
+         SET dashboard_chart_favorites = (
+               SELECT COALESCE(jsonb_object_agg(favorite.key, favorite.value), '{}'::jsonb)
+               FROM jsonb_each(dashboard_chart_favorites) AS favorite
+               WHERE favorite.value <> to_jsonb($2::text)
+             ),
+             updated_at = now()
+         WHERE user_id = $1
+           AND EXISTS (
+             SELECT 1 FROM jsonb_each(dashboard_chart_favorites) AS favorite
+             WHERE favorite.value = to_jsonb($2::text)
+           )
+           AND NOT EXISTS (
+             SELECT 1 FROM riviamigo.charts WHERE owner_id IS NULL AND slug = $2
+           )",
+    )
+    .bind(auth.user_id)
+    .bind(&row.slug)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     tracing::info!(chart_id = %id, user_id = %auth.user_id, "chart deleted");
     Ok(StatusCode::NO_CONTENT)
 }

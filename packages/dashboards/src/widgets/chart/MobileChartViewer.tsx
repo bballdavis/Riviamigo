@@ -10,7 +10,9 @@ interface MobileChartViewerProps {
   chartOptions: ChartPickerOption[];
   onChartChange: (chartId: string) => void;
   defaultChartId: string;
+  favoriteChartId: string | null;
   onSetDefault: (chartId: string) => void;
+  onClearDefault: () => void;
   onClose: () => void;
   children: (height: number) => React.ReactNode;
 }
@@ -21,7 +23,9 @@ export function MobileChartViewer({
   chartOptions,
   onChartChange,
   defaultChartId,
+  favoriteChartId,
   onSetDefault,
+  onClearDefault,
   onClose,
   children,
 }: MobileChartViewerProps) {
@@ -222,7 +226,9 @@ export function MobileChartViewer({
               onSearchChange={() => undefined}
               selectLabel="Choose chart"
               defaultValue={defaultChartId}
+              favoriteValue={favoriteChartId}
               onSetDefault={onSetDefault}
+              onClearDefault={onClearDefault}
             />
           ) : (
             <p className="max-w-[min(16rem,calc(100vw-8rem))] truncate rounded-lg border border-border bg-bg-surface px-3 py-2 text-sm font-semibold text-fg shadow-sm">{chartTitle}</p>
