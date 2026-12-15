@@ -255,12 +255,13 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
     [canManageAuthentication, canManageBackups],
   );
 
-  function selectSettingsSection(next: SettingsSection) {
+  function selectSettingsSection(next: SettingsSection, resetScroll = true) {
     if (next === activeSection) return;
     // Staged edits belong to the open section; save or discard them first. The navigation
-    // itself changes the open section, through `initialSection`.
+    // itself changes the open section, through `initialSection`. A search jump keeps the
+    // scroll, or the router's reset lands after its scroll to the control.
     requestLeave(() => {
-      navigate({ to: '/settings', search: next === 'vehicles' ? {} : { section: next } });
+      navigate({ to: '/settings', search: next === 'vehicles' ? {} : { section: next }, ...(resetScroll ? {} : { resetScroll }) });
     });
   }
 
@@ -544,7 +545,7 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
         <SettingsSearch
           sections={sections}
           activeSection={activeSection}
-          onSelectSection={selectSettingsSection}
+          onSelectSection={(section) => selectSettingsSection(section, false)}
           access={{ backups: canManageBackups, authentication: canManageAuthentication, systemAdmin: isAdmin, passwordLogin: me.data?.password_configured !== false }}
         />
         <div className="grid gap-5 lg:grid-cols-[13rem_minmax(0,1fr)]">

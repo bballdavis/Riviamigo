@@ -2592,7 +2592,8 @@ describe('Settings page', () => {
       fireEvent.change(searchBox(), { target: { value: 'time zone' } });
       fireEvent.click(within(await screen.findByRole('listbox', { name: 'Settings search results' })).getByRole('option', { name: /Application time zone/ }));
 
-      expect(mockNavigate).toHaveBeenCalledWith({ to: '/settings', search: { section: 'units' } });
+      // A search jump keeps the scroll so the router does not undo its scroll to the control.
+      expect(mockNavigate).toHaveBeenCalledWith({ to: '/settings', search: { section: 'units' }, resetScroll: false });
       await waitFor(() => {
         expect(document.querySelector('[data-settings-anchor="units-timezone"]')).toHaveAttribute('data-settings-highlight');
       });
