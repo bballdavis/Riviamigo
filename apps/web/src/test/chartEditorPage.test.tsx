@@ -249,6 +249,86 @@ describe('ChartEditorPage preview data flow', () => {
     expect(screen.getByRole('button', { name: 'Showing all curves' })).toHaveAttribute('aria-pressed', 'false');
   });
 
+  describe('Daily Phantom Drain park colors', () => {
+    function renderPhantomDrainEditor() {
+      const bundled = getBundledChartDefinition('phantom-drain');
+      if (!bundled) throw new Error('phantom-drain default is missing');
+      const { slug, title, description, ...config } = bundled;
+      const personal: ChartRecord = {
+        id: 'personal-phantom', ownerId: 'user-1', slug, name: title, description,
+        isDefault: false, isLocked: false, isEnabled: true, baselineRevision: 5, config,
+      };
+      managerDataMock.value = [{
+        effective: personal, personalOverride: personal,
+        systemBase: { ...personal, id: 'system-phantom', ownerId: null, isDefault: true },
+        origin: 'override',
+        permissions: { read: true, edit: true, duplicate: true, reset: true, restore: false, delete: true, lock: false },
+      }];
+      render(<ChartEditorPage mode="edit" chartId="personal-phantom" />);
+      fireEvent.click(screen.getByRole('button', { name: 'curves' }));
+    }
+    const previewSeries = () =>
+      JSON.parse(screen.getByTestId('managed-chart-runtime').getAttribute('data-series') ?? '[]')[0];
+
+    it('offers a color for each alternating park, both on the default pair at first', () => {
+      renderPhantomDrainEditor();
+
+      expect(screen.getByText('Park color A')).toBeInTheDocument();
+      expect(screen.getByText('Park color B')).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: 'Default violet' })).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByRole('radio', { name: 'Default sky' })).toHaveAttribute('aria-checked', 'true');
+      expect(previewSeries().alternateColor).toBeUndefined();
+    });
+
+    it('stores each park color on the curve and restores the defaults from the default options', () => {
+      renderPhantomDrainEditor();
+      const emerald = screen.getAllByRole('button', { name: 'Emerald' });
+      const rose = screen.getAllByRole('button', { name: 'Rose' });
+
+      fireEvent.click(rose[1]!);
+      expect(previewSeries().color).toEqual({ mode: 'token', token: 'accent' });
+      expect(previewSeries().alternateColor).toEqual({ mode: 'token', token: 'rose' });
+
+      fireEvent.click(emerald[0]!);
+      expect(previewSeries().color).toEqual({ mode: 'token', token: 'emerald' });
+      expect(screen.getByRole('radio', { name: 'Default violet' })).toHaveAttribute('aria-checked', 'false');
+
+      fireEvent.click(screen.getByRole('radio', { name: 'Default violet' }));
+      fireEvent.click(screen.getByRole('radio', { name: 'Default sky' }));
+      expect(previewSeries().color).toEqual({ mode: 'token', token: 'accent' });
+      expect('alternateColor' in previewSeries()).toBe(false);
+    });
+
+    it('names the second default as a shade of the first once the first is customized', () => {
+      renderPhantomDrainEditor();
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Emerald' })[0]!);
+
+      expect(screen.getByRole('radio', { name: 'Shade of color A' })).toHaveAttribute('aria-checked', 'true');
+      expect(screen.queryByRole('radio', { name: 'Default sky' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the single curve color field for other bundled charts', () => {
+      const bundled = getBundledChartDefinition('battery-capacity-mileage');
+      if (!bundled) throw new Error('battery-capacity-mileage default is missing');
+      const { slug, title, description, ...config } = bundled;
+      const personal: ChartRecord = {
+        id: 'personal-battery', ownerId: 'user-1', slug, name: title, description,
+        isDefault: false, isLocked: false, isEnabled: true, baselineRevision: 5, config,
+      };
+      managerDataMock.value = [{
+        effective: personal, personalOverride: personal,
+        systemBase: { ...personal, id: 'system-battery', ownerId: null, isDefault: true },
+        origin: 'override',
+        permissions: { read: true, edit: true, duplicate: true, reset: true, restore: false, delete: true, lock: false },
+      }];
+      render(<ChartEditorPage mode="edit" chartId="personal-battery" />);
+      fireEvent.click(screen.getByRole('button', { name: 'curves' }));
+
+      expect(screen.queryByText('Park color A')).not.toBeInTheDocument();
+    });
+  });
+
   it('blocks unsupported advanced properties instead of previewing and saving a false bundled contract', async () => {
     const bundled = getBundledChartDefinition('battery-capacity-mileage');
     if (!bundled) throw new Error('battery-capacity-mileage default is missing');

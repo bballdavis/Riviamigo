@@ -126,6 +126,12 @@ export interface ChartSeriesDefinition {
   fill?: boolean;
   yAxis: 'y' | 'y2';
   color: ChartColorDefinition;
+  /**
+   * Second color for a bundled renderer that alternates colors within one
+   * curve (the Daily Phantom Drain's parked periods). Absent means the
+   * renderer's own pairing.
+   */
+  alternateColor?: ChartColorDefinition;
   strokeWidth?: number;
   pointSize?: number;
   stackId?: string;

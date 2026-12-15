@@ -15,6 +15,7 @@ import {
   manifestFieldUnitLookup,
   removeCurveAndUnusedSources,
   normalizeLegacyBundledChartRecord,
+  supportsBundledAlternateColor,
   supportsBundledRendererCurve,
   supportsBundledRichEditing,
 } from '@riviamigo/dashboards';
@@ -67,6 +68,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { ParkColorFields } from './ParkColorFields';
 
 type EditorSection = 'basics' | 'curves' | 'display' | 'advanced';
 
@@ -852,11 +854,25 @@ function CurvesListSection({
                   <option value="y2">Right axis</option>
                 </select>
               </EditorField> : null}
-              <ChartColorField
-                className="sm:col-span-2"
-                value={series.color}
-                onChange={(color) => patchSeries(onChange, index, { color })}
-              />
+              {index === 0 && supportsBundledAlternateColor(chartSlug) ? (
+                <ParkColorFields
+                  series={series}
+                  onChange={(next) =>
+                    onChange((current) => ({
+                      ...current,
+                      series: current.series.map((item, itemIndex) =>
+                        itemIndex === index ? next : item
+                      ),
+                    }))
+                  }
+                />
+              ) : (
+                <ChartColorField
+                  className="sm:col-span-2"
+                  value={series.color}
+                  onChange={(color) => patchSeries(onChange, index, { color })}
+                />
+              )}
             </div>
             {series.mark === 'line' || series.mark === 'step' || series.mark === 'area' ? (
               <ToggleRow
