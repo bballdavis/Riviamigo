@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TireWheel } from '@riviamigo/ui/lib/vehicleTires';
 import {
   explainCollectorTile,
+  formatAge,
   explainThermalTile,
   explainTires,
   explainTwelveVoltTile,
@@ -117,7 +118,7 @@ describe('health tile reasons', () => {
   it('explains 12V and thermal states', () => {
     expect(explainTwelveVoltTile({ label: 'Normal', variant: 'success' }, 'normal').reasons).toEqual([]);
     expect(explainTwelveVoltTile({ label: 'Low', variant: 'warning' }, 'low').reasons).toEqual([
-      'Rivian reports the 12V battery health as "Low".',
+      'Rivian grades the 12V battery "Low".',
     ]);
     expect(explainTwelveVoltTile({ label: 'Unknown', variant: 'default' }, null).reasons).toEqual([
       'Rivian has not reported 12V battery health for this vehicle yet.',
@@ -125,7 +126,32 @@ describe('health tile reasons', () => {
     expect(explainThermalTile({ label: 'Nominal', variant: 'success' }, 'none', 12).reasons).toEqual([]);
     expect(explainThermalTile({ label: 'Cooling', variant: 'warning' }, 'cooling', 1).reasons).toEqual([
       'Rivian is reporting the thermal event "Cooling".',
-      '1 thermal event in the last 30 days.',
     ]);
+    const thermal = explainThermalTile({ label: 'Cooling', variant: 'warning' }, 'cooling', 1);
+    expect(thermal.facts).toContainEqual({ label: 'Events, last 30 days', value: '1' });
+    expect(thermal.actions[0]).toMatch(/temperature regulation/);
+  });
+
+  it('gives practical next steps only when a tile needs a look', () => {
+    expect(explainTwelveVoltTile({ label: 'Normal', variant: 'success' }, 'normal').actions).toEqual([]);
+    expect(explainTwelveVoltTile({ label: 'Low', variant: 'warning' }, 'low').actions.join(' ')).toMatch(
+      /Rivian Service/
+    );
+    const collector = explainCollectorTile(
+      { label: 'Auth Error', variant: 'danger' },
+      { worker_health: 'auth_error', worker_health_msg: null, auth_state: 'needs_reauth', auth_reason_code: null },
+      null
+    );
+    expect(collector.actions).toContain('Sign in to Rivian again from Settings > Vehicles.');
+    expect(collector.facts).toContainEqual({ label: 'Rivian sign-in', value: 'Needs Reauth', tone: 'warning' });
+  });
+
+  it('formats ages for the update footer', () => {
+    const now = Date.parse('2026-12-15T12:00:00Z');
+    expect(formatAge(null, now)).toBeNull();
+    expect(formatAge('2026-12-15T11:59:50Z', now)).toBe('just now');
+    expect(formatAge('2026-12-15T11:48:00Z', now)).toBe('12 min ago');
+    expect(formatAge('2026-12-15T09:00:00Z', now)).toBe('3 h ago');
+    expect(formatAge('2026-12-12T12:00:00Z', now)).toBe('3 days ago');
   });
 });

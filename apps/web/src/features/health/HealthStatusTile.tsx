@@ -10,7 +10,9 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import { Tooltip } from '@riviamigo/ui/primitives';
+import { HEALTH_INFO_WIDTH, HealthInfoCard, healthToneText } from './HealthInfoCard';
 import {
+  formatUpdated,
   HEALTH_TILE_TARGETS,
   type HealthTileExplanation,
   type HealthTileKind,
@@ -77,23 +79,19 @@ export function HealthStatusTile({
   };
 
   const content = (
-    <span className="grid gap-1.5 leading-4">
-      <span className="font-medium text-fg">
-        {label}: {state.label}
-      </span>
-      <span>{explanation.meaning}</span>
-      {explanation.reasons.length > 0 ? (
-        <span className="grid gap-0.5 border-t border-border pt-1.5">
-          <span className="font-medium text-fg">Why</span>
-          {explanation.reasons.map((reason) => (
-            <span key={reason}>{reason}</span>
-          ))}
-        </span>
-      ) : null}
-      <span className="border-t border-border pt-1.5 text-accent">
-        {armed ? `Tap again to open ${target.label}.` : `Select to see ${target.label}.`}
-      </span>
-    </span>
+    <HealthInfoCard
+      info={{
+        title: TILE_TITLES[kind],
+        icon: getHeroLeadingIcon(kind),
+        state,
+        meaning: explanation.meaning,
+        facts: explanation.facts,
+        reasons: explanation.reasons,
+        actions: explanation.actions,
+        updated: formatUpdated(explanation.updatedAt),
+        hint: armed ? `Tap again to open ${target.label}` : `Select to open ${target.label}`,
+      }}
+    />
   );
 
   return (
@@ -101,7 +99,7 @@ export function HealthStatusTile({
       <Tooltip
         key={closeKey}
         content={content}
-        contentClassName="w-72"
+        contentClassName={`${HEALTH_INFO_WIDTH} px-3.5 py-3`}
         className="w-full min-w-0"
         triggerClassName="grid w-full min-w-0"
       >
@@ -121,18 +119,30 @@ export function HealthStatusTile({
               {label}
             </span>
           </span>
-          <span className="shrink-0 text-fg-tertiary">{getHeroStateIcon(kind, state)}</span>
+          <span className={`inline-flex shrink-0 items-center gap-1.5 ${healthToneText(state.variant)}`}>
+            <span className="text-xs font-semibold" aria-hidden="true">
+              {state.label}
+            </span>
+            {getHeroStateIcon(kind, state)}
+          </span>
         </button>
       </Tooltip>
     </div>
   );
 }
 
+const TILE_TITLES: Record<HealthTileKind, string> = {
+  collector: 'Collector',
+  battery: '12V battery',
+  thermal: 'HV battery thermal',
+  tires: 'Tire pressure',
+};
+
 function getHeroStateIcon(kind: HealthTileKind, state: HealthTileState) {
   const flagged = state.variant === 'danger' || state.variant === 'warning';
   if (kind === 'collector') {
     if (state.variant === 'success') return <Cable className="h-5 w-5 text-status-positive" />;
-    if (state.variant === 'danger') return <Link2Off className="h-5 w-5 text-status-critical" />;
+    if (state.variant === 'danger') return <Link2Off className="h-5 w-5 text-status-danger" />;
     return <Radio className="h-5 w-5" />;
   }
   if (kind === 'battery') {

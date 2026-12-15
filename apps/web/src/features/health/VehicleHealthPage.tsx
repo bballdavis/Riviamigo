@@ -20,6 +20,7 @@ import {
   Gauge,
   HeartPulse,
   Info,
+  Lightbulb,
   Radio,
   Snowflake,
 } from 'lucide-react';
@@ -75,7 +76,8 @@ import {
 } from '@riviamigo/ui/lib/vehicleStatus';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
-import { summarizeDiagnostics, type DiagnosticRowSummary, type DiagnosticState } from './healthDiagnostics';
+import { diagnosticInfo, summarizeDiagnostics, type DiagnosticRowSummary, type DiagnosticState } from './healthDiagnostics';
+import { HEALTH_INFO_WIDTH, HealthInfoCard } from './HealthInfoCard';
 import { ReasonBadge, TireTargetNote } from './HealthReasonParts';
 import { HealthStatusTile } from './HealthStatusTile';
 import {
@@ -84,6 +86,7 @@ import {
   explainTires,
   explainTwelveVoltTile,
   HEALTH_TILE_TARGETS,
+  type HealthTileExplanation,
   titleCase,
 } from './healthTileReasons';
 
@@ -165,12 +168,18 @@ export function VehicleHealthContent() {
     tireWheels,
     targetTirePressurePsi,
     tireSummary.label,
-    tireSummary.variant === 'success'
+    tireSummary.variant === 'success',
+    data?.tires?.ts ?? null
   );
   const tileExplanations = {
     collector: explainCollectorTile(collector, data?.runtime, freshness),
-    battery: explainTwelveVoltTile(twelveVolt, data?.latest?.twelve_volt_health),
-    thermal: explainThermalTile(thermal, data?.latest?.hv_thermal_event, data?.thermal_events_30d ?? 0),
+    battery: explainTwelveVoltTile(twelveVolt, data?.latest?.twelve_volt_health, data?.latest?.ts),
+    thermal: explainThermalTile(
+      thermal,
+      data?.latest?.hv_thermal_event,
+      data?.thermal_events_30d ?? 0,
+      data?.latest?.ts
+    ),
     tires: tireExplanation,
   };
   const softwareHistory = dedupeSoftwareHistory(data?.software_history ?? []);
@@ -424,7 +433,7 @@ export function VehicleHealthContent() {
                 id={HEALTH_TILE_TARGETS.battery.id}
                 title="12V Battery"
                 value={twelveVolt.label}
-                detail="Reported by Rivian telemetry when the vehicle publishes low-voltage battery health."
+                detailNode={<PanelExplanation explanation={tileExplanations.battery} />}
                 variant={twelveVolt.variant}
                 isLoading={isLoading}
               />
@@ -432,15 +441,15 @@ export function VehicleHealthContent() {
                 icon={<Gauge className="h-4 w-4" />}
                 id={HEALTH_TILE_TARGETS.thermal.id}
                 title="HV Thermal Activity"
-                titleAccessory={
-                  <Tooltip content="HV thermal events are usually normal battery temperature regulation. High counts alone do not indicate a fault.">
-                    <span className="text-fg-tertiary">
-                      <Info className="h-3.5 w-3.5" />
-                    </span>
-                  </Tooltip>
-                }
                 value={thermal.label}
-                detail={`${data?.thermal_events_30d ?? 0} thermal regulation events observed in the last 30 days.`}
+                detailNode={
+                  <PanelExplanation
+                    lead={`${data?.thermal_events_30d ?? 0} thermal regulation ${
+                      data?.thermal_events_30d === 1 ? 'event' : 'events'
+                    } in the last 30 days. A high count alone does not mean a fault.`}
+                    explanation={tileExplanations.thermal}
+                  />
+                }
                 variant={thermal.variant}
                 isLoading={isLoading}
               />
@@ -829,6 +838,23 @@ function formatAcquisitionStatusTooltip(extended: VehicleHealth['extended_teleme
   );
 }
 
+/** A status panel's body: what it measures, and the next step when it needs a look. */
+function PanelExplanation({ explanation, lead }: { explanation: HealthTileExplanation; lead?: string }) {
+  const action = explanation.isNormal ? null : explanation.actions[0];
+  return (
+    <span className="grid gap-1.5">
+      {lead ? <span>{lead}</span> : null}
+      <span>{explanation.meaning}</span>
+      {action ? (
+        <span className="flex gap-1.5 text-fg">
+          <Lightbulb aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+          {action}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 function StatusPanel({
   id,
   icon,
@@ -857,15 +883,17 @@ function StatusPanel({
           {icon}
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center justify-between gap-2">
-            <p className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-fg-tertiary">
-              {title}
-              {titleAccessory}
-            </p>
+          {/* The title and the value each get the full width: side by side, a
+              long title squeezed the badge until it clipped ("Nomi…"). */}
+          <p className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-fg-tertiary">
+            {title}
+            {titleAccessory}
+          </p>
+          <div className="mt-1.5">
             {isLoading ? (
               <Skeleton className="h-7 w-28" />
             ) : (
-              <Badge variant={variant} className="max-w-full truncate">
+              <Badge variant={variant} className="max-w-full">
                 {value}
               </Badge>
             )}
@@ -959,32 +987,34 @@ function TireGauge({
 }
 
 function DiagnosticRow({ row }: { row: DiagnosticRowSummary }) {
-  const { icon, label, hint, state } = row;
-  const badge = (
-    <Badge variant={state.variant} size="sm" className={state.notApplicable ? 'opacity-70' : undefined}>
-      {state.label}
-    </Badge>
-  );
+  const { icon, label, state } = row;
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-bg-elevated/55 px-3 py-2">
-      <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="text-fg-tertiary">{icon}</span>
-          <span className="min-w-0 text-sm leading-snug text-fg-secondary">{label}</span>
-          {hint ? (
-            <Tooltip content={hint}>
-              <button type="button" aria-label={`About ${label}`} className="flex text-fg-tertiary hover:text-fg-secondary">
-                <Info className="h-3.5 w-3.5" />
-              </button>
-            </Tooltip>
+    <Tooltip
+      content={<HealthInfoCard info={diagnosticInfo(row)} />}
+      contentClassName={`${HEALTH_INFO_WIDTH} px-3.5 py-3`}
+      className="w-full min-w-0"
+      triggerClassName="grid w-full min-w-0"
+    >
+      <button
+        type="button"
+        aria-label={`${label}: ${state.label}`}
+        data-testid={`diagnostic-row-${row.key}`}
+        className="flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-bg-elevated/55 px-3 py-2 text-left transition-colors hover:border-border-strong hover:bg-bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        <span className="min-w-0">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="text-fg-tertiary">{icon}</span>
+            <span className="min-w-0 text-sm leading-snug text-fg-secondary">{label}</span>
+          </span>
+          {state.lastUpdatedLabel ? (
+            <span className="mt-1 block truncate text-[11px] text-fg-tertiary">{state.lastUpdatedLabel}</span>
           ) : null}
-        </div>
-        {state.lastUpdatedLabel ? (
-          <p className="mt-1 truncate text-[11px] text-fg-tertiary">{state.lastUpdatedLabel}</p>
-        ) : null}
-      </div>
-      {state.tooltip ? <Tooltip content={state.tooltip}>{badge}</Tooltip> : badge}
-    </div>
+        </span>
+        <Badge variant={state.variant} size="sm" className={state.notApplicable ? 'shrink-0 opacity-70' : 'shrink-0'}>
+          {state.label}
+        </Badge>
+      </button>
+    </Tooltip>
   );
 }
 
