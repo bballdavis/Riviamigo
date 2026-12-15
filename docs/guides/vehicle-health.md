@@ -25,6 +25,18 @@ picture. Four status tiles sit under it:
 | **Thermal** | **Nominal**, or the high-voltage thermal event Rivian reports. |
 | **Tires** | **Normal**, **Check**, **Partial**, or **Unavailable**. |
 
+Hover a tile, focus it with the keyboard, or tap it to see what it means. When
+a tile is not normal, the explanation also says why: for example, "Tires:
+Check. All four tires are below the 48 psi target." The reasons come from the
+same readings the cards below show.
+
+Select a tile to jump to the card with its details: **Collector** to Signal
+Freshness, **12V** to 12V Battery, **Thermal** to HV Thermal Activity, and
+**Tires** to Tire Pressure. The page glides there, or jumps if your device is
+set to reduce motion, and keyboard focus moves to the card. On a touch screen
+the first tap shows the explanation and a second tap on the same tile goes to
+the card.
+
 On the right are two compact panels:
 
 - **Connectivity** shows Wi-Fi signal, throughput, and Wi-Fi status, plus
@@ -91,8 +103,11 @@ Some rows read differently by model:
 
 - **Tire Pressure** shows the four tires with their pressure, a badge for the
   overall state, and when the reading was updated. A tire with a faulty sensor
-  shows **Invalid Sensor** and no pressure. The target pressure comes from your
-  vehicle's settings.
+  shows **Invalid Sensor** and no pressure. The card states the target pressure,
+  which comes from your vehicle's settings (**Settings > Vehicles**), and lists
+  each tire that is off it, such as "Front Left: 43 psi, 5 psi below target". A
+  tire 3 psi or more below the target makes the badge **Check**. Hover, focus,
+  or tap a **Check** badge to see the reason.
 - **Doors & Gates** lists each closure your model has: frunk, liftgate or
   tailgate, and the four doors. The badge reads **Secured** or the number
   open. A closure that is moving shows **Opening...** or **Closing...**.
