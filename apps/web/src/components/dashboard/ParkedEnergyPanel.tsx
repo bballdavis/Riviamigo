@@ -113,12 +113,12 @@ export function ParkedEnergyPanel({
               </div>
               <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                 {CATEGORIES.map((category) => (
-                  <div key={category.key} className="flex items-center justify-between gap-3 text-xs">
-                    <span className="flex items-center gap-2 text-fg-secondary">
-                      <span className={`h-2.5 w-2.5 rounded-full ${category.color}`} />
-                      {category.label}
-                    </span>
-                    <span className="font-medium text-fg">{formatEnergy(sample[category.key])}</span>
+                  // The value follows its own label; spread to the cell edge it
+                  // read as the next category's.
+                  <div key={category.key} className="flex items-center gap-2 text-xs">
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${category.color}`} />
+                    <span className="text-fg-secondary">{category.label}</span>
+                    <span className="font-medium tabular-nums text-fg">{formatEnergy(sample[category.key])}</span>
                   </div>
                 ))}
               </div>
