@@ -3,6 +3,7 @@ import type { ApiCatalog, ApiKeyRecord, Vehicle } from '@riviamigo/types';
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, SelectPicker } from '@riviamigo/ui/primitives';
 import { Clipboard, KeyRound, Search, Trash2 } from 'lucide-react';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 export interface ApiAccessSectionProps {
   vehicles: Vehicle[] | undefined;
@@ -53,7 +54,13 @@ export function ApiAccessSection({
             Integration keys are read-only and limited to one vehicle. Dashboard, account, and administrative changes stay in the signed-in app.
           </p>
           <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_13rem_auto] md:items-end">
-            <label data-settings-anchor="api-key-name" className="grid gap-1">
+            <label
+              {...settingsTarget('api-key-name', {
+                label: 'API key name',
+                description: 'A label for a new integration key.',
+                keywords: ['label', 'integration', 'home assistant', 'token'],
+              })}
+              className="grid gap-1">
               <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Name</span>
               <input
                 value={apiKeyName}
@@ -61,7 +68,13 @@ export function ApiAccessSection({
                 className="h-9 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
               />
             </label>
-            <label data-settings-anchor="api-key-vehicle" className="grid gap-1">
+            <label
+              {...settingsTarget('api-key-vehicle', {
+                label: 'API key vehicle',
+                description: 'The one vehicle a new key can read.',
+                keywords: ['scope', 'integration', 'select vehicle'],
+              })}
+              className="grid gap-1">
               <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Vehicle</span>
               <SelectPicker
                 className="w-full"
@@ -73,7 +86,11 @@ export function ApiAccessSection({
             </label>
             <Button
               size="sm"
-              data-settings-anchor="api-key-create"
+              {...settingsTarget('api-key-create', {
+                label: 'Create an API key',
+                description: 'Issue a read-only integration key for one vehicle.',
+                keywords: ['new key', 'generate', 'token', 'integration', 'bearer', 'home assistant'],
+              })}
               iconLeft={<KeyRound className="h-3.5 w-3.5" />}
               loading={createPending}
               disabled={!apiKeyVehicleId || !apiKeyName.trim()}
@@ -87,7 +104,14 @@ export function ApiAccessSection({
             <div className="rounded-lg border border-accent/40 bg-accent/10 p-3">
               <div className="mb-2 flex items-center justify-between gap-3">
                 <p className="text-sm font-medium text-fg">New key</p>
-                <Button variant="secondary" size="sm" data-settings-anchor="api-key-copy" iconLeft={<Clipboard className="h-3.5 w-3.5" />} onClick={onCopyCreatedKey}>
+                <Button variant="secondary" size="sm"
+                  {...settingsTarget('api-key-copy', {
+                    label: 'Copy the new API key',
+                    description: 'Copy the key that was just created (shown once).',
+                    keywords: ['clipboard', 'secret', 'token'],
+                    fallback: 'api-key-create',
+                  })}
+                  iconLeft={<Clipboard className="h-3.5 w-3.5" />} onClick={onCopyCreatedKey}>
                   Copy
                 </Button>
               </div>
@@ -100,7 +124,12 @@ export function ApiAccessSection({
 
       <Card>
         <CardHeader>
-          <CardTitle data-settings-anchor="api-issued-keys">Issued Keys</CardTitle>
+          <CardTitle
+            {...settingsTarget('api-issued-keys', {
+              label: 'Issued API keys',
+              description: 'Keys you have created, with last-used times.',
+              keywords: ['list', 'tokens', 'revoked', 'last used'],
+            })}>Issued Keys</CardTitle>
         </CardHeader>
         <CardContent>
           {apiKeys.isError && (
@@ -132,7 +161,12 @@ export function ApiAccessSection({
                   <Button
                     variant="danger"
                     size="sm"
-                    data-settings-anchor="api-key-revoke"
+                    {...settingsTarget('api-key-revoke', {
+                      label: 'Revoke an API key',
+                      description: 'Disable an integration key.',
+                      keywords: ['delete key', 'remove key', 'disable', 'invalidate'],
+                      fallback: 'api-issued-keys',
+                    })}
                     iconLeft={<Trash2 className="h-3.5 w-3.5" />}
                     loading={revokePending}
                     onClick={() => onRevoke(key.id)}
@@ -156,7 +190,11 @@ export function ApiAccessSection({
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-tertiary" />
             <input
               id="api-endpoint-search"
-              data-settings-anchor="api-endpoint-search"
+              {...settingsTarget('api-endpoint-search', {
+                label: 'Search API endpoints',
+                description: 'Filter the integration reference.',
+                keywords: ['endpoints', 'routes', 'documentation', 'rest', 'reference', 'catalog', 'swagger'],
+              })}
               value={apiCatalogSearch}
               onChange={(event) => onApiCatalogSearchChange(event.target.value)}
               placeholder="Search API endpoints"

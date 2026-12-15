@@ -64,6 +64,7 @@ pnpm test:e2e
 pnpm test:api
 pnpm docs:check
 pnpm docs:links
+pnpm settings:index
 pnpm logging:check
 pnpm docs:build
 pnpm docs:dev

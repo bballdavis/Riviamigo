@@ -11,6 +11,21 @@ import type {
   useSetAdminDashboardLock,
 } from '@riviamigo/dashboards';
 import { SettingsConfirmationDialog, type SettingsConfirmation } from './SettingsConfirmationDialog';
+import { defineSettingsTargets, settingsTarget } from '@/features/settings/search/settingsTarget';
+
+/** Search metadata for anchors this section renders through props and lookup tables. */
+defineSettingsTargets({
+  'dashboards-system-defaults': {
+    label: 'System default dashboards',
+    description: 'Dashboards shared across this installation.',
+    keywords: ['defaults', 'bundled', 'shared', 'admin'],
+  },
+  'dashboards-my-dashboards': {
+    label: 'My dashboards',
+    description: 'Your private dashboards and personal copies of defaults.',
+    keywords: ['personal', 'custom', 'mine', 'private'],
+  },
+});
 
 export function dashboardActionId(dashboard: DashboardConfig) {
   if (!dashboard.isDefault) return dashboard.id;
@@ -86,7 +101,11 @@ export function DashboardSettingsList({
                     variant="secondary"
                     size="sm"
                     iconLeft={<ExternalLink className="h-3.5 w-3.5" />}
-                    data-settings-anchor="dashboards-open"
+                    {...settingsTarget('dashboards-open', {
+                      label: 'Open a dashboard',
+                      description: 'Go to a dashboard from the list.',
+                      keywords: ['view', 'launch', 'go to'],
+                    })}
                     onClick={() => onEdit(dashboard, false)}
                   >
                     {dashboard.isDefault ? 'Open default' : 'Open'}
@@ -96,7 +115,11 @@ export function DashboardSettingsList({
                       variant="secondary"
                       size="sm"
                       iconLeft={<Pencil className="h-3.5 w-3.5" />}
-                      data-settings-anchor="dashboards-edit"
+                      {...settingsTarget('dashboards-edit', {
+                        label: 'Edit a dashboard',
+                        description: 'Open a dashboard in edit mode.',
+                        keywords: ['layout', 'widgets', 'rearrange', 'customize layout'],
+                      })}
                       onClick={() => onEdit(dashboard, true)}
                     >
                       {dashboard.isDefault ? 'Edit default' : 'Edit'}
@@ -108,7 +131,11 @@ export function DashboardSettingsList({
                         variant="secondary"
                         size="sm"
                         loading={createDashboard.isPending}
-                        data-settings-anchor="dashboards-customize"
+                        {...settingsTarget('dashboards-customize', {
+                          label: 'Customize a default dashboard',
+                          description: 'Create your own copy of a system default.',
+                          keywords: ['personal copy', 'clone', 'override', 'my version'],
+                        })}
                         onClick={() => { void onCustomize(dashboard); }}
                       >
                         Customize
@@ -119,7 +146,11 @@ export function DashboardSettingsList({
                       variant="secondary"
                       size="sm"
                       loading={cloneDashboard.isPending && cloneDashboard.variables === dashboard.id}
-                      data-settings-anchor="dashboards-duplicate"
+                      {...settingsTarget('dashboards-duplicate', {
+                        label: 'Duplicate a dashboard',
+                        description: 'Make a copy of one of your dashboards.',
+                        keywords: ['copy', 'clone'],
+                      })}
                       onClick={() => { void onDuplicate(dashboard); }}
                     >
                       Duplicate
@@ -129,7 +160,11 @@ export function DashboardSettingsList({
                     variant="secondary"
                     size="sm"
                     iconLeft={<Download className="h-3.5 w-3.5" />}
-                    data-settings-anchor="dashboards-export"
+                    {...settingsTarget('dashboards-export', {
+                      label: 'Export a dashboard',
+                      description: 'Download a dashboard as a YAML file.',
+                      keywords: ['yaml', 'download', 'backup', 'share', 'save as file'],
+                    })}
                     onClick={() => downloadDashboardYaml(dashboard)}
                   >
                     Export
@@ -140,7 +175,12 @@ export function DashboardSettingsList({
                         variant="secondary"
                         size="sm"
                         iconLeft={dashboard.isLocked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-                        data-settings-anchor="dashboards-lock"
+                        {...settingsTarget('dashboards-lock', {
+                          label: 'Lock or unlock a default dashboard',
+                          description: 'Stop or allow people from customizing a system default.',
+                          keywords: ['prevent edits', 'protect', 'admin'],
+                          requires: 'systemAdmin',
+                        })}
                         loading={setDashboardLock.isPending && setDashboardLock.variables?.id === dashboardActionId(dashboard)}
                         onClick={() => setDashboardLock.mutate({ id: dashboardActionId(dashboard), locked: !dashboard.isLocked })}
                       >
@@ -150,7 +190,12 @@ export function DashboardSettingsList({
                         variant="danger"
                         size="sm"
                         iconLeft={<RotateCcw className="h-3.5 w-3.5" />}
-                        data-settings-anchor="dashboards-restore-bundled"
+                        {...settingsTarget('dashboards-restore-bundled', {
+                          label: 'Restore a default dashboard to the bundled version',
+                          description: 'Replace a system default with the version shipped with Riviamigo.',
+                          keywords: ['reset', 'factory', 'revert', 'original', 'admin'],
+                          requires: 'systemAdmin',
+                        })}
                         loading={restoreDefaultDashboard.isPending && restoreDefaultDashboard.variables === dashboardActionId(dashboard)}
                         onClick={() => setConfirmation({
                           title: `Restore "${dashboard.name}" to the bundled default layout?`,
@@ -167,7 +212,11 @@ export function DashboardSettingsList({
                       variant="danger"
                       size="sm"
                       iconLeft={<Trash2 className="h-3.5 w-3.5" />}
-                      data-settings-anchor="dashboards-delete"
+                      {...settingsTarget('dashboards-delete', {
+                        label: 'Reset to default or delete a personal dashboard',
+                        description: 'Remove your copy of a default, or delete a dashboard you made.',
+                        keywords: ['remove', 'discard', 'revert', 'trash'],
+                      })}
                       loading={deleteDashboard.isPending && deleteDashboard.variables === dashboard.id}
                       onClick={() => setConfirmation({
                         title: systemDefault

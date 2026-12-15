@@ -559,6 +559,7 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
             </label>
             <SelectPicker<SettingsSection>
               id="settings-section-picker"
+              data-settings-search="skip" // section navigation, not a setting
               value={activeSection}
               onChange={selectSettingsSection}
               aria-label="Settings section"

@@ -15,6 +15,85 @@ import {
 } from '@riviamigo/ui/primitives';
 import { useSettingsDraft } from '../../features/settings/drafts/SettingsDraftProvider';
 import { useStagedValue } from '../../features/settings/drafts/useStagedValue';
+import { defineSettingsTargets, settingsTarget } from '@/features/settings/search/settingsTarget';
+
+/** Search metadata for anchors this section renders through props and lookup tables. */
+defineSettingsTargets({
+  'auth-enable-sso': {
+    label: 'Enable SSO',
+    description: 'Turn on OIDC single sign-on for the login page.',
+    keywords: ['oidc', 'openid connect', 'sign in with', 'toggle', 'switch'],
+    requires: 'authentication',
+  },
+  'auth-password-login': {
+    label: 'Allow password login',
+    description: 'Show the password form on the login page.',
+    keywords: ['login', 'username', 'toggle', 'switch', 'disable password'],
+    requires: 'authentication',
+  },
+  'auth-auto-login': {
+    label: 'Automatically login to SSO',
+    description: 'Start SSO as soon as the login page opens.',
+    keywords: ['redirect', 'skip login page', 'auto sign in', 'toggle', 'switch'],
+    requires: 'authentication',
+  },
+  'auth-button-label': {
+    label: 'SSO button label',
+    description: 'The text on the SSO button.',
+    keywords: ['sign in with', 'caption', 'text', 'login button'],
+    requires: 'authentication',
+  },
+  'auth-issuer-url': {
+    label: 'Issuer URL',
+    description: 'The OIDC provider’s issuer address.',
+    keywords: ['oidc', 'provider', 'discovery', 'authority', 'keycloak', 'authentik', 'google'],
+    requires: 'authentication',
+  },
+  'auth-public-base-url': {
+    label: 'Public base URL',
+    description: 'The public address of this installation, used for the callback.',
+    keywords: ['callback', 'redirect uri', 'external url', 'domain'],
+    requires: 'authentication',
+  },
+  'auth-client-id': {
+    label: 'Client ID',
+    description: 'The OIDC client id registered with your provider.',
+    keywords: ['oidc', 'application id', 'oauth'],
+    requires: 'authentication',
+  },
+  'auth-auto-signup': {
+    label: 'Allow automatic signup',
+    description: 'Create accounts for people who sign in through SSO.',
+    keywords: ['registration', 'provisioning', 'new users', 'jit', 'toggle', 'switch'],
+    requires: 'authentication',
+  },
+  'auth-auto-link': {
+    label: 'Link verified existing emails',
+    description: 'Match SSO users to accounts with the same verified email.',
+    keywords: ['account linking', 'merge accounts', 'email match', 'toggle', 'switch'],
+    requires: 'authentication',
+  },
+  'auth-claim-name': {
+    label: 'Required claim name',
+    description: 'A provider claim a user must have.',
+    keywords: ['restrict', 'groups', 'roles', 'claim'],
+    requires: 'authentication',
+    fallback: 'auth-advanced-access',
+  },
+  'auth-claim-value': {
+    label: 'Required claim value',
+    description: 'The exact value the required claim must carry.',
+    keywords: ['restrict', 'groups', 'roles', 'claim'],
+    requires: 'authentication',
+    fallback: 'auth-advanced-access',
+  },
+  'auth-scopes': {
+    label: 'Scopes',
+    description: 'OIDC scopes requested from the provider.',
+    keywords: ['openid', 'profile', 'email', 'oidc', 'advanced provider options'],
+    requires: 'authentication',
+  },
+});
 
 const fields: Array<keyof AuthenticationSettingsUpdate> = [
   'oidc_enabled',
@@ -280,13 +359,28 @@ export function AuthenticationSection() {
               {textField('client_id', 'Client ID')}
               <div className="grid gap-1 text-sm text-fg">
                 <span>Client secret <Source source={data.client_secret.source} /></span>
-                <Input aria-label="Client secret" data-settings-anchor="auth-client-secret" type="password" placeholder={data.client_secret.configured ? 'Enter replacement secret' : 'Required'} value={secret} disabled={data.client_secret.source === 'environment'} onChange={(event) => { setMessageRole('status'); setMessage(''); setSecret(event.target.value); if (event.target.value.trim()) setRemoveSecret(false); }} />
+                <Input aria-label="Client secret"
+                  {...settingsTarget('auth-client-secret', {
+                    label: 'Client secret',
+                    description: 'The OIDC client secret.',
+                    keywords: ['oidc', 'oauth', 'password', 'credentials', 'api key'],
+                    requires: 'authentication',
+                  })}
+                  type="password" placeholder={data.client_secret.configured ? 'Enter replacement secret' : 'Required'} value={secret} disabled={data.client_secret.source === 'environment'} onChange={(event) => { setMessageRole('status'); setMessage(''); setSecret(event.target.value); if (event.target.value.trim()) setRemoveSecret(false); }} />
               </div>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               <div className="hidden md:block" />
               <label className="flex items-start gap-2 text-xs text-fg-secondary">
-                <input data-settings-anchor="auth-remove-secret" type="checkbox" checked={removeSecret} disabled={data.client_secret.source === 'environment'} onChange={(event) => { setMessageRole('status'); setMessage(''); setRemoveSecret(event.target.checked); setSecret(''); }} className="mt-0.5 h-4 w-4 accent-accent" />
+                <input
+                  {...settingsTarget('auth-remove-secret', {
+                    label: 'Remove the stored client secret',
+                    description: 'Delete the saved secret when saving.',
+                    keywords: ['clear secret', 'delete', 'forget'],
+                    requires: 'authentication',
+                    fallback: 'auth-client-secret',
+                  })}
+                  type="checkbox" checked={removeSecret} disabled={data.client_secret.source === 'environment'} onChange={(event) => { setMessageRole('status'); setMessage(''); setRemoveSecret(event.target.checked); setSecret(''); }} className="mt-0.5 h-4 w-4 accent-accent" />
                 <span>Remove stored secret when saving</span>
               </label>
             </div>
@@ -299,11 +393,26 @@ export function AuthenticationSection() {
             </div>
             <p className="text-xs text-fg-tertiary">When enabled, both options accept any verified email domain from this provider by default. Open advanced account access only if you want to restrict domains or require a provider claim.</p>
             {form.auto_link_verified_email === true && <div className="rounded-lg border border-status-warning/30 bg-status-warning/10 p-3 text-xs text-fg-secondary"><strong className="text-fg">Automatic account linking is on.</strong>{' '}Anyone whose verified email from this provider matches an existing Riviamigo account can sign in to that account. If the provider can reassign addresses or serves users outside your organization, add restrictions below or ask users to connect SSO from their signed-in account.</div>}
-            <Button type="button" size="sm" variant="secondary" data-settings-anchor="auth-advanced-access" aria-expanded={showAdvancedAccess} aria-controls="advanced-account-access" onClick={() => setShowAdvancedAccess((open) => !open)}>
+            <Button type="button" size="sm" variant="secondary"
+              {...settingsTarget('auth-advanced-access', {
+                label: 'Advanced account access',
+                description: 'Show domain and claim restrictions.',
+                keywords: ['restrict', 'domains', 'claims', 'show advanced'],
+                requires: 'authentication',
+              })}
+              aria-expanded={showAdvancedAccess} aria-controls="advanced-account-access" onClick={() => setShowAdvancedAccess((open) => !open)}>
               {showAdvancedAccess ? 'Hide advanced account access' : 'Show advanced account access'}
             </Button>
             <div id="advanced-account-access" className={showAdvancedAccess ? 'grid gap-3 md:grid-cols-2' : 'hidden'}>
-              <label data-settings-anchor="auth-allowed-domains" className="grid gap-1 text-sm text-fg">
+              <label
+                {...settingsTarget('auth-allowed-domains', {
+                  label: 'Allowed email domains',
+                  description: 'Limit signup and linking to these domains.',
+                  keywords: ['restrict', 'whitelist', 'allowlist', 'company domain'],
+                  requires: 'authentication',
+                  fallback: 'auth-advanced-access',
+                })}
+                className="grid gap-1 text-sm text-fg">
                 <span className="flex items-center justify-between gap-2"><span>Allowed email domains</span><Source source={source('allowed_email_domains')} /></span>
                 <Input placeholder="All verified email domains" value={(form.allowed_email_domains ?? []).join(', ')} disabled={environmentOwned('allowed_email_domains')} onChange={(event) => update('allowed_email_domains', event.target.value.split(',').map((value) => value.trim()).filter(Boolean))} />
                 <span className="text-xs text-fg-tertiary">Leave empty to accept any verified email domain for signup and automatic linking.</span>
@@ -316,14 +425,26 @@ export function AuthenticationSection() {
           <Group title="Advanced provider options">
             <div className="grid gap-4 md:grid-cols-2">
               {textField('scopes', 'Scopes')}
-              <label data-settings-anchor="auth-token-method" className="grid gap-1 text-sm text-fg"><span className="flex items-center justify-between gap-2"><span>Token auth method</span><Source source={source('token_auth_method')} /></span><SelectPicker value={String(form.token_auth_method ?? 'auto')} disabled={environmentOwned('token_auth_method')} onChange={(value) => update('token_auth_method', value)} options={[{ value: 'auto', label: 'Auto' }, { value: 'client_secret_basic', label: 'Client secret basic' }, { value: 'client_secret_post', label: 'Client secret post' }]} /></label>
+              <label
+                {...settingsTarget('auth-token-method', {
+                  label: 'Token auth method',
+                  description: 'Auto, client secret basic or client secret post.',
+                  keywords: ['oidc', 'client_secret_basic', 'client_secret_post', 'advanced provider options'],
+                  requires: 'authentication',
+                })}
+                className="grid gap-1 text-sm text-fg"><span className="flex items-center justify-between gap-2"><span>Token auth method</span><Source source={source('token_auth_method')} /></span><SelectPicker value={String(form.token_auth_method ?? 'auto')} disabled={environmentOwned('token_auth_method')} onChange={(value) => update('token_auth_method', value)} options={[{ value: 'auto', label: 'Auto' }, { value: 'client_secret_basic', label: 'Client secret basic' }, { value: 'client_secret_post', label: 'Client secret post' }]} /></label>
             </div>
           </Group>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant="secondary"
-              data-settings-anchor="auth-test-provider"
+              {...settingsTarget('auth-test-provider', {
+                label: 'Test provider',
+                description: 'Check the OIDC provider settings before enabling SSO.',
+                keywords: ['verify', 'validate', 'discovery', 'recovery', 'check sso'],
+                requires: 'authentication',
+              })}
               loading={test.isPending}
               onClick={() => test.mutate()}
             >

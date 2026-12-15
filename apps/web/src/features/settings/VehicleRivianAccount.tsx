@@ -1,5 +1,6 @@
 import type { Vehicle } from '@riviamigo/types';
 import { Switch } from '@riviamigo/ui/primitives';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 /** What the details grid shows for the vehicle's Rivian account role. */
 export function rivianAccountLabel(vehicle: Vehicle): string {
@@ -40,7 +41,15 @@ export function VehicleRivianAccountControl({ vehicle, pending, onChange }: Vehi
           : 'Turn this on if Riviamigo signs in with an Authorized Driver account (invited by the owner) and Rivian hasn’t reported its role.';
 
   return (
-    <div className="mt-2 flex max-w-[65ch] items-start gap-3">
+    <div
+      {...settingsTarget('vehicles-rivian-driver-account', {
+        label: 'Authorized Driver account',
+        description: 'Say that Riviamigo signs in with an Authorized Driver Rivian account when Rivian does not report the role.',
+        keywords: ['driver account', 'authorized driver', 'keyless', 'rivian role', 'charge history missing', 'wallboxes', 'charging schedule', 'user is unauthenticated'],
+        fallback: 'vehicles-rivian-account',
+      })}
+      className="mt-2 flex max-w-[65ch] items-start gap-3"
+    >
       <Switch
         id={switchId}
         checked={declared}

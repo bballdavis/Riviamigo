@@ -28,6 +28,7 @@ import {
   type OwnershipCostsForm,
 } from './OwnershipCostsFields';
 import { normalizeOwnershipResponse, scheduleTargets } from './model';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 /**
  * Settings > Ownership: every setting behind the Ownership dashboard in one
@@ -80,7 +81,11 @@ export function OwnershipSettingsSection({ vehicles }: { vehicles: Vehicle[] }) 
             </div>
             <Switch
               id="ownership-enabled"
-              data-settings-anchor="ownership-enabled"
+              {...settingsTarget('ownership-enabled', {
+                label: 'Show Ownership',
+                description: 'Turn the Ownership page on for your account (preview).',
+                keywords: ['enable', 'cost of ownership', 'navigation', 'toggle', 'switch', 'tco'],
+              })}
               checked={enabled.value}
               onChange={(checked) => enabled.setValue(checked)}
               aria-label="Show Ownership"
@@ -94,7 +99,14 @@ export function OwnershipSettingsSection({ vehicles }: { vehicles: Vehicle[] }) 
         {vehicle ? (
           <>
             {choices.length > 1 ? (
-              <div data-settings-anchor="ownership-vehicle" className="flex flex-wrap items-center gap-3">
+              <div
+                {...settingsTarget('ownership-vehicle', {
+                  label: 'Vehicle whose Ownership settings to edit',
+                  description: 'Pick the vehicle you are editing ownership settings for.',
+                  keywords: ['select vehicle', 'picker'],
+                  fallback: 'ownership-enabled',
+                })}
+                className="flex flex-wrap items-center gap-3">
                 <span className="text-sm font-medium text-fg-secondary">Settings for</span>
                 <SelectPicker
                   className="min-w-[11rem]"

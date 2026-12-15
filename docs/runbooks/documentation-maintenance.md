@@ -22,11 +22,12 @@ This document is canonical for documentation upkeep and publishing.
 1. Update the owning Markdown file in `docs/` with the behavior or structural change.
 2. Keep each document in exactly one logical sidebar path: Overview, Getting Started, Using Riviamigo, Operations, Development, or Reference.
 3. Add frontmatter only when a stable route, title, description, or navigation label is needed.
-4. When a guide explains an app page or Settings section, list it with `app_page` (and optionally `app_anchor`) front matter, register new ids in `config/help-pages.json`, and run `pnpm docs:links` to regenerate the app's help-link map. Renaming a `slug` or a linked heading changes that map, so the regenerated file belongs in the same change.
+4. When a guide explains an app page or Settings section, list it with `app_page` (and optionally `app_anchor`) front matter, register new ids in `config/help-pages.json`, and run `pnpm docs:links` to regenerate the app's help-link map. Renaming a `slug` or a linked heading changes that map, so the regenerated file belongs in the same change. Adding or changing a Settings control regenerates the Settings search index the same way (`pnpm settings:index`, see `docs/contributing.md`).
 5. Run:
 
    ```bash
    pnpm docs:links
+   pnpm settings:index
    pnpm docs:check
    pnpm docs:build
    ```
@@ -77,6 +78,8 @@ Do not:
   Correct the canonical Markdown target; do not suppress the check.
 - `pnpm docs:check` reports a help-link failure (a stale `helpLinks.ts`, an unknown or unguided app page, or an anchor that is not a heading)
   Run `pnpm docs:links` for a stale file. Otherwise fix the guide's `app_page` or `app_anchor`, or add the id to `config/help-pages.json`.
+- `pnpm docs:check` reports a settings search index failure (a stale `settingsSearchIndex.ts`, a control with no search target, an unknown anchor prefix, or a duplicate id)
+  Run `pnpm settings:index` for a stale file. Otherwise add `settingsTarget()` or `defineSettingsTargets()` metadata to the control, or mark it `data-settings-search="skip"` with a reason; see "Making a setting searchable" in `docs/contributing.md`.
 - `pnpm docs:build` reports a broken internal route
   Correct the document path, slug, sidebar ID, or anchor.
 - `pnpm docs:build` reports a broken repository link
