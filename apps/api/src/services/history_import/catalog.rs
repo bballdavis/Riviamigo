@@ -128,7 +128,8 @@ pub const GROUPS: &[MetricGroup] = &[
     MetricGroup {
         id: "climate",
         label: "Climate",
-        description: "Cabin, set and outside temperature, defrost and pet mode.",
+        description:
+            "Cabin and set temperature, defrost and pet mode, plus outside temperature from a file.",
         default_selected: true,
     },
     MetricGroup {
@@ -239,7 +240,11 @@ pub const METRICS: &[MetricDef] = &[
     // Climate
     number("cabin_temp_c", "Cabin temperature", "climate", "°C", C::Temperature, &["cabin_temperature"], Some(Mean)),
     number("driver_temp_c", "Climate set temperature", "climate", "°C", C::Temperature, &["driver_temperature"], None),
-    number("outside_temp_c", "Outside temperature", "climate", "°C", C::Temperature, &["outside_temperature"], Some(Mean)),
+    // No Home Assistant key: the Rivian integration's only outside temperature
+    // sensor is a weather lookup (Open-Meteo at the vehicle's rough location),
+    // not a vehicle reading, so it never enters vehicle telemetry. Files can
+    // still carry `outside_temp_c`.
+    number("outside_temp_c", "Outside temperature", "climate", "°C", C::Temperature, &[], None),
     boolean("defrost_active", "Defrost", "climate", C::Bool, &["defrost_defog_status"]),
     boolean("pet_mode_active", "Pet mode", "climate", C::Bool, &["pet_mode_status"]),
     // Vehicle state
@@ -396,6 +401,12 @@ mod tests {
                 metric.id
             );
         }
+    }
+
+    #[test]
+    fn the_weather_outside_temperature_is_not_imported_from_home_assistant() {
+        assert!(metric_for_home_assistant_key("outside_temperature").is_none());
+        assert!(metric("outside_temp_c").is_some());
     }
 
     #[test]
