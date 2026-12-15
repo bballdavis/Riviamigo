@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChevronDown } from 'lucide-react';
 import { useParkedEnergy } from '@riviamigo/hooks';
 import type { ParkedEnergySample, ParkedEnergyWindow } from '@riviamigo/types';
 import { Badge, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@riviamigo/ui/primitives';
@@ -45,8 +46,35 @@ export function ParkedEnergyPanel({
     0,
   );
 
+  // With nothing used and no range lost there is nothing to read, so the panel
+  // rests as a thin strip. A click opens it; once it has data it stays open.
+  const idle = !isLoading && isIdleSample(sample);
+  const [expandedWhenIdle, setExpandedWhenIdle] = React.useState(false);
+  const windowLabel = WINDOWS.find((option) => option.value === window)?.label.toLowerCase() ?? '';
+
+  if (idle && !expandedWhenIdle) {
+    return (
+      <button
+        type="button"
+        data-testid="parked-energy-collapsed"
+        aria-expanded={false}
+        aria-controls="parked-energy-panel"
+        onClick={() => setExpandedWhenIdle(true)}
+        className="group flex min-h-11 w-full items-center gap-3 rounded-xl border border-border bg-bg-surface px-4 py-2 text-left transition-colors hover:border-accent/40 hover:bg-bg-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      >
+        <span className="h-2 w-2 shrink-0 rounded-full bg-status-positive" aria-hidden="true" />
+        <span className="shrink-0 text-sm font-semibold text-fg">Parked Energy</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-fg-tertiary">
+          {sample ? `Nothing used ${windowLabel === 'since parked' ? 'since parked' : `in the last ${windowLabel}`}` : 'No Rivian data yet'}
+        </span>
+        <Badge variant="accent" className="hidden shrink-0 sm:inline-flex">Rivian reported</Badge>
+        <ChevronDown className="h-4 w-4 shrink-0 text-fg-tertiary transition-colors group-hover:text-accent" aria-hidden="true" />
+      </button>
+    );
+  }
+
   return (
-    <Card data-testid="parked-energy-panel">
+    <Card id="parked-energy-panel" data-testid="parked-energy-panel">
       {/* Phones stack the window switch under the title; wider screens keep it
           beside the title at full width and wrap the description instead. */}
       <CardHeader className="flex-col items-start gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -54,6 +82,18 @@ export function ParkedEnergyPanel({
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle>Parked Energy</CardTitle>
             <Badge variant="accent">Rivian reported</Badge>
+            {idle ? (
+              <button
+                type="button"
+                aria-expanded
+                aria-controls="parked-energy-panel"
+                aria-label="Collapse Parked Energy"
+                onClick={() => setExpandedWhenIdle(false)}
+                className="ml-1 rounded-md p-1 text-fg-tertiary transition-colors hover:bg-bg-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <ChevronDown className="h-4 w-4 rotate-180" aria-hidden="true" />
+              </button>
+            ) : null}
           </div>
           <p className="mt-1 text-xs text-fg-tertiary">
             Vehicle-reported energy use by system. This is separate from Riviamigo&apos;s battery-change estimate below.
@@ -133,6 +173,11 @@ export function ParkedEnergyPanel({
       </CardContent>
     </Card>
   );
+}
+
+function isIdleSample(sample: ParkedEnergySample | null) {
+  if (!sample) return true;
+  return (sample.total_kwh ?? 0) < 0.005 && (sample.total_range_impact_km ?? 0) < 0.05;
 }
 
 function chooseDefaultWindow(samples: ParkedEnergySample[]): ParkedEnergyWindow {
