@@ -44,7 +44,7 @@ function SiteJobsCard() {
   return (
     <Card>
       <CardHeader className="flex-col items-start gap-1">
-        <CardTitle>Site-wide jobs</CardTitle>
+        <CardTitle data-settings-anchor="jobs-site">Site-wide jobs</CardTitle>
         <p className="text-sm text-fg-tertiary">Background work and repairs that cover every vehicle.</p>
       </CardHeader>
       <CardContent>
@@ -54,12 +54,12 @@ function SiteJobsCard() {
           <p className="text-sm text-fg-tertiary">Loading jobs…</p>
         ) : (
           <div className="grid gap-6">
-            <JobGroup heading="Automatic">
+            <JobGroup heading="Automatic" anchor="jobs-site-automatic">
               {automatic.map((job) => (
                 <MaintenanceJobRow key={job.kind} job={job} canStart start={start} startKey={job.kind} />
               ))}
             </JobGroup>
-            <JobGroup heading="Manual">
+            <JobGroup heading="Manual" anchor="jobs-site-manual">
               {manual.map((job) => (
                 <MaintenanceJobRow key={job.kind} job={job} canStart start={start} startKey={job.kind} />
               ))}
@@ -115,10 +115,11 @@ function VehicleJobsCard({ vehicles }: { vehicles: Vehicle[] }) {
     <Card>
       <CardHeader className="flex-wrap gap-3">
         <div className="min-w-0">
-          <CardTitle>Vehicle jobs</CardTitle>
+          <CardTitle data-settings-anchor="jobs-vehicle">Vehicle jobs</CardTitle>
           <p className="mt-1 text-sm text-fg-tertiary">Repairs for one vehicle's history.</p>
         </div>
         {vehicles.length > 0 ? (
+          <div data-settings-anchor="jobs-vehicle-picker" className="w-full sm:w-56">
           <SelectPicker
             aria-label="Vehicle"
             size="sm"
@@ -132,13 +133,14 @@ function VehicleJobsCard({ vehicles }: { vehicles: Vehicle[] }) {
             }))}
             onChange={setSelectedId}
           />
+          </div>
         ) : null}
       </CardHeader>
       <CardContent>
         {vehicle == null ? (
           <p className="text-sm text-fg-tertiary">No vehicles connected yet.</p>
         ) : (
-          <ul className="divide-y divide-border">
+          <ul data-settings-anchor="jobs-vehicle-list" className="divide-y divide-border">
             <JobRow
               title="Charging history backfill"
               description="Downloads this vehicle's full charging history from Rivian and merges it with recorded sessions."
@@ -154,6 +156,7 @@ function VehicleJobsCard({ vehicles }: { vehicles: Vehicle[] }) {
               action={(
                 <RunButton
                   label="Run charging history backfill"
+                  anchor="jobs-backfill-run"
                   loading={triggerBackfill.isPending && triggerBackfill.variables === vehicleId}
                   disabled={backfillState === 'running' || backfillState === 'queued' || !canManage}
                   onClick={() => triggerBackfill.mutate(vehicleId)}
@@ -176,9 +179,9 @@ function VehicleJobsCard({ vehicles }: { vehicles: Vehicle[] }) {
   );
 }
 
-function JobGroup({ heading, children }: { heading: string; children: React.ReactNode }) {
+function JobGroup({ heading, anchor, children }: { heading: string; anchor: string; children: React.ReactNode }) {
   return (
-    <section>
+    <section data-settings-anchor={anchor}>
       <h4 className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">{heading}</h4>
       <ul className="mt-1 divide-y divide-border">{children}</ul>
     </section>
@@ -262,12 +265,14 @@ function JobRow({
 
 function RunButton({
   label,
+  anchor,
   text = 'Run',
   loading,
   disabled,
   onClick,
 }: {
   label: string;
+  anchor?: string;
   text?: string;
   loading: boolean;
   disabled: boolean;
@@ -278,6 +283,7 @@ function RunButton({
       variant="secondary"
       size="sm"
       iconLeft={<Play className="h-3.5 w-3.5" />}
+      data-settings-anchor={anchor}
       loading={loading}
       disabled={disabled}
       onClick={onClick}

@@ -48,7 +48,7 @@ export function DashboardSettingsList({
 }) {
   const [confirmation, setConfirmation] = React.useState<SettingsConfirmation | null>(null);
   return (
-    <section className="grid gap-2">
+    <section className="grid gap-2" data-settings-anchor={title === 'System Defaults' ? 'dashboards-system-defaults' : 'dashboards-my-dashboards'}>
       <div className="flex items-center justify-between">
         <h3 className="text-xs font-medium uppercase tracking-wider text-fg-tertiary">{title}</h3>
         <span className="text-xs text-fg-tertiary">{dashboards.length}</span>
@@ -86,6 +86,7 @@ export function DashboardSettingsList({
                     variant="secondary"
                     size="sm"
                     iconLeft={<ExternalLink className="h-3.5 w-3.5" />}
+                    data-settings-anchor="dashboards-open"
                     onClick={() => onEdit(dashboard, false)}
                   >
                     {dashboard.isDefault ? 'Open default' : 'Open'}
@@ -95,6 +96,7 @@ export function DashboardSettingsList({
                       variant="secondary"
                       size="sm"
                       iconLeft={<Pencil className="h-3.5 w-3.5" />}
+                      data-settings-anchor="dashboards-edit"
                       onClick={() => onEdit(dashboard, true)}
                     >
                       {dashboard.isDefault ? 'Edit default' : 'Edit'}
@@ -106,6 +108,7 @@ export function DashboardSettingsList({
                         variant="secondary"
                         size="sm"
                         loading={createDashboard.isPending}
+                        data-settings-anchor="dashboards-customize"
                         onClick={() => { void onCustomize(dashboard); }}
                       >
                         Customize
@@ -116,6 +119,7 @@ export function DashboardSettingsList({
                       variant="secondary"
                       size="sm"
                       loading={cloneDashboard.isPending && cloneDashboard.variables === dashboard.id}
+                      data-settings-anchor="dashboards-duplicate"
                       onClick={() => { void onDuplicate(dashboard); }}
                     >
                       Duplicate
@@ -125,6 +129,7 @@ export function DashboardSettingsList({
                     variant="secondary"
                     size="sm"
                     iconLeft={<Download className="h-3.5 w-3.5" />}
+                    data-settings-anchor="dashboards-export"
                     onClick={() => downloadDashboardYaml(dashboard)}
                   >
                     Export
@@ -135,6 +140,7 @@ export function DashboardSettingsList({
                         variant="secondary"
                         size="sm"
                         iconLeft={dashboard.isLocked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                        data-settings-anchor="dashboards-lock"
                         loading={setDashboardLock.isPending && setDashboardLock.variables?.id === dashboardActionId(dashboard)}
                         onClick={() => setDashboardLock.mutate({ id: dashboardActionId(dashboard), locked: !dashboard.isLocked })}
                       >
@@ -144,6 +150,7 @@ export function DashboardSettingsList({
                         variant="danger"
                         size="sm"
                         iconLeft={<RotateCcw className="h-3.5 w-3.5" />}
+                        data-settings-anchor="dashboards-restore-bundled"
                         loading={restoreDefaultDashboard.isPending && restoreDefaultDashboard.variables === dashboardActionId(dashboard)}
                         onClick={() => setConfirmation({
                           title: `Restore "${dashboard.name}" to the bundled default layout?`,
@@ -160,6 +167,7 @@ export function DashboardSettingsList({
                       variant="danger"
                       size="sm"
                       iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+                      data-settings-anchor="dashboards-delete"
                       loading={deleteDashboard.isPending && deleteDashboard.variables === dashboard.id}
                       onClick={() => setConfirmation({
                         title: systemDefault

@@ -14,7 +14,7 @@ export function IngestionDiagnosticsSection({ vehicles }: { vehicles: Vehicle[] 
 
   return (
     <Card>
-      <CardHeader><CardTitle>Ingestion capture</CardTitle></CardHeader>
+      <CardHeader><CardTitle data-settings-anchor="raw-capture">Ingestion capture</CardTitle></CardHeader>
       <CardContent className="grid gap-3">
         <p className="text-sm text-fg-secondary">
           Record what Riviamigo receives from Rivian while you reproduce a problem, then download one file to share.
@@ -121,6 +121,7 @@ function VehicleIngestionCaptureRow({ vehicle }: { vehicle: Vehicle }) {
           <Button
             size="sm"
             variant="secondary"
+            data-settings-anchor="raw-capture-download"
             disabled={download.isPending || (capture?.event_count ?? 0) === 0}
             onClick={() => download.mutate()}
             aria-label={`Download capture for ${vehicle.display_name}`}
@@ -132,6 +133,7 @@ function VehicleIngestionCaptureRow({ vehicle }: { vehicle: Vehicle }) {
           <Button
             size="sm"
             variant="danger"
+            data-settings-anchor="raw-capture-stop"
             disabled={busy}
             onClick={() => stop.mutate()}
             aria-label={`Stop capture for ${vehicle.display_name}`}
@@ -142,6 +144,7 @@ function VehicleIngestionCaptureRow({ vehicle }: { vehicle: Vehicle }) {
           <Button
             size="sm"
             variant={state === 'stopped' ? 'ghost' : 'primary'}
+            data-settings-anchor="raw-capture-start"
             disabled={busy}
             onClick={startCapture}
             aria-label={`Start capture for ${vehicle.display_name}`}

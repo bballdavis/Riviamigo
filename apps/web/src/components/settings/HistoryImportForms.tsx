@@ -117,6 +117,7 @@ export function HomeAssistantImportCard({ vehicleId, catalog, catalogError, onSt
             <Input
               id={`${id}-url`}
               label="Home Assistant URL"
+              data-settings-anchor="imports-ha-url"
               type="text"
               inputMode="url"
               autoComplete="off"
@@ -130,6 +131,7 @@ export function HomeAssistantImportCard({ vehicleId, catalog, catalogError, onSt
             <Input
               id={`${id}-token`}
               label="Long-lived access token"
+              data-settings-anchor="imports-ha-token"
               type="password"
               autoComplete="off"
               spellCheck={false}
@@ -142,6 +144,7 @@ export function HomeAssistantImportCard({ vehicleId, catalog, catalogError, onSt
                 type="submit"
                 variant="secondary"
                 size="sm"
+                data-settings-anchor="imports-ha-find"
                 iconLeft={<Search className="h-3.5 w-3.5" />}
                 loading={discover.isPending}
                 disabled={!canDiscover}
@@ -189,6 +192,7 @@ export function HomeAssistantImportCard({ vehicleId, catalog, catalogError, onSt
               <Input
                 id={`${id}-start`}
                 label="Start date (optional)"
+                data-settings-anchor="imports-ha-start-date"
                 type="date"
                 value={start}
                 onChange={(event) => setStart(event.target.value)}
@@ -204,6 +208,7 @@ export function HomeAssistantImportCard({ vehicleId, catalog, catalogError, onSt
                 <Button
                   variant="primary"
                   size="sm"
+                  data-settings-anchor="imports-ha-start"
                   iconLeft={<Play className="h-3.5 w-3.5" />}
                   loading={startImport.isPending}
                   disabled={!canStart}
@@ -238,7 +243,7 @@ function DiscoveredVehicles({
   onSelect: (deviceId: string) => void;
 }) {
   return (
-    <fieldset className="grid gap-2">
+    <fieldset data-settings-anchor="imports-ha-vehicle" className="grid gap-2">
       <legend className="mb-1 text-sm font-medium text-fg-secondary">Home Assistant vehicle</legend>
       {vehicles.map((vehicle) => {
         const inputId = `${name}-${vehicle.device_id}`;
@@ -291,7 +296,7 @@ export function ImportOptions({
 }) {
   return (
     <>
-      <fieldset className="grid gap-2">
+      <fieldset data-settings-anchor="imports-metrics" className="grid gap-2">
         <legend className="mb-1 text-sm font-medium text-fg-secondary">Metrics</legend>
         {catalogError ? (
           <p className="text-sm text-status-danger">Could not load the list of metrics.</p>
@@ -314,7 +319,7 @@ export function ImportOptions({
           </div>
         )}
       </fieldset>
-      <div className="grid gap-1.5">
+      <div data-settings-anchor="imports-mode" className="grid gap-1.5">
         <span className="text-sm font-medium text-fg-secondary">Mode</span>
         <SegmentedControl<HistoryImportMode>
           label={modeLabel}
@@ -382,7 +387,7 @@ function SwitchField({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 rounded-lg border border-border px-3 py-2">
+    <div data-settings-anchor="imports-ha-statistics" className="flex items-start justify-between gap-3 rounded-lg border border-border px-3 py-2">
       <div className="min-w-0">
         <span id={`${id}-label`} className="block text-sm text-fg">{label}</span>
         <p id={`${id}-description`} className="text-xs text-fg-tertiary">{description}</p>

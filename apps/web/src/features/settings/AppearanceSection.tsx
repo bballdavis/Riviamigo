@@ -211,7 +211,7 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
         <CardTitle>Appearance</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-5">
-        <div className="grid gap-3 rounded-xl border border-border bg-bg-elevated/35 p-4 sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-center">
+        <div data-settings-anchor="appearance-mode" className="grid gap-3 rounded-xl border border-border bg-bg-elevated/35 p-4 sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-center">
           <div>
             <p className="text-sm font-medium text-fg">Appearance mode</p>
             <p className="mt-0.5 text-xs text-fg-tertiary">Choose light, dark, or follow your device. This setting follows your account across browsers.</p>
@@ -226,7 +226,7 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
           />
         </div>
 
-        <div className="grid gap-3 rounded-xl border border-border bg-bg-elevated/35 p-4">
+        <div data-settings-anchor="appearance-theme" className="grid gap-3 rounded-xl border border-border bg-bg-elevated/35 p-4">
           <div>
             <p className="text-sm font-medium text-fg">Theme</p>
             <p className="mt-0.5 text-xs text-fg-tertiary">Choose a built-in theme or create a private theme with its own interface, chart, and brand colors.</p>

@@ -41,7 +41,7 @@ export function AccountIdentitySection() {
   if (!data) return null;
   return (
     <div className="grid gap-4">
-      <div className="flex items-center justify-between gap-3">
+      <div data-settings-anchor="account-password-signin" className="flex items-center justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-fg">Password sign-in</p>
           <p className="text-xs text-fg-tertiary">
@@ -52,7 +52,7 @@ export function AccountIdentitySection() {
           {data.password_setup_allowed === false ? 'Unavailable' : data.password_configured ? 'Active' : 'Missing'}
         </Badge>
       </div>
-      <div className="flex items-center justify-between gap-3">
+      <div data-settings-anchor="account-sso" className="flex items-center justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-fg">Single sign-on</p>
           <p className="text-xs text-fg-tertiary">
@@ -72,6 +72,7 @@ export function AccountIdentitySection() {
         ) : (
           <Button
             size="sm"
+            data-settings-anchor="account-sso-connect"
             loading={link.isPending}
             disabled={!data.oidc_link_available}
             onClick={() => link.mutate()}
@@ -81,7 +82,7 @@ export function AccountIdentitySection() {
         )}
       </div>
       {data.oidc_linked && !data.password_configured && data.password_setup_allowed !== false && (
-        <div className="grid max-w-sm gap-3 rounded-lg border border-border bg-surface-subtle p-4">
+        <div data-settings-anchor="account-recovery-password" className="grid max-w-sm gap-3 rounded-lg border border-border bg-surface-subtle p-4">
           <div>
             <p className="text-sm font-medium text-fg">Set a recovery password</p>
             <p className="mt-1 text-xs text-fg-tertiary">
@@ -123,7 +124,7 @@ export function AccountIdentitySection() {
         </div>
       )}
       {data.oidc_linked && data.password_configured && (
-        <div className="grid max-w-sm gap-2">
+        <div data-settings-anchor="account-disconnect-sso" className="grid max-w-sm gap-2">
           <Input
             label="Current password to disconnect SSO"
             type="password"

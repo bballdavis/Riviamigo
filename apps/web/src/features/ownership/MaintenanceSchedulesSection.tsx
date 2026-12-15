@@ -85,6 +85,7 @@ function VehicleSchedules({ data, ownLabel, edits, errors, onEditsChange }: Vehi
 
   return (
     <div className="grid gap-4">
+      <div data-settings-anchor="ownership-schedule-vehicle">
       <SelectPicker
         className="w-full sm:max-w-sm"
         aria-label="Vehicle schedule to edit"
@@ -96,6 +97,7 @@ function VehicleSchedules({ data, ownLabel, edits, errors, onEditsChange }: Vehi
           group: entry.key === 'own' ? 'Your vehicle' : 'Compared vehicles',
         }))}
       />
+      </div>
       <ScheduleEditor
         key={target.key}
         title={target.label}

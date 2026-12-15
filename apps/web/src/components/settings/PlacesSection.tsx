@@ -384,14 +384,14 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
       <Card>
         <CardHeader>
           <CardTitle>{editingPlaceId ? 'Edit Place' : 'Places'}</CardTitle>
-          <Button variant="secondary" size="sm" disabled={saving} onClick={() => requestLeave(resetEditor)}>
+          <Button variant="secondary" size="sm" data-settings-anchor="places-reset" disabled={saving} onClick={() => requestLeave(resetEditor)}>
             {editingPlaceId ? 'New Place' : 'Reset'}
           </Button>
         </CardHeader>
         <CardContent className="min-w-0">
           <fieldset disabled={saving} className="contents">
           <div className="grid min-w-0 gap-4">
-              <label className="grid gap-1">
+              <label data-settings-anchor="places-name" className="grid gap-1">
                 <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Place Name</span>
                 <input
                   value={draft.name}
@@ -404,7 +404,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
               </label>
 
               <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,8.5rem)] sm:items-end">
-                <label className="grid min-w-0 gap-1">
+                <label data-settings-anchor="places-address" className="grid min-w-0 gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Address Search</span>
                   <input
                     value={draft.addressQuery}
@@ -430,13 +430,14 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                   variant="secondary"
                   size="sm"
                   className="h-9"
+                  data-settings-anchor="places-address-search"
                   disabled={draft.addressQuery.trim().length < 3}
                   onClick={() => setSubmittedAddressQuery(draft.addressQuery.trim())}
                 >
                   <Search className="h-4 w-4" />
                   Search
                 </Button>
-                <label className="grid gap-1 sm:min-w-0">
+                <label data-settings-anchor="places-radius" className="grid gap-1 sm:min-w-0">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">{radiusInputLabel(unitSystem)}</span>
                   <input
                     value={draft.radius_m}
@@ -496,7 +497,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
               {fieldErrors.address ? <p className="text-xs text-status-danger">{fieldErrors.address}</p> : null}
 
               <div className="grid gap-3">
-                <label className="grid gap-1">
+                <label data-settings-anchor="places-type" className="grid gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Place Type</span>
                   <SelectPicker
                     className="w-full"
@@ -510,6 +511,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                 <button
                   type="button"
                   aria-pressed={draft.chargingEnabled}
+                  data-settings-anchor="places-charging-rates"
                   onClick={() => updateDraft('chargingEnabled', !draft.chargingEnabled)}
                   className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition-colors ${draft.chargingEnabled
                     ? 'border-accent bg-accent/12 text-fg'
@@ -542,7 +544,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                   </div>
 
                   <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
-                    <label className="grid gap-1 sm:min-w-0">
+                    <label data-settings-anchor="places-pricing-type" className="grid gap-1 sm:min-w-0">
                       <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Pricing Type</span>
                       <SelectPicker
                         className="w-full"
@@ -553,7 +555,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                       />
                     </label>
                     {draft.planType === 'per_kwh' && (
-                      <label className="grid gap-1 sm:min-w-0">
+                      <label data-settings-anchor="places-rate" className="grid gap-1 sm:min-w-0">
                           <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Rate ($/kWh)</span>
                           <input
                             value={draft.energyRate}
@@ -567,7 +569,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                   </div>
 
                   {draft.planType === 'per_kwh' && (
-                    <label className="grid gap-1 sm:max-w-xs">
+                    <label data-settings-anchor="places-session-fee" className="grid gap-1 sm:max-w-xs">
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Session Fee</span>
                         <div className="group relative">
@@ -590,7 +592,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                   {draft.planType === 'tou' && (
                     <div className="grid gap-4">
                       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)]">
-                        <label className="grid gap-1 min-w-0">
+                        <label data-settings-anchor="places-timezone" className="grid gap-1 min-w-0">
                           <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Timezone</span>
                           <input
                             value={draft.timezone}
@@ -624,6 +626,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                           size="md"
                           className="h-9"
                           iconLeft={<Plus className="h-3.5 w-3.5" />}
+                          data-settings-anchor="places-add-period"
                           onClick={() => updateDraft('schedule', buildNextSchedule(draft.schedule))}
                         >
                           Add Period
@@ -720,6 +723,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
             <label className="sr-only" htmlFor="saved-places-search">Search saved places</label>
             <input
               id="saved-places-search"
+              data-settings-anchor="places-saved-search"
               type="search"
               value={savedPlacesQuery}
               onChange={(event) => setSavedPlacesQuery(event.target.value)}
@@ -753,10 +757,10 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                   </div>
                 </div>
                 <div className="flex gap-2 sm:justify-end">
-                  <Button variant="secondary" size="sm" iconLeft={<Pencil className="h-3.5 w-3.5" />} disabled={saving} onClick={() => requestLeave(() => startEditing(place))}>
+                  <Button variant="secondary" size="sm" data-settings-anchor="places-saved-edit" iconLeft={<Pencil className="h-3.5 w-3.5" />} disabled={saving} onClick={() => requestLeave(() => startEditing(place))}>
                     Edit
                   </Button>
-                  <Button variant="danger" size="sm" iconLeft={<Trash2 className="h-3.5 w-3.5" />} loading={deletePlace.isPending} onClick={() => deletePlace.mutate(place.id)}>
+                  <Button variant="danger" size="sm" data-settings-anchor="places-saved-delete" iconLeft={<Trash2 className="h-3.5 w-3.5" />} loading={deletePlace.isPending} onClick={() => deletePlace.mutate(place.id)}>
                     Delete
                   </Button>
                 </div>

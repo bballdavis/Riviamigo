@@ -2578,4 +2578,48 @@ describe('Settings page', () => {
     expect(settingsMocks.auth.clearSession).toHaveBeenCalledOnce();
     expect(mockNavigate).toHaveBeenCalledWith({ to: '/login', search: { password_changed: '1' } });
   });
+  describe('search', () => {
+    const searchBox = () => screen.getByRole('combobox', { name: 'Search settings' });
+    const results = () => screen.queryByRole('listbox', { name: 'Settings search results' });
+
+    it('sits full width above the section picker and jumps through the page section switch', async () => {
+      window.HTMLElement.prototype.scrollIntoView = vi.fn();
+      renderSettings();
+
+      const picker = screen.getByLabelText('Settings section');
+      expect(searchBox().compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      fireEvent.change(searchBox(), { target: { value: 'time zone' } });
+      fireEvent.click(within(await screen.findByRole('listbox', { name: 'Settings search results' })).getByRole('option', { name: /Application time zone/ }));
+
+      expect(mockNavigate).toHaveBeenCalledWith({ to: '/settings', search: { section: 'units' } });
+      await waitFor(() => {
+        expect(document.querySelector('[data-settings-anchor="units-timezone"]')).toHaveAttribute('data-settings-highlight');
+      });
+      expect(picker).toHaveValue('units');
+    });
+
+    it('searches only what a regular user can see', () => {
+      renderSettings();
+
+      fireEvent.change(searchBox(), { target: { value: 'S3 bucket' } });
+      expect(results()).not.toBeInTheDocument();
+      fireEvent.change(searchBox(), { target: { value: 'issuer url' } });
+      expect(results()).not.toBeInTheDocument();
+      fireEvent.change(searchBox(), { target: { value: 'demo vehicle' } });
+      expect(results()).not.toBeInTheDocument();
+      fireEvent.change(searchBox(), { target: { value: 'sign out' } });
+      expect(within(results()!).getByRole('option', { name: /Sign out/ })).toBeInTheDocument();
+    });
+
+    it('adds Backups results for administrators but not Authentication', () => {
+      settingsMocks.me = { user_id: 'u1', email: 'admin@example.com', role: 'admin', default_vehicle_id: 'v1' };
+      renderSettings();
+
+      fireEvent.change(searchBox(), { target: { value: 'S3 bucket' } });
+      expect(within(results()!).getByRole('group', { name: 'Backups' })).toBeInTheDocument();
+      fireEvent.change(searchBox(), { target: { value: 'issuer url' } });
+      expect(results()).not.toBeInTheDocument();
+    });
+  });
 });

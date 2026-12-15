@@ -55,28 +55,9 @@ import { IngestionDiagnosticsSection } from './IngestionCaptureSection';
 import { canManageSystemDashboards } from '../../components/dashboard/DashboardPage';
 import { useDashboardEditButtonPreference } from '../../components/dashboard/useDashboardEditButtonPreference';
 import { PASSWORD_MIN_LENGTH, PasswordRequirements } from '../../components/auth/PasswordRequirements';
-import {
-  Car, ChartLine, CircleDollarSign, Clipboard, Database, DatabaseBackup, Globe2, History, KeyRound, ListChecks, Lock, LogOut, MapPin, Ruler, ShieldCheck, Zap,
-} from 'lucide-react';
-
-type SettingsSection = 'vehicles' | 'dashboards' | 'charts' | 'units' | 'places' | 'charging' | 'ownership' | 'external' | 'api' | 'jobs' | 'imports' | 'raw' | 'backup' | 'appearance' | 'account' | 'authentication';
-
-const baseSections: Array<{ id: SettingsSection; label: string; icon: React.ElementType }> = [
-  { id: 'vehicles', label: 'Vehicles', icon: Car },
-  { id: 'dashboards', label: 'Dashboards', icon: Clipboard },
-  { id: 'charts', label: 'Charts', icon: ChartLine },
-  { id: 'units', label: 'Units', icon: Ruler },
-  { id: 'places', label: 'Places', icon: MapPin },
-  { id: 'charging', label: 'Charging', icon: Zap },
-  { id: 'ownership', label: 'Ownership', icon: CircleDollarSign },
-  { id: 'external', label: 'External Connections', icon: Globe2 },
-  { id: 'api', label: 'API Access', icon: KeyRound },
-  { id: 'jobs', label: 'Jobs', icon: ListChecks },
-  { id: 'imports', label: 'Import history', icon: History },
-  { id: 'raw', label: 'Raw Data', icon: Database },
-  { id: 'appearance', label: 'Appearance', icon: ShieldCheck },
-  { id: 'account', label: 'Account', icon: LogOut },
-];
+import { LogOut } from 'lucide-react';
+import { SettingsSearch } from './search/SettingsSearch';
+import { authenticationSection, backupSection, baseSections, type SettingsSection } from './settingsSections';
 
 function DashboardSettingsSection({
   dashboards,
@@ -123,7 +104,7 @@ function DashboardSettingsSection({
           <Badge variant="info">{dashboards.length} saved</Badge>
         </CardHeader>
         <CardContent className="grid gap-4">
-          <details className="group rounded-xl border border-border bg-bg-elevated/35">
+          <details data-settings-anchor="dashboards-how-it-works" className="group rounded-xl border border-border bg-bg-elevated/35">
             <summary className="cursor-pointer list-none px-3 py-3 text-sm font-medium text-fg marker:hidden">
               How dashboard defaults and personal copies work
             </summary>
@@ -201,6 +182,7 @@ function DashboardEditButtonPreference({
         role="switch"
         aria-checked={checked}
         aria-label="Show edit button on dashboard pages"
+        data-settings-anchor="dashboards-edit-button"
         onClick={() => onChange(!checked)}
         className={[
           'relative inline-flex h-[22px] w-10 shrink-0 rounded-full border transition-all duration-200',
@@ -263,10 +245,10 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
   const sections = React.useMemo(
     () => {
       const available = canManageBackups
-        ? [...baseSections.slice(0, 6), { id: 'backup' as const, label: 'Backups', icon: DatabaseBackup }, ...baseSections.slice(6)]
+        ? [...baseSections.slice(0, 6), backupSection, ...baseSections.slice(6)]
         : [...baseSections];
       const withAuthentication = canManageAuthentication
-        ? [...available, { id: 'authentication' as const, label: 'Authentication', icon: Lock }]
+        ? [...available, authenticationSection]
         : available;
       return withAuthentication.sort((left, right) => left.label.localeCompare(right.label));
     },
@@ -559,6 +541,12 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
             {oidcFeedback}
           </p>
         )}
+        <SettingsSearch
+          sections={sections}
+          activeSection={activeSection}
+          onSelectSection={selectSettingsSection}
+          access={{ backups: canManageBackups, authentication: canManageAuthentication, systemAdmin: isAdmin, passwordLogin: me.data?.password_configured !== false }}
+        />
         <div className="grid gap-5 lg:grid-cols-[13rem_minmax(0,1fr)]">
           <div className="rounded-xl border border-accent/30 bg-accent/10 p-3 shadow-sm lg:hidden">
             <label
@@ -604,7 +592,7 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
             })}
           </nav>
 
-          <div className="min-w-0">
+          <div className="min-w-0" data-settings-section-root>
             {activeSection === 'vehicles' && (
               <VehiclesSection
                 vehicles={vehicles}
@@ -706,13 +694,14 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
                 <CardContent className="grid gap-6">
                   <AccountIdentitySection />
                   <div className="border-t border-border pt-5" />
-                  {me.data?.password_configured !== false && <form className="grid max-w-md gap-4" onSubmit={handlePasswordChange}>
+                  {me.data?.password_configured !== false && <form data-settings-anchor="account-change-password" className="grid max-w-md gap-4" onSubmit={handlePasswordChange}>
                     <div>
                       <p className="text-sm font-medium text-fg">Change password</p>
                       <p className="mt-0.5 text-xs text-fg-tertiary">Changing your password signs out every active browser session.</p>
                     </div>
                     <Input
                       label="Current password"
+                      data-settings-anchor="account-current-password"
                       type="password"
                       value={currentPassword}
                       onChange={(event) => setCurrentPassword(event.target.value)}
@@ -721,6 +710,7 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
                     />
                     <Input
                       label="New password"
+                      data-settings-anchor="account-new-password"
                       type="password"
                       value={newPassword}
                       onChange={(event) => setNewPassword(event.target.value)}
@@ -731,6 +721,7 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
                     <PasswordRequirements password={newPassword} />
                     <Input
                       label="Confirm new password"
+                      data-settings-anchor="account-confirm-password"
                       type="password"
                       value={confirmNewPassword}
                       onChange={(event) => setConfirmNewPassword(event.target.value)}
@@ -750,7 +741,7 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
                   </form>}
                   <div className="border-t border-border pt-5">
                     <Button variant="danger" size="sm" iconLeft={<LogOut className="h-3.5 w-3.5" />}
-                      onClick={handleLogout}>
+                      data-settings-anchor="account-sign-out" onClick={handleLogout}>
                       Sign Out
                     </Button>
                   </div>
