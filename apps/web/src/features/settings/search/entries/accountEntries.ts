@@ -7,6 +7,7 @@ export const accountEntries: SettingsSearchEntry[] = [
   entry('appearance', 'appearance-theme', 'Theme', 'Pick a built-in theme or a custom one.', ['classic', 'rad', 'colors', 'palette', 'look', 'skin']),
   entry('appearance', 'appearance-create-theme', 'Create a custom theme', 'Build a private theme with its own colors.', ['theme studio', 'brand colors', 'new theme', 'customize colors', 'palette'], { fallback: 'appearance-theme' }),
   entry('appearance', 'appearance-map-style', 'Map style', 'Choose the basemap look used for trip maps.', ['basemap', 'positron', 'bright', 'liberty', 'dark', 'fiord', '3d', 'openfreemap'], { fallback: 'appearance-theme' }),
+  entry('appearance', 'appearance-help-links', 'Show help links on pages', 'Add a link at the end of each page to its guide.', ['help', 'docs', 'documentation', 'guide', 'manual', 'footer']),
   entry('appearance', 'appearance-install', 'Install the app', 'Add Riviamigo to your home screen or dock.', ['pwa', 'progressive web app', 'home screen', 'offline', 'add to home', 'standalone']),
   entry('appearance', 'appearance-install-button', 'Install Riviamigo', 'Install the app in its own window.', ['pwa', 'add to home screen', 'desktop app'], { fallback: 'appearance-install' }),
 
