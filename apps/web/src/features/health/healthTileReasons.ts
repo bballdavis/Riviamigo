@@ -20,12 +20,9 @@ import {
  * normal, and what to do, so the tooltips and the cards never repeat the logic.
  */
 
-export type HealthTileKind = 'collector' | 'battery' | 'thermal' | 'tires';
-export type HealthTileVariant = 'default' | 'accent' | 'success' | 'info' | 'warning' | 'danger';
-export type HealthTileState = { label: string; variant: HealthTileVariant };
+import type { HealthFact, HealthTileKind, HealthTileState } from './healthTypes';
 
-/** One reading shown in an explanation, such as "Rivian sign-in: Authorized". */
-export type HealthFact = { label: string; value: string; tone?: HealthTileVariant | undefined };
+export type { HealthFact, HealthTileKind, HealthTileState, HealthTileVariant } from './healthTypes';
 
 export type HealthTileExplanation = {
   /** What the tile measures. */

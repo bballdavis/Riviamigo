@@ -1,4 +1,4 @@
-import type { HealthFact, HealthTileState } from './healthTileReasons';
+import type { HealthFact, HealthTileState } from './healthTypes';
 
 const titleCase = (value: string) =>
   value.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
