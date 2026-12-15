@@ -99,7 +99,13 @@ test.describe('dashboard editability in a browser', () => {
     expect(fallbackTransform).toContain('translate(-50%, -50%) rotate(90deg) scaleX(');
     expect(Number(fallbackTransform.match(/scaleX\(([^)]+)\)/)?.[1])).toBeCloseTo(509 / 446);
 
-    await expect(page.getByTitle('Tailgate lock')).toHaveClass(/left-\[4%\]/);
+    // The end badges read their position from a property the art frame sets
+    // from the vehicle's anchor set; the R1T fallback art keeps the shared 4%.
+    const tailgate = page.getByTitle('Tailgate lock');
+    await expect(tailgate).toHaveClass(/left-\[var\(--overview-rear-badge-x\)\]/);
+    await expect.poll(() => tailgate.evaluate(
+      (element) => getComputedStyle(element).getPropertyValue('--overview-rear-badge-x').trim(),
+    )).toBe('4%');
     await expect(page.getByTitle('Left side bin cover: closed')).toHaveClass(/left-\[36%\]/);
     await expect(page.getByTitle('Left side bin cover: closed')).toHaveClass(/top-\[24%\]/);
     await expect(page.getByTitle('Left side bin cover: closed')).toHaveClass(/text-status-positive/);
@@ -522,6 +528,11 @@ async function installApiMocks(
 
   await page.addInitScript(() => {
     window.localStorage.setItem('rm-show-dashboard-edit-button:e2e-user', 'true');
+    // The app saves its query cache on unload and trusts it for 30 seconds,
+    // so a reload would otherwise skip the mocks, including a changed theme.
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith('rm-query-cache-')) window.localStorage.removeItem(key);
+    }
   });
   await page.routeWebSocket('**/v1/vehicles/live**', (socket) => socket.close());
   // Account theme preferences moved to /v2; without a mock the request falls
@@ -646,9 +657,13 @@ async function controlHitTest(button: ReturnType<Page['locator']>) {
 }
 
 async function expectEditControl(button: ReturnType<Page['locator']>, minimumOpacity = 0.72) {
-  const state = await controlHitTest(button);
-  expect(state).toMatchObject(EDIT_CONTROL_GEOMETRY);
-  expect(state.opacity).toBeGreaterThanOrEqual(minimumOpacity);
+  // Entering edit mode animates every card to the narrower editor width, so a
+  // control can sit under the widget palette until the cards settle.
+  await expect(async () => {
+    const state = await controlHitTest(button);
+    expect(state).toMatchObject(EDIT_CONTROL_GEOMETRY);
+    expect(state.opacity).toBeGreaterThanOrEqual(minimumOpacity);
+  }).toPass();
 }
 
 function fallbackApiResponse(path: string): unknown {
