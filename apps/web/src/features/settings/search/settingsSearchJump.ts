@@ -73,9 +73,26 @@ export function highlight(element: HTMLElement) {
   highlightTimer = window.setTimeout(clearHighlight, HIGHLIGHT_MS);
 }
 
+const RESCROLL_MS = 600;
+
+/** Near the middle of the viewport, where the first scroll meant to put it. */
+function isNearCenter(element: HTMLElement) {
+  const rect = element.getBoundingClientRect();
+  const middle = rect.top + rect.height / 2;
+  return Math.abs(middle - window.innerHeight / 2) <= window.innerHeight / 4;
+}
+
 /** Scroll `element` into view (smoothly unless reduced motion is requested), focus it and ring it. */
 export function revealElement(element: HTMLElement, options: { ring: boolean }) {
-  element.scrollIntoView?.({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+  const behavior: ScrollBehavior = prefersReducedMotion() ? 'auto' : 'smooth';
+  element.scrollIntoView?.({ behavior, block: 'center' });
+  // A section that just opened can still be loading, and content above the
+  // control pushes it down mid-scroll. Once things settle, center it again
+  // if it has drifted away from the middle.
+  window.setTimeout(() => {
+    if (!element.isConnected || isNearCenter(element)) return;
+    element.scrollIntoView?.({ behavior, block: 'center' });
+  }, RESCROLL_MS);
   const target = focusTarget(element);
   target.focus({ preventScroll: true });
   if (options.ring) highlight(element);

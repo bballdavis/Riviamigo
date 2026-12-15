@@ -250,6 +250,39 @@ describe('SettingsSearch', () => {
       Reflect.deleteProperty(window, 'matchMedia');
     });
 
+    // scrollIntoView is mocked on the prototype, and the listbox scrolls its active option too.
+    const scrollsOf = (element: HTMLElement) =>
+      vi.mocked(element.scrollIntoView).mock.contexts.filter((context) => context === element).length;
+
+    it('centers the control again when loading content pushed it to the edge', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const typist = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<Harness start="units" />);
+      await typist.type(box(), 'speed');
+      await typist.keyboard('{Enter}');
+      const target = document.querySelector<HTMLElement>('[data-settings-anchor="units-speed"]')!;
+      await waitFor(() => expect(scrollsOf(target)).toBe(1));
+      // Content above it finished loading and pushed it to the bottom edge.
+      target.getBoundingClientRect = () =>
+        ({ top: window.innerHeight - 60, bottom: window.innerHeight - 20, height: 40 }) as DOMRect;
+      act(() => { vi.advanceTimersByTime(700); });
+      expect(scrollsOf(target)).toBe(2);
+    });
+
+    it('leaves the scroll alone once the control is near the middle', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const typist = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<Harness start="units" />);
+      await typist.type(box(), 'speed');
+      await typist.keyboard('{Enter}');
+      const target = document.querySelector<HTMLElement>('[data-settings-anchor="units-speed"]')!;
+      await waitFor(() => expect(scrollsOf(target)).toBe(1));
+      target.getBoundingClientRect = () =>
+        ({ top: window.innerHeight / 2 - 20, bottom: window.innerHeight / 2 + 20, height: 40 }) as DOMRect;
+      act(() => { vi.advanceTimersByTime(700); });
+      expect(scrollsOf(target)).toBe(1);
+    });
+
     it('removes the highlight after a moment', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const typist = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
