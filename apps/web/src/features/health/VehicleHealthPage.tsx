@@ -426,7 +426,7 @@ export function VehicleHealthContent() {
               </div>
             </section>
 
-            <section className="grid gap-4 lg:grid-cols-3">
+            <section className="grid gap-3 xl:grid-cols-3">
               <StatusPanel
                 icon={<BatteryWarning className="h-4 w-4" />}
                 id={HEALTH_TILE_TARGETS.battery.id}
@@ -893,8 +893,9 @@ function StatusPanel({
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-elevated text-accent">
           {icon}
         </div>
-        <div className="flex min-w-0 flex-1 items-center gap-1">
-          <p className="truncate text-xs font-semibold uppercase tracking-wider text-fg-tertiary">{title}</p>
+        {/* The title keeps its width; when space runs out the badge wraps below it. */}
+        <div className="flex flex-none items-center gap-1">
+          <p className="whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-fg-tertiary">{title}</p>
           <Tooltip content={<HealthInfoCard info={info} />} contentClassName={`${HEALTH_INFO_WIDTH} px-3.5 py-3`}>
             <button
               type="button"
