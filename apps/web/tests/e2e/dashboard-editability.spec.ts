@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import {
   DEFAULT_DASHBOARD_VISIBILITY_STATE,
@@ -119,6 +119,56 @@ test.describe('dashboard editability in a browser', () => {
     expect(leftBox?.width).toBeGreaterThanOrEqual(24);
     expect(rightBox?.width).toBeGreaterThanOrEqual(24);
   });
+
+  for (const view of ['cluster', 'map'] as const) {
+    test(`splits the ${view} overview onto two rows only where its cell can grow`, async ({ page }) => {
+      const secondRowTestId = view === 'map' ? 'overview-location-panel' : 'overview-stats';
+      await installApiMocks(page, {
+        vehicleStatus: { vehicle_id: 'vehicle-1', battery_level: 78, range_miles: 248, battery_limit: 85, latitude: 37.77, longitude: -122.42 },
+        preferences: { overview_view: view },
+      });
+
+      // A foldable's open screen: the dashboard grid reflows, so the card's cell grows.
+      await page.setViewportSize({ width: 703, height: 1000 });
+      await page.goto('/');
+      const layout = page.getByTestId('overview-layout');
+      const soc = page.getByTestId('overview-soc-panel');
+      const stage = page.getByTestId('overview-image-stage');
+      const secondRow = page.getByTestId(secondRowTestId);
+      await expect(secondRow).toBeVisible();
+      let [layoutBox, socBox, stageBox, rowBox] = await boxes(layout, soc, stage, secondRow);
+      expect(Math.abs(socBox.y - stageBox.y)).toBeLessThan(1);
+      expect(stageBox.height).toBeGreaterThanOrEqual(240);
+      expect(rowBox.y).toBeGreaterThanOrEqual(stageBox.y + stageBox.height);
+      expect(Math.abs(rowBox.x - layoutBox.x)).toBeLessThan(1);
+      expect(Math.abs(rowBox.width - layoutBox.width)).toBeLessThan(1);
+      expect(rowBox.height).toBeGreaterThanOrEqual(view === 'map' ? 240 : 40);
+      await page.getByText('Vehicle overview').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: test.info().outputPath(`overview-${view}-foldable.png`) });
+
+      if (view === 'map') {
+        // Expanding grows the card to fit the taller map, without a resize
+        // and without scrolling inside the card.
+        await expectMapExpandToGrowCard(page);
+        await page.screenshot({ path: test.info().outputPath('overview-map-foldable-expanded.png') });
+        await page.getByTestId('overview-map-expand').click();
+        // The stacked phone tier grows the same way.
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.reload();
+        await expect(secondRow).toBeVisible();
+        await expectMapExpandToGrowCard(page);
+        await page.getByTestId('overview-map-expand').click();
+      }
+
+      // The full layout keeps every region on one row.
+      await page.setViewportSize({ width: 1240, height: 760 });
+      await expect(async () => {
+        [layoutBox, socBox, stageBox, rowBox] = await boxes(layout, soc, stage, secondRow);
+        expect(Math.abs(rowBox.y - stageBox.y)).toBeLessThan(1);
+        expect(rowBox.x).toBeGreaterThan(stageBox.x + stageBox.width);
+      }).toPass();
+    });
+  }
 
   for (const routeCase of routeCases) {
     test(`${routeCase.slug} exposes visible, hit-testable widget editing`, async ({ page }) => {
@@ -461,7 +511,11 @@ function readJson<T>(path: string): T {
 
 async function installApiMocks(
   page: Page,
-  options: { vehicleStatus?: Record<string, unknown>; vehicle?: Record<string, unknown> } = {},
+  options: {
+    vehicleStatus?: Record<string, unknown>;
+    vehicle?: Record<string, unknown>;
+    preferences?: Record<string, unknown>;
+  } = {},
 ) {
   const createdDashboards: Array<{ config: DashboardConfig }> = [];
   let themeMode: 'light' | 'dark' | 'system' = 'dark';
@@ -496,7 +550,7 @@ async function installApiMocks(
       });
     }
     if (path === '/v1/auth/preferences') {
-      return json(route, { units: unitPreferences() });
+      return json(route, { units: unitPreferences(), ...options.preferences });
     }
     if (path === '/v1/vehicles') {
       return json(route, { vehicles: [{ ...testVehicle(), ...options.vehicle }] });
@@ -675,4 +729,24 @@ function json(route: Route, body: unknown) {
     contentType: 'application/json',
     body: JSON.stringify(body),
   });
+}
+
+async function boxes(...locators: Locator[]) {
+  return Promise.all(locators.map(async (locator) => {
+    const box = await locator.boundingBox();
+    if (!box) throw new Error('element has no box');
+    return box;
+  }));
+}
+
+async function expectMapExpandToGrowCard(page: Page) {
+  const panel = page.getByTestId('overview-location-panel');
+  const layout = page.getByTestId('overview-layout');
+  await page.getByTestId('overview-map-expand').click();
+  await expect(layout).toHaveAttribute('data-map-expanded', 'true');
+  await expect(async () => {
+    expect((await panel.boundingBox())?.height).toBeGreaterThanOrEqual(384);
+    const overflow = await layout.evaluate((element) => element.scrollHeight - element.clientHeight);
+    expect(overflow).toBeLessThanOrEqual(1);
+  }).toPass({ timeout: 2000 });
 }
