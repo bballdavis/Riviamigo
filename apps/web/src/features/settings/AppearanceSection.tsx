@@ -222,6 +222,7 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
         <CardTitle>Appearance</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-5">
+        <HelpLinksPreference checked={helpLinks.value} onChange={helpLinks.setValue} />
         <div data-settings-anchor="appearance-mode" className="grid gap-3 rounded-xl border border-border bg-bg-elevated/35 p-4 sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-center">
           <div>
             <p className="text-sm font-medium text-fg">Appearance mode</p>
@@ -251,8 +252,6 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
         </div>
 
         {basemapConfig.data?.resolved_provider === 'openfreemap' ? <AppearanceSettings mapStyle={mapStyle.value} onChange={mapStyle.setValue} disabled={applying} /> : null}
-
-        <HelpLinksPreference checked={helpLinks.value} onChange={helpLinks.setValue} />
       </CardContent>
     </Card>
   );
