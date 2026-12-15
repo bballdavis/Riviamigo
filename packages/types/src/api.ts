@@ -1888,6 +1888,8 @@ export interface OwnershipFuelPrices {
   months: OwnershipFuelPriceMonth[];
   last_updated_at: string | null;
   refresh_failed: boolean;
+  /** The server started a refresh in the background; ask again shortly. */
+  refresh_pending?: boolean;
 }
 
 export interface OwnershipSettingsResponse {

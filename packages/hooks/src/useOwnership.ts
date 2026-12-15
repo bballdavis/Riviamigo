@@ -13,6 +13,9 @@ export function useOwnership(vehicleId: string | null) {
     enabled: authReady && !!vehicleId,
     staleTime: 5 * 60 * 1000,
     placeholderData: (previous) => previous,
+    // A stale fuel-price series is refreshed in the background on the server;
+    // ask again until it lands so the page picks up the new months.
+    refetchInterval: (query) => (query.state.data?.fuel_prices.refresh_pending ? 5_000 : false),
     // Not saved to the browser cache: the response's shape is still changing,
     // and a copy saved by an older build must never reach the page.
     meta: { persist: false },
