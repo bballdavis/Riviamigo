@@ -1421,7 +1421,6 @@ function PhantomDrainSource({
       loading={isLoading}
       height={height}
       emptyTitle={definition.emptyTitle}
-      yUnit={chartDefinition.axes.y.unit ?? definition.yUnit}
       yRange={
         sourceAxisRanges(settings).yRange ??
         fixedDefinitionRange(chartDefinition.axes.y) ??

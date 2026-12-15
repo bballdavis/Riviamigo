@@ -28,7 +28,10 @@ use uuid::Uuid;
 
 use crate::ingestion::rivian_ws_backoff::{self, HoldReason, SessionHold};
 use crate::ingestion::session_store::{decrypt_tokens, RivianTokenBundle};
-use crate::models::telemetry::{ClosureTransition, PowerState, TelemetryEvent};
+use crate::models::telemetry::{
+    is_tire_pressure_no_reading_bar, ClosureTransition, PowerState, TelemetryEvent,
+    MAX_TIRE_PRESSURE_BAR, PSI_PER_BAR,
+};
 use crate::services::ingestion_capture::{self, Kind as CaptureKind};
 use crate::services::live_navigation;
 
@@ -1027,12 +1030,19 @@ pub(crate) fn decode_vehicle_telemetry_with_notes(
                         continue;
                     }
                 }
-                let pressure_bar = state
-                    .pressure_bar
-                    .filter(|bar| bar.is_finite() && (0.0..=10.0).contains(bar));
-                if pressure_bar.is_none() && state.pressure_bar.is_some() {
-                    notes.push(format!("skipped tire {position} invalid pressure"));
-                }
+                let pressure_bar = match state.pressure_bar {
+                    Some(bar) if is_tire_pressure_no_reading_bar(bar) => {
+                        notes.push(format!("tire {position} pressure no reading"));
+                        None
+                    }
+                    Some(bar)
+                        if !(bar.is_finite() && (0.0..=MAX_TIRE_PRESSURE_BAR).contains(&bar)) =>
+                    {
+                        notes.push(format!("skipped tire {position} invalid pressure"));
+                        None
+                    }
+                    other => other,
+                };
                 let status = match state.status {
                     None => None,
                     Some(status) => {
@@ -1247,7 +1257,7 @@ fn set_tire(
     status: Option<&str>,
     valid: bool,
 ) -> Result<bool> {
-    let pressure_psi = pressure_bar.map(|bar| bar * 14.503_773_8);
+    let pressure_psi = pressure_bar.map(|bar| bar * PSI_PER_BAR);
     let status = status.map(str::to_owned);
     let (psi, label, validity) = match position {
         1 => (
@@ -3777,6 +3787,25 @@ mod tests {
         assert_eq!(event.tire_fl_status, None);
         assert_eq!(event.tire_fr_valid, Some(true));
         assert_eq!(event.tire_fr_status.as_deref(), Some("warning_hard"));
+    }
+
+    /// Rivian's 6.38 bar "no reading" placeholder can arrive marked valid.
+    #[test]
+    fn a_placeholder_tire_pressure_is_skipped() {
+        let payload = TireStates {
+            states: vec![TireState {
+                position: Some(1),
+                status: Some(1),
+                pressure_bar: Some(6.38),
+                validity: None,
+            }],
+        }
+        .encode_to_vec();
+        let (event, notes) = decode_with_notes("dynamics.tires.state", &payload, Utc::now());
+        let event = event.unwrap();
+        assert_eq!(notes, vec!["tire 1 pressure no reading".to_string()]);
+        assert_eq!(event.tire_fl_psi, None);
+        assert_eq!(event.tire_fl_status.as_deref(), Some("OK"));
     }
 
     #[test]

@@ -52,7 +52,10 @@ pub fn statistics_units(targets: &[(String, &'static MetricDef)]) -> Map<String,
 
 /// Parse a `recorder/statistics_during_period` result. Each row covers one
 /// hour from `start` (epoch milliseconds). Measurement sensors carry `mean`,
-/// placed mid-hour. `total_increasing` sensors (the odometer) carry no mean,
+/// placed mid-hour. An hour whose `min` or `max` is a "no reading"
+/// placeholder, such as Rivian's 92.5 psi tire value, has no reading: the
+/// placeholder skews the mean even when it lasted only part of the hour. An
+/// hour whose `min` or `max` no Rivian can report is refused. `total_increasing` sensors (the odometer) carry no mean,
 /// min or max, only `state` and `sum`; `state` is the reading at the end of the
 /// hour and is placed there. Nothing at or after `cutoff[metric]` (where raw
 /// history takes over) is kept.
@@ -87,6 +90,18 @@ pub fn parse_statistics(
             let Some(number) = row.get(field).and_then(Value::as_f64) else {
                 continue;
             };
+            if field == "mean" {
+                match extremes(metric, row, unit) {
+                    Extremes::Readings => {}
+                    // The hour's mean averages the placeholder in, so the
+                    // hour has no reading.
+                    Extremes::NoReading => continue,
+                    Extremes::Impossible => {
+                        parsed.rejected += 1;
+                        continue;
+                    }
+                }
+            }
             match normalize(metric, Raw::Number(number), unit) {
                 Ok(Some(value)) => parsed.samples.push(Sample {
                     ts,
@@ -102,12 +117,45 @@ pub fn parse_statistics(
     parsed
 }
 
+/// What an hour's `min` and `max`, where Home Assistant compiled them, say
+/// about its mean.
+enum Extremes {
+    /// Both are readings the metric can take, so the mean is one too.
+    Readings,
+    /// One is a "no reading" placeholder, such as Rivian's 92.5 psi tire
+    /// value, that the mean averaged in.
+    NoReading,
+    /// One is a value no Rivian can report.
+    Impossible,
+}
+
+fn extremes(metric: &MetricDef, row: &Value, unit: Option<&str>) -> Extremes {
+    let mut found = Extremes::Readings;
+    for field in ["min", "max"] {
+        let Some(number) = row.get(field).and_then(Value::as_f64) else {
+            continue;
+        };
+        match normalize(metric, Raw::Number(number), unit) {
+            Ok(Some(_)) => {}
+            Ok(None) => found = Extremes::NoReading,
+            Err(_) => return Extremes::Impossible,
+        }
+    }
+    found
+}
+
 /// The `types` argument of `recorder/statistics_during_period`: `mean` for
-/// measurement sensors and `state` for `total_increasing` ones. Home Assistant
-/// only compiles `mean`, `min` and `max` for measurements and `state` and
-/// `sum` for totals, so asking a total for `max` returns nulls.
+/// measurement sensors, with `min` and `max` to check it, and `state` for
+/// `total_increasing` ones. Home Assistant only compiles `mean`, `min` and
+/// `max` for measurements and `state` and `sum` for totals, so asking a total
+/// for `max` returns nulls.
 pub fn statistics_types() -> Vec<Value> {
-    vec![Value::from("mean"), Value::from("state")]
+    vec![
+        Value::from("mean"),
+        Value::from("min"),
+        Value::from("max"),
+        Value::from("state"),
+    ]
 }
 
 #[cfg(test)]
@@ -157,7 +205,10 @@ mod tests {
         assert_eq!(targets.len(), 2);
         let units = statistics_units(&targets);
         assert_eq!(units.get("distance"), Some(&json!("mi")));
-        assert_eq!(statistics_types(), vec![json!("mean"), json!("state")]);
+        assert_eq!(
+            statistics_types(),
+            vec![json!("mean"), json!("min"), json!("max"), json!("state")]
+        );
         let hour = 1_709_280_000_000_i64; // 2024-03-01T08:00:00Z
         let result = json!({
             "sensor.odo": [
@@ -193,5 +244,41 @@ mod tests {
             .collect();
         assert_eq!(battery.len(), 1);
         assert_eq!(battery[0].ts.to_rfc3339(), "2024-03-01T08:30:00+00:00");
+    }
+
+    /// Rivian's 638 kPa "no reading" placeholder arrives as 92.534 psi. An
+    /// hour where it lasted the whole hour is caught by its mean; one where it
+    /// lasted part of the hour by its `max`, though the mean looks real. Both
+    /// have no reading; only an impossible value counts as refused.
+    #[test]
+    fn hours_holding_the_tire_placeholder_have_no_reading() {
+        let tire = entity("sensor.tire_fl", vec!["tire_fl_psi"], Some("psi"), true);
+        let selected = all_metrics();
+        let targets = statistic_targets(&[&tire], &selected);
+        let hour = 1_709_280_000_000_i64; // 2024-03-01T08:00:00Z
+        let step = 3_600_000_i64;
+        let result = json!({
+            "sensor.tire_fl": [
+                {"start": hour, "mean": 43.1, "min": 42.9, "max": 43.4, "state": null},
+                {"start": hour + step, "mean": 61.0, "min": 43.0, "max": 92.534, "state": null},
+                {"start": hour + 2 * step, "mean": 92.534, "min": 92.534, "max": 92.534, "state": null},
+                {"start": hour + 3 * step, "mean": 43.0, "min": null, "max": null, "state": null},
+                {"start": hour + 4 * step, "mean": 50.0, "min": 43.0, "max": 150.0, "state": null}
+            ]
+        });
+        let parsed = parse_statistics(&result, &targets, &HashMap::new());
+        assert_eq!(parsed.rejected, 1);
+        let kept: Vec<_> = parsed
+            .samples
+            .iter()
+            .map(|s| (s.ts.to_rfc3339(), s.value.clone()))
+            .collect();
+        assert_eq!(
+            kept,
+            vec![
+                ("2024-03-01T08:30:00+00:00".into(), V::Number(43.1)),
+                ("2024-03-01T11:30:00+00:00".into(), V::Number(43.0)),
+            ]
+        );
     }
 }

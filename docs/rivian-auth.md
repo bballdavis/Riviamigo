@@ -121,6 +121,43 @@ retaining the valid encrypted credentials. The browser invalidates the vehicle,
 status, and health queries and explicitly reconnects the live vehicle socket
 after either result.
 
+## Account Roles and Refused Requests
+
+`getUserInfo` lists the account's `roles` on each vehicle: `primary-owner` for
+the owner and `driver` for an Authorized Driver invited by the owner. Riviamigo
+asks for them in a separate request (so a failure there never blocks
+connecting) when a Rivian account signs in and at each worker start, and keeps
+the result in `vehicle_runtime_state.rivian_access` (`owner`, `driver`, or
+NULL when unknown). `GET /v1/vehicles` returns it as `rivian_access`.
+
+Rivian refuses an Authorized Driver account owner-level requests: charge
+history, wallboxes, the charging schedule, the vehicle-state baseline and
+vehicle details. It answers with HTTP 200 and a GraphQL error carrying
+`INTERNAL_SERVER_ERROR`, either `User is unauthenticated` or `Unexpected error
+occurred`, while the live subscription keeps working. Only
+`extensions.code = "UNAUTHENTICATED"` (or HTTP 401) is a sign-in failure that
+rotates the CSRF pair and counts toward `needs_reauth`. `User is
+unauthenticated` with another code is classified as a refusal
+(`RequestError::Denied`) and never touches the sign-in state; the same message
+also appears on an owner's account when two servers poll one Rivian login.
+
+`ingestion::rivian_poll::account_access::gated` wraps the background reads.
+A refused read (a denial, or any GraphQL error on a driver account) is stored
+in `vehicle_runtime_state.rivian_unavailable_operations` with its time, logged
+once at info level (`rivian poll not available to this account`), and skipped
+for 24 hours on a driver account or one hour otherwise, then tried again. A
+success clears it, and so does a successful manual backfill or schedule edit;
+refreshing the Rivian login clears them all. Requests someone asks for, such
+as charging-schedule edits, are never skipped.
+
+The roles request is never skipped, so it doubles as the worker's sign-in
+check. It runs at worker start and in place of each skipped periodic
+charge-history sync, and an expired session there counts toward
+`needs_reauth` like any other background read. A driver account whose login
+expires is therefore flagged on the usual cadence, not a day later. GraphQL
+error log lines include the failing field's path (field names and list
+indexes only).
+
 ## Local Riviamigo Auth Gotcha
 
 `/v1/vehicles/connect` is protected by Riviamigo's own JWT. A browser-side

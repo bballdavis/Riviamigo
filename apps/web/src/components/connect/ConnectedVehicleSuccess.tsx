@@ -3,11 +3,15 @@ import { useCurrentVehicleStatus } from '@riviamigo/hooks';
 import { TbCarSuvFilled } from 'react-icons/tb';
 import { Button } from '@riviamigo/ui/primitives';
 import { ArrowRight } from 'lucide-react';
+import type { RivianAccountAccess } from '@riviamigo/types';
+import { RivianDriverAccountNotice } from '../vehicle/RivianDriverAccountNotice';
 
 interface ConnectedVehicleSuccessProps {
   vehicleId: string;
   vehicleName: string;
   initialWaitingMessage?: string | null;
+  /** The connected account's role on the vehicle, from the Rivian sign-in. */
+  access?: RivianAccountAccess | null | undefined;
   onOpenDashboard: () => void;
 }
 
@@ -20,6 +24,7 @@ export function ConnectedVehicleSuccess({
   vehicleId,
   vehicleName,
   initialWaitingMessage,
+  access,
   onOpenDashboard,
 }: ConnectedVehicleSuccessProps) {
   const hillPathId = `rm-success-hills-${useId().replace(/:/g, '')}`;
@@ -116,6 +121,10 @@ export function ConnectedVehicleSuccess({
           {readinessMessage}
         </p>
       </div>
+
+      {access === 'driver' ? (
+        <RivianDriverAccountNotice context="connect" className="mx-auto mt-6 max-w-md" />
+      ) : null}
 
       <Button
         className="mt-7"

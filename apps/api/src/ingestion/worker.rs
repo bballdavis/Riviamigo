@@ -1229,14 +1229,22 @@ pub async fn run_vehicle_worker(
                 )
                 .await
                 {
-                    tracing::warn!(vehicle_id=%vehicle_id, error=?e, "live charge history sync failed");
+                    if rivian_poll::account_access::is_unavailable(&e) {
+                        tracing::debug!(vehicle_id=%vehicle_id, "live charge history sync skipped: not available to this account");
+                    } else {
+                        tracing::warn!(vehicle_id=%vehicle_id, error=?e, "live charge history sync failed");
+                    }
                 }
                 if let Err(e) = rivian_poll::fetch_charge_history_for_vehicle(
                     vehicle_id, &pool2, &client2, &age_key2,
                 )
                 .await
                 {
-                    tracing::warn!(vehicle_id=%vehicle_id, error=?e, "post-session charge history sync failed");
+                    if rivian_poll::account_access::is_unavailable(&e) {
+                        tracing::debug!(vehicle_id=%vehicle_id, "post-session charge history sync skipped: not available to this account");
+                    } else {
+                        tracing::warn!(vehicle_id=%vehicle_id, error=?e, "post-session charge history sync failed");
+                    }
                 }
             });
         }

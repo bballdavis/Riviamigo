@@ -1,0 +1,172 @@
+//! Background Rivian polls that the vehicle's account may not make: a refusal
+//! is stored, the poll is skipped for a while (an hour, or a day on a driver
+//! account), a success clears it, and new credentials start over. Needs the local TimescaleDB.
+
+mod support;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use riviamigo_api::ingestion::rivian_poll::{
+    account_access::{
+        gated, is_unavailable, reset_for_new_credentials, store_access, RivianAccess,
+    },
+    RequestError,
+};
+use sqlx::{postgres::PgPoolOptions, PgPool};
+use support::TestDatabase;
+use uuid::Uuid;
+
+async fn test_pool() -> (TestDatabase, PgPool) {
+    let database = TestDatabase::create("riviamigo_account_access_test").await;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(database.url())
+        .await
+        .expect("db connect");
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("migrate schema");
+    (database, pool)
+}
+
+async fn insert_vehicle(pool: &PgPool) -> Uuid {
+    let user_id: Uuid =
+        sqlx::query_scalar("INSERT INTO riviamigo.users (email) VALUES ($1) RETURNING id")
+            .bind(format!("{}@example.test", Uuid::new_v4().simple()))
+            .fetch_one(pool)
+            .await
+            .expect("insert user");
+    sqlx::query_scalar(
+        "INSERT INTO riviamigo.vehicles (user_id, rivian_vehicle_id, model, name)
+         VALUES ($1, $2, 'R1S', 'Test SUV')
+         RETURNING id",
+    )
+    .bind(user_id)
+    .bind(Uuid::new_v4().to_string())
+    .fetch_one(pool)
+    .await
+    .expect("insert vehicle")
+}
+
+fn denied() -> anyhow::Error {
+    RequestError::Denied {
+        operation: "GetChargingSchedule".into(),
+        details: "User is unauthenticated [INTERNAL_SERVER_ERROR]".into(),
+    }
+    .into()
+}
+
+fn unexpected() -> anyhow::Error {
+    RequestError::Graphql {
+        operation: "getRegisteredWallboxes".into(),
+        details: "Unexpected error occurred [INTERNAL_SERVER_ERROR]".into(),
+    }
+    .into()
+}
+
+async fn refused(pool: &PgPool, vehicle_id: Uuid) -> serde_json::Value {
+    sqlx::query_scalar(
+        "SELECT rivian_unavailable_operations FROM riviamigo.vehicle_runtime_state
+         WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .fetch_one(pool)
+    .await
+    .expect("read refused operations")
+}
+
+#[tokio::test]
+async fn a_refused_poll_is_skipped_until_it_is_allowed_again() {
+    let (_database, pool) = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await;
+    let calls = AtomicUsize::new(0);
+
+    let first = gated(&pool, vehicle_id, "charging_schedule", || async {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Err::<(), _>(denied())
+    })
+    .await;
+    assert!(is_unavailable(&first.unwrap_err()));
+    assert!(refused(&pool, vehicle_id).await["charging_schedule"].is_string());
+
+    // Skipped without asking Rivian.
+    let second = gated(&pool, vehicle_id, "charging_schedule", || async {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })
+    .await;
+    assert!(is_unavailable(&second.unwrap_err()));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    // Other polls are not affected.
+    gated(&pool, vehicle_id, "wallboxes", || async { Ok(()) })
+        .await
+        .expect("other poll runs");
+
+    // An hour later it is tried again (the account is not a driver's), and a
+    // success clears it.
+    sqlx::query(
+        "UPDATE riviamigo.vehicle_runtime_state
+         SET rivian_unavailable_operations = jsonb_build_object(
+             'charging_schedule', (now() - INTERVAL '61 minutes')::text)
+         WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .execute(&pool)
+    .await
+    .expect("age the refusal");
+    gated(&pool, vehicle_id, "charging_schedule", || async { Ok(()) })
+        .await
+        .expect("retried after an hour");
+    assert_eq!(refused(&pool, vehicle_id).await, serde_json::json!({}));
+}
+
+#[tokio::test]
+async fn an_ordinary_error_counts_as_a_refusal_only_on_a_driver_account() {
+    let (_database, pool) = test_pool().await;
+    let owner = insert_vehicle(&pool).await;
+    let driver = insert_vehicle(&pool).await;
+    store_access(&pool, owner, Some(RivianAccess::Owner)).await;
+    store_access(&pool, driver, Some(RivianAccess::Driver)).await;
+
+    let owner_result = gated(&pool, owner, "wallboxes", || async {
+        Err::<(), _>(unexpected())
+    })
+    .await;
+    let error = owner_result.unwrap_err();
+    assert!(!is_unavailable(&error));
+    assert!(error.downcast_ref::<RequestError>().is_some());
+
+    let driver_result = gated(&pool, driver, "wallboxes", || async {
+        Err::<(), _>(unexpected())
+    })
+    .await;
+    assert!(is_unavailable(&driver_result.unwrap_err()));
+}
+
+#[tokio::test]
+async fn new_credentials_forget_old_refusals() {
+    let (_database, pool) = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await;
+    store_access(&pool, vehicle_id, Some(RivianAccess::Driver)).await;
+    let _ = gated(&pool, vehicle_id, "charge_history", || async {
+        Err::<(), _>(denied())
+    })
+    .await;
+
+    reset_for_new_credentials(&pool, vehicle_id, Some(RivianAccess::Owner)).await;
+
+    let access: Option<String> = sqlx::query_scalar(
+        "SELECT rivian_access FROM riviamigo.vehicle_runtime_state WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read access");
+    assert_eq!(access.as_deref(), Some("owner"));
+    assert_eq!(refused(&pool, vehicle_id).await, serde_json::json!({}));
+    gated(&pool, vehicle_id, "charge_history", || async { Ok(()) })
+        .await
+        .expect("runs with the new account");
+}
