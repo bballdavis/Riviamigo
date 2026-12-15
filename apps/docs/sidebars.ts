@@ -60,6 +60,12 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
+      label: 'Battery and health pages',
+      collapsed: false,
+      items: ['guides/phantom-drain', 'guides/vehicle-health'],
+    },
+    {
+      type: 'category',
       label: 'On your devices',
       collapsed: false,
       items: ['guides/install-app'],

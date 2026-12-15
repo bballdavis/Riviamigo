@@ -193,7 +193,7 @@ export function presentVehicleStatusDefinition(
       const failed = /error/i.test(value);
       return {
         ...presentResolvedStatus(
-          titleCase(value),
+          /^undefined$/i.test(value.trim()) ? 'Idle' : titleCase(value),
           failed ? 'warning' : inactive ? 'success' : 'info',
           availability,
           tooltip
