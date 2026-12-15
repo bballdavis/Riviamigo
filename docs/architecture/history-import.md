@@ -237,7 +237,11 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
   the catalog unit. Measurement sensors use the hourly `mean`, placed
   mid-hour. The odometer (`vehicle_mileage`) is `total_increasing`, for which
   Home Assistant compiles only `state` and `sum`, so its hourly `state` is
-  used, placed at the end of the hour. A metric's statistics are only used
+  used, placed at the end of the hour. The odometer and the means therefore
+  land on different rows; the battery mileage query
+  (`routes::battery::load_mileage_samples`, behind the mileage-based charts)
+  gives a capacity row without an odometer the last reading from the two
+  hours before it. A metric's statistics are only used
   before the first raw-history sample of that metric, so detailed history
   always wins. Statistics are what make history older than the recorder's
   `purge_keep_days` (10 days by default) available.

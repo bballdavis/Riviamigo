@@ -190,13 +190,73 @@ pub struct BatteryMileagePoint {
     pub degradation_pct: Option<f64>,
 }
 
+/// A capacity reading with the odometer it was taken at.
 #[derive(Debug, sqlx::FromRow)]
-struct BatteryMileageSampleRow {
-    bucket: DateTime<Utc>,
-    odometer_miles: Option<f64>,
-    battery_capacity_wh: Option<f64>,
-    distance_to_empty_mi: Option<f64>,
-    battery_level: Option<f64>,
+pub struct BatteryMileageSampleRow {
+    pub bucket: DateTime<Utc>,
+    pub odometer_miles: Option<f64>,
+    pub battery_capacity_wh: Option<f64>,
+    pub distance_to_empty_mi: Option<f64>,
+    pub battery_level: Option<f64>,
+}
+
+/// How far back a capacity row without an odometer of its own may look for
+/// the last reading.
+const ODOMETER_CARRY_LIMIT: &str = "2 hours";
+
+/// Capacity readings between `from` and `to`, each with the odometer at that
+/// time. A row that has no odometer of its own takes the last reading from
+/// the two hours before it. Live rows often carry capacity without the
+/// odometer, and imported Home Assistant statistics keep the hourly odometer
+/// on its own row at the end of each hour and the hourly means on another row
+/// mid-hour, so without this many capacity and range rows have no mileage. The
+/// odometer never decreases, so the reading before a row is its mileage to
+/// within what was driven since.
+///
+/// `reading` counts the odometer readings up to each row (the table holds one
+/// row per vehicle and timestamp), so the rows from one reading to the next
+/// share it, and the first row of each group is the reading itself.
+pub async fn load_mileage_samples(
+    pool: &sqlx::PgPool,
+    vehicle_id: Uuid,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Result<Vec<BatteryMileageSampleRow>, sqlx::Error> {
+    sqlx::query_as::<_, BatteryMileageSampleRow>(
+        "WITH series AS (
+             SELECT ts, odometer_miles, battery_capacity_wh, distance_to_empty_mi, battery_level,
+                    count(odometer_miles) OVER (ORDER BY ts) AS reading
+             FROM timeseries.telemetry
+             WHERE vehicle_id = $1
+               AND (battery_capacity_wh > 10000 OR odometer_miles IS NOT NULL)
+               AND ts >= $2 - $4::interval
+               AND ts <= $3
+         ),
+         carried AS (
+             SELECT series.*,
+                    first_value(odometer_miles) OVER reading_group AS last_odometer,
+                    first_value(ts) OVER reading_group AS last_odometer_ts
+             FROM series
+             WINDOW reading_group AS (PARTITION BY reading ORDER BY ts)
+         )
+         SELECT
+             ts AS bucket,
+             CASE WHEN reading > 0 AND ts - last_odometer_ts <= $4::interval
+                  THEN last_odometer END AS odometer_miles,
+             battery_capacity_wh,
+             distance_to_empty_mi,
+             battery_level
+         FROM carried
+         WHERE battery_capacity_wh > 10000
+           AND ts >= $2
+         ORDER BY ts",
+    )
+    .bind(vehicle_id)
+    .bind(from)
+    .bind(to)
+    .bind(ODOMETER_CARRY_LIMIT)
+    .fetch_all(pool)
+    .await
 }
 
 async fn get_degradation(
@@ -326,25 +386,7 @@ async fn get_mileage(
             .fetch_optional(&state.pool)
             .await?;
 
-    let samples = sqlx::query_as::<_, BatteryMileageSampleRow>(
-        "SELECT
-             ts AS bucket,
-             odometer_miles,
-             battery_capacity_wh,
-             distance_to_empty_mi,
-             battery_level
-         FROM timeseries.telemetry
-         WHERE vehicle_id = $1
-           AND battery_capacity_wh > 10000
-           AND ts >= $2
-           AND ts <= $3
-          ORDER BY ts",
-    )
-    .bind(vid)
-    .bind(from)
-    .bind(to)
-    .fetch_all(&state.pool)
-    .await?;
+    let samples = load_mileage_samples(&state.pool, vid, from, to).await?;
 
     let usable_new_wh = usable_new_wh.unwrap_or(0.0);
     let rows = samples
