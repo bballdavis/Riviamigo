@@ -24,7 +24,7 @@ export function useUpdateDashboardChartFavorite() {
   const queryClient = useQueryClient();
   const userId = useAuth((state) => state.userId);
   return useMutation({
-    mutationFn: ({ key, chartId }: { key: string; chartId: string }) =>
+    mutationFn: ({ key, chartId }: { key: string; chartId: string | null }) =>
       api.updateDashboardChartFavorite(key, chartId),
     onSuccess: (data) => {
       queryClient.setQueryData(queryKey(userId), data);

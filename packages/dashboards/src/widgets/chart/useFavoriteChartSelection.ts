@@ -13,12 +13,16 @@ interface FavoriteChartSelectionOptions {
 interface FavoriteChartSelection {
   /** The chart to show: this session's pick, else the favorite, else the fallback. */
   chartId: string;
-  /** The chart marked as this widget's default. */
+  /** The chart this widget opens on: the saved favorite, else the fallback. */
   defaultChartId: string;
+  /** The chart the user starred, or null while the widget follows its configured default. */
+  favoriteChartId: string | null;
   /** False until the favorites request has answered, so no fallback flashes in first. */
   ready: boolean;
   selectChart: (chartId: string) => void;
   setDefault: (chartId: string) => void;
+  /** Removes the saved favorite so the widget follows its configured default again. */
+  clearDefault: () => void;
 }
 
 /**
@@ -37,20 +41,20 @@ export function useFavoriteChartSelection({
   const favorites = useDashboardChartFavorites();
   const updateFavorite = useUpdateDashboardChartFavorite();
   const [selection, setSelection] = React.useState<{ key: string; chartId: string } | null>(null);
+  // `chartId: null` is a clear that has been asked for and not yet answered.
   const [pendingDefault, setPendingDefault] = React.useState<{
     key: string;
-    chartId: string;
+    chartId: string | null;
   } | null>(null);
 
   // A failed background refetch keeps the last answer in `data`, so read the
   // favorite from there rather than gating on `isSuccess`.
   const savedFavorite = favorites.data?.chart_favorites?.[storageKey];
   const ready = favorites.data !== undefined || !favorites.isLoading;
-  const favoriteChartId = pendingDefault?.key === storageKey ? pendingDefault.chartId : savedFavorite;
-  const defaultChartId =
-    typeof favoriteChartId === 'string' && chartIds.includes(favoriteChartId)
-      ? favoriteChartId
-      : fallbackChartId;
+  const favoriteValue = pendingDefault?.key === storageKey ? pendingDefault.chartId : savedFavorite;
+  const favoriteChartId =
+    typeof favoriteValue === 'string' && chartIds.includes(favoriteValue) ? favoriteValue : null;
+  const defaultChartId = favoriteChartId ?? fallbackChartId;
   const selectedChartId =
     selection?.key === storageKey && chartIds.includes(selection.chartId)
       ? selection.chartId
@@ -72,5 +76,15 @@ export function useFavoriteChartSelection({
     );
   };
 
-  return { chartId, defaultChartId, ready, selectChart, setDefault };
+  const clearDefault = () => {
+    // Like marking a default, clearing one doesn't switch the chart being looked at.
+    setSelection({ key: storageKey, chartId });
+    setPendingDefault({ key: storageKey, chartId: null });
+    updateFavorite.mutate(
+      { key: storageKey, chartId: null },
+      { onSettled: () => setPendingDefault(null) }
+    );
+  };
+
+  return { chartId, defaultChartId, favoriteChartId, ready, selectChart, setDefault, clearDefault };
 }

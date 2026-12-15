@@ -62,7 +62,11 @@ by dashboard slug, dashboard config ID when present, and widget ID, so a user
 can choose different defaults for different dashboard copies while retaining
 the choice across browsers and sessions. Managed chart catalogs may gain new
 definitions during an upgrade; a saved favorite remains the initial chart when
-it is still present in the catalog.
+it is still present in the catalog. `PUT` with a null or missing `chart_id`
+removes the entry, and the widget follows its configured default chart again.
+Deleting a personal chart removes the account's favorites that name its slug
+unless a bundled chart with that slug remains, and migration 0052 pruned the
+favorites that earlier deletions left behind.
 
 ## TeslaMate parity targets
 

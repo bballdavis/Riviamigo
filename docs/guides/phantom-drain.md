@@ -64,7 +64,8 @@ The sliders button opens **Chart settings**.
 
 The star beside a chart in the dropdown makes it the default for this page. The
 page keeps its own favorite. It does not share one with the chart on the
-Battery page.
+Battery page. Click the filled star to clear it. See
+[Edit a dashboard](./dashboard-editing.md#chart-widgets).
 
 Each bar is one day. A day's bar is stacked: every park that day is its own
 segment. Hover or tap a bar to see:
