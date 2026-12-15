@@ -1736,6 +1736,7 @@ vi.mock('@riviamigo/ui/charts', async (importOriginal) => {
           data-has-y-right-axis-formatter={yRightAxisValueFormatter ? 'true' : 'false'}
           data-has-y-formatter={yValueFormatter ? 'true' : 'false'}
           data-y-format-sample={yValueFormatter ? yValueFormatter(112.1, yUnit) : ''}
+          data-y-unit={yUnit ?? ''}
         />
       ),
   };
@@ -2505,6 +2506,8 @@ describe('DashboardChartWidget — phantom_drain', () => {
     expect(screen.getByTestId('rich-chart').getAttribute('data-tooltip-only-series')).toBe(
       'Daily average rate|Parked time|Parked periods'
     );
+    // The axis ticks carry only the percent sign, not the stored "% SoC lost".
+    expect(screen.getByTestId('rich-chart').getAttribute('data-y-unit')).toBe('%');
   });
 
   it('shows empty state when no drain data', () => {

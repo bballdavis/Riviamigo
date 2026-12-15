@@ -14,6 +14,8 @@ import {
 // not read as those systems, and neighbouring parks in a bar always differ.
 const SESSION_COLORS = [CHART_COLORS.violet, CHART_COLORS.sky] as const;
 
+export const PHANTOM_DRAIN_AXIS_UNIT = '%';
+
 interface PhantomDrainDailySession {
   socLost: number;
   parkedHours: number;
@@ -52,7 +54,6 @@ export interface PhantomDrainChartProps {
   periods: PhantomDrainPeriod[];
   loading?: boolean;
   height?: number;
-  yUnit?: string | undefined;
   emptyTitle?: string | undefined;
   yRange?: [number, number] | undefined;
   interactionMode?: 'standard' | 'touch-explore' | undefined;
@@ -146,7 +147,6 @@ export function PhantomDrainChart({
   periods,
   loading = false,
   height = 280,
-  yUnit = '% SoC lost',
   emptyTitle = 'No phantom drain data for this period',
   yRange,
   interactionMode = 'standard',
@@ -206,7 +206,10 @@ export function PhantomDrainChart({
       loading={loading}
       emptyTitle={emptyTitle}
       height={height}
-      yUnit={yUnit}
+      // The axis carries only the percent sign. The chart's title says what is
+      // measured, and the stored definition's longer unit ("% SoC lost")
+      // crowded every tick.
+      yUnit={PHANTOM_DRAIN_AXIS_UNIT}
       {...(dailyYRange ? { yRange: dailyYRange } : {})}
       mode="bar"
       interactionMode={interactionMode}
