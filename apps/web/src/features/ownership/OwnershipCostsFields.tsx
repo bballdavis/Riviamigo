@@ -3,6 +3,7 @@ import type { OwnershipSettings } from '@riviamigo/types';
 import { Input } from '@riviamigo/ui/primitives';
 import { DEFAULT_PROJECTION_YEARS, MAX_PROJECTION_YEARS } from './model';
 import { distanceUnit, inputToMiles, milesToInput } from './ownershipUnits';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 /** The purchase and running-cost inputs, held as text while they are edited. */
 export interface OwnershipCostsForm {
@@ -160,12 +161,32 @@ export function OwnershipCostsFields({
   const money = { inputMode: 'decimal' as const, autoComplete: 'off' };
   const inputs: Record<keyof OwnershipCostsForm, React.ReactNode> = {
     purchasePrice: (
-      <Input label="Purchase price ($)" data-settings-anchor="ownership-purchasePrice" placeholder="e.g. 84000" required {...money} {...field('purchasePrice')} />
+      <Input label="Purchase price ($)"
+        {...settingsTarget('ownership-purchasePrice', {
+          label: 'Purchase price',
+          description: 'What you paid for the vehicle.',
+          keywords: ['price', 'cost', 'msrp', 'dollars', 'bought'],
+          fallback: 'ownership-enabled',
+        })}
+        placeholder="e.g. 84000" required {...money} {...field('purchasePrice')} />
     ),
-    purchaseDate: <Input label="Purchase date" data-settings-anchor="ownership-purchaseDate" type="date" max={todayIso(new Date())} {...field('purchaseDate')} />,
+    purchaseDate: <Input label="Purchase date"
+    {...settingsTarget('ownership-purchaseDate', {
+      label: 'Purchase date',
+      description: 'When you bought the vehicle.',
+      keywords: ['bought', 'delivery', 'date', 'since'],
+      fallback: 'ownership-enabled',
+    })}
+    type="date" max={todayIso(new Date())} {...field('purchaseDate')} />,
     purchaseOdometer: (
       <Input
-        label={`Odometer at purchase (${distanceUnit()})`} data-settings-anchor="ownership-purchaseOdometer"
+        label={`Odometer at purchase (${distanceUnit()})`}
+        {...settingsTarget('ownership-purchaseOdometer', {
+          label: 'Odometer at purchase',
+          description: 'The odometer reading when you bought it, for used vehicles.',
+          keywords: ['miles at purchase', 'used', 'starting miles', 'mileage'],
+          fallback: 'ownership-enabled',
+        })}
         placeholder="0 when blank"
         hint="Leave blank for a vehicle bought new. Your miles are the odometer today minus this."
         inputMode="decimal"
@@ -175,7 +196,13 @@ export function OwnershipCostsFields({
     ),
     resaleValue: (
       <Input
-        label="Resale value today ($)" data-settings-anchor="ownership-resaleValue"
+        label="Resale value today ($)"
+        {...settingsTarget('ownership-resaleValue', {
+          label: 'Resale value today',
+          description: 'What the vehicle is worth now.',
+          keywords: ['value', 'depreciation', 'trade-in', 'worth', 'sell'],
+          fallback: 'ownership-enabled',
+        })}
         placeholder="Estimated when blank"
         hint="Leave blank to estimate it from a typical depreciation curve."
         {...money}
@@ -184,7 +211,13 @@ export function OwnershipCostsFields({
     ),
     insuranceMonthly: (
       <Input
-        label="Insurance and other, per month ($)" data-settings-anchor="ownership-insuranceMonthly"
+        label="Insurance and other, per month ($)"
+        {...settingsTarget('ownership-insuranceMonthly', {
+          label: 'Insurance and other monthly costs',
+          description: 'Insurance, registration and other fixed monthly costs.',
+          keywords: ['insurance', 'registration', 'monthly', 'fixed costs', 'premium'],
+          fallback: 'ownership-enabled',
+        })}
         placeholder="Estimated when blank"
         hint="Insurance, registration, and any other fixed monthly cost."
         {...money}
@@ -193,7 +226,13 @@ export function OwnershipCostsFields({
     ),
     tireSetCost: (
       <Input
-        label="Tire set cost ($)" data-settings-anchor="ownership-tireSetCost"
+        label="Tire set cost ($)"
+        {...settingsTarget('ownership-tireSetCost', {
+          label: 'Tire set cost',
+          description: 'The price of a set of tires for the maintenance schedule.',
+          keywords: ['tires', 'tyres', 'replacement', 'cost'],
+          fallback: 'ownership-enabled',
+        })}
         placeholder="Estimated when blank"
         hint="Sets the tire price in your vehicle's built-in maintenance schedule."
         {...money}
@@ -202,7 +241,13 @@ export function OwnershipCostsFields({
     ),
     gasPrice: (
       <Input
-        label="Gas price for comparisons ($/gal)" data-settings-anchor="ownership-gasPrice"
+        label="Gas price for comparisons ($/gal)"
+        {...settingsTarget('ownership-gasPrice', {
+          label: 'Gas price for comparisons',
+          description: 'The fuel price used to compare against gas vehicles.',
+          keywords: ['gasoline', 'fuel', 'petrol', 'per gallon', 'comparison', 'ice'],
+          fallback: 'ownership-enabled',
+        })}
         placeholder="Average when blank"
         hint="Used for months without a stored fuel price."
         {...money}
@@ -211,7 +256,13 @@ export function OwnershipCostsFields({
     ),
     projectionYears: (
       <Input
-        label="Projected ownership (years)" data-settings-anchor="ownership-projectionYears"
+        label="Projected ownership (years)"
+        {...settingsTarget('ownership-projectionYears', {
+          label: 'Projected ownership years',
+          description: 'How long the Project view runs from the purchase date.',
+          keywords: ['projection', 'forecast', 'future', 'years', 'horizon'],
+          fallback: 'ownership-enabled',
+        })}
         placeholder={`${DEFAULT_PROJECTION_YEARS} when blank`}
         hint="How long the Project view runs from the purchase date."
         inputMode="numeric"

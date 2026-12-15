@@ -1328,6 +1328,7 @@ export function BackupSection() {
                 Type RESTORE to continue
               </span>
               <input
+                data-settings-search="skip" // typed confirmation in the restore dialog
                 autoFocus
                 value={restoreConfirmation}
                 onChange={(event) => setRestoreConfirmation(event.target.value)}

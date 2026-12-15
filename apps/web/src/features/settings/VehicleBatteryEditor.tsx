@@ -220,7 +220,8 @@ export function VehicleBatteryEditor({ vehicle, onDone }: { vehicle: Vehicle; on
   const fieldErrorClass = 'text-xs text-status-danger';
 
   return (
-    <div className="mt-3 border-t border-border/70 pt-3">
+    // Not searchable per field: the editor opens from the vehicles-edit entry, which the name, battery and tire pressure entries share.
+    <div data-settings-search="skip" className="mt-3 border-t border-border/70 pt-3">
       <div className="grid gap-3">
         <div className="flex items-end gap-2">
           <label className="grid gap-1 flex-1">

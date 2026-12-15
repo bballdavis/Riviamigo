@@ -5,6 +5,31 @@ import { api, type MaintenanceJobStatus } from '@riviamigo/hooks';
 import type { Vehicle } from '@riviamigo/types';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, SelectPicker } from '@riviamigo/ui/primitives';
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
+import { defineSettingsTargets, settingsTarget } from '@/features/settings/search/settingsTarget';
+
+/** Search metadata for anchors this section renders through props and lookup tables. */
+defineSettingsTargets({
+  'jobs-site-automatic': {
+    label: 'Automatic site jobs',
+    description: 'Scheduled jobs: weather lookups, location catch-up, scheduled backups, security log cleanup.',
+    keywords: ['weather lookups', 'location and weather catch-up', 'security log cleanup', 'scheduled backups', 'run now', 'cron'],
+    requires: 'backups',
+    fallback: 'jobs-site',
+  },
+  'jobs-site-manual': {
+    label: 'Manual site jobs',
+    description: 'Run repairs on demand: recalculate charging costs and trip energy, recover missed sessions, trim charging windows.',
+    keywords: ['recalculate charging costs', 'recalculate trip energy', 'recover missed charging sessions', 'trim charging sessions', 'repair', 'reprice', 'run'],
+    requires: 'backups',
+    fallback: 'jobs-site',
+  },
+  'jobs-backfill-run': {
+    label: 'Run charging history backfill',
+    description: 'Download the vehicle’s full charging history from Rivian and merge it with recorded sessions.',
+    keywords: ['backfill', 'import charging', 'rivian history', 'sync', 'missing sessions', 'catch up'],
+    fallback: 'jobs-vehicle',
+  },
+});
 
 interface JobsSectionProps {
   vehicles: Vehicle[];
@@ -44,7 +69,13 @@ function SiteJobsCard() {
   return (
     <Card>
       <CardHeader className="flex-col items-start gap-1">
-        <CardTitle data-settings-anchor="jobs-site">Site-wide jobs</CardTitle>
+        <CardTitle
+          {...settingsTarget('jobs-site', {
+            label: 'Site-wide jobs',
+            description: 'Background work and repairs that cover every vehicle.',
+            keywords: ['maintenance', 'repair', 'background', 'tasks', 'admin'],
+            requires: 'backups',
+          })}>Site-wide jobs</CardTitle>
         <p className="text-sm text-fg-tertiary">Background work and repairs that cover every vehicle.</p>
       </CardHeader>
       <CardContent>
@@ -115,11 +146,23 @@ function VehicleJobsCard({ vehicles }: { vehicles: Vehicle[] }) {
     <Card>
       <CardHeader className="flex-wrap gap-3">
         <div className="min-w-0">
-          <CardTitle data-settings-anchor="jobs-vehicle">Vehicle jobs</CardTitle>
+          <CardTitle
+            {...settingsTarget('jobs-vehicle', {
+              label: 'Vehicle jobs',
+              description: 'Repairs for one vehicle’s history.',
+              keywords: ['maintenance', 'repair', 'history', 'tasks'],
+            })}>Vehicle jobs</CardTitle>
           <p className="mt-1 text-sm text-fg-tertiary">Repairs for one vehicle's history.</p>
         </div>
         {vehicles.length > 0 ? (
-          <div data-settings-anchor="jobs-vehicle-picker" className="w-full sm:w-56">
+          <div
+            {...settingsTarget('jobs-vehicle-picker', {
+              label: 'Vehicle jobs vehicle picker',
+              description: 'Choose which vehicle the jobs apply to.',
+              keywords: ['select vehicle', 'picker'],
+              fallback: 'jobs-vehicle',
+            })}
+            className="w-full sm:w-56">
           <SelectPicker
             aria-label="Vehicle"
             size="sm"
@@ -140,7 +183,14 @@ function VehicleJobsCard({ vehicles }: { vehicles: Vehicle[] }) {
         {vehicle == null ? (
           <p className="text-sm text-fg-tertiary">No vehicles connected yet.</p>
         ) : (
-          <ul data-settings-anchor="jobs-vehicle-list" className="divide-y divide-border">
+          <ul
+            {...settingsTarget('jobs-vehicle-list', {
+              label: 'Vehicle job list',
+              description: 'Per-vehicle maintenance jobs and their last run.',
+              keywords: ['status', 'last run', 'maintenance jobs'],
+              fallback: 'jobs-vehicle',
+            })}
+            className="divide-y divide-border">
             <JobRow
               title="Charging history backfill"
               description="Downloads this vehicle's full charging history from Rivian and merges it with recorded sessions."

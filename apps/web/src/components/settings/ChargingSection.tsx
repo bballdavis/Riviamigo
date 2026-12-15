@@ -5,6 +5,7 @@ import { AlertCircle, Zap } from 'lucide-react';
 import { useSettingsDraft } from '../../features/settings/drafts/SettingsDraftProvider';
 import { useStagedValue } from '../../features/settings/drafts/useStagedValue';
 import { saveFailure } from '../../features/settings/drafts/saveFailure';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 type CostMode = 'automatic' | 'free';
 /** Staged cost mode keyed by network vendor. */
@@ -118,7 +119,13 @@ function VehicleChargingSection() {
                     <p className="mt-0.5 text-xs text-fg-tertiary">{preference.session_count} observed {preference.session_count === 1 ? 'session' : 'sessions'}</p>
                   </div>
                   {canManage ? (
-                    <div role="group" data-settings-anchor="charging-cost-policy" aria-label={`${preference.network_vendor} cost policy`} className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-bg-page/60 p-1">
+                    <div role="group"
+                      {...settingsTarget('charging-cost-policy', {
+                        label: 'Charging network cost policy',
+                        description: 'Mark a charging network as Free or Automatic so its sessions are priced or zeroed.',
+                        keywords: ['free charging', 'automatic', 'network', 'vendor', 'cost', 'price', 'supercharger', 'electrify america', 'rivian adventure network', 'recalculate'],
+                      })}
+                      aria-label={`${preference.network_vendor} cost policy`} className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-bg-page/60 p-1">
                       {(['automatic', 'free'] as const).map((costMode) => (
                         <button
                           key={costMode}

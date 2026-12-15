@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { helpLinkFailures } from "./generate-help-links.mjs";
+import { settingsSearchIndexFailures } from "./generate-settings-search-index.mjs";
 
 const repoRoot = process.cwd();
 
@@ -442,6 +443,12 @@ function checkHelpLinks() {
   }
 }
 
+function checkSettingsSearchIndex() {
+  for (const failure of settingsSearchIndexFailures(repoRoot)) {
+    fail(`settings search index: ${failure}`);
+  }
+}
+
 function checkUniversalSynologyContract() {
   if (
     fileExists("compose/docker-compose.synology.yml") ||
@@ -465,6 +472,7 @@ checkEnvironmentReferenceCoverage();
 checkProductionDeploymentContract();
 checkUniversalSynologyContract();
 checkHelpLinks();
+checkSettingsSearchIndex();
 
 if (process.exitCode) {
   process.exit(process.exitCode);

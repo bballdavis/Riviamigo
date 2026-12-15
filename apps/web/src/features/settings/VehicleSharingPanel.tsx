@@ -103,7 +103,8 @@ export function VehicleSharingPanel({
           </Button>
         </div>
 
-        <div className="grid gap-2 rounded-xl border border-border bg-bg-elevated/35 p-3 md:grid-cols-[minmax(0,1.6fr)_11rem_auto]">
+        {/* Not searchable per field: the invite form is part of the vehicles-sharing entry. */}
+        <div data-settings-search="skip" className="grid gap-2 rounded-xl border border-border bg-bg-elevated/35 p-3 md:grid-cols-[minmax(0,1.6fr)_11rem_auto]">
           <input
             value={shareEmail}
             onChange={(event) => setShareEmail(event.target.value)}
@@ -170,6 +171,7 @@ export function VehicleSharingPanel({
                   </p>
                 </div>
                 <SelectPicker
+                  data-settings-search="skip" // per-member role, reached through the vehicles-sharing entry
                   className="min-w-[7rem]"
                   value={member.role}
                   onChange={(value) => updateVehicleMember.mutate({

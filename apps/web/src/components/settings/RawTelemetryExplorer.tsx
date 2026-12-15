@@ -10,6 +10,7 @@ import { CHART_COLORS, RichTimeSeriesChart } from '@riviamigo/ui/charts';
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 type FieldGroup = 'Battery & charging' | 'Drive & location' | 'Climate' | 'Tires' | 'Closures & locks' | 'Software & health';
 
@@ -182,29 +183,64 @@ export function RawTelemetryExplorer({ vehicles, isAdmin }: { vehicles: Vehicle[
       <Card>
         <CardHeader>
           <div>
-            <CardTitle data-settings-anchor="raw-explorer">Telemetry Explorer</CardTitle>
+            <CardTitle
+              {...settingsTarget('raw-explorer', {
+                label: 'Telemetry Explorer',
+                description: 'Search stored, normalized Rivian telemetry.',
+                keywords: ['raw data', 'samples', 'fields', 'database', 'inspect', 'telemetry'],
+              })}>Telemetry Explorer</CardTitle>
             <p className="mt-1 text-sm text-fg-tertiary">Search stored, normalized Rivian telemetry before promoting a field to a dashboard.</p>
           </div>
-          <Button variant="secondary" size="sm" data-settings-anchor="raw-refresh" iconLeft={<RefreshCw className="h-3.5 w-3.5" />} loading={query.isFetching} onClick={() => void query.refetch()}>
+          <Button variant="secondary" size="sm"
+            {...settingsTarget('raw-refresh', {
+              label: 'Refresh telemetry',
+              description: 'Reload the explorer.',
+              keywords: ['reload', 'update'],
+            })}
+            iconLeft={<RefreshCw className="h-3.5 w-3.5" />} loading={query.isFetching} onClick={() => void query.refetch()}>
             Refresh
           </Button>
         </CardHeader>
         <CardContent className="grid gap-3">
           <div className="grid gap-3 lg:grid-cols-[minmax(10rem,0.8fr)_11rem_minmax(0,1fr)_auto] lg:items-end">
-            <label data-settings-anchor="raw-vehicle" className="grid gap-1">
+            <label
+              {...settingsTarget('raw-vehicle', {
+                label: 'Telemetry vehicle',
+                description: 'Choose which vehicle’s telemetry to explore.',
+                keywords: ['select vehicle', 'picker'],
+              })}
+              className="grid gap-1">
               <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Vehicle</span>
               <SelectPicker value={vehicleId} onChange={(value) => { setVehicleId(value); resetPage(); }} aria-label="Telemetry vehicle" options={vehicles.map((vehicle) => ({ value: vehicle.id, label: vehicle.display_name }))} />
             </label>
-            <label data-settings-anchor="raw-timeframe" className="grid gap-1">
+            <label
+              {...settingsTarget('raw-timeframe', {
+                label: 'Telemetry timeframe',
+                description: 'Last 24 hours, 7 days, 30 days or all time.',
+                keywords: ['range', 'period', 'window', '24h', '7d', '30d', 'all time'],
+              })}
+              className="grid gap-1">
               <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Timeframe</span>
               <SelectPicker value={timeframe} onChange={(value) => { setTimeframe(value as Timeframe); resetPage(); }} aria-label="Telemetry timeframe" options={TIMEFRAMES.map((item) => ({ value: item.value, label: item.label }))} />
             </label>
-            <label data-settings-anchor="raw-search" className="relative grid gap-1">
+            <label
+              {...settingsTarget('raw-search', {
+                label: 'Search telemetry fields or values',
+                description: 'Filter telemetry by field name or value.',
+                keywords: ['find', 'tire', 'charging', 'filter', 'query'],
+              })}
+              className="relative grid gap-1">
               <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Search fields or values</span>
               <Search className="pointer-events-none absolute bottom-2.5 left-3 h-4 w-4 text-fg-tertiary" />
               <input value={search} onChange={(event) => { setSearch(event.target.value); resetPage(); }} placeholder="e.g. tire, charging, 78" className="h-9 w-full rounded-lg border border-border bg-bg-surface pl-9 pr-3 text-sm text-fg outline-none placeholder:text-fg-tertiary focus:border-accent" />
             </label>
-            <label data-settings-anchor="raw-populated-only" className="flex min-h-9 items-center gap-2 text-sm text-fg-secondary">
+            <label
+              {...settingsTarget('raw-populated-only', {
+                label: 'Only fields that have a value',
+                description: 'Hide empty telemetry fields.',
+                keywords: ['populated', 'non-empty', 'checkbox', 'has a value'],
+              })}
+              className="flex min-h-9 items-center gap-2 text-sm text-fg-secondary">
               <input type="checkbox" checked={populatedOnly} onChange={(event) => { setPopulatedOnly(event.target.checked); resetPage(); }} className="h-4 w-4 accent-accent" />
               Has a value
             </label>
@@ -228,7 +264,12 @@ export function RawTelemetryExplorer({ vehicles, isAdmin }: { vehicles: Vehicle[
       <Card>
         <CardHeader>
           <div>
-            <CardTitle data-settings-anchor="raw-density">Telemetry density</CardTitle>
+            <CardTitle
+              {...settingsTarget('raw-density', {
+                label: 'Telemetry density',
+                description: 'Bucketed lanes showing how much telemetry exists over time.',
+                keywords: ['chart', 'coverage', 'gaps', 'resolution', 'sample rate'],
+              })}>Telemetry density</CardTitle>
             <p className="mt-1 text-sm text-fg-tertiary">Bucketed lanes keep long history bounded for charts; select a record below for normalized field detail.</p>
           </div>
           {laneQuery.data ? <Badge variant="info">{laneQuery.data.window.resolution_seconds}s resolution</Badge> : null}
@@ -246,7 +287,12 @@ export function RawTelemetryExplorer({ vehicles, isAdmin }: { vehicles: Vehicle[
       <Card>
         <CardHeader>
           <div>
-            <CardTitle data-settings-anchor="raw-field-coverage">Field coverage</CardTitle>
+            <CardTitle
+              {...settingsTarget('raw-field-coverage', {
+                label: 'Field coverage',
+                description: 'Which fields Rivian supplied, grouped by category.',
+                keywords: ['populated', 'fields', 'available data', 'sensors'],
+              })}>Field coverage</CardTitle>
             <p className="mt-1 text-sm text-fg-tertiary">Select a field to inspect records where Rivian supplied it.</p>
           </div>
           <Badge variant="info">{populatedFieldCount} populated</Badge>
@@ -278,7 +324,12 @@ export function RawTelemetryExplorer({ vehicles, isAdmin }: { vehicles: Vehicle[
       <Card>
         <CardHeader>
           <div>
-            <CardTitle data-settings-anchor="raw-records">Records</CardTitle>
+            <CardTitle
+              {...settingsTarget('raw-records', {
+                label: 'Telemetry records',
+                description: 'Individual stored samples and their normalized fields.',
+                keywords: ['samples', 'rows', 'table', 'detail'],
+              })}>Records</CardTitle>
             <p className="mt-1 text-sm text-fg-tertiary">Select a sample to compare its normalized fields without losing the surrounding timeline.</p>
           </div>
           <Badge variant="default">{formatCount(total)} matches</Badge>
@@ -291,8 +342,20 @@ export function RawTelemetryExplorer({ vehicles, isAdmin }: { vehicles: Vehicle[
             <div className="flex items-center justify-between gap-3 pt-1">
               <p className="text-xs text-fg-tertiary">Page {query.data?.page ?? page} of {totalPages}</p>
               <div className="flex gap-2">
-                <Button aria-label="Previous telemetry page" data-settings-anchor="raw-page-previous" variant="secondary" size="sm" disabled={page <= 1} iconLeft={<ChevronLeft className="h-3.5 w-3.5" />} onClick={() => { setPage((current) => Math.max(1, current - 1)); setSelectedSampleTime(null); }}>Previous</Button>
-                <Button aria-label="Next telemetry page" data-settings-anchor="raw-page-next" variant="secondary" size="sm" disabled={page >= totalPages} iconLeft={<ChevronRight className="h-3.5 w-3.5" />} onClick={() => { setPage((current) => Math.min(totalPages, current + 1)); setSelectedSampleTime(null); }}>Next</Button>
+                <Button aria-label="Previous telemetry page"
+                  {...settingsTarget('raw-page-previous', {
+                    label: 'Previous telemetry page',
+                    description: 'Go to the previous page of records.',
+                    keywords: ['pagination', 'back'],
+                  })}
+                  variant="secondary" size="sm" disabled={page <= 1} iconLeft={<ChevronLeft className="h-3.5 w-3.5" />} onClick={() => { setPage((current) => Math.max(1, current - 1)); setSelectedSampleTime(null); }}>Previous</Button>
+                <Button aria-label="Next telemetry page"
+                  {...settingsTarget('raw-page-next', {
+                    label: 'Next telemetry page',
+                    description: 'Go to the next page of records.',
+                    keywords: ['pagination', 'forward'],
+                  })}
+                  variant="secondary" size="sm" disabled={page >= totalPages} iconLeft={<ChevronRight className="h-3.5 w-3.5" />} onClick={() => { setPage((current) => Math.min(totalPages, current + 1)); setSelectedSampleTime(null); }}>Next</Button>
               </div>
             </div>
           </div>
@@ -303,17 +366,35 @@ export function RawTelemetryExplorer({ vehicles, isAdmin }: { vehicles: Vehicle[
       <Card>
         <CardHeader>
           <div>
-            <CardTitle data-settings-anchor="raw-events">Inbound Rivian events</CardTitle>
+            <CardTitle
+              {...settingsTarget('raw-events', {
+                label: 'Inbound Rivian events',
+                description: 'Exact websocket payloads retained briefly for troubleshooting.',
+                keywords: ['payloads', 'websocket', 'json', 'upstream', 'debug'],
+              })}>Inbound Rivian events</CardTitle>
             <p className="mt-1 text-sm text-fg-tertiary">Exact websocket payloads are retained briefly for upstream troubleshooting.</p>
           </div>
-          <Button variant="secondary" size="sm" data-settings-anchor="raw-events-toggle" iconLeft={<Database className="h-3.5 w-3.5" />} onClick={() => setEventsOpen((current) => !current)}>{eventsOpen ? 'Hide events' : 'Inspect events'}</Button>
+          <Button variant="secondary" size="sm"
+            {...settingsTarget('raw-events-toggle', {
+              label: 'Inspect inbound events',
+              description: 'Show or hide the retained Rivian events.',
+              keywords: ['payloads', 'websocket', 'open', 'hide'],
+            })}
+            iconLeft={<Database className="h-3.5 w-3.5" />} onClick={() => setEventsOpen((current) => !current)}>{eventsOpen ? 'Hide events' : 'Inspect events'}</Button>
         </CardHeader>
         {eventsOpen ? (
           <CardContent className="grid gap-4">
             {!canInspectEvents ? <p className="rounded-xl border border-border bg-bg-elevated/35 p-4 text-sm text-fg-tertiary">Original Rivian payloads are available to vehicle owners and managers only.</p> : (
               <>
                 <div className="flex flex-wrap items-end gap-3">
-                  <label data-settings-anchor="raw-event-type" className="grid gap-1">
+                  <label
+                    {...settingsTarget('raw-event-type', {
+                      label: 'Event type filter',
+                      description: 'Filter retained events by exact type.',
+                      keywords: ['payload type', 'filter', 'message type'],
+                      fallback: 'raw-events-toggle',
+                    })}
+                    className="grid gap-1">
                     <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Event type</span>
                     <input value={eventType} onChange={(event) => { setEventType(event.target.value); setSelectedEventId(null); }} placeholder="Optional exact type" className="h-9 rounded-lg border border-border bg-bg-surface px-3 text-sm text-fg outline-none placeholder:text-fg-tertiary focus:border-accent" />
                   </label>
@@ -354,7 +435,8 @@ function TelemetryRecord({ sample, selected, onSelect }: { sample: RawTelemetryS
 
 function TelemetryDetails({ sample, showEmptyFields, onShowEmptyFields }: { sample: RawTelemetrySample | null; showEmptyFields: boolean; onShowEmptyFields: (value: boolean) => void }) {
   if (!sample) return <div className="rounded-xl border border-dashed border-border p-5 text-sm text-fg-tertiary">Select a record to inspect normalized fields.</div>;
-  return <section className="rounded-xl border border-border bg-bg-elevated/25 p-3" aria-label="Selected telemetry record"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-medium text-fg">{formatDate(sample.ts)}</p><p className="text-xs text-fg-tertiary">Normalized telemetry fields</p></div><div className="flex items-center gap-2"><label className="flex items-center gap-2 text-xs text-fg-secondary"><input type="checkbox" checked={showEmptyFields} onChange={(event) => onShowEmptyFields(event.target.checked)} className="h-4 w-4 accent-accent" />Show empty</label><CopyJson label="Copy record JSON" value={sample} /></div></div><div className="mt-4 grid gap-4 sm:grid-cols-2">{GROUPS.map((group) => { const fields = FIELD_DEFINITIONS.filter((field) => field.group === group && (showEmptyFields || hasValue(sample[field.key]))); if (fields.length === 0) return null; return <div key={group}><p className="mb-2 text-xs font-medium uppercase tracking-wide text-fg-tertiary">{group}</p><dl className="grid gap-2">{fields.map((field) => <div key={field.key} className="flex items-start justify-between gap-3 border-b border-border/60 pb-2 text-sm"><dt className="text-fg-secondary">{field.label}</dt><dd className="max-w-[58%] break-words text-right font-mono text-xs text-fg">{formatValue(sample[field.key], field.unit)}</dd></div>)}</dl></div>; })}</div></section>;
+  // The "Show empty" checkbox below is a viewer option, not a setting, so it is not searchable.
+  return <section className="rounded-xl border border-border bg-bg-elevated/25 p-3" aria-label="Selected telemetry record"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-medium text-fg">{formatDate(sample.ts)}</p><p className="text-xs text-fg-tertiary">Normalized telemetry fields</p></div><div className="flex items-center gap-2"><label className="flex items-center gap-2 text-xs text-fg-secondary"><input data-settings-search="skip" type="checkbox" checked={showEmptyFields} onChange={(event) => onShowEmptyFields(event.target.checked)} className="h-4 w-4 accent-accent" />Show empty</label><CopyJson label="Copy record JSON" value={sample} /></div></div><div className="mt-4 grid gap-4 sm:grid-cols-2">{GROUPS.map((group) => { const fields = FIELD_DEFINITIONS.filter((field) => field.group === group && (showEmptyFields || hasValue(sample[field.key]))); if (fields.length === 0) return null; return <div key={group}><p className="mb-2 text-xs font-medium uppercase tracking-wide text-fg-tertiary">{group}</p><dl className="grid gap-2">{fields.map((field) => <div key={field.key} className="flex items-start justify-between gap-3 border-b border-border/60 pb-2 text-sm"><dt className="text-fg-secondary">{field.label}</dt><dd className="max-w-[58%] break-words text-right font-mono text-xs text-fg">{formatValue(sample[field.key], field.unit)}</dd></div>)}</dl></div>; })}</div></section>;
 }
 
 function RawEventDetails({ event, loading }: { event: RawEventDetail | undefined; loading: boolean }) {
@@ -369,7 +451,20 @@ function CopyJson({ label, value }: { label: string; value: unknown }) {
 }
 
 function CollectorDiagnostics({ open, onToggle, data, acquisition, loading, onRefresh }: { open: boolean; onToggle: () => void; data: Awaited<ReturnType<typeof api.getRivianStewardship>> | undefined; acquisition: Awaited<ReturnType<typeof api.getVehicleHealth>>['extended_telemetry'] | undefined; loading: boolean; onRefresh: () => void }) {
-  return <Card><CardHeader><div><CardTitle data-settings-anchor="raw-diagnostics">Collector diagnostics</CardTitle><p className="mt-1 text-sm text-fg-tertiary">Normalized acquisition metadata and duplicate-suppression health. Parallax protobuf payloads and excluded network identifiers are never exposed here.</p></div><Button variant="secondary" size="sm" data-settings-anchor="raw-diagnostics-toggle" iconLeft={<SlidersHorizontal className="h-3.5 w-3.5" />} onClick={onToggle}>{open ? 'Hide diagnostics' : 'Show diagnostics'}</Button></CardHeader>{open ? <CardContent className="grid gap-4"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-fg-tertiary">Raw canonical events retained: {formatCount(data?.raw_events_retained)} · Retention: {data?.retention_days ?? 7} days</p><Button variant="secondary" size="sm" loading={loading} onClick={onRefresh}>Refresh</Button></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[['Extended state', acquisition?.parallax?.status], ['Last meaningful frame', formatDate(acquisition?.parallax?.last_meaningful_frame_at)], ['Vehicle last reported', formatDate(acquisition?.parallax?.last_vehicle_reported_at)], ['Legacy frame', acquisition?.legacy_charging_session?.classification], ['Decode errors', acquisition?.parallax?.decode_error_count]].map(([label, value]) => <SummaryCard key={String(label)} label={String(label)} value={value == null ? 'Never observed' : String(value)} detail="Selected vehicle" />)}</div><div className="rounded-xl border border-border bg-bg-elevated/25 p-3"><p className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Normalized charging topics</p><p className="mt-2 break-words font-mono text-xs text-fg-secondary">energy.high_voltage.battery_state · energy_edge_compute.graphs.charging_graph_global · energy_edge_compute.graphs.charge_session_breakdown · charging.session.time_estimation · charging.session.status · charging.session.power</p></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[['Active collectors', data?.active_collectors], ['Payload messages', data?.totals_24h.ws_payload_messages_received], ['Writes persisted', data?.totals_24h.telemetry_writes_persisted], ['Writes suppressed', data?.totals_24h.telemetry_writes_suppressed]].map(([label, value]) => <SummaryCard key={String(label)} label={String(label)} value={formatCount(value as number | undefined)} detail="Last 24 hours" />)}</div></CardContent> : null}</Card>;
+  return <Card><CardHeader><div><CardTitle
+  {...settingsTarget('raw-diagnostics', {
+    label: 'Collector diagnostics',
+    description: 'Acquisition metadata and duplicate-suppression health.',
+    keywords: ['parallax', 'decode errors', 'stewardship', 'collector', 'health', 'ingestion'],
+    requires: 'systemAdmin',
+  })}>Collector diagnostics</CardTitle><p className="mt-1 text-sm text-fg-tertiary">Normalized acquisition metadata and duplicate-suppression health. Parallax protobuf payloads and excluded network identifiers are never exposed here.</p></div><Button variant="secondary" size="sm"
+  {...settingsTarget('raw-diagnostics-toggle', {
+      label: 'Show collector diagnostics',
+      description: 'Open or close the collector diagnostics panel.',
+      keywords: ['parallax', 'decode errors', 'hide'],
+      requires: 'systemAdmin',
+    })}
+    iconLeft={<SlidersHorizontal className="h-3.5 w-3.5" />} onClick={onToggle}>{open ? 'Hide diagnostics' : 'Show diagnostics'}</Button></CardHeader>{open ? <CardContent className="grid gap-4"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-fg-tertiary">Raw canonical events retained: {formatCount(data?.raw_events_retained)} · Retention: {data?.retention_days ?? 7} days</p><Button variant="secondary" size="sm" loading={loading} onClick={onRefresh}>Refresh</Button></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[['Extended state', acquisition?.parallax?.status], ['Last meaningful frame', formatDate(acquisition?.parallax?.last_meaningful_frame_at)], ['Vehicle last reported', formatDate(acquisition?.parallax?.last_vehicle_reported_at)], ['Legacy frame', acquisition?.legacy_charging_session?.classification], ['Decode errors', acquisition?.parallax?.decode_error_count]].map(([label, value]) => <SummaryCard key={String(label)} label={String(label)} value={value == null ? 'Never observed' : String(value)} detail="Selected vehicle" />)}</div><div className="rounded-xl border border-border bg-bg-elevated/25 p-3"><p className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Normalized charging topics</p><p className="mt-2 break-words font-mono text-xs text-fg-secondary">energy.high_voltage.battery_state · energy_edge_compute.graphs.charging_graph_global · energy_edge_compute.graphs.charge_session_breakdown · charging.session.time_estimation · charging.session.status · charging.session.power</p></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[['Active collectors', data?.active_collectors], ['Payload messages', data?.totals_24h.ws_payload_messages_received], ['Writes persisted', data?.totals_24h.telemetry_writes_persisted], ['Writes suppressed', data?.totals_24h.telemetry_writes_suppressed]].map(([label, value]) => <SummaryCard key={String(label)} label={String(label)} value={formatCount(value as number | undefined)} detail="Last 24 hours" />)}</div></CardContent> : null}</Card>;
 }
 
 function timeframeBounds(timeframe: Timeframe) {
