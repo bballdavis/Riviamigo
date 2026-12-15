@@ -3,7 +3,9 @@
 //! Rivian sends partial updates — only changed fields are present.
 //! Every field is optional. This function must never panic on any input.
 
-use crate::models::telemetry::TelemetryEvent;
+use crate::models::telemetry::{
+    is_tire_pressure_no_reading_bar, TelemetryEvent, MAX_TIRE_PRESSURE_BAR, PSI_PER_BAR,
+};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use uuid::Uuid;
@@ -130,10 +132,10 @@ pub fn parse_ws_message(raw: &str, vehicle_id: Uuid) -> Result<Option<TelemetryE
         odometer_miles: extract_f64(state, "/vehicleMileage/value").map(meters_to_miles),
         odometer_miles_ts: extract_timestamp(state, "/vehicleMileage/timeStamp"),
 
-        tire_fl_psi: extract_f64(state, "/tirePressureFrontLeft/value").map(bar_to_psi),
-        tire_fr_psi: extract_f64(state, "/tirePressureFrontRight/value").map(bar_to_psi),
-        tire_rl_psi: extract_f64(state, "/tirePressureRearLeft/value").map(bar_to_psi),
-        tire_rr_psi: extract_f64(state, "/tirePressureRearRight/value").map(bar_to_psi),
+        tire_fl_psi: tire_pressure_psi(state, "/tirePressureFrontLeft/value"),
+        tire_fr_psi: tire_pressure_psi(state, "/tirePressureFrontRight/value"),
+        tire_rl_psi: tire_pressure_psi(state, "/tirePressureRearLeft/value"),
+        tire_rr_psi: tire_pressure_psi(state, "/tirePressureRearRight/value"),
         tire_fl_status: extract_str(state, "/tirePressureStatusFrontLeft/value").map(String::from),
         tire_fr_status: extract_str(state, "/tirePressureStatusFrontRight/value").map(String::from),
         tire_rl_status: extract_str(state, "/tirePressureStatusRearLeft/value").map(String::from),
@@ -521,8 +523,21 @@ fn kwh_to_wh(kwh: f64) -> f64 {
     kwh * 1000.0
 }
 
-fn bar_to_psi(bar: f64) -> f64 {
-    bar * 14.503_773_8
+/// A tire pressure in psi. Rivian's "no reading" placeholder (see
+/// [`crate::models::telemetry::TIRE_PRESSURE_NO_READING_BAR`]) and impossible
+/// values are no reading: the field stays empty, so the sample stores none and
+/// the last real reading stands.
+fn tire_pressure_psi(state: &Value, ptr: &str) -> Option<f64> {
+    let bar = extract_f64(state, ptr)?;
+    let reason = if is_tire_pressure_no_reading_bar(bar) {
+        "no_reading_placeholder"
+    } else if !(0.0..=MAX_TIRE_PRESSURE_BAR).contains(&bar) {
+        "implausible_tire_pressure"
+    } else {
+        return Some(bar * PSI_PER_BAR);
+    };
+    tracing::debug!(field = ptr, bar, reason, "tire pressure dropped");
+    None
 }
 
 #[cfg(test)]
@@ -660,6 +675,33 @@ mod tests {
         assert!(ev.power_state.is_none());
         assert!(ev.outside_temp_c.is_none());
         assert!(ev.power_kw.is_none());
+    }
+
+    /// Rivian sends 6.38 bar, marked valid, when a sensor has no reading.
+    /// Dropping it leaves the stored pressure as it was.
+    #[test]
+    fn drops_the_tire_pressure_placeholder() {
+        let msg = serde_json::json!({
+            "type": "next",
+            "payload": { "data": { "vehicleState": {
+                "tirePressureFrontLeft": { "timeStamp": "2024-01-15T10:30:00Z", "value": 6.38 },
+                "tirePressureFrontRight": { "timeStamp": "2024-01-15T10:30:00Z", "value": 6.38 },
+                "tirePressureRearLeft": { "timeStamp": "2024-01-15T10:30:00Z", "value": 5.5 },
+                "tirePressureRearRight": { "timeStamp": "2024-01-15T10:30:00Z", "value": 7.5 },
+                "tirePressureStatusValidFrontLeft": { "timeStamp": "2024-01-15T10:30:00Z", "value": "valid" }
+            }}}
+        })
+        .to_string();
+
+        let ev = parse_ws_message(&msg, vid()).unwrap().unwrap();
+        assert_eq!(ev.tire_fl_psi, None);
+        assert_eq!(ev.tire_fr_psi, None);
+        assert_eq!(ev.tire_rr_psi, None);
+        assert_eq!(
+            ev.tire_rl_psi.map(|v| (v * 10.0).round() / 10.0),
+            Some(79.8)
+        );
+        assert_eq!(ev.tire_fl_valid, Some(true));
     }
 
     #[test]

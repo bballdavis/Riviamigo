@@ -4,6 +4,37 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub const PSI_PER_BAR: f64 = 14.503_773_8;
+
+/// Rivian's tire pressure "no reading" value: 6.38 bar (638 kPa, 92.534 psi),
+/// the 0xFF placeholder in 2.5 kPa steps. Rivian sends it, marked valid, when
+/// a sensor has not reported: every tire jumps to it at once and it stays until
+/// the next real reading. It is stored as no reading, never as a pressure.
+pub const TIRE_PRESSURE_NO_READING_BAR: f64 = 6.38;
+
+/// How far a value may sit from [`TIRE_PRESSURE_NO_READING_BAR`] and still be
+/// the placeholder: about 91.8 to 93.3 psi. Imported history may carry it
+/// converted to psi and rounded, to 92.5 or even 93; no real tire is near it.
+const TIRE_PRESSURE_NO_READING_TOLERANCE_BAR: f64 = 0.05;
+
+/// A backstop for any other impossible value: 80 psi (5.5 bar). Rivian's
+/// placard asks for 48 psi cold and the factory tires are rated to about
+/// 50 psi; the highest rating on a tire that fits, an aftermarket load range E
+/// light-truck tire, is 80 psi. Such a tire can run in the 60s cold and read
+/// about 10% higher hot, so nothing real reaches 80.
+pub const MAX_TIRE_PRESSURE_PSI: f64 = 80.0;
+pub const MAX_TIRE_PRESSURE_BAR: f64 = MAX_TIRE_PRESSURE_PSI / PSI_PER_BAR;
+
+/// Whether a pressure in bar is Rivian's "no reading" placeholder.
+pub fn is_tire_pressure_no_reading_bar(bar: f64) -> bool {
+    (bar - TIRE_PRESSURE_NO_READING_BAR).abs() <= TIRE_PRESSURE_NO_READING_TOLERANCE_BAR
+}
+
+/// Whether a pressure in psi is Rivian's "no reading" placeholder.
+pub fn is_tire_pressure_no_reading_psi(psi: f64) -> bool {
+    is_tire_pressure_no_reading_bar(psi / PSI_PER_BAR)
+}
+
 /// Raw telemetry event as received from the Rivian WebSocket.
 /// All fields are Option because Rivian sends partial updates.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -308,9 +339,23 @@ impl std::str::FromStr for ChargerState {
 
 #[cfg(test)]
 mod tests {
-    use super::{ChargerState, PowerState, TelemetryEvent};
+    use super::{
+        is_tire_pressure_no_reading_bar, is_tire_pressure_no_reading_psi, ChargerState, PowerState,
+        TelemetryEvent,
+    };
     use chrono::Utc;
     use uuid::Uuid;
+
+    #[test]
+    fn only_the_placeholder_is_no_reading() {
+        for psi in [92.534, 92.5, 92.0, 93.0] {
+            assert!(is_tire_pressure_no_reading_psi(psi), "{psi} psi");
+        }
+        assert!(is_tire_pressure_no_reading_bar(6.38));
+        for psi in [0.0, 35.0, 44.0, 50.8, 80.0, 90.0, 95.0] {
+            assert!(!is_tire_pressure_no_reading_psi(psi), "{psi} psi");
+        }
+    }
 
     #[test]
     fn charging_predicate_accepts_each_live_signal() {

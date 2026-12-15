@@ -82,7 +82,13 @@ missing or unrecognized value does not become an inferred state, and Parallax
 readings do not start or end charging sessions.
 
 Tire readings carry the vehicle's validity flag. An invalid sensor shows as
-**Invalid Sensor** without its stale pressure. Tire status keeps its kind:
+**Invalid Sensor** without its stale pressure. Rivian sometimes sends 6.38 bar
+(92.5 psi), marked valid, when a sensor has no reading. Riviamigo records it
+as no reading and the last real reading stays, here, in the main Rivian feed,
+and in imported history. Any other pressure above 80 psi (5.5 bar) is skipped
+as impossible: Rivian recommends 48 psi, and no tire that fits is rated above
+80.
+Tire status keeps its kind:
 OK, hard warning, soft warning, or puncture, and a puncture shows as a danger
 state. The R2 liftgate's rear drop glass is reported as the **Rear window**:
 it counts toward the Windows status and open-closure list when the vehicle
