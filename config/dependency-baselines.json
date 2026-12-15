@@ -4,6 +4,6 @@
   "rust": "1.100.1",
   "postgres": "18.7",
   "timescaledb": "2.32.2-pg18",
-  "redis": "8.12.1-alpine",
+  "redis": "8.12.2-alpine",
   "garage": "2.6.0"
 }
