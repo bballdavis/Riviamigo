@@ -22,7 +22,10 @@ test('chart manager and editor remain usable at desktop and phone widths', async
 
   await assignmentTrigger.click();
   await page.getByRole('checkbox').filter({ hasText: 'Battery' }).click();
-  await page.getByRole('button', { name: 'Save assignments' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  // Assignments are staged with the page and saved from its unsaved-changes bar.
+  await expect.poll(() => apiState.createdCharts.length).toBe(0);
+  await page.getByRole('region', { name: 'Unsaved changes' }).getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => apiState.createdCharts.length).toBe(1);
   expect(apiState.createdCharts[0]?.config.placements).not.toContainEqual({ dashboardSlug: 'battery' });
 
@@ -75,7 +78,10 @@ test('bundled editor preview survives save and reload and matches the Overview p
   await expect(page.getByRole('button', { name: 'Mileage', exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'curves' }).click();
-  await page.getByLabel('Color').first().selectOption('emerald');
+  // The first colour field belongs to the first curve, Usable Capacity.
+  const emerald = page.getByRole('button', { name: 'Emerald', exact: true }).first();
+  await emerald.click();
+  await expect(emerald).toHaveClass(/bg-accent-muted/);
   await expect(
     page.getByRole('button', { name: 'Usable Capacity', exact: true }).locator('span').first()
   ).toHaveCSS('background-color', 'rgb(16, 185, 129)');
@@ -86,7 +92,7 @@ test('bundled editor preview survives save and reload and matches the Overview p
     expect.objectContaining({
       x: expect.objectContaining({ kind: 'time', field: expect.objectContaining({ field: 'timestamp' }) }),
       series: expect.arrayContaining([
-        expect.objectContaining({ label: 'Usable Capacity' }),
+        expect.objectContaining({ label: 'Usable Capacity', color: { mode: 'token', token: 'emerald' } }),
         expect.objectContaining({ label: 'Mileage', yAxis: 'y2' }),
       ]),
     })
@@ -94,7 +100,7 @@ test('bundled editor preview survives save and reload and matches the Overview p
 
   await page.getByRole('button', { name: 'Edit Battery Capacity by Mileage' }).click();
   await page.getByRole('button', { name: 'curves' }).click();
-  await expect(page.getByLabel('Color').first()).toHaveValue('emerald');
+  await expect(page.getByRole('button', { name: 'Emerald', exact: true }).first()).toHaveClass(/bg-accent-muted/);
   await expect(page.getByRole('button', { name: 'Usable Capacity', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Mileage', exact: true })).toBeVisible();
   await expect(
