@@ -15,17 +15,13 @@ import {
   Activity,
   BatteryWarning,
   Cable,
-  CheckCircle2,
   CircleAlert,
   Cpu,
   Gauge,
   HeartPulse,
   Info,
-  Link2Off,
-  LockKeyhole,
   Radio,
   Snowflake,
-  TriangleAlert,
 } from 'lucide-react';
 import {
   api,
@@ -80,9 +76,23 @@ import {
 import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
 import { summarizeDiagnostics, type DiagnosticRowSummary, type DiagnosticState } from './healthDiagnostics';
+import { ReasonBadge, TireTargetNote } from './HealthReasonParts';
+import { HealthStatusTile } from './HealthStatusTile';
+import {
+  explainCollectorTile,
+  explainThermalTile,
+  explainTires,
+  explainTwelveVoltTile,
+  HEALTH_TILE_TARGETS,
+  titleCase,
+} from './healthTileReasons';
 
 type BadgeVariant = NonNullable<BadgeProps['variant']>;
 type HealthState = { label: string; variant: BadgeVariant };
+
+// Cards the status tiles lead to: reachable by script, no outline for a pointer user,
+// and clear of the mobile menu button when scrolled into view.
+const TILE_TARGET_CLASS = 'scroll-mt-16 outline-none focus-visible:ring-2 focus-visible:ring-accent lg:scroll-mt-4';
 
 export function VehicleHealthContent() {
   const { accessToken, setActiveVehicleId } = useAuth();
@@ -151,6 +161,18 @@ export function VehicleHealthContent() {
       : null,
   }));
   const tireSummary = summarizeTires(tireWheels, targetTirePressurePsi);
+  const tireExplanation = explainTires(
+    tireWheels,
+    targetTirePressurePsi,
+    tireSummary.label,
+    tireSummary.variant === 'success'
+  );
+  const tileExplanations = {
+    collector: explainCollectorTile(collector, data?.runtime, freshness),
+    battery: explainTwelveVoltTile(twelveVolt, data?.latest?.twelve_volt_health),
+    thermal: explainThermalTile(thermal, data?.latest?.hv_thermal_event, data?.thermal_events_30d ?? 0),
+    tires: tireExplanation,
+  };
   const softwareHistory = dedupeSoftwareHistory(data?.software_history ?? []);
   const currentSoftwareEntry =
     softwareHistory.find((entry) => !entry.observed_until) ?? softwareHistory[0];
@@ -285,10 +307,10 @@ export function VehicleHealthContent() {
                     ) : null}
                   </div>
                   <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 min-[1200px]:grid-cols-4">
-                    <HeroMetric label="Collector" state={collector} kind="collector" />
-                    <HeroMetric label="12V" state={twelveVolt} kind="battery" />
-                    <HeroMetric label="Thermal" state={thermal} kind="thermal" />
-                    <HeroMetric label="Tires" state={tireSummary} kind="tires" />
+                    <HealthStatusTile label="Collector" kind="collector" state={collector} explanation={tileExplanations.collector} />
+                    <HealthStatusTile label="12V" kind="battery" state={twelveVolt} explanation={tileExplanations.battery} />
+                    <HealthStatusTile label="Thermal" kind="thermal" state={thermal} explanation={tileExplanations.thermal} />
+                    <HealthStatusTile label="Tires" kind="tires" state={tireSummary} explanation={tileExplanations.tires} />
                   </div>
                 </div>
               </Card>
@@ -344,7 +366,12 @@ export function VehicleHealthContent() {
                   </CardContent>
                 </Card>
 
-                <Card padding="none" className="flex flex-col px-3 py-2 xl:h-full">
+                <Card
+                  id={HEALTH_TILE_TARGETS.collector.id}
+                  tabIndex={-1}
+                  padding="none"
+                  className={`flex flex-col px-3 py-2 xl:h-full ${TILE_TARGET_CLASS}`}
+                >
                   <CardHeader className="mb-0.5">
                     <CardTitle>Signal Freshness</CardTitle>
                     <Badge variant={freshness.variant} dot>
@@ -394,6 +421,7 @@ export function VehicleHealthContent() {
             <section className="grid gap-4 lg:grid-cols-3">
               <StatusPanel
                 icon={<BatteryWarning className="h-4 w-4" />}
+                id={HEALTH_TILE_TARGETS.battery.id}
                 title="12V Battery"
                 value={twelveVolt.label}
                 detail="Reported by Rivian telemetry when the vehicle publishes low-voltage battery health."
@@ -402,6 +430,7 @@ export function VehicleHealthContent() {
               />
               <StatusPanel
                 icon={<Gauge className="h-4 w-4" />}
+                id={HEALTH_TILE_TARGETS.thermal.id}
                 title="HV Thermal Activity"
                 titleAccessory={
                   <Tooltip content="HV thermal events are usually normal battery temperature regulation. High counts alone do not indicate a fault.">
@@ -443,7 +472,12 @@ export function VehicleHealthContent() {
             <Card>
               <CardHeader>
                 <CardTitle>Diagnostics</CardTitle>
-                <DiagnosticsBadge overall={diagnostics.overall} />
+                <ReasonBadge
+                  label={diagnostics.overall.label}
+                  variant={diagnostics.overall.variant}
+                  reasons={diagnostics.overall.causes}
+                  dot
+                />
               </CardHeader>
               <CardContent>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -455,7 +489,7 @@ export function VehicleHealthContent() {
             </Card>
 
             <section className="grid gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
-              <Card>
+              <Card id={HEALTH_TILE_TARGETS.tires.id} tabIndex={-1} className={TILE_TARGET_CLASS}>
                 <CardHeader className="flex-wrap items-start gap-x-3 gap-y-2">
                   <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1">
                     <CardTitle>Tire Pressure</CardTitle>
@@ -468,7 +502,11 @@ export function VehicleHealthContent() {
                       </p>
                     ) : null}
                   </div>
-                  <Badge variant={tireSummary.variant}>{tireSummary.label}</Badge>
+                  <ReasonBadge
+                    label={tireSummary.label}
+                    variant={tireSummary.variant}
+                    reasons={tireExplanation.reasons}
+                  />
                 </CardHeader>
                 <CardContent>
                   {isLoading ? (
@@ -476,6 +514,8 @@ export function VehicleHealthContent() {
                   ) : !data?.tires ? (
                     <EmptyPanel text="No tire telemetry found yet." />
                   ) : (
+                    <>
+                    <TireTargetNote explanation={tireExplanation} />
                     <div className="grid grid-cols-2 gap-3">
                       {tireWheels.map((wheel) => (
                         <TireGauge
@@ -489,6 +529,7 @@ export function VehicleHealthContent() {
                         />
                       ))}
                     </div>
+                    </>
                   )}
                 </CardContent>
               </Card>
@@ -788,36 +829,8 @@ function formatAcquisitionStatusTooltip(extended: VehicleHealth['extended_teleme
   );
 }
 
-function HeroMetric({
-  label,
-  state,
-  kind,
-}: {
-  label: string;
-  state: HealthState;
-  kind: 'collector' | 'battery' | 'thermal' | 'tires';
-}) {
-  const indicator = getHeroStateIcon(label, state);
-  const leading = getHeroLeadingIcon(kind);
-
-  return (
-    <div
-      className="flex w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-border bg-bg-glass px-3 py-2.5"
-      title={`${label}: ${state.label}`}
-      aria-label={`${label}: ${state.label}`}
-    >
-      <span className="inline-flex min-w-0 items-center gap-1.5">
-        <span className="text-fg-tertiary">{leading}</span>
-        <span className="truncate text-[13px] font-semibold uppercase tracking-wider text-fg-tertiary">
-          {label}
-        </span>
-      </span>
-      <span className="shrink-0 text-fg-tertiary">{indicator}</span>
-    </div>
-  );
-}
-
 function StatusPanel({
+  id,
   icon,
   title,
   titleAccessory,
@@ -827,6 +840,7 @@ function StatusPanel({
   variant,
   isLoading,
 }: {
+  id?: string;
   icon: React.ReactNode;
   title: string;
   titleAccessory?: React.ReactNode;
@@ -837,7 +851,7 @@ function StatusPanel({
   isLoading: boolean;
 }) {
   return (
-    <Card>
+    <Card id={id} tabIndex={id ? -1 : undefined} className={id ? TILE_TARGET_CLASS : undefined}>
       <div className="flex items-start gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-elevated text-accent">
           {icon}
@@ -942,30 +956,6 @@ function TireGauge({
       {sensor}
     </Tooltip>
   ) : sensor;
-}
-
-function DiagnosticsBadge({ overall }: { overall: ReturnType<typeof summarizeDiagnostics>['overall'] }) {
-  const badge = (
-    <Badge variant={overall.variant} dot>
-      {overall.label}
-    </Badge>
-  );
-  if (overall.causes.length === 0) return badge;
-  return (
-    <Tooltip
-      content={
-        <span className="grid gap-0.5">
-          {overall.causes.map((cause) => (
-            <span key={cause}>{cause}</span>
-          ))}
-        </span>
-      }
-    >
-      <button type="button" aria-label={`${overall.label}: ${overall.causes.join(', ')}`}>
-        {badge}
-      </button>
-    </Tooltip>
-  );
 }
 
 function DiagnosticRow({ row }: { row: DiagnosticRowSummary }) {
@@ -1326,10 +1316,6 @@ function asOpenClosed(value: boolean | null) {
   return value ? 'Closed' : 'Open';
 }
 
-function titleCase(value: string) {
-  return value.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
 function sanitizeUpdateVersion(version: string | null, currentVersion: string) {
   if (!version) return null;
   const normalized = version.trim();
@@ -1366,49 +1352,4 @@ function dedupeSoftwareHistory(entries: import('@riviamigo/types').VehicleHealth
     };
   }
   return deduped;
-}
-
-function getHeroStateIcon(label: string, state: HealthState) {
-  const lower = label.toLowerCase();
-  if (lower.includes('collector')) {
-    if (state.variant === 'success') return <Cable className="h-5 w-5 text-status-positive" />;
-    if (state.variant === 'danger') return <Link2Off className="h-5 w-5 text-status-critical" />;
-    return <Radio className="h-5 w-5" />;
-  }
-  if (lower.includes('12v')) {
-    if (state.variant === 'success')
-      return <CheckCircle2 className="h-5 w-5 text-status-positive" />;
-    if (state.variant === 'danger' || state.variant === 'warning')
-      return <BatteryWarning className="h-5 w-5 text-status-warning" />;
-    return <BatteryWarning className="h-5 w-5" />;
-  }
-  if (lower.includes('thermal')) {
-    if (state.variant === 'success')
-      return <CheckCircle2 className="h-5 w-5 text-status-positive" />;
-    if (state.variant === 'danger' || state.variant === 'warning')
-      return <TriangleAlert className="h-5 w-5 text-status-warning" />;
-    return <Gauge className="h-5 w-5" />;
-  }
-  if (lower.includes('tires')) {
-    if (state.variant === 'success')
-      return <CheckCircle2 className="h-5 w-5 text-status-positive" />;
-    if (state.variant === 'danger' || state.variant === 'warning')
-      return <TriangleAlert className="h-5 w-5 text-status-warning" />;
-    return <CheckCircle2 className="h-5 w-5" />;
-  }
-  return iconFallback(state);
-}
-
-function iconFallback(state: HealthState) {
-  if (state.variant === 'success') return <CheckCircle2 className="h-5 w-5" />;
-  if (state.variant === 'danger' || state.variant === 'warning')
-    return <TriangleAlert className="h-5 w-5" />;
-  return <CircleAlert className="h-5 w-5" />;
-}
-
-function getHeroLeadingIcon(kind: 'collector' | 'battery' | 'thermal' | 'tires') {
-  if (kind === 'collector') return <Radio className="h-5 w-5" />;
-  if (kind === 'battery') return <BatteryWarning className="h-5 w-5" />;
-  if (kind === 'thermal') return <Gauge className="h-5 w-5" />;
-  return <LockKeyhole className="h-5 w-5" />;
 }
