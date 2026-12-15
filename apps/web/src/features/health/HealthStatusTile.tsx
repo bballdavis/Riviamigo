@@ -88,6 +88,7 @@ export function HealthStatusTile({
         facts: explanation.facts,
         reasons: explanation.reasons,
         actions: explanation.actions,
+        notes: explanation.notes,
         updated: formatUpdated(explanation.updatedAt),
         hint: armed ? `Tap again to open ${target.label}` : `Select to open ${target.label}`,
       }}

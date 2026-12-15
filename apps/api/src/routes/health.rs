@@ -461,13 +461,15 @@ async fn fetch_sw_history(pool: &sqlx::PgPool, vid: Uuid) -> Result<Vec<Software
     Ok(rows)
 }
 
+/// Readings that report an actual high-voltage thermal event. Rivian sends
+/// `off`, `none`, or `undefined` while nothing is happening; those are not events.
 async fn fetch_thermal_count(pool: &sqlx::PgPool, vid: Uuid) -> Result<i64, AppError> {
     let count: i64 = sqlx::query_scalar(
         r#"SELECT COUNT(*)
            FROM timeseries.telemetry
            WHERE vehicle_id = $1
              AND hv_thermal_event IS NOT NULL
-             AND hv_thermal_event != 'none'
+             AND lower(btrim(hv_thermal_event)) NOT IN ('', 'none', 'off', 'undefined', 'inactive', 'normal', 'ok')
              AND ts >= now() - interval '30 days'"#,
     )
     .bind(vid)

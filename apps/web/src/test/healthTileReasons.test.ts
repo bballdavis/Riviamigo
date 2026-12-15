@@ -116,21 +116,22 @@ describe('health tile reasons', () => {
   });
 
   it('explains 12V and thermal states', () => {
-    expect(explainTwelveVoltTile({ label: 'Normal', variant: 'success' }, 'normal').reasons).toEqual([]);
-    expect(explainTwelveVoltTile({ label: 'Low', variant: 'warning' }, 'low').reasons).toEqual([
-      'Rivian grades the 12V battery "Low".',
+    expect(explainTwelveVoltTile({ label: 'Normal', variant: 'success' }, 'NORMAL_OPERATION').reasons).toEqual([]);
+    expect(explainTwelveVoltTile({ label: 'Low', variant: 'warning' }, 'low').reasons[0]).toMatch(
+      /flagged its 12V battery/
+    );
+    expect(explainTwelveVoltTile({ label: 'Not reported', variant: 'default' }, null).reasons).toEqual([
+      'Rivian has not reported 12V battery health yet.',
     ]);
-    expect(explainTwelveVoltTile({ label: 'Unknown', variant: 'default' }, null).reasons).toEqual([
-      'Rivian has not reported 12V battery health for this vehicle yet.',
-    ]);
-    expect(explainThermalTile({ label: 'Nominal', variant: 'success' }, 'none', 12).reasons).toEqual([]);
+    expect(explainThermalTile({ label: 'No event', variant: 'success' }, 'off', 0).reasons).toEqual([]);
     expect(explainThermalTile({ label: 'Cooling', variant: 'warning' }, 'cooling', 1).reasons).toEqual([
-      'Rivian is reporting the thermal event "Cooling".',
+      'Rivian is reporting a thermal event on the high-voltage battery: "Cooling".',
     ]);
     const thermal = explainThermalTile({ label: 'Cooling', variant: 'warning' }, 'cooling', 1);
-    expect(thermal.facts).toContainEqual({ label: 'Events, last 30 days', value: '1' });
-    expect(thermal.actions[0]).toMatch(/temperature regulation/);
+    expect(thermal.facts).toContainEqual({ label: 'Events, last 30 days', value: '1', tone: 'warning' });
+    expect(thermal.actions.join(' ')).toMatch(/Rivian Roadside/);
   });
+
 
   it('gives practical next steps only when a tile needs a look', () => {
     expect(explainTwelveVoltTile({ label: 'Normal', variant: 'success' }, 'normal').actions).toEqual([]);
