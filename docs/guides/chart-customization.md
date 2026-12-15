@@ -15,7 +15,11 @@ Open **Settings > Charts** to manage chart defaults and personal charts. The man
 Bundled charts are protected by the revision-5 compatibility contract. The
 Overview, Battery, Charging, Efficiency, and Trips pages share one chart host
 and production renderer; assignments only control which chart names appear in
-each dropdown. The editor's live preview uses that same production renderer and
+each dropdown. The Phantom Drain page, under Battery, uses the same chart host
+with the Battery assignments, so a chart you assign to Battery can appear
+there too. Its chart keeps its own favorite. The Health page has no charts and
+is not part of this list. See [Phantom Drain](./phantom-drain.md) and
+[Vehicle Health](./vehicle-health.md). The editor's live preview uses that same production renderer and
 runtime contract. The
 legacy `Chart rate curve`/`charge-session-curve` bundled entry is retired in
 favor of the DC charging chart; existing charge-session detail views are not

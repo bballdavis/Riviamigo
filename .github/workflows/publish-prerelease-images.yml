@@ -166,7 +166,7 @@ jobs:
       packages: read
     services:
       timescaledb:
-        image: timescale/timescaledb:2.32.2-pg18@sha256:6b38681d5832254df944b5af2afaaacbe624fe51d6a3027d0a6413da4240eedf
+        image: timescale/timescaledb:2.32.3-pg18@sha256:4deb92527e98e7d694a5726f8a667d9ab40f04f8e38c3dc7f8c778f5cad430e9
         env:
           POSTGRES_DB: postgres
           POSTGRES_USER: riviamigo
@@ -176,7 +176,7 @@ jobs:
           --health-cmd "pg_isready -U riviamigo -d postgres"
           --health-interval 10s --health-timeout 5s --health-retries 10
       redis:
-        image: redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+        image: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
         ports: ['6379:6379']
         options: >-
           --health-cmd "redis-cli ping"

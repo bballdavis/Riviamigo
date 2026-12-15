@@ -488,6 +488,7 @@ struct VehicleListRow {
     worker_health_msg: Option<String>,
     auth_state: Option<String>,
     auth_reason_code: Option<String>,
+    rivian_access: Option<String>,
     token_created_at: Option<chrono::DateTime<chrono::Utc>>,
     membership_role: String,
 }
@@ -1350,6 +1351,14 @@ async fn add_vehicle(
     // session cleanup must not turn a successful add into a client-visible error.
     if is_new {
         queue_vehicle_artwork_repair(&state, vehicle_id).await;
+        // An existing vehicle keeps its stored credentials, so only a new
+        // one takes this account's role.
+        crate::ingestion::rivian_poll::account_access::reset_for_new_credentials(
+            &state.pool,
+            vehicle_id,
+            verified.access,
+        )
+        .await;
     }
 
     if let Err(error) = redis::AsyncCommands::del::<_, ()>(&mut conn, &key).await {
@@ -1517,6 +1526,13 @@ async fn refresh_vehicle_credentials(
     }
 
     tx.commit().await?;
+
+    crate::ingestion::rivian_poll::account_access::reset_for_new_credentials(
+        &state.pool,
+        vid,
+        verified.access,
+    )
+    .await;
 
     if let Err(error) = redis::AsyncCommands::del::<_, ()>(&mut conn, &key).await {
         warn!(
@@ -2359,6 +2375,7 @@ async fn list_vehicles(
                 v.history_backfill_status, v.history_backfilled_at, v.history_session_count, \
                 v.collection_paused, \
                 vrs.worker_health, vrs.worker_health_msg, vrs.auth_state, vrs.auth_reason_code, \
+                vrs.rivian_access, \
                 vc.token_created_at, \
                 vm.role AS membership_role \
          FROM riviamigo.vehicles v \
@@ -2429,6 +2446,7 @@ async fn list_vehicles(
             "worker_health_msg":        r.worker_health_msg,
             "auth_state":               r.auth_state,
             "auth_reason_code":         r.auth_reason_code,
+            "rivian_access":            if is_demo { None } else { r.rivian_access },
             "credential_issued_at":     credential_issued_at,
             "expected_renewal_at":      expected_renewal_at,
             "renewal_state":            renewal_state,

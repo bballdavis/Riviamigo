@@ -65,6 +65,21 @@ Riviamigo also reads the hourly long-term statistics Home Assistant keeps for
 numeric sensors such as battery level, odometer, range and tire pressure. You
 can turn statistics off. Where both exist, detailed history wins.
 
+Long-term statistics keep one average per hour, so imported periods are
+smoothed: a short dip or peak inside an hour doesn't show. For example, a
+month's lowest battery level can read 31% in Riviamigo where Home Assistant's
+detailed history briefly showed 17%. Averages over days and months still match.
+
+The integration's optional **Outside temperature** sensor isn't imported. It
+comes from a weather service (Open-Meteo) at the vehicle's approximate
+location, not from the vehicle, so it doesn't belong in vehicle telemetry.
+Riviamigo looks up the weather for your trips on its own. If you imported it
+with an earlier version, undoing that import removes it. Before running the
+import again, keep in mind it only brings back what Home Assistant still has:
+detailed history for its recorder window (10 days by default) and hourly
+averages before that, so periods that were imported in detail may come back
+as hourly averages.
+
 Home Assistant records each value in the unit the entity showed at the time.
 If you changed a sensor's unit (for example kilometres to miles), Riviamigo
 finds when it changed and converts each side with its own unit; readings it

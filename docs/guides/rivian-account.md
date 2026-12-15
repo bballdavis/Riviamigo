@@ -23,6 +23,23 @@ saving a vehicle does not require a container restart. Riviamigo uses Rivian's
 unofficial API and WebSocket behavior, so upstream changes can occasionally
 require a project update.
 
+## Authorized Driver accounts
+
+You can connect with an Authorized Driver account that the owner invited
+instead of the owner's account. The live feed works the same way, but
+Rivian doesn't give driver accounts the owner's charging history, home
+chargers (wallboxes), charging schedule, the vehicle's starting state snapshot
+or its vehicle details. When you add the vehicle, Riviamigo reads the
+account's role from Rivian and says so on the completion screen (and, when the
+account has several vehicles, with an **Authorized Driver** label in the
+vehicle list), and the **Charging** page shows a note at the top. Charging then lists
+the sessions Riviamigo records while connected; to sync Rivian's full history,
+refresh the Rivian login with the owner's account.
+
+Riviamigo stops asking Rivian for these on a driver account and checks again
+once a day, so the app log shows `rivian poll not available to this account`
+at most once a day per request instead of a warning at every connection.
+
 ## Vehicle generation and battery capacity
 
 In **Settings > Vehicles**, the R1 battery generation uses the vehicle's model
@@ -86,7 +103,9 @@ credentials but leaves collection paused; resume the vehicle to reconnect.
 Pause a vehicle before running a second copy of the same data, such as a
 restored backup on a test machine. Two servers polling one Rivian account
 interfere with each other, and Rivian requests start failing with
-`User is unauthenticated`.
+`User is unauthenticated`. Riviamigo then logs
+`rivian poll not available to this account` and tries those requests again an
+hour later, so they recover by themselves once the other copy is paused.
 
 ## Several vehicles on one Rivian account
 

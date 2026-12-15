@@ -1,4 +1,4 @@
-import type { ChargerType, DriveMode, VehicleMember } from './vehicle';
+import type { ChargerType, DriveMode, RivianAccountAccess, VehicleMember } from './vehicle';
 import type { ThemePreferences } from './theme';
 
 export interface DateRange {
@@ -1224,12 +1224,15 @@ export interface ApiError {
   message: string;
 }
 
+
 export interface ConnectedRivianVehicle {
   id: string;
   name: string | null;
   vin: string | null;
   model: string | null;
   model_year: number | null;
+  /** The signed-in account's role on this vehicle, when Rivian said. */
+  access?: RivianAccountAccess | null;
 }
 
 export interface ConnectResult {

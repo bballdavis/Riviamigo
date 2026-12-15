@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{
+    account_access::OperationUnavailable,
     transport::{AuthError, RequestError},
     CredentialsMissing, VehicleNotListed,
 };
@@ -21,6 +22,10 @@ pub(super) enum ErrorClass {
     Transport,
     HttpStatus(u16),
     Graphql,
+    /// Rivian refused the request for this account.
+    Denied,
+    /// Skipped or just refused: not available to this account.
+    Unavailable,
     NotFound,
     Other,
 }
@@ -32,6 +37,8 @@ impl ErrorClass {
             Self::Transport => "transport",
             Self::HttpStatus(_) => "http_status",
             Self::Graphql => "graphql",
+            Self::Denied => "denied",
+            Self::Unavailable => "unavailable",
             Self::NotFound => "not_found",
             Self::Other => "other",
         }
@@ -41,6 +48,13 @@ impl ErrorClass {
     /// wins. Message text is never inspected.
     pub(super) fn of(error: &anyhow::Error) -> Self {
         for cause in error.chain() {
+            if let Some(unavailable) = cause.downcast_ref::<OperationUnavailable>() {
+                return if unavailable.refused {
+                    Self::Denied
+                } else {
+                    Self::Unavailable
+                };
+            }
             if cause.is::<AuthError>() || cause.is::<CredentialsMissing>() {
                 return Self::AuthRequired;
             }
@@ -52,6 +66,7 @@ impl ErrorClass {
                     RequestError::Send { .. } | RequestError::Read { .. } => Self::Transport,
                     RequestError::HttpStatus { status, .. } => Self::HttpStatus(status.as_u16()),
                     RequestError::Graphql { .. } | RequestError::NoData { .. } => Self::Graphql,
+                    RequestError::Denied { .. } => Self::Denied,
                 };
             }
             if cause.is::<reqwest::Error>() {
@@ -177,6 +192,14 @@ mod tests {
             })),
             ErrorClass::Transport
         );
+        let refusal = |refused| {
+            anyhow::Error::new(OperationUnavailable {
+                operation: "charge_history",
+                refused,
+            })
+        };
+        assert_eq!(ErrorClass::of(&refusal(true)), ErrorClass::Denied);
+        assert_eq!(ErrorClass::of(&refusal(false)), ErrorClass::Unavailable);
     }
 
     #[test]

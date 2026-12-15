@@ -80,6 +80,25 @@ const MAP_CANVAS_WIDTH = 'w-full @min-[34rem]/overview:w-[16.25rem] @min-[58rem]
 // Edge overlays drawn by the map (its credits) shift in by the clipped
 // overflow so they stay inside the panel. `100cqw` is the panel's width.
 const MAP_CANVAS_STYLE = { '--rm-map-overlay-inset-x': 'calc((100% - 100cqw) / 2)' } as React.CSSProperties;
+// The split tier: the card is at least 34rem wide inside a dashboard grid
+// narrower than 58rem. Only there does the dashboard let the card's cell grow
+// to fit (see DashboardGrid), so the map or stat rows can drop to a full-width
+// second row instead of squeezing three columns into one. A narrow card in a
+// wider grid sits in a fixed-height cell and keeps the one-row tier. Every
+// class here also carries the card's 34rem query, so it lands after the
+// one-row tier's classes in the stylesheet and replaces them.
+const SPLIT_LAYOUT = '@max-[58rem]/dashboard:@min-[34rem]/overview:mx-0 @max-[58rem]/dashboard:@min-[34rem]/overview:grid-cols-[13rem_minmax(0,1fr)]';
+// With the map on its own row, expanding only makes it taller: the SoC panel
+// keeps its details and every panel keeps its full border and rounding.
+const SPLIT_SOC_PANEL = '@max-[58rem]/dashboard:@min-[34rem]/overview:rounded-l-2xl @max-[58rem]/dashboard:@min-[34rem]/overview:border-l @max-[58rem]/dashboard:@min-[34rem]/overview:grid-cols-[2.25rem_minmax(0,1fr)]';
+const SPLIT_SOC_DETAILS = '@max-[58rem]/dashboard:@min-[34rem]/overview:flex';
+const SPLIT_IMAGE_STAGE = '@max-[58rem]/dashboard:@min-[34rem]/overview:min-h-60';
+const SPLIT_SECOND_ROW = '@max-[58rem]/dashboard:@min-[34rem]/overview:col-span-full';
+const SPLIT_MAP_PANEL = '@max-[58rem]/dashboard:@min-[34rem]/overview:rounded-r-xl @max-[58rem]/dashboard:@min-[34rem]/overview:border-r';
+const SPLIT_MAP_HEIGHT = '@max-[58rem]/dashboard:@min-[34rem]/overview:min-h-60';
+const SPLIT_EXPANDED_MAP_HEIGHT = '@max-[58rem]/dashboard:@min-[34rem]/overview:min-h-96';
+const SPLIT_STATS = '@max-[58rem]/dashboard:@min-[34rem]/overview:grid-cols-[repeat(auto-fit,minmax(6rem,1fr))]';
+const SPLIT_STAT_ROW = '@max-[58rem]/dashboard:@min-[34rem]/overview:rounded-r-xl @max-[58rem]/dashboard:@min-[34rem]/overview:border-r';
 const SOC_DEFAULT_COLUMNS = '@min-[34rem]/overview:grid-cols-[2.25rem_minmax(0,1fr)] @min-[58rem]/overview:grid-cols-[3.75rem_minmax(0,1fr)]';
 const SOC_RAIL_ONLY_COLUMNS = '@min-[34rem]/overview:grid-cols-[minmax(0,1fr)]';
 // One tab in the map panel's top-right corner. The group they sit in carries
@@ -284,20 +303,22 @@ export function CurrentVehicleStatePanel({
       {/* Tiers follow the widget's own width, not the viewport. The dashboard
           gives this widget a fixed-height cell only once its grid is 58rem
           wide (see DashboardGrid); narrower grids give it a cell that grows
-          to fit. A custom layout can still place it at 8 of 12 columns in a
-          fixed-height cell, so the 34rem tier must keep all three regions on
-          one row. The stacked tier only renders in growing cells, and the
-          vertical overflow guard keeps a narrow custom layout scrollable
-          rather than silently clipped. */}
+          to fit. There the card splits from 34rem: the SoC panel and vehicle
+          share the first row and the map or stats take the full second row.
+          A custom layout can still place it at 8 of 12 columns in a
+          fixed-height cell of a wider grid, so the 34rem tier keeps all three
+          regions on one row there. The stacked and split tiers only render in
+          growing cells, and the vertical overflow guard keeps a narrow custom
+          layout scrollable rather than silently clipped. */}
       <div
         data-testid="overview-layout"
         data-map-expanded={mapExpanded || undefined}
-        className={`grid flex-1 min-h-0 content-stretch gap-4 overflow-y-auto transition-[grid-template-columns] duration-300 ease-out motion-reduce:transition-none @min-[34rem]/overview:-mx-4 @min-[34rem]/overview:gap-3 @min-[58rem]/overview:gap-4 ${mapExpanded ? EXPANDED_LAYOUT_COLUMNS : DEFAULT_LAYOUT_COLUMNS}`}
+        className={`grid flex-1 min-h-0 content-stretch gap-4 overflow-y-auto transition-[grid-template-columns] duration-300 ease-out motion-reduce:transition-none @min-[34rem]/overview:-mx-4 @min-[34rem]/overview:gap-3 @min-[58rem]/overview:gap-4 ${mapExpanded ? EXPANDED_LAYOUT_COLUMNS : DEFAULT_LAYOUT_COLUMNS} ${SPLIT_LAYOUT}`}
       >
         <div
           data-testid="overview-soc-panel"
           data-collapsed={mapExpanded || undefined}
-          className={`grid min-h-60 grid-cols-[3.75rem_minmax(0,1fr)] gap-4 rounded-2xl border p-4 @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:rounded-l-none @min-[34rem]/overview:border-l-0 @min-[34rem]/overview:gap-3 @min-[34rem]/overview:p-3 @min-[58rem]/overview:min-h-60 @min-[58rem]/overview:gap-4 @min-[58rem]/overview:p-4 ${mapExpanded ? SOC_RAIL_ONLY_COLUMNS : SOC_DEFAULT_COLUMNS}`}
+          className={`grid min-h-60 grid-cols-[3.75rem_minmax(0,1fr)] gap-4 rounded-2xl border p-4 @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:rounded-l-none @min-[34rem]/overview:border-l-0 @min-[34rem]/overview:gap-3 @min-[34rem]/overview:p-3 @min-[58rem]/overview:min-h-60 @min-[58rem]/overview:gap-4 @min-[58rem]/overview:p-4 ${mapExpanded ? SOC_RAIL_ONLY_COLUMNS : SOC_DEFAULT_COLUMNS} ${SPLIT_SOC_PANEL}`}
           style={{
             backgroundColor: 'color-mix(in srgb, var(--rm-accent) 8%, var(--rm-bg-surface))',
             borderColor: 'color-mix(in srgb, var(--rm-accent) 28%, var(--rm-border-default))',
@@ -327,7 +348,7 @@ export function CurrentVehicleStatePanel({
           </div>
           <div
             data-testid="overview-soc-details"
-            className={`min-w-0 flex-col justify-between gap-4 @min-[34rem]/overview:gap-3 @min-[58rem]/overview:gap-4 ${mapExpanded ? 'flex @min-[34rem]/overview:hidden' : 'flex'}`}
+            className={`min-w-0 flex-col justify-between gap-4 @min-[34rem]/overview:gap-3 @min-[58rem]/overview:gap-4 ${mapExpanded ? 'flex @min-[34rem]/overview:hidden' : 'flex'} ${SPLIT_SOC_DETAILS}`}
           >
             <div>
               <span className="text-xs uppercase tracking-[0.16em] text-fg-tertiary">SoC</span>
@@ -343,7 +364,7 @@ export function CurrentVehicleStatePanel({
             </div>
           </div>
         </div>
-        <div ref={imageStageRef} data-testid="overview-image-stage" className="relative min-h-60 overflow-hidden rounded-2xl border border-border bg-bg-surface/70 p-1 @min-[34rem]/overview:min-h-0 @min-[58rem]/overview:min-h-60">
+        <div ref={imageStageRef} data-testid="overview-image-stage" className={`relative min-h-60 overflow-hidden rounded-2xl border border-border bg-bg-surface/70 p-1 @min-[34rem]/overview:min-h-0 @min-[58rem]/overview:min-h-60 ${SPLIT_IMAGE_STAGE}`}>
           <VehicleLockBadge locks={locks} />
           <div className="absolute inset-1 z-10 flex items-center justify-center">
             {overheadArtworkAvailable ? (
@@ -385,7 +406,7 @@ export function CurrentVehicleStatePanel({
             // `clip`, not `hidden`: the canvas is wider than this panel, and a
             // hidden overflow can still be scrolled (find-in-page landing on a
             // pin's name, a scroll-into-view), which would slide the map off-center.
-            className={`@container relative overflow-clip rounded-xl border border-border bg-bg-surface @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:rounded-r-none @min-[34rem]/overview:border-r-0 ${mapExpanded ? 'min-h-96' : 'min-h-60'}`}
+            className={`@container relative overflow-clip rounded-xl border border-border bg-bg-surface @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:rounded-r-none @min-[34rem]/overview:border-r-0 ${SPLIT_SECOND_ROW} ${SPLIT_MAP_PANEL} ${mapExpanded ? `min-h-96 ${SPLIT_EXPANDED_MAP_HEIGHT}` : `min-h-60 ${SPLIT_MAP_HEIGHT}`}`}
           >
             <div className="absolute right-0 top-0 z-20 inline-flex overflow-hidden rounded-bl-xl border-b border-l border-border/60 bg-bg-elevated/50 backdrop-blur-sm @min-[34rem]/overview:rounded-bl-lg">
               {navigating ? (
@@ -410,7 +431,13 @@ export function CurrentVehicleStatePanel({
                 onClick={() => setMapExpanded(!mapExpanded)}
                 className={`${MAP_TAB_BUTTON} ${MAP_TAB_IDLE}`}
               >
-                {mapExpanded ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
+                {/* Both glyphs stay mounted. Inserting one into this panel
+                    (itself a size container) in the same frame as the panel
+                    grows leaves Chrome's dashboard row at its old height, so
+                    the growing tiers would scroll inside the card until the
+                    next resize. */}
+                <Maximize2 className={`h-4 w-4 ${mapExpanded ? 'hidden' : ''}`} aria-hidden="true" />
+                <Minimize2 className={`h-4 w-4 ${mapExpanded ? '' : 'hidden'}`} aria-hidden="true" />
               </button>
             </div>
             <div ref={mapCanvasRef} data-testid="overview-map-canvas" className={`absolute inset-y-0 left-1/2 min-w-full -translate-x-1/2 ${MAP_CANVAS_WIDTH}`} style={MAP_CANVAS_STYLE}>
@@ -430,11 +457,11 @@ export function CurrentVehicleStatePanel({
             <OverviewDriveWave status={status} mapFrames={mapFrames} arrivalAt={navigation?.destination_eta} />
           </div>
         ) : (
-        <div data-testid="overview-stats" className="grid auto-rows-fr gap-2 @min-[34rem]/overview:gap-1.5 @min-[58rem]/overview:gap-2">
+        <div data-testid="overview-stats" className={`grid auto-rows-fr gap-2 @min-[34rem]/overview:gap-1.5 @min-[58rem]/overview:gap-2 ${SPLIT_SECOND_ROW} ${SPLIT_STATS}`}>
           {stats.map((stat) => (
             <div
               key={stat.id}
-              className="flex min-h-10 min-w-0 items-center justify-between gap-3 rounded-xl border border-border bg-bg-surface px-3 py-2 text-sm @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:rounded-r-none @min-[34rem]/overview:border-r-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:justify-center @min-[34rem]/overview:gap-0.5 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:justify-between @min-[58rem]/overview:gap-3 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2"
+              className={`flex min-h-10 min-w-0 items-center justify-between gap-3 rounded-xl border border-border bg-bg-surface px-3 py-2 text-sm @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:rounded-r-none @min-[34rem]/overview:border-r-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:justify-center @min-[34rem]/overview:gap-0.5 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:justify-between @min-[58rem]/overview:gap-3 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_STAT_ROW}`}
             >
               <span className="inline-flex min-w-0 max-w-full items-center gap-2 truncate text-fg-tertiary @min-[34rem]/overview:gap-1.5 @min-[34rem]/overview:text-[11px] @min-[58rem]/overview:gap-2 @min-[58rem]/overview:text-sm">
                 {stat.icon}

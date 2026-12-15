@@ -82,7 +82,14 @@ missing or unrecognized value does not become an inferred state, and Parallax
 readings do not start or end charging sessions.
 
 Tire readings carry the vehicle's validity flag. An invalid sensor shows as
-**Invalid Sensor** without its stale pressure. Tire status keeps its kind:
+**Invalid Sensor** without its stale pressure. Rivian sometimes sends 6.38 bar
+(92.5 psi), marked valid, when a sensor has no reading. Riviamigo records it
+as no reading, so the last real reading stays. This applies here, in the main
+Rivian feed and in imported history, and upgrading to 2026.12.5 clears the
+placeholder from readings stored before. Any other pressure above 80 psi (5.5 bar) is skipped
+as impossible: Rivian recommends 48 psi, and no tire that fits is rated above
+80.
+Tire status keeps its kind:
 OK, hard warning, soft warning, or puncture, and a puncture shows as a danger
 state. The R2 liftgate's rear drop glass is reported as the **Rear window**:
 it counts toward the Windows status and open-closure list when the vehicle
@@ -297,8 +304,9 @@ A capture file contains:
 - `poll`: each Rivian GraphQL fetch (vehicle-state baseline, vehicle details,
   wallboxes, charge history, charging schedule) with its outcome. A failed
   fetch records an error class (`auth_required`, `transport`, `http_status`
-  with the status code, `graphql`, `not_found`, or `other`) instead of the
-  error text. The startup
+  with the status code, `graphql`, `denied` when Rivian refused the request
+  for this account, `unavailable` when it was skipped because Rivian refused
+  it recently, `not_found`, or `other`) instead of the error text. The startup
   fetches run when the vehicle's worker starts, so they appear only in a
   capture that spans an API restart. The baseline's fields also appear as a
   `legacy_frame` with message type `baseline`.

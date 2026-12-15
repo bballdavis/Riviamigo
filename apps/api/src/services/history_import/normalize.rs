@@ -1,7 +1,9 @@
 //! Turn a raw value and its unit into the canonical value of a telemetry
 //! column, the same way native ingestion stores it.
 
-use crate::models::telemetry::{ChargerState, DriveMode, PowerState};
+use crate::models::telemetry::{
+    is_tire_pressure_no_reading_psi, ChargerState, DriveMode, PowerState, MAX_TIRE_PRESSURE_PSI,
+};
 
 use super::catalog::{Conversion, MetricDef, MetricKind};
 
@@ -68,6 +70,11 @@ fn normalize_number(
         return Err(format!("`{}` needs a finite number", metric.id));
     }
     let converted = convert_unit(metric, number, unit)?;
+    if is_tire_pressure(metric.id) && is_tire_pressure_no_reading_psi(converted) {
+        // Rivian's "no reading" placeholder, kept as no reading like an
+        // `unavailable` state rather than refused as a bad value.
+        return Ok(None);
+    }
     if !plausible(metric.id, converted) {
         return Err(format!("`{}` value {converted} is out of range", metric.id));
     }
@@ -132,6 +139,13 @@ pub fn convert_unit(metric: &MetricDef, value: f64, unit: Option<&str>) -> Resul
     Ok(converted)
 }
 
+fn is_tire_pressure(metric: &str) -> bool {
+    matches!(
+        metric,
+        "tire_fl_psi" | "tire_fr_psi" | "tire_rl_psi" | "tire_rr_psi"
+    )
+}
+
 /// Reject values no Rivian can report, so a wrong unit or a broken export does
 /// not draw a spike across every chart.
 fn plausible(metric: &str, value: f64) -> bool {
@@ -141,9 +155,7 @@ fn plausible(metric: &str, value: f64) -> bool {
         "distance_to_empty_mi" => (0.0..=1_000.0).contains(&value),
         "time_to_end_of_charge_min" => (0.0..=10_000.0).contains(&value),
         "odometer_miles" => (0.0..=2_000_000.0).contains(&value),
-        "tire_fl_psi" | "tire_fr_psi" | "tire_rl_psi" | "tire_rr_psi" => {
-            (0.0..=150.0).contains(&value)
-        }
+        metric if is_tire_pressure(metric) => (0.0..=MAX_TIRE_PRESSURE_PSI).contains(&value),
         "cabin_temp_c" | "driver_temp_c" | "outside_temp_c" => (-80.0..=100.0).contains(&value),
         "latitude" => (-90.0..=90.0).contains(&value),
         "longitude" => (-180.0..=180.0).contains(&value),
@@ -287,6 +299,30 @@ mod tests {
         assert!(normalize(m("battery_level"), Raw::Number(180.0), None).is_err());
         assert!(normalize(m("battery_level"), Raw::Text("abc"), None).is_err());
         assert!(normalize(m("battery_level"), Raw::Number(f64::NAN), None).is_err());
+    }
+
+    /// Rivian's "no reading" placeholder, 638 kPa, arrives as 92.534 psi or
+    /// rounded. It is no reading, not a refused value.
+    #[test]
+    fn the_tire_pressure_placeholder_is_no_reading() {
+        for (value, unit) in [
+            (92.534, "psi"),
+            (92.5, "psi"),
+            (93.0, "psi"),
+            (638.0, "kPa"),
+            (6.38, "bar"),
+        ] {
+            assert_eq!(
+                normalize(m("tire_fl_psi"), Raw::Number(value), Some(unit)),
+                Ok(None),
+                "{value} {unit}"
+            );
+        }
+        let high = num(normalize(m("tire_rl_psi"), Raw::Number(80.0), Some("psi")));
+        assert_eq!(high, 80.0);
+        // Anything else no tire can hold is still refused.
+        assert!(normalize(m("tire_fr_psi"), Raw::Number(85.0), Some("psi")).is_err());
+        assert!(normalize(m("tire_fr_psi"), Raw::Number(120.0), Some("psi")).is_err());
     }
 
     #[test]

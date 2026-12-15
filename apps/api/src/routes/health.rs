@@ -366,29 +366,22 @@ async fn fetch_runtime(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<RuntimeH
     Ok(row)
 }
 
+/// Each health value's own last known value. Rivian sends only the fields that
+/// changed, so a single newest telemetry row with any of them often lacks the
+/// rest: the 12V health can arrive seconds before a row holding only the HV
+/// thermal or OTA state. `vehicle_latest_status` keeps every field's last
+/// collected value (imports never write it), so it is read instead.
 async fn fetch_latest(
     pool: &sqlx::PgPool,
     vid: Uuid,
 ) -> Result<Option<LatestHealthTelemetry>, AppError> {
     let row = sqlx::query_as::<_, LatestHealthTelemetry>(
-        r#"SELECT ts, twelve_volt_health, hv_thermal_event, ota_current_version,
-                  ota_available_version, ota_status, ota_current_status, is_online
-           FROM timeseries.telemetry
-           WHERE vehicle_id = $1 AND import_id IS NULL
-             -- Collected rows are never below a before_native import, so
-             -- imported history is not walked.
-             AND ts >= COALESCE((SELECT max(LEAST(h.range_end, h.created_at))
-                                 FROM riviamigo.history_imports h
-                                 WHERE h.vehicle_id = $1 AND h.mode = 'before_native' AND h.range_end IS NOT NULL),
-                                '-infinity')
-             AND (twelve_volt_health IS NOT NULL
-                  OR hv_thermal_event IS NOT NULL
-                  OR ota_current_version IS NOT NULL
-                  OR ota_available_version IS NOT NULL
-                  OR ota_status IS NOT NULL
-                  OR ota_current_status IS NOT NULL
-                  OR is_online IS NOT NULL)
-           ORDER BY ts DESC LIMIT 1"#,
+        r#"SELECT COALESCE(ls.ts, ls.updated_at) AS ts, ls.twelve_volt_health, ls.hv_thermal_event, ls.ota_current_version,
+                  ls.ota_available_version, ls.ota_status, ls.ota_current_status,
+                  rs.is_online
+           FROM riviamigo.vehicle_latest_status ls
+           LEFT JOIN riviamigo.vehicle_runtime_state rs ON rs.vehicle_id = ls.vehicle_id
+           WHERE ls.vehicle_id = $1"#,
     )
     .bind(vid)
     .fetch_optional(pool)
@@ -483,3 +476,6 @@ async fn fetch_thermal_count(pool: &sqlx::PgPool, vid: Uuid) -> Result<i64, AppE
     .map_err(AppError::from)?;
     Ok(count)
 }
+
+#[cfg(test)]
+mod tests;

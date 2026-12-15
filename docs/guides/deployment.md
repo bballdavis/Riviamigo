@@ -109,7 +109,7 @@ update fails, for example because the database role cannot alter the
 extension or another session holds a lock for more than 30 seconds, the app
 logs a warning and keeps running on the installed version. That works while
 the image still ships the installed version's library; each TimescaleDB image
-carries a window of older releases (the 2.32.2 image goes back to 2.23.0), so
+carries a window of older releases (the 2.32.3 image goes back to 2.23.0), so
 skipping several image releases without updating can leave a database that no
 longer loads.
 

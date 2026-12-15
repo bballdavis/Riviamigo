@@ -174,10 +174,16 @@ unit with accepted input units, and the Home Assistant entity keys that feed it.
 | Battery and range | on | `battery_level`, `battery_limit`, `battery_capacity_wh`, `distance_to_empty_mi`, `time_to_end_of_charge_min` |
 | Odometer | on | `odometer_miles` |
 | Tires | on | `tire_{fl,fr,rl,rr}_psi`, `tire_{fl,fr,rl,rr}_status`, `tire_{fl,fr,rl,rr}_valid` |
-| Climate | on | `cabin_temp_c`, `driver_temp_c`, `outside_temp_c`, `defrost_active`, `pet_mode_active` |
+| Climate | on | `cabin_temp_c`, `driver_temp_c`, `outside_temp_c` (files only), `defrost_active`, `pet_mode_active` |
 | Vehicle state | off | `power_state`, `charger_state`, `drive_mode`, `gear_status`, `twelve_volt_health`, `charge_port_open`, `alarm_active` |
 | Doors, closures and locks | off | door, window, frunk, liftgate, tailgate, tonneau and gear tunnel open and lock states |
 | Location and motion | off | `latitude`, `longitude`, `altitude_m`, `heading_deg`, `speed_mph` |
+
+`outside_temp_c` has no Home Assistant entity key. The Rivian integration's
+only outside temperature sensor (`outside_temperature`, an option) is a weather
+lookup from Open-Meteo at the vehicle's approximate location, not a vehicle
+reading, so a Home Assistant import never writes it into vehicle telemetry.
+Riviamigo's own trip weather enrichment covers trip temperatures.
 
 Location and motion are off by default for privacy and because coordinates
 without trips are not shown on trip maps.
@@ -231,13 +237,28 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
   back inside one chunk is not detected. Converted values must also pass the
   per-metric plausibility ranges, and odometer readings must pass the odometer
   guard (below).
+- Rivian's tire pressure "no reading" placeholder, 6.38 bar (638 kPa,
+  92.534 psi, matched within 0.05 bar so a rounded 92.5 or 93 psi counts), is
+  stored as no reading, like an `unavailable` state, wherever it arrives: the
+  live feed, Parallax, and imported history. Any other tire pressure above
+  80 psi (5.5 bar) is refused as out of range: Rivian's placard asks for
+  48 psi cold, and the highest rating on any tire that fits an R1 is 80 psi.
+  Migration 0051 cleared the placeholder from tire pressures stored before
+  this (telemetry, collected and imported, and `vehicle_latest_status`).
 - Long-term statistics (optional, on by default): WebSocket
   `recorder/statistics_during_period`, `period: "hour"`, `types: ["mean",
-  "state"]`, in 30-day chunks, with `units` set so Home Assistant converts to
-  the catalog unit. Measurement sensors use the hourly `mean`, placed
-  mid-hour. The odometer (`vehicle_mileage`) is `total_increasing`, for which
+  "min", "max", "state"]`, in 30-day chunks, with `units` set so Home
+  Assistant converts to the catalog unit. Measurement sensors use the hourly
+  `mean`, placed mid-hour. An hour whose `min` or `max` is a "no reading"
+  placeholder is skipped as no reading, because a placeholder that lasted part
+  of the hour skews the mean; one whose `min` or `max` fails the plausibility
+  range is rejected. The odometer (`vehicle_mileage`) is `total_increasing`, for which
   Home Assistant compiles only `state` and `sum`, so its hourly `state` is
-  used, placed at the end of the hour. A metric's statistics are only used
+  used, placed at the end of the hour. The odometer and the means therefore
+  land on different rows; the battery mileage query
+  (`routes::battery::load_mileage_samples`, behind the mileage-based charts)
+  gives a capacity row without an odometer the last reading from the two
+  hours before it. A metric's statistics are only used
   before the first raw-history sample of that metric, so detailed history
   always wins. Statistics are what make history older than the recorder's
   `purge_keep_days` (10 days by default) available.

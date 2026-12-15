@@ -181,6 +181,37 @@ describe('ConnectContent', () => {
     });
   });
 
+  it('flags an Authorized Driver account when the vehicle is added', async () => {
+    apiMocks.connectRivian.mockResolvedValue({
+      status: 'connected',
+      requires_otp: false,
+      challenge_id: null,
+      vehicle_id: null,
+      vehicles: [
+        {
+          id: 'rivian-vehicle-1',
+          name: 'Launch Green',
+          vin: '7FCTGAAL0NN000001',
+          model: 'R1S',
+          model_year: 2023,
+          access: 'driver',
+        },
+      ],
+    });
+    apiMocks.addVehicle.mockResolvedValue({ vehicle_id: 'local-vehicle-1', telemetry_status: 'starting' });
+
+    const user = userEvent.setup();
+    renderWithQueryClient(<ConnectContent />);
+
+    await user.type(screen.getByPlaceholderText('you@example.com'), 'driver@example.com');
+    await user.type(screen.getByPlaceholderText('Password'), 'secret123');
+    await user.click(screen.getByRole('button', { name: /connect account/i }));
+
+    expect(await screen.findByRole('note')).toHaveTextContent(
+      'Connected with an Authorized Driver account'
+    );
+  });
+
   it('refreshes cached vehicle state and the active live socket after credential repair', async () => {
     routerMocks.search = {
       challenge_id: '',

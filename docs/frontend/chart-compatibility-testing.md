@@ -15,7 +15,9 @@ family, X-domain kind and field, series order/labels/marks/fill/axis/colors,
 axis units and fixed/zero-inclusion rules, legend and smoothing defaults,
 gap-connection behavior, and empty-state copy. A known bundled slug keeps its
 specialized production renderer on Overview, Battery, Charging, Efficiency,
-Trips, and the chart editor. Only assignment-filtered dropdown contents differ
+Trips, the Phantom Drain subpage (which hosts a Battery-placement chart widget),
+and the chart editor. The Health page has no chart widget, so it is outside this
+matrix. Only assignment-filtered dropdown contents differ
 between those pages. Custom slugs may use the generic definition renderer.
 
 The contract is semantic rather than pixel-for-pixel. Deterministic browser

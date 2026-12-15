@@ -96,4 +96,28 @@ describe('ConnectedVehicleSuccess', () => {
     expect(screen.getByText('Vehicle saved')).toBeInTheDocument();
     expect(screen.getByText(/still waiting for vehicle data/i)).toHaveClass('text-status-warning');
   });
+
+  it('flags an Authorized Driver account right after connecting', () => {
+    render(
+      <ConnectedVehicleSuccess
+        vehicleId="vehicle-1"
+        vehicleName="Launch Green"
+        access="driver"
+        onOpenDashboard={() => undefined}
+      />
+    );
+    expect(screen.getByRole('note')).toHaveTextContent('Connected with an Authorized Driver account');
+  });
+
+  it('shows no account note for an owner account', () => {
+    render(
+      <ConnectedVehicleSuccess
+        vehicleId="vehicle-1"
+        vehicleName="Launch Green"
+        access="owner"
+        onOpenDashboard={() => undefined}
+      />
+    );
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+  });
 });

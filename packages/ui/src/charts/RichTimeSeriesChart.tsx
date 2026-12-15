@@ -41,6 +41,13 @@ export interface RichSeries {
   tooltipFormatter?: (value: number | null | undefined) => string;
   /** Optional per-point context appended to this series' hover row. */
   tooltipDetails?: Array<string | null | undefined>;
+  /**
+   * Optional per-point label that replaces `label` in the hover row, for series
+   * whose meaning changes from point to point. A point without one leaves this
+   * series out of that point's tooltip. Labels are matched to points by index
+   * after the points are sorted by time, so pass the points in time order.
+   */
+  tooltipLabels?: Array<string | null | undefined>;
   /** Which Y scale this series is drawn on. Default 'y' (left). Use 'y2' for a right axis. */
   yScale?: 'y' | 'y2';
   /** Keep cumulative or derived supporting series raw while filtering the primary line. */
@@ -49,6 +56,33 @@ export interface RichSeries {
   smoothable?: boolean;
   /** Stack bar values with other bar series carrying the same ID. */
   stackId?: string;
+}
+
+/** The label of a series' hover row at point `index`, or null to leave it out. */
+export function richTooltipLabel(
+  item: Pick<RichSeries, 'label' | 'tooltipLabels'>,
+  index: number,
+): string | null {
+  return (item.tooltipLabels ? item.tooltipLabels[index] : item.label) || null;
+}
+
+/**
+ * The swatch color of a series' hover row. A tooltip-only row with no color of
+ * its own is a summary, not a drawn series, so it gets none to be mistaken for
+ * one.
+ */
+export function richTooltipSwatch(
+  item: Pick<RichSeries, 'color' | 'tooltipOnly'>,
+  seriesIndex: number,
+): string | null {
+  if (item.tooltipOnly && !item.color) return null;
+  return item.color ?? (seriesIndex === 0 ? CHART_COLORS.accent : CHART_COLORS.emerald);
+}
+
+/** One hover-tooltip row; a summary row has no swatch color. */
+interface TooltipRow {
+  text: string;
+  color: string | null;
 }
 
 export interface RichTimeInterval {
@@ -768,7 +802,7 @@ export function RichTimeSeriesChart({
 }: RichTimeSeriesChartProps) {
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const chartRef = React.useRef<uPlot | null>(null);
-  const [tooltip, setTooltip] = React.useState<{ left: number; top: number; headers: string[]; rows: Array<{ text: string; color: string }> } | null>(null);
+  const [tooltip, setTooltip] = React.useState<{ left: number; top: number; headers: string[]; rows: TooltipRow[] } | null>(null);
   const [intervalHover, setIntervalHover] = React.useState<string | null>(null);
   const [overlay, setOverlay] = React.useState<{
     bars: Array<PackedRichTimeInterval & { left: number; top: number; width: number; height: number; hitTop: number; hitHeight: number }>;
@@ -1141,22 +1175,24 @@ export function RichTimeSeriesChart({
             const rows = currentSeries
               .map((item, seriesIndex) => {
                 if (hiddenKeys.has(item.key)) return null;
+                const label = richTooltipLabel(item, idx);
+                if (!label) return null;
                 const value = tooltipValuesRef.current[seriesIndex]?.[idx] ?? null;
                 const detail = tooltipDetailsRef.current[seriesIndex]?.[idx];
-                const swatch = item.color ?? (seriesIndex === 0 ? CHART_COLORS.accent : CHART_COLORS.emerald);
-                const withDetail = (text: string) => ({ text: detail ? `${text} (${detail})` : text, color: swatch });
+                const swatch = richTooltipSwatch(item, seriesIndex);
+                const withDetail = (text: string): TooltipRow => ({ text: detail ? `${text} (${detail})` : text, color: swatch });
                 if (item.tooltipFormatter) {
-                  return withDetail(`${item.label}: ${item.tooltipFormatter(value)}`);
+                  return withDetail(`${label}: ${item.tooltipFormatter(value)}`);
                 }
                 // Use the right-axis unit for y2 series, primary unit for y series.
                 const unit = item.yScale === 'y2' ? yRightUnitRef.current : yUnitRef.current;
                 const precision = item.yScale === 'y2' ? yRightPrecisionRef.current : yPrecisionRef.current;
                 if (yValueFormatterRef.current) {
-                  return withDetail(`${item.label}: ${yValueFormatterRef.current(value, unit)}`);
+                  return withDetail(`${label}: ${yValueFormatterRef.current(value, unit)}`);
                 }
-                return withDetail(`${item.label}: ${formatChartNumber(value, unit, precision)}`);
+                return withDetail(`${label}: ${formatChartNumber(value, unit, precision)}`);
               })
-              .filter((row): row is { text: string; color: string } => Boolean(row));
+              .filter((row): row is TooltipRow => Boolean(row));
 
             let tooltipHeader = '';
             let tooltipSubHeader = '';
@@ -1387,17 +1423,27 @@ export function RichTimeSeriesChart({
           {tooltip.headers.map((header, headerIndex) => (
             <div key={`h${headerIndex}`}>{header}</div>
           ))}
-          {tooltip.rows.map((row, rowIndex) => (
-            <div key={`r${rowIndex}`} className="flex items-center gap-1.5" data-testid="chart-tooltip-row">
-              <span
-                className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]"
-                style={{ backgroundColor: row.color }}
-                data-testid="chart-tooltip-swatch"
-                aria-hidden="true"
-              />
-              <span>{row.text}</span>
-            </div>
-          ))}
+          {tooltip.rows.map((row, rowIndex) => {
+            // Summary rows sit under a divider, below the drawn series.
+            const startsSummary = row.color == null && rowIndex > 0 && tooltip.rows[rowIndex - 1]!.color != null;
+            return (
+              <div
+                key={`r${rowIndex}`}
+                className={`flex items-center gap-1.5${startsSummary ? ' mt-1 border-t border-border pt-1' : ''}`}
+                data-testid="chart-tooltip-row"
+              >
+                {row.color != null ? (
+                  <span
+                    className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]"
+                    style={{ backgroundColor: row.color }}
+                    data-testid="chart-tooltip-swatch"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <span className={row.color == null ? 'text-fg-secondary' : undefined}>{row.text}</span>
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {legendVisible ? (

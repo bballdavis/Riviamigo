@@ -3,7 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, notifyVehicleCredentialsRefreshed, queryKeys, useAuth, useVehicles } from '@riviamigo/hooks';
 import type { ConnectedRivianVehicle, ConnectResult } from '@riviamigo/types';
-import { PageLayout, Button, Input, Card } from '@riviamigo/ui/primitives';
+import { PageLayout, Button, Input, Card, Badge } from '@riviamigo/ui/primitives';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { ConnectedVehicleSuccess } from '../../components/connect/ConnectedVehicleSuccess';
 import { connectErrorMessage } from '../../components/connect/connectError';
@@ -25,6 +25,7 @@ export function ConnectContent() {
   const [vehicles, setVehicles] = useState<ConnectedRivianVehicle[]>([]);
   const [successVehicleName, setSuccessVehicleName] = useState('');
   const [successVehicleId, setSuccessVehicleId] = useState('');
+  const [successVehicleAccess, setSuccessVehicleAccess] = useState<ConnectedRivianVehicle['access']>(null);
   const [successWaitingMessage, setSuccessWaitingMessage] = useState<string | null>(null);
   const currentStep = successVehicleName ? 2 : loading ? 1 : 0;
   const reportError = (message: string) => {
@@ -81,6 +82,7 @@ export function ConnectContent() {
       notifyVehicleCredentialsRefreshed(refreshVehicleId);
       setSuccessVehicleId(refreshVehicleId);
       setSuccessVehicleName(formatVehicleName(matchingVehicle));
+      setSuccessVehicleAccess(matchingVehicle.access ?? null);
       setSuccessWaitingMessage(refreshed.telemetry_status !== 'connected'
         ? refreshed.telemetry_error ?? 'Credentials were refreshed. Riviamigo is still waiting for vehicle data and will keep retrying.'
         : null);
@@ -117,6 +119,8 @@ export function ConnectContent() {
       ]);
       setSuccessVehicleId(added.vehicle_id);
       setSuccessVehicleName(formatVehicleName(vehicle));
+      // An existing vehicle keeps the credentials it already collects with.
+      setSuccessVehicleAccess(added.telemetry_status === 'unchanged' ? null : vehicle.access ?? null);
       setSuccessWaitingMessage(
         added.telemetry_status === 'unchanged'
           ? 'Your vehicle access is ready. Existing telemetry settings are unchanged.'
@@ -149,6 +153,7 @@ export function ConnectContent() {
                 vehicleId={successVehicleId}
                 vehicleName={successVehicleName}
                 initialWaitingMessage={successWaitingMessage}
+                access={successVehicleAccess}
                 onOpenDashboard={() => navigate({ to: refreshVehicle ? '/settings' : '/' })}
               />
             ) : vehicles.length > 1 ? (
@@ -300,8 +305,11 @@ function VehiclePicker({
             className="flex items-center justify-between rounded-lg border border-border bg-bg-elevated/40 p-4 text-left transition hover:border-accent/50 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <span>
-              <span className="block text-sm font-medium text-fg">
-                {formatVehicleName(vehicle)}
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium text-fg">{formatVehicleName(vehicle)}</span>
+                {vehicle.access === 'driver' ? (
+                  <Badge size="sm">Authorized Driver</Badge>
+                ) : null}
               </span>
               <span className="mt-1 block text-xs text-fg-tertiary">
                 {vehicle.vin ?? vehicle.id}

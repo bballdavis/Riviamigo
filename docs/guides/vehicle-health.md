@@ -1,0 +1,109 @@
+---
+title: Vehicle Health
+description: Read the Health page, which shows collector status, 12V and thermal readings, diagnostics, tires, doors, and software history.
+slug: /using-riviamigo/vehicle-health/
+sidebar_label: Vehicle Health
+---
+
+# Vehicle Health
+
+The **Health** page (`/vehicle-health`, titled **Vehicle Health**) gathers
+mechanical signals, software state, and how fresh your telemetry is. It is a
+read-only page. With more than one vehicle, use the picker at the top right to
+switch. The **Efficiency** display toggle appears there too, unless your units
+are set to custom.
+
+## Top of the page
+
+The hero card on the left shows the vehicle name, model, odometer, VIN, and a
+picture. Four status tiles sit under it:
+
+| Tile | What it shows |
+| --- | --- |
+| **Collector** | Whether Riviamigo's connection to Rivian is healthy. |
+| **12V** | The 12V battery's health, as Rivian reports it. |
+| **Thermal** | **Nominal**, or the high-voltage thermal event Rivian reports. |
+| **Tires** | **Normal**, **Check**, **Partial**, or **Unavailable**. |
+
+On the right are two compact panels:
+
+- **Connectivity** shows Wi-Fi signal, throughput, and Wi-Fi status, plus
+  **Est. Efficiency**, **Vehicle mass**, and **Cold-weather impact** when Rivian
+  reports them. Rivian estimates these values. They need the extended
+  telemetry collector. See
+  [Extended Vehicle Telemetry](./extended-vehicle-telemetry.md).
+- **Signal Freshness** shows **Live**, **Recent**, **Stale**, or **Old**, the
+  last vehicle event, when the page's data was generated, and the extended
+  telemetry **Acquisition** state. The info icon beside Acquisition explains
+  each state.
+
+## Status panels
+
+Three cards follow:
+
+- **12V Battery**: Rivian's low-voltage battery health, when the vehicle
+  reports it.
+- **HV Thermal Activity**: the thermal state and the number of thermal
+  regulation events in the last 30 days. These are usually normal temperature
+  control. A high count alone does not mean a fault.
+- **Software**: the current version, and an available update, a link to
+  release notes, or a note that it is up to date.
+
+## Diagnostics
+
+The Diagnostics card has one badge and a grid of rows. Each row shows a
+reading from the latest vehicle status:
+
+- Brake Fluid
+- Wiper Fluid
+- Service Mode
+- Alarm
+- Gear Guard Cable
+- Charge Port
+- Charger Derate
+- Defrost
+- Cabin Precondition
+
+The badge summarizes the rows Rivian has reported:
+
+| Badge | Meaning |
+| --- | --- |
+| **All clear** | Every reported row is normal. |
+| **Active** | Something is running, such as defrost, but nothing is wrong. |
+| **Check** | At least one row needs a look. |
+| **Attention** | At least one row needs action. |
+| **Unavailable** | No row has a reading yet. |
+
+Hover or tap a **Check** or **Attention** badge to see the rows behind it,
+such as "Charge Port: Open". Hover a row's badge for its details and when it
+last updated.
+
+Some rows read differently by model:
+
+- **Gear Guard Cable** is the lock on the R1T's Gear Guard cable in the bed,
+  not the alarm or the Gear Guard cameras. The info mark beside it says so. An
+  R1S has no cable port, so there the row shows **N/A** with "No cable port on
+  this model" and never counts toward the badge.
+- **Cabin Precondition** shows **Idle** when Rivian reports that nothing is
+  preconditioning.
+
+## Tires and doors
+
+- **Tire Pressure** shows the four tires with their pressure, a badge for the
+  overall state, and when the reading was updated. A tire with a faulty sensor
+  shows **Invalid Sensor** and no pressure. The target pressure comes from your
+  vehicle's settings.
+- **Doors & Gates** lists each closure your model has: frunk, liftgate or
+  tailgate, and the four doors. The badge reads **Secured** or the number
+  open. A closure that is moving shows **Opening...** or **Closing...**.
+
+## Software History
+
+The card shows the current version and a link to the changelog when one is
+available. **Full history** opens every version Riviamigo has seen, with the
+dates it observed each one.
+
+## Editing this page
+
+Health is not an editable dashboard and has no chart widgets. See
+[Edit a dashboard](./dashboard-editing.md#pages-you-cannot-edit).
