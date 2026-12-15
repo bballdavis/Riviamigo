@@ -25,6 +25,11 @@ pub struct SecurityConfig {
     )]
     pub ws_max_global: usize,
     #[serde(
+        default = "default_ws_keepalive_seconds",
+        deserialize_with = "deserialize_from_str"
+    )]
+    pub ws_keepalive_seconds: u64,
+    #[serde(
         default = "default_metrics_max_per_user",
         deserialize_with = "deserialize_from_str"
     )]
@@ -86,6 +91,7 @@ impl Default for SecurityConfig {
             ws_max_per_user: 8,
             ws_max_per_vehicle: 32,
             ws_max_global: 128,
+            ws_keepalive_seconds: 30,
             metrics_max_per_user: 4,
             metrics_max_global: 8,
             metrics_timeout_seconds: 600,
@@ -111,6 +117,9 @@ fn default_ws_max_per_vehicle() -> usize {
 }
 fn default_ws_max_global() -> usize {
     128
+}
+fn default_ws_keepalive_seconds() -> u64 {
+    30
 }
 fn default_metrics_max_per_user() -> usize {
     4
@@ -526,6 +535,10 @@ impl Config {
         anyhow::ensure!(
             s.ws_max_per_user > 0 && s.ws_max_per_vehicle > 0 && s.ws_max_global > 0,
             "WS_MAX_PER_USER, WS_MAX_PER_VEHICLE and WS_MAX_GLOBAL must be positive"
+        );
+        anyhow::ensure!(
+            s.ws_keepalive_seconds > 0,
+            "WS_KEEPALIVE_SECONDS must be positive"
         );
         anyhow::ensure!(
             s.metrics_max_per_user > 0 && s.metrics_max_global > 0 && s.metrics_max_global <= 16,

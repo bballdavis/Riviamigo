@@ -82,6 +82,7 @@ Most installations need only `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, and `ALLOWED
 | `WS_MAX_PER_USER` | `8` | Concurrent live sockets per account. |
 | `WS_MAX_PER_VEHICLE` | `32` | Concurrent live sockets per vehicle. |
 | `WS_MAX_GLOBAL` | `128` | Concurrent live sockets per API process. Admission precedes Redis subscription allocation. |
+| `WS_KEEPALIVE_SECONDS` | `30` | Seconds between live-socket keepalives. Each tick also re-checks the session and vehicle membership, so a revoked session or removed vehicle closes the socket within this interval. |
 | `METRICS_MAX_PER_USER` | `4` | Concurrent metric/Grafana operations per account. |
 | `METRICS_MAX_GLOBAL` | `8` | Concurrent metric/Grafana operations per API process; maximum configurable value is 16 to retain database connection capacity. |
 | `METRICS_TIMEOUT_SECONDS` | `600` | Whole metric-operation deadline. Match upstream proxy timeouts when changing it. |

@@ -172,13 +172,13 @@ Release workflows repeat that gate against the promoted AMD64 digest. Releases
 publish AMD64 and ARM64 together; each platform's image passes the smoke test on
 its own native runner, and only the AMD64 image runs the populated-upgrade gate.
 
-| Area        | Current checks                                                                                                                                         |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| PR Quality  | Repository hygiene, linting, design-token guard, docs check, and dashboard-default drift                                                               |
-| PR Frontend | Typecheck and repository test contract; coverage and Storybook are scheduled/manual                                                                    |
-| PR Backend  | `cargo fmt --check`, SQLx metadata, Clippy with warnings denied, and Rust tests                                                                        |
-| Runtime     | Scheduled/manual fresh TimescaleDB migration, migration-ledger inspection, API health, populated upgrade, Compose validation, and candidate inspection |
-| PR Security | Route authorization inventory, Gitleaks, and Semgrep; dependency audits and Trivy run scheduled/manual                                                 |
+| Area        | Current checks                                                                                                                                           |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR Quality  | Repository hygiene, linting, design-token guard, docs check, and dashboard-default drift                                                                 |
+| PR Frontend | Typecheck and repository test contract; coverage and Storybook are scheduled/manual                                                                      |
+| PR Backend  | `cargo fmt --check`, SQLx metadata, Clippy with warnings denied, and Rust tests; also runs on pushes to `main` and `dev` to refresh the Rust build cache |
+| Runtime     | Scheduled/manual fresh TimescaleDB migration, migration-ledger inspection, API health, populated upgrade, Compose validation, and candidate inspection   |
+| PR Security | Route authorization inventory, Gitleaks, and Semgrep; dependency audits and Trivy run scheduled/manual                                                   |
 
 Dependency and secret failures are release blockers. High-risk Semgrep
 findings and fixable critical/high Trivy findings are also blocking. Unfixed

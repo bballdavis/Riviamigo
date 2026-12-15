@@ -3,6 +3,10 @@ name: PR Backend
 on:
   pull_request:
     branches: [main, dev]
+  # Pushes exist to save the Rust build cache. A pull request can read the
+  # cache of its base branch but cannot write one that other pull requests see.
+  push:
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -24,7 +28,12 @@ jobs:
           POSTGRES_PASSWORD: devpassword
         ports:
           - 5432:5432
+        # Tests keep their databases (see RIVIAMIGO_TEST_KEEP_DATABASES), and
+        # with Docker's default 64 MB /dev/shm a second pass over a server
+        # holding ~100 of them fails migrations with "could not resize shared
+        # memory segment".
         options: >-
+          --shm-size 1g
           --health-cmd "pg_isready -U riviamigo -d riviamigo"
           --health-interval 10s
           --health-timeout 5s
@@ -45,6 +54,10 @@ jobs:
       DATABASE_URL: postgresql://riviamigo:devpassword@127.0.0.1:5432/riviamigo
       REDIS_URL: redis://localhost:6379
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      # The database server is discarded with the job, so tests skip dropping
+      # their databases. Dropping while other tests create theirs stalls for
+      # about a minute on TimescaleDB.
+      RIVIAMIGO_TEST_KEEP_DATABASES: '1'
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -73,9 +86,11 @@ jobs:
           pg_dump --version
           pg_restore --version
       - name: Verify migration integrity
+        if: github.event_name == 'pull_request'
         working-directory: .
         run: node tools/migration-integrity.mjs --base-ref "$BASE_SHA"
       - name: Verify repository whitespace
+        if: github.event_name == 'pull_request'
         working-directory: .
         run: git diff --check "$BASE_SHA"...HEAD
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
@@ -85,8 +100,11 @@ jobs:
       - uses: Swatinem/rust-cache@42dc69e1aa15d09112580998cf2ef0119e2e91ae # v2
         with:
           workspaces: apps/api
-          shared-key: riviamigo-api
-          save-if: false
+          # Not shared with runtime.yml: that cache holds only `cargo run`
+          # artifacts, and a cache key cannot be written twice. This job
+          # builds check, clippy and test artifacts, so it saves its own.
+          shared-key: riviamigo-api-backend
+          save-if: ${{ github.event_name == 'push' }}
       - name: Install sqlx-cli
         run: cargo install sqlx-cli --no-default-features --features postgres --locked
       - name: Format
