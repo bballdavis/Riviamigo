@@ -16,12 +16,15 @@ Use this section after the installation is healthy and receiving vehicle data. I
 | Goal | Start here |
 |---|---|
 | Move, resize, add, and remove widgets, or show them only when plugged in | [Edit a dashboard](./guides/dashboard-editing.md) |
+| Find out which pages cannot be edited (Phantom Drain and Health) | [Pages you cannot edit](./guides/dashboard-editing.md#pages-you-cannot-edit) |
 | Choose the Vehicle Overview's stat rows and location map | [Vehicle Overview](./guides/vehicle-overview.md) |
 | Build or change a sensor chip, including formulas and graphs | [Sensor chips](./guides/sensor-chips.md) |
 | Understand built-in dashboards and personal copies, or reset one | [Manage dashboards](./guides/dashboard-customization.md) |
 | Choose Classic/RAD or build a private theme | [Appearance and custom themes](./guides/themes.md) |
 | Review weather, map, geocoding, or proxy access | [External connections](./guides/external-connections.md) |
-| Explore development-only Rivian-reported parked energy and extended readings | [Extended Vehicle Telemetry](./guides/extended-vehicle-telemetry.md) |
+| See how much charge your Rivian loses while parked, and read Rivian's Parked Energy next to Riviamigo's estimate | [Phantom Drain](./guides/phantom-drain.md) |
+| Check 12V, thermal, diagnostics, tires, doors, and software for your Rivian | [Vehicle Health](./guides/vehicle-health.md) |
+| Explore Rivian-reported parked energy and extended readings | [Extended Vehicle Telemetry](./guides/extended-vehicle-telemetry.md) |
 | Minimize optional external requests | [External connections](./guides/external-connections.md) and [Privacy](./privacy.md) |
 | See what your Rivian costs to own next to other vehicles (preview, off by default) | [Ownership costs](./guides/features.md#ownership-costs) |
 | Pause Rivian collection for one vehicle | [Pausing data collection](./guides/rivian-account.md#pausing-data-collection) |

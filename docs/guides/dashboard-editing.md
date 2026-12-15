@@ -13,6 +13,9 @@ widgets, add new ones from a catalog, change what each one shows, and hide a
 widget unless the vehicle is plugged in or unplugged. Nothing changes until you
 press **Save**.
 
+Phantom Drain and Health are not on this list. They have a fixed layout and
+no edit mode. See [Pages you cannot edit](#pages-you-cannot-edit).
+
 ![The Overview dashboard in edit mode, with the editor drawer open on the right](../assets/guides/dashboards/edit-mode.webp)
 
 The grid holds four kinds of widget:
@@ -145,7 +148,8 @@ A chart widget shows one chart at a time, with a dropdown and search box to
 switch between related charts. In its settings:
 
 - **Group** limits the dropdown to the charts for one page (Overview, Battery,
-  Charging, Efficiency, or Trips), or **All charts**.
+  Charging, Efficiency, or Trips), or **All charts**. Phantom Drain has no
+  group of its own. Its chart uses the Battery group.
 - **Default chart** is the chart the widget opens on.
 - **Show chart dropdown inside widget** turns the dropdown on or off.
 - **Available charts** picks exactly which charts the dropdown lists.
@@ -185,6 +189,22 @@ the screen, and every setting is available. Dragging and resizing are easier
 on a tablet or computer, where you can see the whole grid.
 
 ![Edit mode on a phone, with the editor as a panel along the bottom](../assets/guides/dashboards/phone-edit-mode.webp)
+
+## Pages you cannot edit
+
+Two pages in the sidebar are not editable dashboards:
+
+- **Phantom Drain**, under Battery. It has a fixed layout: Parked Energy, the
+  battery-change estimate tiles, one chart, and the parked-periods table. The
+  title has no edit pencil, and **Edit** in **Settings > Dashboards** does not
+  list it. Its chart still has the dropdown and the star, and the page keeps its
+  own favorite, separate from the Battery page's. See
+  [Phantom Drain](./phantom-drain.md).
+- **Health**. It is a read-only status page with no widgets and no charts. See
+  [Vehicle Health](./vehicle-health.md).
+
+To change a chart's series, colors, or axes, use **Settings > Charts**. See
+[Chart customization](./chart-customization.md).
 
 ## Start over
 

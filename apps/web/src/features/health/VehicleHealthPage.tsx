@@ -13,25 +13,19 @@ import { RiTaxiWifiLine } from 'react-icons/ri';
 import { TbCarDoor } from 'react-icons/tb';
 import {
   Activity,
-  AlertTriangle,
   BatteryWarning,
-  Bell,
   Cable,
   CheckCircle2,
   CircleAlert,
   Cpu,
-  Droplets,
   Gauge,
   HeartPulse,
   Info,
   Link2Off,
   LockKeyhole,
-  Plug,
   Radio,
-  Shield,
   Snowflake,
   TriangleAlert,
-  Wrench,
 } from 'lucide-react';
 import {
   api,
@@ -80,23 +74,15 @@ import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesV
 import {
   buildAvailabilityTooltip,
   formatAvailabilityLastUpdated,
-  presentVehicleStatusDefinition,
   summarizeStatusAvailability,
   type StatusAvailabilitySummary,
-  type StatusTone,
 } from '@riviamigo/ui/lib/vehicleStatus';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
+import { summarizeDiagnostics, type DiagnosticRowSummary, type DiagnosticState } from './healthDiagnostics';
 
 type BadgeVariant = NonNullable<BadgeProps['variant']>;
 type HealthState = { label: string; variant: BadgeVariant };
-type DiagnosticState = {
-  label: string;
-  variant: BadgeVariant;
-  isMissing?: boolean;
-  tooltip?: string | null;
-  lastUpdatedLabel?: string | null;
-};
 
 export function VehicleHealthContent() {
   const { accessToken, setActiveVehicleId } = useAuth();
@@ -117,7 +103,7 @@ export function VehicleHealthContent() {
     enabled: authReady && Boolean(effectiveVehicleId) && !!accessToken,
   });
 
-  const diagnostics = summarizeDiagnostics(status);
+  const diagnostics = summarizeDiagnostics(status, data?.vehicle?.model ?? activeVehicle?.model);
   const extended = data?.extended_telemetry;
   const [unitMode, setUnitMode] = useState(() => getUnitPreferences().mode);
   // Unit formatters read preferences at render time, so any preference change
@@ -457,19 +443,12 @@ export function VehicleHealthContent() {
             <Card>
               <CardHeader>
                 <CardTitle>Diagnostics</CardTitle>
-                <Badge variant={diagnostics.overall.variant} dot>
-                  {diagnostics.overall.label}
-                </Badge>
+                <DiagnosticsBadge overall={diagnostics.overall} />
               </CardHeader>
               <CardContent>
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                   {diagnostics.rows.map((row) => (
-                    <DiagnosticRow
-                      key={row.label}
-                      icon={row.icon}
-                      label={row.label}
-                      state={row.state}
-                    />
+                    <DiagnosticRow key={row.label} row={row} />
                   ))}
                 </div>
               </CardContent>
@@ -965,17 +944,34 @@ function TireGauge({
   ) : sensor;
 }
 
-function DiagnosticRow({
-  icon,
-  label,
-  state,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  state: DiagnosticState;
-}) {
+function DiagnosticsBadge({ overall }: { overall: ReturnType<typeof summarizeDiagnostics>['overall'] }) {
   const badge = (
-    <Badge variant={state.variant} size="sm">
+    <Badge variant={overall.variant} dot>
+      {overall.label}
+    </Badge>
+  );
+  if (overall.causes.length === 0) return badge;
+  return (
+    <Tooltip
+      content={
+        <span className="grid gap-0.5">
+          {overall.causes.map((cause) => (
+            <span key={cause}>{cause}</span>
+          ))}
+        </span>
+      }
+    >
+      <button type="button" aria-label={`${overall.label}: ${overall.causes.join(', ')}`}>
+        {badge}
+      </button>
+    </Tooltip>
+  );
+}
+
+function DiagnosticRow({ row }: { row: DiagnosticRowSummary }) {
+  const { icon, label, hint, state } = row;
+  const badge = (
+    <Badge variant={state.variant} size="sm" className={state.notApplicable ? 'opacity-70' : undefined}>
       {state.label}
     </Badge>
   );
@@ -984,7 +980,14 @@ function DiagnosticRow({
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-fg-tertiary">{icon}</span>
-          <span className="truncate text-sm text-fg-secondary">{label}</span>
+          <span className="min-w-0 text-sm leading-snug text-fg-secondary">{label}</span>
+          {hint ? (
+            <Tooltip content={hint}>
+              <button type="button" aria-label={`About ${label}`} className="flex text-fg-tertiary hover:text-fg-secondary">
+                <Info className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+          ) : null}
         </div>
         {state.lastUpdatedLabel ? (
           <p className="mt-1 truncate text-[11px] text-fg-tertiary">{state.lastUpdatedLabel}</p>
@@ -1291,94 +1294,6 @@ function getTireState(
     variant: 'warning',
     lastUpdatedLabel: formatAvailabilityLastUpdated(availability ?? nullSummary()),
   };
-}
-
-function summarizeDiagnostics(status: import('@riviamigo/types').VehicleStatus | null | undefined) {
-  const rows = [
-    {
-      label: 'Brake Fluid',
-      icon: <Droplets className="h-4 w-4" />,
-      state: asDiagnosticState(presentVehicleStatusDefinition('brake_fluid_warning', status)),
-    },
-    {
-      label: 'Wiper Fluid',
-      icon: <Droplets className="h-4 w-4" />,
-      state: asDiagnosticState(presentVehicleStatusDefinition('wiper_fluid_warning', status)),
-    },
-    {
-      label: 'Service Mode',
-      icon: <Wrench className="h-4 w-4" />,
-      state: asDiagnosticState(presentVehicleStatusDefinition('service_mode', status)),
-    },
-    {
-      label: 'Alarm',
-      icon: <Bell className="h-4 w-4" />,
-      state: asDiagnosticState(presentVehicleStatusDefinition('alarm_status', status)),
-    },
-    {
-      label: 'Gear Guard',
-      icon: <Shield className="h-4 w-4" />,
-      state: asDiagnosticState(presentVehicleStatusDefinition('gear_guard_locked', status)),
-    },
-    {
-      label: 'Charge Port',
-      icon: <Plug className="h-4 w-4" />,
-      state: asDiagnosticState(presentVehicleStatusDefinition('charge_port_open', status)),
-    },
-    {
-      label: 'Charger Derate',
-      icon: <AlertTriangle className="h-4 w-4" />,
-      state: asDiagnosticState(presentVehicleStatusDefinition('charger_derate_active', status)),
-    },
-    {
-      label: 'Defrost',
-      icon: <Snowflake className="h-4 w-4" />,
-      state: asDiagnosticState(presentVehicleStatusDefinition('defrost_active', status)),
-    },
-    {
-      label: 'Cabin Precondition',
-      icon: <Activity className="h-4 w-4" />,
-      state: asDiagnosticState(presentVehicleStatusDefinition('cabin_precon', status)),
-    },
-  ];
-
-  const knownRows = rows.filter((row) => !row.state.isMissing);
-  const all =
-    knownRows.length > 0 ? knownRows.map((row) => row.state) : rows.map((row) => row.state);
-  const overall: DiagnosticState =
-    knownRows.length === 0
-      ? { label: 'Unavailable', variant: 'info' }
-      : all.some((state) => state.variant === 'danger')
-        ? { label: 'Attention', variant: 'danger' }
-        : all.some((state) => state.variant === 'warning')
-          ? { label: 'Check', variant: 'warning' }
-          : all.some((state) => state.variant === 'info')
-            ? { label: 'Active', variant: 'info' }
-            : all.some((state) => state.variant === 'success')
-              ? { label: 'All clear', variant: 'success' }
-              : { label: 'Unavailable', variant: 'info' };
-
-  return { rows, overall };
-}
-
-function asDiagnosticState(
-  presented: ReturnType<typeof presentVehicleStatusDefinition>
-): DiagnosticState {
-  return {
-    label: presented.renderUnavailableChip ? 'Unavailable' : presented.label,
-    variant: asBadgeVariant(presented.renderUnavailableChip ? 'info' : presented.variant),
-    isMissing: presented.renderUnavailableChip,
-    tooltip: presented.tooltip,
-    lastUpdatedLabel: presented.lastUpdatedLabel,
-  };
-}
-
-function asBadgeVariant(tone: StatusTone): BadgeVariant {
-  if (tone === 'danger') return 'danger';
-  if (tone === 'warning') return 'warning';
-  if (tone === 'success') return 'success';
-  if (tone === 'info') return 'info';
-  return 'default';
 }
 
 function nullSummary(): StatusAvailabilitySummary {
