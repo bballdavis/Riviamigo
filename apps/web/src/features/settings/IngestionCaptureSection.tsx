@@ -4,6 +4,7 @@ import { api } from '@riviamigo/hooks';
 import type { Vehicle } from '@riviamigo/types';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@riviamigo/ui/primitives';
 import { SettingsConfirmationDialog, type SettingsConfirmation } from './SettingsConfirmationDialog';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 export function IngestionDiagnosticsSection({ vehicles }: { vehicles: Vehicle[] }) {
   const manageableVehicles = vehicles.filter((vehicle) => (
@@ -14,7 +15,12 @@ export function IngestionDiagnosticsSection({ vehicles }: { vehicles: Vehicle[] 
 
   return (
     <Card>
-      <CardHeader><CardTitle data-settings-anchor="raw-capture">Ingestion capture</CardTitle></CardHeader>
+      <CardHeader><CardTitle
+        {...settingsTarget('raw-capture', {
+          label: 'Ingestion capture',
+          description: 'Record what Riviamigo receives from Rivian while reproducing a problem.',
+          keywords: ['debug', 'diagnostics', 'troubleshooting', 'parallax', 'frames', 'support', 'record'],
+        })}>Ingestion capture</CardTitle></CardHeader>
       <CardContent className="grid gap-3">
         <p className="text-sm text-fg-secondary">
           Record what Riviamigo receives from Rivian while you reproduce a problem, then download one file to share.
@@ -121,7 +127,12 @@ function VehicleIngestionCaptureRow({ vehicle }: { vehicle: Vehicle }) {
           <Button
             size="sm"
             variant="secondary"
-            data-settings-anchor="raw-capture-download"
+            {...settingsTarget('raw-capture-download', {
+              label: 'Download an ingestion capture',
+              description: 'Save the capture file to share.',
+              keywords: ['export', 'file', 'support bundle', 'logs'],
+              fallback: 'raw-capture',
+            })}
             disabled={download.isPending || (capture?.event_count ?? 0) === 0}
             onClick={() => download.mutate()}
             aria-label={`Download capture for ${vehicle.display_name}`}
@@ -133,7 +144,12 @@ function VehicleIngestionCaptureRow({ vehicle }: { vehicle: Vehicle }) {
           <Button
             size="sm"
             variant="danger"
-            data-settings-anchor="raw-capture-stop"
+            {...settingsTarget('raw-capture-stop', {
+              label: 'Stop an ingestion capture',
+              description: 'End the capture in progress.',
+              keywords: ['end recording', 'halt'],
+              fallback: 'raw-capture',
+            })}
             disabled={busy}
             onClick={() => stop.mutate()}
             aria-label={`Stop capture for ${vehicle.display_name}`}
@@ -144,7 +160,12 @@ function VehicleIngestionCaptureRow({ vehicle }: { vehicle: Vehicle }) {
           <Button
             size="sm"
             variant={state === 'stopped' ? 'ghost' : 'primary'}
-            data-settings-anchor="raw-capture-start"
+            {...settingsTarget('raw-capture-start', {
+              label: 'Start an ingestion capture',
+              description: 'Record for up to one hour.',
+              keywords: ['record', 'begin capture', 'new capture', 'debug'],
+              fallback: 'raw-capture',
+            })}
             disabled={busy}
             onClick={startCapture}
             aria-label={`Start capture for ${vehicle.display_name}`}

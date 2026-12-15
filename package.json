@@ -34,6 +34,7 @@
     "docs:serve": "pnpm --filter @riviamigo/docs serve",
     "docs:check": "node ./scripts/check-docs.mjs",
     "docs:links": "node ./scripts/generate-help-links.mjs",
+    "settings:index": "node ./scripts/generate-settings-search-index.mjs",
     "architecture:check": "node ./scripts/check-architecture-guards.mjs",
     "logging:check": "node ./scripts/check-logging.mjs",
     "security:routes": "node ./scripts/check-api-route-security.mjs",

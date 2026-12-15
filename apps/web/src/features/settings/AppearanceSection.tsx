@@ -21,6 +21,7 @@ import { ThemeGallery, type ThemeGalleryChoice } from './ThemeGallery';
 import { AppearanceSettings } from './AppearanceSettings';
 import { HelpLinksPreference } from './HelpLinksPreference';
 import { useHelpLinksPreference } from '../../components/layout/useHelpLinksPreference';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 interface PreferencesQuery {
   data: UserPreferencesResponse | undefined;
@@ -222,7 +223,14 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
         <CardTitle>Appearance</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-5">
-        <div data-settings-anchor="appearance-mode" className="grid gap-3 rounded-xl border border-border bg-bg-elevated/35 p-4 sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-center">
+        <HelpLinksPreference checked={helpLinks.value} onChange={helpLinks.setValue} />
+        <div
+          {...settingsTarget('appearance-mode', {
+            label: 'Appearance mode',
+            description: 'Light, dark or follow your device.',
+            keywords: ['dark mode', 'light mode', 'system', 'theme mode', 'night', 'color scheme'],
+          })}
+          className="grid gap-3 rounded-xl border border-border bg-bg-elevated/35 p-4 sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-center">
           <div>
             <p className="text-sm font-medium text-fg">Appearance mode</p>
             <p className="mt-0.5 text-xs text-fg-tertiary">Choose light, dark, or follow your device. This setting follows your account across browsers.</p>
@@ -237,7 +245,13 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
           />
         </div>
 
-        <div data-settings-anchor="appearance-theme" className="grid gap-3 rounded-xl border border-border bg-bg-elevated/35 p-4">
+        <div
+          {...settingsTarget('appearance-theme', {
+            label: 'Theme',
+            description: 'Pick a built-in theme or a custom one.',
+            keywords: ['classic', 'rad', 'colors', 'palette', 'look', 'skin'],
+          })}
+          className="grid gap-3 rounded-xl border border-border bg-bg-elevated/35 p-4">
           <div>
             <p className="text-sm font-medium text-fg">Theme</p>
             <p className="mt-0.5 text-xs text-fg-tertiary">Choose a built-in theme or create a private theme with its own interface, chart, and brand colors.</p>
@@ -251,8 +265,6 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
         </div>
 
         {basemapConfig.data?.resolved_provider === 'openfreemap' ? <AppearanceSettings mapStyle={mapStyle.value} onChange={mapStyle.setValue} disabled={applying} /> : null}
-
-        <HelpLinksPreference checked={helpLinks.value} onChange={helpLinks.setValue} />
       </CardContent>
     </Card>
   );

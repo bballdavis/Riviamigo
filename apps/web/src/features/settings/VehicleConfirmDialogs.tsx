@@ -42,6 +42,7 @@ export function VehicleConfirmDialogs({
                 Type <strong className="font-semibold text-fg">DELETE</strong> below to confirm.
               </p>
               <input
+                data-settings-search="skip" // typed confirmation in the delete dialog
                 value={deleteConfirmText}
                 onChange={(e) => onDeleteConfirmTextChange(e.target.value)}
                 placeholder="DELETE"

@@ -1,20 +1,12 @@
-import { accountEntries } from './entries/accountEntries';
-import { connectionEntries } from './entries/connectionEntries';
-import { dataEntries } from './entries/dataEntries';
-import { fleetEntries } from './entries/fleetEntries';
-import { toolsEntries } from './entries/toolsEntries';
+import { GENERATED_SETTINGS_SEARCH_INDEX } from '../../../generated/settingsSearchIndex';
 import type { SettingsSearchEntry } from './settingsSearchTypes';
 
 /**
- * Every control in Settings that search can jump to. It is kept by hand
- * because sections only render while open, so the DOM cannot be searched.
- * `settingsSearchIndex.test.ts` fails when an entry's anchor is missing from
- * its section's source, so the index cannot drift from the page.
+ * Every control in Settings that search can jump to. Sections only render
+ * while open, so the DOM cannot be searched; instead the index is generated
+ * from the `settingsTarget()` declarations that sit on the controls
+ * (`pnpm settings:index`), and `pnpm docs:check` fails when it is stale or a
+ * control has no declaration. See "Making a setting searchable" in
+ * docs/contributing.md.
  */
-export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
-  ...fleetEntries,
-  ...dataEntries,
-  ...connectionEntries,
-  ...toolsEntries,
-  ...accountEntries,
-];
+export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = GENERATED_SETTINGS_SEARCH_INDEX;
