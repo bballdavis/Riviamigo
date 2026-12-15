@@ -125,6 +125,7 @@ const UPDATE_STAGES: Record<string, UpdateStage> = {
   install_countdown: { label: 'Install starting', variant: 'info' },
   installing: { label: 'Installing', variant: 'info', action: "The vehicle can't be driven until the install finishes." },
   install_success: { label: 'Installed', variant: 'success' },
+  up_to_date: { label: 'Up to date', variant: 'success' },
   install_failed: {
     label: 'Install failed',
     variant: 'danger',
