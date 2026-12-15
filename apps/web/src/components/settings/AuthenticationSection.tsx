@@ -105,6 +105,22 @@ function Group({ title, description, children }: { title: string; description?: 
   );
 }
 
+/** Settings search anchors for the staged text and toggle fields, keyed by setting. */
+const FIELD_ANCHORS: Partial<Record<keyof AuthenticationSettingsUpdate, string>> = {
+  oidc_enabled: 'auth-enable-sso',
+  password_login_enabled: 'auth-password-login',
+  oidc_auto_login: 'auth-auto-login',
+  button_label: 'auth-button-label',
+  issuer_url: 'auth-issuer-url',
+  public_base_url: 'auth-public-base-url',
+  client_id: 'auth-client-id',
+  auto_signup: 'auth-auto-signup',
+  auto_link_verified_email: 'auth-auto-link',
+  required_claim_name: 'auth-claim-name',
+  required_claim_value: 'auth-claim-value',
+  scopes: 'auth-scopes',
+};
+
 export function AuthenticationSection() {
   const client = useQueryClient();
   const settings = useQuery({
@@ -209,7 +225,7 @@ export function AuthenticationSection() {
     staged.setValue((current) => ({ ...current, [key]: value }));
   };
   const textField = (key: keyof AuthenticationSettingsUpdate, label: string, placeholder?: string) => (
-    <label className="grid gap-1 text-sm text-fg">
+    <label data-settings-anchor={FIELD_ANCHORS[key]} className="grid gap-1 text-sm text-fg">
       <span className="flex items-center justify-between gap-2">
         <span>{label}</span>
         <Source source={source(key)} />
@@ -223,7 +239,7 @@ export function AuthenticationSection() {
     </label>
   );
   const toggle = (key: keyof AuthenticationSettingsUpdate, label: string) => (
-    <div className="flex items-center gap-2 text-sm text-fg">
+    <div data-settings-anchor={FIELD_ANCHORS[key]} className="flex items-center gap-2 text-sm text-fg">
       <Switch
         checked={form[key] === true}
         disabled={environmentOwned(key)}
@@ -264,13 +280,13 @@ export function AuthenticationSection() {
               {textField('client_id', 'Client ID')}
               <div className="grid gap-1 text-sm text-fg">
                 <span>Client secret <Source source={data.client_secret.source} /></span>
-                <Input aria-label="Client secret" type="password" placeholder={data.client_secret.configured ? 'Enter replacement secret' : 'Required'} value={secret} disabled={data.client_secret.source === 'environment'} onChange={(event) => { setMessageRole('status'); setMessage(''); setSecret(event.target.value); if (event.target.value.trim()) setRemoveSecret(false); }} />
+                <Input aria-label="Client secret" data-settings-anchor="auth-client-secret" type="password" placeholder={data.client_secret.configured ? 'Enter replacement secret' : 'Required'} value={secret} disabled={data.client_secret.source === 'environment'} onChange={(event) => { setMessageRole('status'); setMessage(''); setSecret(event.target.value); if (event.target.value.trim()) setRemoveSecret(false); }} />
               </div>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               <div className="hidden md:block" />
               <label className="flex items-start gap-2 text-xs text-fg-secondary">
-                <input type="checkbox" checked={removeSecret} disabled={data.client_secret.source === 'environment'} onChange={(event) => { setMessageRole('status'); setMessage(''); setRemoveSecret(event.target.checked); setSecret(''); }} className="mt-0.5 h-4 w-4 accent-accent" />
+                <input data-settings-anchor="auth-remove-secret" type="checkbox" checked={removeSecret} disabled={data.client_secret.source === 'environment'} onChange={(event) => { setMessageRole('status'); setMessage(''); setRemoveSecret(event.target.checked); setSecret(''); }} className="mt-0.5 h-4 w-4 accent-accent" />
                 <span>Remove stored secret when saving</span>
               </label>
             </div>
@@ -283,11 +299,11 @@ export function AuthenticationSection() {
             </div>
             <p className="text-xs text-fg-tertiary">When enabled, both options accept any verified email domain from this provider by default. Open advanced account access only if you want to restrict domains or require a provider claim.</p>
             {form.auto_link_verified_email === true && <div className="rounded-lg border border-status-warning/30 bg-status-warning/10 p-3 text-xs text-fg-secondary"><strong className="text-fg">Automatic account linking is on.</strong>{' '}Anyone whose verified email from this provider matches an existing Riviamigo account can sign in to that account. If the provider can reassign addresses or serves users outside your organization, add restrictions below or ask users to connect SSO from their signed-in account.</div>}
-            <Button type="button" size="sm" variant="secondary" aria-expanded={showAdvancedAccess} aria-controls="advanced-account-access" onClick={() => setShowAdvancedAccess((open) => !open)}>
+            <Button type="button" size="sm" variant="secondary" data-settings-anchor="auth-advanced-access" aria-expanded={showAdvancedAccess} aria-controls="advanced-account-access" onClick={() => setShowAdvancedAccess((open) => !open)}>
               {showAdvancedAccess ? 'Hide advanced account access' : 'Show advanced account access'}
             </Button>
             <div id="advanced-account-access" className={showAdvancedAccess ? 'grid gap-3 md:grid-cols-2' : 'hidden'}>
-              <label className="grid gap-1 text-sm text-fg">
+              <label data-settings-anchor="auth-allowed-domains" className="grid gap-1 text-sm text-fg">
                 <span className="flex items-center justify-between gap-2"><span>Allowed email domains</span><Source source={source('allowed_email_domains')} /></span>
                 <Input placeholder="All verified email domains" value={(form.allowed_email_domains ?? []).join(', ')} disabled={environmentOwned('allowed_email_domains')} onChange={(event) => update('allowed_email_domains', event.target.value.split(',').map((value) => value.trim()).filter(Boolean))} />
                 <span className="text-xs text-fg-tertiary">Leave empty to accept any verified email domain for signup and automatic linking.</span>
@@ -300,13 +316,14 @@ export function AuthenticationSection() {
           <Group title="Advanced provider options">
             <div className="grid gap-4 md:grid-cols-2">
               {textField('scopes', 'Scopes')}
-              <label className="grid gap-1 text-sm text-fg"><span className="flex items-center justify-between gap-2"><span>Token auth method</span><Source source={source('token_auth_method')} /></span><SelectPicker value={String(form.token_auth_method ?? 'auto')} disabled={environmentOwned('token_auth_method')} onChange={(value) => update('token_auth_method', value)} options={[{ value: 'auto', label: 'Auto' }, { value: 'client_secret_basic', label: 'Client secret basic' }, { value: 'client_secret_post', label: 'Client secret post' }]} /></label>
+              <label data-settings-anchor="auth-token-method" className="grid gap-1 text-sm text-fg"><span className="flex items-center justify-between gap-2"><span>Token auth method</span><Source source={source('token_auth_method')} /></span><SelectPicker value={String(form.token_auth_method ?? 'auto')} disabled={environmentOwned('token_auth_method')} onChange={(value) => update('token_auth_method', value)} options={[{ value: 'auto', label: 'Auto' }, { value: 'client_secret_basic', label: 'Client secret basic' }, { value: 'client_secret_post', label: 'Client secret post' }]} /></label>
             </div>
           </Group>
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant="secondary"
+              data-settings-anchor="auth-test-provider"
               loading={test.isPending}
               onClick={() => test.mutate()}
             >

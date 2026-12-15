@@ -75,6 +75,7 @@ export function FileImportCard({ vehicleId, catalog, catalogError, onStarted }: 
                 variant="secondary"
                 size="sm"
                 iconLeft={<Upload className="h-3.5 w-3.5" />}
+                data-settings-anchor="imports-file-choose"
                 onClick={() => fileInputRef.current?.click()}
               >
                 Choose file
@@ -97,6 +98,7 @@ export function FileImportCard({ vehicleId, catalog, catalogError, onStarted }: 
             <Button
               variant="secondary"
               size="sm"
+              data-settings-anchor="imports-file-preview"
               loading={preview.isPending}
               disabled={file == null || metrics.length === 0 || busy}
               onClick={() => { if (file) preview.mutate(file); }}
@@ -106,6 +108,7 @@ export function FileImportCard({ vehicleId, catalog, catalogError, onStarted }: 
             <Button
               variant="primary"
               size="sm"
+              data-settings-anchor="imports-file-import"
               loading={run.isPending}
               disabled={file == null || metrics.length === 0 || busy || nothingToImport}
               aria-describedby={nothingToImport ? nothingId : undefined}

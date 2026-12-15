@@ -8,7 +8,7 @@ export function AppearanceSettings({ mapStyle, onChange, disabled }: {
   disabled: boolean;
 }) {
   return (
-    <div className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+    <div data-settings-anchor="appearance-map-style" className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
           <div>
             <p className="text-sm font-medium text-fg">Map style</p>
             <p className="mt-0.5 text-xs text-fg-tertiary">Choose the basemap used across trip maps.</p>

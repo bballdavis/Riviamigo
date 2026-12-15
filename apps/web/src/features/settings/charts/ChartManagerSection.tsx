@@ -267,8 +267,8 @@ export function ChartManagerSection() {
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <input ref={importInputRef} type="file" accept=".json,.riviamigo-chart.json" className="sr-only" onChange={handleImport} />
-              <Button variant="secondary" size="sm" iconLeft={<Upload className="h-4 w-4" />} aria-label="Import chart" onClick={() => importInputRef.current?.click()}>Import</Button>
-              <Button variant="primary" size="sm" iconLeft={<Plus className="h-4 w-4" />} onClick={() => navigate({ to: '/settings/charts/new' })}>Create chart</Button>
+              <Button variant="secondary" size="sm" iconLeft={<Upload className="h-4 w-4" />} aria-label="Import chart" data-settings-anchor="charts-import" onClick={() => importInputRef.current?.click()}>Import</Button>
+              <Button variant="primary" size="sm" iconLeft={<Plus className="h-4 w-4" />} data-settings-anchor="charts-create" onClick={() => navigate({ to: '/settings/charts/new' })}>Create chart</Button>
             </div>
           </div>
         </CardHeader>
@@ -276,9 +276,9 @@ export function ChartManagerSection() {
           <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_12rem]">
             <label className="relative block">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-tertiary" />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search charts" aria-label="Search charts" className="h-10 w-full rounded-lg border border-border bg-bg-elevated pl-9 pr-3 text-sm text-fg outline-none focus:border-accent" />
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search charts" aria-label="Search charts" data-settings-anchor="charts-search" className="h-10 w-full rounded-lg border border-border bg-bg-elevated pl-9 pr-3 text-sm text-fg outline-none focus:border-accent" />
             </label>
-            <select value={filter} onChange={(event) => setFilter(event.target.value as ChartFilter)} aria-label="Filter charts" className="h-10 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent">
+            <select value={filter} onChange={(event) => setFilter(event.target.value as ChartFilter)} aria-label="Filter charts" data-settings-anchor="charts-filter" className="h-10 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent">
               <option value="all">All charts</option>
               <option value="defaults">App defaults</option>
               <option value="mine">My charts</option>
@@ -405,22 +405,22 @@ function ChartManagerRow({
           <div className="flex flex-wrap items-center gap-1.5">
             {staged.placements.map((slug) => <DashboardBadge key={slug} slug={slug} name={dashboardLabels.get(slug) ?? slug} />)}
             {staged.placements.length === 0 ? <span className="text-xs text-fg-tertiary">None assigned</span> : null}
-            <button type="button" disabled={saving} aria-label={`Edit dashboard assignments for ${chart.name}`} title="Edit dashboard assignments" className="inline-flex h-6 items-center gap-1 rounded-md border border-dashed border-border px-2 text-[10px] font-medium text-fg-secondary transition-colors hover:border-accent hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60" onClick={onAssignmentToggle}><Pencil className="h-3 w-3" /><span className="sr-only">Edit dashboards</span></button>
+            <button type="button" disabled={saving} data-settings-anchor="charts-assignments" aria-label={`Edit dashboard assignments for ${chart.name}`} title="Edit dashboard assignments" className="inline-flex h-6 items-center gap-1 rounded-md border border-dashed border-border px-2 text-[10px] font-medium text-fg-secondary transition-colors hover:border-accent hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60" onClick={onAssignmentToggle}><Pencil className="h-3 w-3" /><span className="sr-only">Edit dashboards</span></button>
           </div>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
-        <IconButton label={`Edit ${chart.name}`} icon={<Pencil className="h-4 w-4" />} onClick={onEdit} />
-        <IconButton label={`Duplicate ${chart.name}`} icon={<Copy className="h-4 w-4" />} onClick={onDuplicate} />
-        <IconButton label={`Export ${chart.name}`} icon={<Download className="h-4 w-4" />} onClick={onExport} />
-        {onLock ? <IconButton label={`${chart.isLocked ? 'Unlock' : 'Lock'} ${chart.name}`} icon={<LockKeyhole className="h-4 w-4" />} onClick={onLock} /> : null}
-        {onRestore ? <IconButton label={`Restore bundled ${chart.name}`} icon={<RotateCcw className="h-4 w-4" />} onClick={onRestore} /> : null}
+        <IconButton anchor="charts-edit" label={`Edit ${chart.name}`} icon={<Pencil className="h-4 w-4" />} onClick={onEdit} />
+        <IconButton anchor="charts-duplicate" label={`Duplicate ${chart.name}`} icon={<Copy className="h-4 w-4" />} onClick={onDuplicate} />
+        <IconButton anchor="charts-export" label={`Export ${chart.name}`} icon={<Download className="h-4 w-4" />} onClick={onExport} />
+        {onLock ? <IconButton anchor="charts-lock" label={`${chart.isLocked ? 'Unlock' : 'Lock'} ${chart.name}`} icon={<LockKeyhole className="h-4 w-4" />} onClick={onLock} /> : null}
+        {onRestore ? <IconButton anchor="charts-restore-bundled" label={`Restore bundled ${chart.name}`} icon={<RotateCcw className="h-4 w-4" />} onClick={onRestore} /> : null}
         <div className="relative group">
-          <IconButton label={`More actions for ${chart.name}`} icon={<Ellipsis className="h-4 w-4" />} onClick={onDelete} />
+          <IconButton anchor="charts-delete" label={`More actions for ${chart.name}`} icon={<Ellipsis className="h-4 w-4" />} onClick={onDelete} />
           <span className="pointer-events-none absolute right-0 top-12 z-10 hidden w-44 rounded-lg border border-border bg-bg-surface p-2 text-xs text-fg-secondary shadow-xl group-focus-within:block">{entry.origin === 'override' ? 'Reset to app default' : 'Delete personal chart'}</span>
         </div>
       </div>
-      <div className="absolute bottom-3 right-4 flex items-center gap-2 text-xs font-medium text-fg-secondary"><span>{staged.enabled ? 'Enabled' : 'Disabled'}</span><Switch checked={staged.enabled} onChange={onToggle} disabled={saving} aria-label={`${staged.enabled ? 'Disable' : 'Enable'} ${chart.name}`} /></div>
+      <div className="absolute bottom-3 right-4 flex items-center gap-2 text-xs font-medium text-fg-secondary"><span>{staged.enabled ? 'Enabled' : 'Disabled'}</span><Switch data-settings-anchor="charts-enable" checked={staged.enabled} onChange={onToggle} disabled={saving} aria-label={`${staged.enabled ? 'Disable' : 'Enable'} ${chart.name}`} /></div>
       {assignmentOpen ? <DashboardAssignmentsDialog chartName={chart.name} dashboards={dashboards} assigned={staged.placements} onClose={onAssignmentToggle} onDone={onAssignmentsChange} /> : null}
     </article>
   );
@@ -445,8 +445,8 @@ function DashboardBadge({ slug, name }: { slug: string; name: string }) {
   return <Badge variant={dashboardVariant(slug)} size="md" className="max-w-40"><Tag className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{name}</span></Badge>;
 }
 
-function IconButton({ label, icon, onClick, compact = false }: { label: string; icon: React.ReactNode; onClick: () => void; compact?: boolean }) {
-  return <button type="button" aria-label={label} title={label} onClick={onClick} className={`${compact ? 'h-9 w-9' : 'h-11 w-11'} inline-flex items-center justify-center rounded-lg border border-border text-fg-secondary transition-colors hover:bg-bg-elevated hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent`}>{icon}</button>;
+function IconButton({ label, icon, onClick, compact = false, anchor }: { label: string; icon: React.ReactNode; onClick: () => void; compact?: boolean; anchor?: string }) {
+  return <button type="button" data-settings-anchor={anchor} aria-label={label} title={label} onClick={onClick} className={`${compact ? 'h-9 w-9' : 'h-11 w-11'} inline-flex items-center justify-center rounded-lg border border-border text-fg-secondary transition-colors hover:bg-bg-elevated hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent`}>{icon}</button>;
 }
 
 /** Choose a chart's dashboards. Done stages the choice into the page draft; nothing is saved until the Settings bar saves. */

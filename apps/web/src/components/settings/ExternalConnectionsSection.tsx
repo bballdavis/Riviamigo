@@ -22,6 +22,27 @@ const GITHUB_RELEASES_ID = 'github_releases';
 /** Ownership responses carry the fuel-price and vehicle-lookup connection state. */
 const OWNERSHIP_QUERY_KEY = ['vehicles', 'ownership'] as const;
 const OWNERSHIP_CONNECTION_IDS = new Set(['fuel_prices', 'vehicle_lookup']);
+/** Settings search anchors for the connection list buttons, keyed by connection id. */
+const NAV_ANCHORS: Record<string, string> = {
+  rivian_account: 'external-nav-rivian_account',
+  open_meteo: 'external-nav-open_meteo',
+  nominatim: 'external-nav-nominatim',
+  basemap: 'external-nav-basemap',
+  iconify: 'external-nav-iconify',
+  fuel_prices: 'external-nav-fuel_prices',
+  vehicle_lookup: 'external-nav-vehicle_lookup',
+};
+/** Settings search anchors for the custom-endpoint text fields, keyed by draft field. */
+const TEXT_FIELD_ANCHORS: Record<string, string> = {
+  forecast_url: 'external-forecast-url',
+  archive_url: 'external-archive-url',
+  base_url: 'external-nominatim-url',
+  request_identifier: 'external-request-identifier',
+  light_url_template: 'external-light-template',
+  dark_url_template: 'external-dark-template',
+  attribution: 'external-attribution',
+  attribution_url: 'external-attribution-url',
+};
 
 export function ExternalConnectionsSection() {
   const queryClient = useQueryClient();
@@ -73,6 +94,7 @@ export function ExternalConnectionsSection() {
               <Button
                 variant="danger"
                 size="sm"
+                data-settings-anchor="external-disable-optional"
                 iconLeft={<ShieldOff className="h-3.5 w-3.5" />}
                 loading={disableOptional.isPending}
                 className="shrink-0"
@@ -116,7 +138,7 @@ export function ExternalConnectionsSection() {
 
       {!connections.isLoading ? (
         <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
-          <nav aria-label="External connections" className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
+          <nav aria-label="External connections" data-settings-anchor="external-nav" className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
             {items.map((connection) => {
               const active = connection.enabled && connection.mode !== 'disabled';
               const selectedConnection = connection.id === selected?.id;
@@ -124,6 +146,7 @@ export function ExternalConnectionsSection() {
                 <button
                   key={connection.id}
                   type="button"
+                  data-settings-anchor={NAV_ANCHORS[connection.id]}
                   onClick={() => requestLeave(() => setSelectedId(connection.id))}
                   className={`min-w-44 rounded-xl border px-3 py-2.5 text-left transition lg:min-w-0 ${selectedConnection ? 'border-accent bg-accent/10' : 'border-border bg-bg-elevated/30 hover:bg-bg-elevated/60'}`}
                 >
@@ -137,6 +160,7 @@ export function ExternalConnectionsSection() {
             })}
             <button
               type="button"
+              data-settings-anchor="external-nav-github"
               onClick={() => requestLeave(() => setSelectedId(GITHUB_RELEASES_ID))}
               className={`min-w-44 rounded-xl border px-3 py-2.5 text-left transition lg:min-w-0 ${showReleases ? 'border-accent bg-accent/10' : 'border-border bg-bg-elevated/30 hover:bg-bg-elevated/60'}`}
             >
@@ -244,6 +268,7 @@ function GitHubReleasesCard({ canManage, connectionsLoaded }: { canManage: boole
                 <p className="mt-0.5 text-xs text-fg-tertiary">Disabled by default for this installation.</p>
               </div>
               <Switch
+                data-settings-anchor="external-github-enable"
                 checked={releaseSettings?.enabled ?? false}
                 onChange={(enabled) => setReleaseSettings((current) => (current ? { ...current, enabled } : current))}
                 aria-label="Enable GitHub release checks"
@@ -252,7 +277,7 @@ function GitHubReleasesCard({ canManage, connectionsLoaded }: { canManage: boole
             </div>
 
             {releaseSettings?.enabled ? (
-              <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,0.8fr)] sm:items-end">
+              <div data-settings-anchor="external-github-frequency" className="grid gap-3 border-t border-border pt-4 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,0.8fr)] sm:items-end">
                 <div>
                   <p className="text-sm font-medium text-fg">Check frequency</p>
                   <p className="mt-0.5 text-xs text-fg-tertiary">Each browser checks when first enabled or when its selected interval is due.</p>
@@ -501,6 +526,7 @@ function ConnectionCard({
                 <Button
                   variant="secondary"
                   size="sm"
+                  data-settings-anchor="external-purge-cache"
                   loading={purgeCache.isPending}
                   onClick={() => {
                     setConfirmation({
@@ -523,7 +549,7 @@ function ConnectionCard({
           <fieldset disabled={saving} className="contents">
           <div className="grid gap-3 rounded-xl border border-border p-3">
             <div className="grid items-start gap-3 sm:grid-cols-2">
-              <Field label="Mode">
+              <Field label="Mode" anchor="external-mode">
                 <SelectPicker
                   className="w-full"
                   value={draft.mode}
@@ -533,7 +559,7 @@ function ConnectionCard({
                 />
               </Field>
               {connection.id === 'open_meteo' ? (
-                <Field label="Weather location">
+                <Field label="Weather location" anchor="external-weather-precision">
                   <SelectPicker
                     className="w-full"
                     value={draft.weather_precision ?? 'approximate'}
@@ -544,7 +570,7 @@ function ConnectionCard({
                 </Field>
               ) : null}
               {connection.id === 'basemap' && draft.mode === 'remote' ? (
-                <Field label="Basemap provider">
+                <Field label="Basemap provider" anchor="external-basemap-provider">
                   <SelectPicker
                     className="w-full"
                     value={draft.basemap_provider ?? 'auto'}
@@ -571,7 +597,7 @@ function ConnectionCard({
             {custom ? <CustomFields connection={connection} draft={draft} setDraft={setDraft} apiKey={apiKey} setApiKey={setApiKey} bearerToken={bearerToken} setBearerToken={setBearerToken} /> : null}
             {connection.id === 'basemap' && active && (draft.basemap_provider ?? 'auto') !== 'openfreemap' ? (
               connection.has_api_key && !isReplacingApiKey ? (
-                <div className="grid gap-2">
+                <div data-settings-anchor="external-carto-key" className="grid gap-2">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">CARTO Basemap key</span>
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge className="h-7" variant="success">Key saved</Badge>
@@ -580,6 +606,7 @@ function ConnectionCard({
                       type="button"
                       variant="secondary"
                       size="sm"
+                      data-settings-anchor="external-verify-key"
                       loading={test.isPending}
                       onClick={testDraft}
                     >
@@ -591,6 +618,7 @@ function ConnectionCard({
                       size="sm"
                       className="h-7 w-7 px-0"
                       aria-label="Replace stored CARTO Basemap key"
+                      data-settings-anchor="external-carto-replace"
                       iconLeft={<RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}
                       onClick={() => setIsReplacingApiKey(true)}
                     />
@@ -600,6 +628,7 @@ function ConnectionCard({
                       size="sm"
                       className="h-7 w-7 px-0"
                       aria-label="Clear stored CARTO Basemap key"
+                      data-settings-anchor="external-carto-clear"
                       title="Clear stored key"
                       loading={update.isPending}
                       iconLeft={<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -617,7 +646,7 @@ function ConnectionCard({
                   ) : null}
                 </div>
               ) : (
-                <Field label={connection.has_api_key ? 'Replace CARTO Basemap key' : 'CARTO Basemap key'}>
+                <Field label={connection.has_api_key ? 'Replace CARTO Basemap key' : 'CARTO Basemap key'} anchor="external-carto-key">
                   <input
                     type="password"
                     value={apiKey}
@@ -633,7 +662,7 @@ function ConnectionCard({
               )
             ) : null}
             {connection.id === 'fuel_prices' && active && !custom ? (
-              <Field label={`EIA API key${connection.has_api_key ? ' (stored)' : ''}`}>
+              <Field label={`EIA API key${connection.has_api_key ? ' (stored)' : ''}`} anchor="external-eia-key">
                 <input
                   type="password"
                   autoComplete="off"
@@ -651,7 +680,7 @@ function ConnectionCard({
                 && connection.has_api_key
                 && !isReplacingApiKey
                 && (draft.basemap_provider ?? 'auto') !== 'openfreemap'
-              ) ? <Button variant="secondary" size="sm" loading={test.isPending} onClick={testDraft}>Test with synthetic data</Button> : null}
+              ) ? <Button variant="secondary" size="sm" data-settings-anchor="external-test-synthetic" loading={test.isPending} onClick={testDraft}>Test with synthetic data</Button> : null}
             </div>
             {previewDataUrl ? (
               <div className="overflow-hidden rounded-xl border border-border bg-bg-elevated/40">
@@ -666,7 +695,7 @@ function ConnectionCard({
         {!connection.editable && canManage && active ? (
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border p-3">
             <p className="mr-auto text-xs text-fg-tertiary">Verify this managed connection with a safe, non-mutating check.</p>
-            <Button variant="secondary" size="sm" loading={test.isPending} onClick={testDraft}>Verify connection</Button>
+            <Button variant="secondary" size="sm" data-settings-anchor="external-verify-connection" loading={test.isPending} onClick={testDraft}>Verify connection</Button>
           </div>
         ) : null}
 
@@ -715,7 +744,7 @@ function CustomFields({ connection, draft, setDraft, apiKey, setApiKey, bearerTo
   const usesHttp = [draft.forecast_url, draft.archive_url, draft.base_url, draft.light_url_template, draft.dark_url_template]
     .some((value) => typeof value === 'string' && value.trim().toLowerCase().startsWith('http://'));
   const textField = (key: keyof UpdateExternalConnectionBody, label: string, placeholder = '') => (
-    <Field label={label}>
+    <Field label={label} anchor={TEXT_FIELD_ANCHORS[key]}>
       <input value={String(draft[key] ?? '')} placeholder={placeholder} onChange={(event) => setDraft((current) => ({ ...current, [key]: event.target.value }))} className="h-9 w-full rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent" />
     </Field>
   );
@@ -723,7 +752,7 @@ function CustomFields({ connection, draft, setDraft, apiKey, setApiKey, bearerTo
   return (
     <div className="grid gap-3">
       {connection.id === 'open_meteo' || connection.id === 'nominatim' || connection.id === 'basemap' ? (
-        <Field label="Compatible preset">
+        <Field label="Compatible preset" anchor="external-custom-preset">
           <SelectPicker
             className="w-full"
             value={preset}
@@ -740,32 +769,32 @@ function CustomFields({ connection, draft, setDraft, apiKey, setApiKey, bearerTo
       {connection.id === 'open_meteo' ? <>
         {textField('forecast_url', 'Forecast URL')}
         {textField('archive_url', 'Archive URL')}
-        <Field label={`API key${connection.has_api_key ? ' (stored)' : ''}`}><input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={connection.has_api_key ? 'Leave blank to keep stored key' : 'Optional'} className="h-9 w-full rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent" /></Field>
+        <Field label={`API key${connection.has_api_key ? ' (stored)' : ''}`} anchor="external-weather-api-key"><input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} placeholder={connection.has_api_key ? 'Leave blank to keep stored key' : 'Optional'} className="h-9 w-full rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent" /></Field>
       </> : null}
       {connection.id === 'nominatim' ? <>
         {textField('base_url', 'Nominatim base URL')}
         {textField('request_identifier', 'Request identifier / contact', 'Riviamigo project identifier')}
-        <label className="flex items-start gap-2 text-sm text-fg"><input type="checkbox" checked={draft.custom_autocomplete ?? false} onChange={(event) => setDraft((current) => ({ ...current, custom_autocomplete: event.target.checked }))} className="mt-0.5" /><span>Allow debounced autocomplete on this self-hosted provider</span></label>
+        <label data-settings-anchor="external-custom-autocomplete" className="flex items-start gap-2 text-sm text-fg"><input type="checkbox" checked={draft.custom_autocomplete ?? false} onChange={(event) => setDraft((current) => ({ ...current, custom_autocomplete: event.target.checked }))} className="mt-0.5" /><span>Allow debounced autocomplete on this self-hosted provider</span></label>
       </> : null}
       {connection.id === 'basemap' ? <>
         {textField('light_url_template', 'Light XYZ template', 'https://tiles/{z}/{x}/{y}.png')}
         {textField('dark_url_template', 'Dark XYZ template (optional)')}
         {textField('attribution', 'Attribution')}
         {textField('attribution_url', 'Attribution URL')}
-        <Field label={`Bearer token${connection.has_bearer_token ? ' (stored)' : ''}`}><input type="password" value={bearerToken} onChange={(event) => setBearerToken(event.target.value)} placeholder={connection.has_bearer_token ? 'Leave blank to keep stored token' : 'Optional'} className="h-9 w-full rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent" /></Field>
+        <Field label={`Bearer token${connection.has_bearer_token ? ' (stored)' : ''}`} anchor="external-bearer-token"><input type="password" value={bearerToken} onChange={(event) => setBearerToken(event.target.value)} placeholder={connection.has_bearer_token ? 'Leave blank to keep stored token' : 'Optional'} className="h-9 w-full rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent" /></Field>
       </> : null}
       {usesHttp ? (
         <p className="rounded-lg border border-status-warning/30 bg-status-warning/10 p-3 text-xs text-fg">
           HTTP is accepted only for a local/private endpoint. Traffic to that service is not encrypted.
         </p>
       ) : null}
-      <label className="flex items-start gap-2 text-sm text-fg"><input type="checkbox" checked={draft.allow_private_network ?? false} onChange={(event) => setDraft((current) => ({ ...current, allow_private_network: event.target.checked }))} className="mt-0.5" /><span>This is an intentional local/private-network endpoint</span></label>
+      <label data-settings-anchor="external-private-network" className="flex items-start gap-2 text-sm text-fg"><input type="checkbox" checked={draft.allow_private_network ?? false} onChange={(event) => setDraft((current) => ({ ...current, allow_private_network: event.target.checked }))} className="mt-0.5" /><span>This is an intentional local/private-network endpoint</span></label>
     </div>
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="grid content-start gap-1"><span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">{label}</span>{children}</label>;
+function Field({ label, anchor, children }: { label: string; anchor?: string | undefined; children: React.ReactNode }) {
+  return <label data-settings-anchor={anchor} className="grid content-start gap-1"><span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">{label}</span>{children}</label>;
 }
 
 function Info({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {

@@ -80,6 +80,7 @@ export function OwnershipSettingsSection({ vehicles }: { vehicles: Vehicle[] }) 
             </div>
             <Switch
               id="ownership-enabled"
+              data-settings-anchor="ownership-enabled"
               checked={enabled.value}
               onChange={(checked) => enabled.setValue(checked)}
               aria-label="Show Ownership"
@@ -93,7 +94,7 @@ export function OwnershipSettingsSection({ vehicles }: { vehicles: Vehicle[] }) 
         {vehicle ? (
           <>
             {choices.length > 1 ? (
-              <div className="flex flex-wrap items-center gap-3">
+              <div data-settings-anchor="ownership-vehicle" className="flex flex-wrap items-center gap-3">
                 <span className="text-sm font-medium text-fg-secondary">Settings for</span>
                 <SelectPicker
                   className="min-w-[11rem]"

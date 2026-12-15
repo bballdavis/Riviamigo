@@ -27,6 +27,7 @@ export function InstallAppCard() {
         <Button
           type="button"
           className="shrink-0"
+          data-settings-anchor="appearance-install-button"
           loading={installing}
           iconLeft={<Download className="h-4 w-4" aria-hidden="true" />}
           onClick={async () => {
@@ -61,7 +62,7 @@ export function InstallAppCard() {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle data-settings-anchor="appearance-install" className="flex items-center gap-2">
           <Smartphone className="h-[1.125rem] w-[1.125rem] text-fg-secondary" aria-hidden="true" />
           Install app
         </CardTitle>

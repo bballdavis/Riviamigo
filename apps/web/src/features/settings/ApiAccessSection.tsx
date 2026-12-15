@@ -53,7 +53,7 @@ export function ApiAccessSection({
             Integration keys are read-only and limited to one vehicle. Dashboard, account, and administrative changes stay in the signed-in app.
           </p>
           <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_13rem_auto] md:items-end">
-            <label className="grid gap-1">
+            <label data-settings-anchor="api-key-name" className="grid gap-1">
               <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Name</span>
               <input
                 value={apiKeyName}
@@ -61,7 +61,7 @@ export function ApiAccessSection({
                 className="h-9 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
               />
             </label>
-            <label className="grid gap-1">
+            <label data-settings-anchor="api-key-vehicle" className="grid gap-1">
               <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Vehicle</span>
               <SelectPicker
                 className="w-full"
@@ -73,6 +73,7 @@ export function ApiAccessSection({
             </label>
             <Button
               size="sm"
+              data-settings-anchor="api-key-create"
               iconLeft={<KeyRound className="h-3.5 w-3.5" />}
               loading={createPending}
               disabled={!apiKeyVehicleId || !apiKeyName.trim()}
@@ -86,7 +87,7 @@ export function ApiAccessSection({
             <div className="rounded-lg border border-accent/40 bg-accent/10 p-3">
               <div className="mb-2 flex items-center justify-between gap-3">
                 <p className="text-sm font-medium text-fg">New key</p>
-                <Button variant="secondary" size="sm" iconLeft={<Clipboard className="h-3.5 w-3.5" />} onClick={onCopyCreatedKey}>
+                <Button variant="secondary" size="sm" data-settings-anchor="api-key-copy" iconLeft={<Clipboard className="h-3.5 w-3.5" />} onClick={onCopyCreatedKey}>
                   Copy
                 </Button>
               </div>
@@ -99,7 +100,7 @@ export function ApiAccessSection({
 
       <Card>
         <CardHeader>
-          <CardTitle>Issued Keys</CardTitle>
+          <CardTitle data-settings-anchor="api-issued-keys">Issued Keys</CardTitle>
         </CardHeader>
         <CardContent>
           {apiKeys.isError && (
@@ -131,6 +132,7 @@ export function ApiAccessSection({
                   <Button
                     variant="danger"
                     size="sm"
+                    data-settings-anchor="api-key-revoke"
                     iconLeft={<Trash2 className="h-3.5 w-3.5" />}
                     loading={revokePending}
                     onClick={() => onRevoke(key.id)}
@@ -154,6 +156,7 @@ export function ApiAccessSection({
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-tertiary" />
             <input
               id="api-endpoint-search"
+              data-settings-anchor="api-endpoint-search"
               value={apiCatalogSearch}
               onChange={(event) => onApiCatalogSearchChange(event.target.value)}
               placeholder="Search API endpoints"

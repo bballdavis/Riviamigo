@@ -148,6 +148,7 @@ export function VehiclesSection({
               <Button
                 variant="secondary"
                 size="sm"
+                data-settings-anchor="vehicles-demo-vehicle"
                 iconLeft={<Plus className="h-3.5 w-3.5" />}
                 loading={createDemoVehicle.isPending}
                 onClick={() => setDemoPickerOpen((current) => !current)}
@@ -171,6 +172,7 @@ export function VehiclesSection({
             </div>
           )}
           <Button variant="secondary" size="sm" iconLeft={<Plus className="h-3.5 w-3.5" />}
+            data-settings-anchor="vehicles-add-vehicle"
             onClick={() => navigate({ to: '/connect' })}>
             Vehicle
           </Button>
@@ -258,7 +260,7 @@ export function VehiclesSection({
 
             return (
             <div key={v.id} className="py-2">
-              <div className="@container/vehicle rounded-lg border border-border bg-bg-elevated/35 p-3">
+              <div data-settings-anchor="vehicles-list" className="@container/vehicle rounded-lg border border-border bg-bg-elevated/35 p-3">
                 {/* Sized by the card, not the window: image and details sit side by side once
                     the card is wide enough, and the actions join that row only when the
                     details still have room, so nothing overlaps at in-between widths. */}
@@ -346,6 +348,7 @@ export function VehiclesSection({
                       <Tooltip content="Set as default vehicle">
                         <Button
                           aria-label={`Set ${v.display_name} as default vehicle`}
+                          data-settings-anchor="vehicles-default-vehicle"
                           variant="secondary"
                           size="sm"
                           className="h-8 w-8 px-0"
@@ -360,6 +363,7 @@ export function VehiclesSection({
                       <Tooltip content={isSharingExpanded ? 'Hide sharing' : 'Manage sharing'}>
                         <Button
                           aria-label={`${isSharingExpanded ? 'Hide sharing for' : 'Manage sharing for'} ${v.display_name}`}
+                          data-settings-anchor="vehicles-sharing"
                           variant="secondary"
                           size="sm"
                           className="h-8 w-8 px-0"
@@ -376,6 +380,7 @@ export function VehiclesSection({
                         <Button
                           aria-label={`${collectionPaused ? 'Resume' : 'Pause'} data collection for ${v.display_name}`}
                           aria-pressed={collectionPaused}
+                          data-settings-anchor="vehicles-pause-collection"
                           variant="secondary"
                           size="sm"
                           className={[
@@ -395,6 +400,7 @@ export function VehiclesSection({
                       <Tooltip content="Refresh Rivian login">
                         <Button
                           aria-label={`Refresh Rivian login for ${v.display_name}`}
+                          data-settings-anchor="vehicles-refresh-login"
                           variant="secondary"
                           size="sm"
                           className={[
@@ -413,6 +419,7 @@ export function VehiclesSection({
                       <Tooltip content="Clear local artwork cache; the next artwork view restores it">
                         <Button
                           aria-label={`Clear local artwork cache for ${v.display_name}`}
+                          data-settings-anchor="vehicles-clear-artwork-cache"
                           variant="secondary"
                           size="sm"
                           className="h-8 w-8 px-0"
@@ -427,6 +434,7 @@ export function VehiclesSection({
                       <Tooltip content={collectionPaused ? 'Resume data collection to refresh artwork from Rivian' : 'Refresh vehicle artwork from Rivian'}>
                         <Button
                           aria-label={`Refresh vehicle artwork for ${v.display_name}`}
+                          data-settings-anchor="vehicles-refresh-artwork"
                           variant="secondary"
                           size="sm"
                           className="h-8 w-8 px-0"
@@ -442,6 +450,7 @@ export function VehiclesSection({
                       <Tooltip content="Refresh demo data">
                         <Button
                           aria-label={`Refresh demo data for ${v.display_name}`}
+                          data-settings-anchor="vehicles-refresh-demo"
                           variant="secondary"
                           size="sm"
                           className="h-8 w-8 px-0"
@@ -456,6 +465,7 @@ export function VehiclesSection({
                       <Tooltip content="Edit vehicle">
                         <Button
                           aria-label={`Edit ${v.display_name}`}
+                          data-settings-anchor="vehicles-edit"
                           variant="secondary"
                           size="sm"
                           className="h-8 w-8 px-0"
@@ -469,6 +479,7 @@ export function VehiclesSection({
                       <Tooltip content="Delete vehicle">
                         <Button
                           aria-label={`Delete ${v.display_name}`}
+                          data-settings-anchor="vehicles-delete"
                           variant="danger"
                           size="sm"
                           className="h-8 w-8 px-0"

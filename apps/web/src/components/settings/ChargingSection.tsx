@@ -118,7 +118,7 @@ function VehicleChargingSection() {
                     <p className="mt-0.5 text-xs text-fg-tertiary">{preference.session_count} observed {preference.session_count === 1 ? 'session' : 'sessions'}</p>
                   </div>
                   {canManage ? (
-                    <div role="group" aria-label={`${preference.network_vendor} cost policy`} className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-bg-page/60 p-1">
+                    <div role="group" data-settings-anchor="charging-cost-policy" aria-label={`${preference.network_vendor} cost policy`} className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-bg-page/60 p-1">
                       {(['automatic', 'free'] as const).map((costMode) => (
                         <button
                           key={costMode}

@@ -106,6 +106,7 @@ export function ScheduleEditor({
                   <input
                     id={`maintenance-${draft.id}-label`}
                     aria-label="Item name"
+                    data-settings-anchor="ownership-maintenance-label"
                     placeholder="Item name"
                     value={draft.label}
                     disabled={!canEdit}
@@ -123,6 +124,7 @@ export function ScheduleEditor({
                   <div className="@min-[40rem]/item:order-1">
                     <Input
                       label={`Every (${distanceUnit()})`}
+                      data-settings-anchor="ownership-maintenance-miles"
                       inputMode="numeric"
                       placeholder="—"
                       value={draft.miles}
@@ -133,6 +135,7 @@ export function ScheduleEditor({
                   <div className="@min-[40rem]/item:order-2">
                     <Input
                       label="Or (months)"
+                      data-settings-anchor="ownership-maintenance-months"
                       inputMode="numeric"
                       placeholder="—"
                       value={draft.months}
@@ -142,7 +145,7 @@ export function ScheduleEditor({
                   </div>
                 </div>
                 <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2 @min-[40rem]/item:contents">
-                  <div className="grid gap-1.5 @min-[40rem]/item:order-3">
+                  <div data-settings-anchor="ownership-maintenance-category" className="grid gap-1.5 @min-[40rem]/item:order-3">
                     <span className="text-sm font-medium text-fg-secondary">Counts as</span>
                     <SelectPicker<OwnershipMaintenanceCategory>
                       aria-label={`Cost column for ${draft.label || 'this item'}`}
@@ -156,6 +159,7 @@ export function ScheduleEditor({
                   <div className="@min-[40rem]/item:order-4">
                     <Input
                       label="Cost ($)"
+                      data-settings-anchor="ownership-maintenance-cost"
                       inputMode="decimal"
                       value={draft.cost}
                       onChange={(event) => change(index, { cost: event.target.value })}
@@ -195,6 +199,7 @@ export function ScheduleEditor({
             variant="secondary"
             size="sm"
             iconLeft={<Plus className="h-4 w-4" />}
+            data-settings-anchor="ownership-maintenance-add"
             disabled={drafts.length >= MAX_ITEMS}
             onClick={add}
           >
@@ -204,6 +209,7 @@ export function ScheduleEditor({
             variant="secondary"
             size="sm"
             iconLeft={<RotateCcw className="h-4 w-4" />}
+            data-settings-anchor="ownership-maintenance-reset"
             disabled={!canReset}
             onClick={reset}
           >

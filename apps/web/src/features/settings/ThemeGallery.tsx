@@ -64,7 +64,7 @@ export function ThemeGallery({ selected, loading, disabled, onSelect }: {
       <label className="grid gap-1.5 text-sm font-medium text-fg-secondary">Start from<select value={baseThemeId} onChange={(event) => setBaseThemeId(event.target.value as ThemePalette)} className="h-9 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"><option value="classic">Classic</option><option value="rad">RAD</option></select></label>
       <div className="flex gap-2"><Button variant="secondary" onClick={() => setCreating(false)}>Cancel</Button><Button disabled={!name.trim()} loading={createTheme.isPending} onClick={() => createTheme.mutate()}>Create</Button></div>
       {createTheme.isError ? <p className="text-xs text-status-danger sm:col-span-3" role="alert">Unable to create the theme. Check the name and try again.</p> : null}
-    </div> : <Button variant="secondary" className="justify-self-start" iconLeft={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>Create custom theme</Button>}
+    </div> : <Button variant="secondary" className="justify-self-start" data-settings-anchor="appearance-create-theme" iconLeft={<Plus className="h-4 w-4" />} onClick={() => setCreating(true)}>Create custom theme</Button>}
 
     <p className="text-xs text-fg-tertiary">Custom themes are private to your account. You can keep up to 20.</p>
   </div>;

@@ -160,12 +160,12 @@ export function OwnershipCostsFields({
   const money = { inputMode: 'decimal' as const, autoComplete: 'off' };
   const inputs: Record<keyof OwnershipCostsForm, React.ReactNode> = {
     purchasePrice: (
-      <Input label="Purchase price ($)" placeholder="e.g. 84000" required {...money} {...field('purchasePrice')} />
+      <Input label="Purchase price ($)" data-settings-anchor="ownership-purchasePrice" placeholder="e.g. 84000" required {...money} {...field('purchasePrice')} />
     ),
-    purchaseDate: <Input label="Purchase date" type="date" max={todayIso(new Date())} {...field('purchaseDate')} />,
+    purchaseDate: <Input label="Purchase date" data-settings-anchor="ownership-purchaseDate" type="date" max={todayIso(new Date())} {...field('purchaseDate')} />,
     purchaseOdometer: (
       <Input
-        label={`Odometer at purchase (${distanceUnit()})`}
+        label={`Odometer at purchase (${distanceUnit()})`} data-settings-anchor="ownership-purchaseOdometer"
         placeholder="0 when blank"
         hint="Leave blank for a vehicle bought new. Your miles are the odometer today minus this."
         inputMode="decimal"
@@ -175,7 +175,7 @@ export function OwnershipCostsFields({
     ),
     resaleValue: (
       <Input
-        label="Resale value today ($)"
+        label="Resale value today ($)" data-settings-anchor="ownership-resaleValue"
         placeholder="Estimated when blank"
         hint="Leave blank to estimate it from a typical depreciation curve."
         {...money}
@@ -184,7 +184,7 @@ export function OwnershipCostsFields({
     ),
     insuranceMonthly: (
       <Input
-        label="Insurance and other, per month ($)"
+        label="Insurance and other, per month ($)" data-settings-anchor="ownership-insuranceMonthly"
         placeholder="Estimated when blank"
         hint="Insurance, registration, and any other fixed monthly cost."
         {...money}
@@ -193,7 +193,7 @@ export function OwnershipCostsFields({
     ),
     tireSetCost: (
       <Input
-        label="Tire set cost ($)"
+        label="Tire set cost ($)" data-settings-anchor="ownership-tireSetCost"
         placeholder="Estimated when blank"
         hint="Sets the tire price in your vehicle's built-in maintenance schedule."
         {...money}
@@ -202,7 +202,7 @@ export function OwnershipCostsFields({
     ),
     gasPrice: (
       <Input
-        label="Gas price for comparisons ($/gal)"
+        label="Gas price for comparisons ($/gal)" data-settings-anchor="ownership-gasPrice"
         placeholder="Average when blank"
         hint="Used for months without a stored fuel price."
         {...money}
@@ -211,7 +211,7 @@ export function OwnershipCostsFields({
     ),
     projectionYears: (
       <Input
-        label="Projected ownership (years)"
+        label="Projected ownership (years)" data-settings-anchor="ownership-projectionYears"
         placeholder={`${DEFAULT_PROJECTION_YEARS} when blank`}
         hint="How long the Project view runs from the purchase date."
         inputMode="numeric"

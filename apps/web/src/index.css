@@ -155,3 +155,12 @@
   .rm-success-vehicle-static { display: inline; }
   .rm-restore-activity { animation: none; }
 }
+
+/*
+ * Settings search: ring on the control a result jumped to. The attribute is
+ * doubled so it outranks a control's own `outline-none` utility.
+ */
+[data-settings-highlight][data-settings-highlight] {
+  outline: 2px solid var(--rm-accent);
+  outline-offset: 3px;
+}

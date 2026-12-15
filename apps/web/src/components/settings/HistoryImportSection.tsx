@@ -119,12 +119,13 @@ function ImportsCard({
     <Card>
       <CardHeader className="flex-wrap gap-3">
         <div className="min-w-0">
-          <CardTitle>Imports</CardTitle>
+          <CardTitle data-settings-anchor="imports-list">Imports</CardTitle>
           <p className="mt-1 max-w-prose text-sm text-fg-tertiary">
             History brought in from Home Assistant or a file. Undo removes only the rows an import added.
           </p>
         </div>
         {vehicles.length > 1 ? (
+          <div data-settings-anchor="imports-vehicle" className="w-full sm:w-56">
           <SelectPicker
             aria-label="Vehicle"
             size="sm"
@@ -138,6 +139,7 @@ function ImportsCard({
             }))}
             onChange={onVehicleChange}
           />
+          </div>
         ) : null}
       </CardHeader>
       <CardContent>
@@ -230,6 +232,7 @@ function ImportRow({
             variant="secondary"
             size="sm"
             iconLeft={<X className="h-3.5 w-3.5" />}
+            data-settings-anchor="imports-cancel"
             loading={cancelling}
             disabled={item.cancel_requested}
             onClick={onCancel}
@@ -243,6 +246,7 @@ function ImportRow({
             variant="secondary"
             size="sm"
             iconLeft={<RotateCcw className="h-3.5 w-3.5" />}
+            data-settings-anchor="imports-undo"
             loading={undoing}
             onClick={onUndo}
             aria-label={`Undo import from ${source}`}
