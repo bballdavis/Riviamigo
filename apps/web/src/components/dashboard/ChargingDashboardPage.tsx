@@ -8,7 +8,7 @@ import { RivianDriverAccountNotice } from '../vehicle/RivianDriverAccountNotice'
 
 /**
  * The selected vehicle collects through an Authorized Driver account, or
- * Rivian refused to say whether it does (#201): then ask, and point to the
+ * Rivian refused to say whether it does (issue 201): then ask, and point to the
  * Settings switch that declares it.
  */
 function DriverAccountNotice({ vehicleId }: { vehicleId: string | null }) {
