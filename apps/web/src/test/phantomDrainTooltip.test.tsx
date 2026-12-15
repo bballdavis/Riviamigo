@@ -50,6 +50,21 @@ describe('Phantom drain tooltip', () => {
     expect(labels[2]).toMatch(/^Parked .*9:55.*–Dec 14, .*7:10/);
   });
 
+  it('keeps parks on a day whose midnight daylight saving skips', () => {
+    // Chile moves 00:00 to 01:00 on 6 September 2026.
+    dateTime.setAppTimezone('America/Santiago');
+    try {
+      const days = drain.buildPhantomDrainDailySeries([
+        // 20:00 on the 5th (UTC-4) to 08:00 on the 6th (UTC-3): 11 hours.
+        period('2026-09-06T00:00:00Z', '2026-09-06T11:00:00Z', 1.1),
+      ]);
+      expect(days.map((day) => day.ts)).toEqual(['2026-09-05T04:00:00.000Z', '2026-09-06T04:00:00.000Z']);
+      expect(days.map((day) => day.parkedHours)).toEqual([4, 7]);
+    } finally {
+      dateTime.setAppTimezone('America/Denver');
+    }
+  });
+
   it('leaves a series out on a point without a label and keeps summaries swatchless', () => {
     const session = { label: 'Parked period 2', tooltipLabels: ['Parked 7:13 AM–9:31 PM', null] };
     expect(chart.richTooltipLabel(session, 0)).toBe('Parked 7:13 AM–9:31 PM');

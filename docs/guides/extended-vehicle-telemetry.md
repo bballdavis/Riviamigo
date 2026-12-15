@@ -84,8 +84,9 @@ readings do not start or end charging sessions.
 Tire readings carry the vehicle's validity flag. An invalid sensor shows as
 **Invalid Sensor** without its stale pressure. Rivian sometimes sends 6.38 bar
 (92.5 psi), marked valid, when a sensor has no reading. Riviamigo records it
-as no reading and the last real reading stays, here, in the main Rivian feed,
-and in imported history. Any other pressure above 80 psi (5.5 bar) is skipped
+as no reading, so the last real reading stays. This applies here, in the main
+Rivian feed and in imported history, and upgrading to 2026.12.5 clears the
+placeholder from readings stored before. Any other pressure above 80 psi (5.5 bar) is skipped
 as impossible: Rivian recommends 48 psi, and no tire that fits is rated above
 80.
 Tire status keeps its kind:

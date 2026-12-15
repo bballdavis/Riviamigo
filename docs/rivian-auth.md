@@ -142,7 +142,8 @@ unauthenticated` with another code is classified as a refusal
 also appears on an owner's account when two servers poll one Rivian login.
 
 `ingestion::rivian_poll::account_access::gated` wraps the background reads.
-A refused read (a denial, or any GraphQL error on a driver account) is stored
+A refused read (a denial, or on a driver account any GraphQL error from one
+of the five reads above; live-session history must be denied outright) is stored
 in `vehicle_runtime_state.rivian_unavailable_operations` with its time, logged
 once at info level (`rivian poll not available to this account`), and skipped
 for 24 hours on a driver account or one hour otherwise, then tried again. A

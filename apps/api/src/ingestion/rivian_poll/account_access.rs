@@ -40,6 +40,19 @@ pub mod operations {
     pub const CHARGE_HISTORY: &str = "charge_history";
     pub const LIVE_SESSION_HISTORY: &str = "live_session_history";
     pub const CHARGING_SCHEDULE: &str = "charging_schedule";
+
+    /// The reads Rivian answers with a plain GraphQL error (code
+    /// `INTERNAL_SERVER_ERROR`, "User is unauthenticated") for an Authorized
+    /// Driver account (#168). On a driver account any GraphQL error from one of
+    /// these is a refusal; every other read must be denied outright, so a
+    /// passing Rivian fault can't skip it for a day.
+    pub const REFUSED_TO_DRIVERS: &[&str] = &[
+        VEHICLE_STATE,
+        VEHICLE_ENRICHMENT,
+        WALLBOXES,
+        CHARGE_HISTORY,
+        CHARGING_SCHEDULE,
+    ];
 }
 
 /// How long a refused poll is skipped before it is tried again on an account
@@ -261,14 +274,16 @@ async fn clear_refused(pool: &PgPool, vehicle_id: Uuid, operation: &str) {
     }
 }
 
-/// Whether Rivian refused `error`'s request for this account.
-fn is_refusal(error: &anyhow::Error, access: Option<RivianAccess>) -> bool {
+/// Whether Rivian refused `error`'s request for `operation` on this account.
+fn is_refusal(error: &anyhow::Error, access: Option<RivianAccess>, operation: &str) -> bool {
+    let driver_refusal =
+        access == Some(RivianAccess::Driver) && operations::REFUSED_TO_DRIVERS.contains(&operation);
     error
         .chain()
         .filter_map(|cause| cause.downcast_ref::<RequestError>())
         .any(|request| match request {
             RequestError::Denied { .. } => true,
-            RequestError::Graphql { .. } => access == Some(RivianAccess::Driver),
+            RequestError::Graphql { .. } => driver_refusal,
             _ => false,
         })
 }
@@ -336,7 +351,7 @@ where
             }
             Ok(value)
         }
-        Err(error) if is_refusal(&error, access) => {
+        Err(error) if is_refusal(&error, access, operation) => {
             mark_refused(pool, vehicle_id, operation, now).await;
             tracing::info!(
                 vehicle_id = %vehicle_id,
@@ -401,21 +416,37 @@ mod tests {
 
     #[test]
     fn a_denial_is_a_refusal_for_any_account() {
-        assert!(is_refusal(&denied(), None));
-        assert!(is_refusal(&denied(), Some(RivianAccess::Owner)));
+        use operations::{CHARGING_SCHEDULE, LIVE_SESSION_HISTORY};
+        assert!(is_refusal(&denied(), None, LIVE_SESSION_HISTORY));
+        assert!(is_refusal(
+            &denied(),
+            Some(RivianAccess::Owner),
+            CHARGING_SCHEDULE
+        ));
         assert!(is_refusal(
             &denied().context("charging schedule sync"),
-            Some(RivianAccess::Owner)
+            Some(RivianAccess::Owner),
+            CHARGING_SCHEDULE
         ));
     }
 
     #[test]
-    fn a_graphql_error_is_a_refusal_only_for_a_driver() {
-        assert!(is_refusal(&graphql(), Some(RivianAccess::Driver)));
-        assert!(!is_refusal(&graphql(), Some(RivianAccess::Owner)));
-        assert!(!is_refusal(&graphql(), None));
+    fn a_graphql_error_is_a_refusal_only_for_a_read_rivian_refuses_drivers() {
+        use operations::{CHARGE_HISTORY, LIVE_SESSION_HISTORY};
+        let driver = Some(RivianAccess::Driver);
+        assert!(is_refusal(&graphql(), driver, CHARGE_HISTORY));
+        assert!(!is_refusal(
+            &graphql(),
+            Some(RivianAccess::Owner),
+            CHARGE_HISTORY
+        ));
+        assert!(!is_refusal(&graphql(), None, CHARGE_HISTORY));
+        // A driver may read live-session history; a passing fault there
+        // must not skip it for a day.
+        assert!(!is_refusal(&graphql(), driver, LIVE_SESSION_HISTORY));
+        assert!(is_refusal(&denied(), driver, LIVE_SESSION_HISTORY));
         let network = anyhow::anyhow!("connection reset");
-        assert!(!is_refusal(&network, Some(RivianAccess::Driver)));
+        assert!(!is_refusal(&network, driver, CHARGE_HISTORY));
     }
 
     #[test]

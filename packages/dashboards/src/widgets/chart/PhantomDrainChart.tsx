@@ -5,6 +5,7 @@ import { formatPercent } from '@riviamigo/ui/lib/utils';
 import {
   formatAppDate,
   formatAppTime,
+  getAppTimezone,
   shiftAppCalendarDays,
   startOfAppDay,
 } from '@riviamigo/ui/lib/dateTime';
@@ -152,7 +153,14 @@ export function PhantomDrainChart({
   interactionMode = 'standard',
   seriesColor,
 }: PhantomDrainChartProps) {
-  const data = React.useMemo(() => buildPhantomDrainDailySeries(periods), [periods]);
+  // Days and park labels are in the app time zone, which can load or change
+  // after the periods do.
+  const appTimezone = getAppTimezone();
+  const data = React.useMemo(
+    () => buildPhantomDrainDailySeries(periods),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- appTimezone is read inside the build
+    [periods, appTimezone]
+  );
   const dailyYRange = React.useMemo<[number, number] | undefined>(() => {
     if (yRange) return yRange;
     const maximum = Math.max(0, ...data.map((point) => point.socLost));

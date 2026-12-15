@@ -1,3 +1,6 @@
+/** The Rivian account's role on a vehicle: the owner, or an Authorized Driver. */
+export type RivianAccountAccess = 'owner' | 'driver';
+
 export type PowerState = 'sleep' | 'ready' | 'go' | 'drive' | 'charging' | 'unknown';
 export type ChargerState = 'Disconnected' | 'Connected' | 'Charging' | 'Done' | 'Unknown';
 export type DriveMode =
@@ -60,9 +63,10 @@ export interface Vehicle {
   /**
    * The role of the Rivian account Riviamigo collects with: `driver` for an
    * Authorized Driver account, which Rivian refuses charge history,
-   * wallboxes and the charging schedule. Null when unknown.
+   * wallboxes, the charging schedule, the vehicle-state baseline and vehicle
+   * details. Null when unknown.
    */
-  rivian_access?: 'owner' | 'driver' | null;
+  rivian_access?: RivianAccountAccess | null;
   credential_issued_at?: string | null;
   expected_renewal_at?: string | null;
   renewal_state?: RivianCredentialRenewalState | null;

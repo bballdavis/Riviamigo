@@ -149,8 +149,20 @@ export function appDatePartsToDate(parts: AppDateParts): Date {
   const wallTimestamp = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
   let timestamp = wallTimestamp - getTimezoneOffsetMs(new Date(wallTimestamp), timezone);
   timestamp = wallTimestamp - getTimezoneOffsetMs(new Date(timestamp), timezone);
+  // A wall time inside a spring-forward gap doesn't exist, so the two passes
+  // can't land on it. Read it with the offset from before the change, which
+  // moves it forward by the gap, as Temporal does: where daylight saving
+  // starts at midnight (America/Santiago), the day starts at 01:00, not at
+  // 23:00 the day before.
+  if (timestamp + getTimezoneOffsetMs(new Date(timestamp), timezone) !== wallTimestamp) {
+    const offsetBefore = getTimezoneOffsetMs(new Date(timestamp - SPRING_FORWARD_LOOKBACK_MS), timezone);
+    timestamp = wallTimestamp - offsetBefore;
+  }
   return new Date(timestamp);
 }
+
+/** Further back than any daylight-saving gap, to read the offset before one. */
+const SPRING_FORWARD_LOOKBACK_MS = 6 * 60 * 60 * 1000;
 
 export function startOfAppDay(value: Date | string | number): Date {
   const parts = getAppDateParts(value);

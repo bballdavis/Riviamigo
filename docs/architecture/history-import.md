@@ -243,6 +243,8 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
   live feed, Parallax, and imported history. Any other tire pressure above
   80 psi (5.5 bar) is refused as out of range: Rivian's placard asks for
   48 psi cold, and the highest rating on any tire that fits an R1 is 80 psi.
+  Migration 0051 cleared the placeholder from tire pressures stored before
+  this (telemetry, collected and imported, and `vehicle_latest_status`).
 - Long-term statistics (optional, on by default): WebSocket
   `recorder/statistics_during_period`, `period: "hour"`, `types: ["mean",
   "min", "max", "state"]`, in 30-day chunks, with `units` set so Home
