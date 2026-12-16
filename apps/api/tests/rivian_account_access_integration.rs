@@ -1,8 +1,8 @@
 //! Background Rivian polls that the vehicle's account may not make: a refusal
-//! is stored, the poll is skipped for a while (an hour, or a day on a driver
-//! account), a success clears it, and new credentials start over. A declared
-//! driver stands in while Rivian has not named the role. Needs the local
-//! TimescaleDB.
+//! is stored and the poll is skipped (for an hour, or on a driver account,
+//! until something clears the refusal), a success clears it, and new
+//! credentials start over. A declared driver stands in while Rivian has not
+//! named the role. Needs the local TimescaleDB.
 
 mod support;
 
@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use riviamigo_api::ingestion::rivian_poll::{
     account_access::{
-        gated, is_unavailable, record_role_answered, record_role_refused,
+        forget_refusals, gated, is_unavailable, record_role_answered, record_role_refused,
         reset_for_new_credentials, store_access, RivianAccess,
     },
     RequestError,
@@ -275,4 +275,134 @@ async fn a_refused_role_read_is_noted_once_and_cleared_by_an_answer() {
 
     record_role_answered(&pool, vehicle_id).await;
     assert_eq!(refused(&pool, vehicle_id).await, serde_json::json!({}));
+}
+
+/// Age every stored refusal to `interval` ago, as the text the poll stores.
+async fn age_refusals(pool: &PgPool, vehicle_id: Uuid, operations: &[&str], interval: &str) {
+    for operation in operations {
+        sqlx::query(
+            "UPDATE riviamigo.vehicle_runtime_state
+             SET rivian_unavailable_operations =
+                 rivian_unavailable_operations || jsonb_build_object($2::text, (now() - $3::interval)::text)
+             WHERE vehicle_id = $1",
+        )
+        .bind(vehicle_id)
+        .bind(*operation)
+        .bind(interval)
+        .execute(pool)
+        .await
+        .expect("age the refusal");
+    }
+}
+
+#[tokio::test]
+async fn a_driver_account_never_asks_again_for_the_reads_rivian_refuses_drivers() {
+    let (_database, pool) = test_pool().await;
+    // Rivian named the role here; the declared case below goes through the
+    // same effective access.
+    let vehicle_id = insert_vehicle(&pool).await;
+    store_access(&pool, vehicle_id, Some(RivianAccess::Driver)).await;
+    let refused_reads = [
+        "vehicle_state",
+        "vehicle_enrichment",
+        "wallboxes",
+        "charge_history",
+        "charging_schedule",
+    ];
+    for operation in refused_reads {
+        let first = gated(&pool, vehicle_id, operation, || async {
+            Err::<(), _>(unexpected())
+        })
+        .await;
+        assert!(is_unavailable(&first.unwrap_err()));
+    }
+
+    // Long after any timer would have ended, none of them reaches Rivian.
+    age_refusals(&pool, vehicle_id, &refused_reads, "400 days").await;
+    let calls = AtomicUsize::new(0);
+    for operation in refused_reads {
+        let skipped = gated(&pool, vehicle_id, operation, || async {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        })
+        .await;
+        assert!(is_unavailable(&skipped.unwrap_err()));
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    // Live-session history is not one of those reads: it is tried again after
+    // a day.
+    let _ = gated(&pool, vehicle_id, "live_session_history", || async {
+        Err::<(), _>(denied())
+    })
+    .await;
+    age_refusals(&pool, vehicle_id, &["live_session_history"], "25 hours").await;
+    gated(&pool, vehicle_id, "live_session_history", || async {
+        Ok(())
+    })
+    .await
+    .expect("retried after a day");
+}
+
+#[tokio::test]
+async fn the_reads_run_again_once_rivian_names_an_owner() {
+    let (_database, pool) = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await;
+    declare_driver(&pool, vehicle_id).await;
+    let _ = gated(&pool, vehicle_id, "charge_history", || async {
+        Err::<(), _>(unexpected())
+    })
+    .await;
+    age_refusals(&pool, vehicle_id, &["charge_history"], "2 hours").await;
+    let skipped = gated(&pool, vehicle_id, "charge_history", || async { Ok(()) }).await;
+    assert!(is_unavailable(&skipped.unwrap_err()));
+
+    // Rivian reports the owner (the two-servers interference ended): the
+    // declaration is withdrawn, the account is not a driver's, and the old
+    // refusal is only an hour's skip.
+    store_access(&pool, vehicle_id, Some(RivianAccess::Owner)).await;
+    gated(&pool, vehicle_id, "charge_history", || async { Ok(()) })
+        .await
+        .expect("runs again for an owner");
+}
+
+#[tokio::test]
+async fn forgetting_refusals_keeps_the_role_note_and_lets_every_poll_run() {
+    let (_database, pool) = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await;
+    declare_driver(&pool, vehicle_id).await;
+    for operation in ["charge_history", "wallboxes", "charging_schedule"] {
+        let _ = gated(&pool, vehicle_id, operation, || async {
+            Err::<(), _>(unexpected())
+        })
+        .await;
+    }
+    let error: anyhow::Error = RequestError::Denied {
+        operation: "getUserInfo".into(),
+        details: "User is unauthenticated [INTERNAL_SERVER_ERROR]".into(),
+    }
+    .into();
+    assert!(record_role_refused(&pool, vehicle_id, &error).await);
+
+    forget_refusals(&pool, vehicle_id).await;
+
+    let remaining = refused(&pool, vehicle_id).await;
+    let keys: Vec<&str> = remaining
+        .as_object()
+        .expect("object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(keys, ["account_role"]);
+
+    // Withdrawn declaration: the account is unknown again, so an ordinary
+    // Rivian fault is no longer taken for a refusal, and the poll runs.
+    sqlx::query("UPDATE riviamigo.vehicles SET rivian_driver_declared = FALSE WHERE id = $1")
+        .bind(vehicle_id)
+        .execute(&pool)
+        .await
+        .expect("withdraw");
+    gated(&pool, vehicle_id, "charge_history", || async { Ok(()) })
+        .await
+        .expect("runs again");
 }
