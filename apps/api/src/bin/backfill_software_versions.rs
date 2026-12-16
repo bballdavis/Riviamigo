@@ -47,8 +47,7 @@ async fn rebuild_vehicle_versions(pool: &PgPool, vehicle_id: Uuid) -> Result<()>
     let rows = sqlx::query!(
         r#"SELECT ts, ota_current_version, ota_current_version_git_hash
            FROM timeseries.telemetry
-           WHERE vehicle_id = $1
-             AND (ota_current_version IS NOT NULL OR ota_current_version_git_hash IS NOT NULL)
+           WHERE vehicle_id = $1 AND ota_current_version IS NOT NULL
            ORDER BY ts ASC"#,
         vehicle_id
     )
@@ -56,7 +55,8 @@ async fn rebuild_vehicle_versions(pool: &PgPool, vehicle_id: Uuid) -> Result<()>
     .await?;
 
     // The same rule the worker applies: a new entry on a version change, or
-    // on a different known git hash for the same version.
+    // on a different known git hash for the same version. A hash counts only
+    // on a row that also carries the version.
     let mut open: Option<(OpenSoftwareVersion, DateTime<Utc>)> = None;
 
     for row in rows {

@@ -1,5 +1,9 @@
 -- OTA download and install progress (issue #230).
 --
+-- Forward-only: once applied, 2026.12.7 and earlier will not start against
+-- this database (the migration ledger is ahead of them). To go back, restore
+-- the backup taken before the upgrade.
+--
 -- Rivian's vehicleState feed carries OTA progress, install readiness, the
 -- install duration and type, an install time, and the git hash of the
 -- installed and the available build. Every column is nullable with no
@@ -23,7 +27,10 @@ ALTER TABLE riviamigo.vehicle_latest_status
     ADD COLUMN IF NOT EXISTS ota_install_type text,
     ADD COLUMN IF NOT EXISTS ota_install_time bigint,
     ADD COLUMN IF NOT EXISTS ota_current_version_git_hash text,
-    ADD COLUMN IF NOT EXISTS ota_available_version_git_hash text;
+    ADD COLUMN IF NOT EXISTS ota_available_version_git_hash text,
+    -- When a frame last carried any OTA value. `ts` moves with every frame,
+    -- so it cannot date the OTA values.
+    ADD COLUMN IF NOT EXISTS ota_ts timestamptz;
 
 -- Rivian can re-ship a build under the same version number. The git hash
 -- tells the two apart; NULL means the hash was not reported.

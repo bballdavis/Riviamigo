@@ -170,12 +170,11 @@ pub fn parse_ws_message(raw: &str, vehicle_id: Uuid) -> Result<Option<TelemetryE
         ota_download_progress: extract_percent(state, "/otaDownloadProgress/value"),
         ota_install_progress: extract_percent(state, "/otaInstallProgress/value"),
         ota_install_ready: extract_text(state, "/otaInstallReady/value"),
-        ota_install_duration_min: extract_i32(state, "/otaInstallDuration/value")
+        ota_install_duration_min: extract_whole_i64(state, "/otaInstallDuration/value")
+            .and_then(|minutes| i32::try_from(minutes).ok())
             .filter(|minutes| *minutes >= 0),
         ota_install_type: extract_text(state, "/otaInstallType/value"),
-        ota_install_time: state
-            .pointer("/otaInstallTime/value")
-            .and_then(Value::as_i64),
+        ota_install_time: extract_whole_i64(state, "/otaInstallTime/value"),
         ota_current_version_git_hash: extract_git_hash(state, "/otaCurrentVersionGitHash/value"),
         ota_available_version_git_hash: extract_git_hash(
             state,
@@ -295,7 +294,20 @@ fn extract_git_hash(state: &Value, ptr: &str) -> Option<String> {
 
 /// A 0-100 percentage. Anything outside that range is not a progress value.
 fn extract_percent(state: &Value, ptr: &str) -> Option<i32> {
-    extract_i32(state, ptr).filter(|value| (0..=100).contains(value))
+    extract_whole_i64(state, ptr)
+        .filter(|value| (0..=100).contains(value))
+        .and_then(|value| i32::try_from(value).ok())
+}
+
+/// An integer, also when sent as a whole-number float such as `42.0`.
+fn extract_whole_i64(state: &Value, ptr: &str) -> Option<i64> {
+    let value = state.pointer(ptr)?;
+    value.as_i64().or_else(|| {
+        value
+            .as_f64()
+            .filter(|n| n.is_finite() && n.fract() == 0.0 && n.abs() < 9.0e15)
+            .map(|n| n as i64)
+    })
 }
 
 pub fn parse_battery_cell_type(raw: &str) -> Result<Option<String>, ParseError> {
@@ -1018,6 +1030,25 @@ mod tests {
             event.ota_available_version_git_hash.as_deref(),
             Some("9f8e7d6c")
         );
+    }
+
+    #[test]
+    fn accepts_whole_number_floats_for_ota_integers() {
+        let msg = serde_json::json!({
+            "type": "next",
+            "payload": { "data": { "vehicleState": {
+                "otaDownloadProgress": { "value": 42.0 },
+                "otaInstallProgress": { "value": 42.5 },
+                "otaInstallDuration": { "value": 50.0 },
+                "otaInstallTime": { "value": 1790977560.0 }
+            }}}
+        })
+        .to_string();
+        let event = parse_ws_message(&msg, vid()).unwrap().unwrap();
+        assert_eq!(event.ota_download_progress, Some(42));
+        assert_eq!(event.ota_install_progress, None);
+        assert_eq!(event.ota_install_duration_min, Some(50));
+        assert_eq!(event.ota_install_time, Some(1_790_977_560));
     }
 
     #[test]

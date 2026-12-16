@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT ts, ota_current_version, ota_current_version_git_hash\n           FROM timeseries.telemetry\n           WHERE vehicle_id = $1\n             AND (ota_current_version IS NOT NULL OR ota_current_version_git_hash IS NOT NULL)\n           ORDER BY ts ASC",
+  "query": "SELECT ts, ota_current_version, ota_current_version_git_hash\n           FROM timeseries.telemetry\n           WHERE vehicle_id = $1 AND ota_current_version IS NOT NULL\n           ORDER BY ts ASC",
   "describe": {
     "columns": [
       {
@@ -48,5 +48,5 @@
       true
     ]
   },
-  "hash": "7d8807d85760f298bc92d575fed0820a3e641239356cc3a76459b686abffaef2"
+  "hash": "e6a62d4b02b85725fc8918fdf653caf5059c5becf6523f77961492bd0a9f4bf6"
 }

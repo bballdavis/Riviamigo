@@ -223,6 +223,8 @@ export interface VehicleStatus {
   ota_available_version?: string | null;
   ota_status?: string | null;
   ota_current_status?: string | null;
+  /** When a frame last carried any OTA value; `ts` moves with every frame. */
+  ota_ts?: string | null;
   ota_download_progress?: number | null;
   ota_install_progress?: number | null;
   ota_install_ready?: string | null;

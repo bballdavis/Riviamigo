@@ -786,6 +786,8 @@ export interface VehicleHealthLatest {
   ota_available_version: string | null;
   ota_status: string | null;
   ota_current_status: string | null;
+  /** When a frame last carried any OTA value; `ts` moves with every frame. */
+  ota_ts?: string | null;
   /** Rivian otaDownloadProgress, 0-100. */
   ota_download_progress?: number | null;
   /** Rivian otaInstallProgress, 0-100. */

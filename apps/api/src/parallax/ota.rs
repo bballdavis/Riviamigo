@@ -339,7 +339,9 @@ pub(super) fn decode_deployment_state(
     Ok(Some(sample))
 }
 
-/// Store one decoded frame. A payload already stored is skipped.
+/// Store one decoded frame. Samples are keyed by payload, so a state the
+/// vehicle returns to (A, then B, then A again) moves the stored A forward to
+/// its newest time; otherwise B would stay the newest sample.
 pub(super) async fn insert_sample(
     pool: &PgPool,
     vehicle_id: Uuid,
@@ -356,7 +358,9 @@ pub(super) async fn insert_sample(
             deployment_intent, pending_reasons, current_version, current_git_hash,
             available_version, available_git_hash, schema_version)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
-           ON CONFLICT DO NOTHING"#,
+           ON CONFLICT (vehicle_id, payload_hash) DO UPDATE
+           SET source_at = GREATEST(timeseries.parallax_ota_samples.source_at, EXCLUDED.source_at),
+               received_at = GREATEST(timeseries.parallax_ota_samples.received_at, EXCLUDED.received_at)"#,
     )
     .bind(vehicle_id)
     .bind(source_at)
@@ -575,7 +579,7 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
-    async fn a_decoded_frame_is_stored_once() {
+    async fn a_state_the_vehicle_returns_to_is_the_newest_sample() {
         use sqlx::postgres::PgPoolOptions;
 
         let database =
@@ -628,11 +632,39 @@ mod tests {
         }));
         let sample = sample.unwrap();
         let now = Utc::now();
-        for _ in 0..2 {
-            insert_sample(&pool, vehicle_id, now, now, b"hash", &sample)
-                .await
-                .unwrap();
-        }
+        let at = |minutes: i64| now + chrono::Duration::minutes(minutes);
+        let other = OtaSample {
+            status: Some("idle"),
+            ..OtaSample::default()
+        };
+        // State A, then B, then A again with the same bytes.
+        insert_sample(&pool, vehicle_id, at(0), at(0), b"a", &sample)
+            .await
+            .unwrap();
+        insert_sample(&pool, vehicle_id, at(1), at(1), b"b", &other)
+            .await
+            .unwrap();
+        insert_sample(&pool, vehicle_id, at(2), at(2), b"a", &sample)
+            .await
+            .unwrap();
+        // An older re-send never moves a sample back.
+        insert_sample(&pool, vehicle_id, at(-5), at(-5), b"a", &sample)
+            .await
+            .unwrap();
+        let newest: (Vec<u8>, DateTime<Utc>) = sqlx::query_as(
+            "SELECT payload_hash, source_at FROM timeseries.parallax_ota_samples
+             WHERE vehicle_id = $1 ORDER BY source_at DESC LIMIT 1",
+        )
+        .bind(vehicle_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(newest.0, b"a".to_vec());
+        assert_eq!(newest.1.timestamp_micros(), at(2).timestamp_micros());
+        sqlx::query("DELETE FROM timeseries.parallax_ota_samples WHERE payload_hash = 'b'::bytea")
+            .execute(&pool)
+            .await
+            .unwrap();
         type StoredRow = (
             Option<String>,
             bool,

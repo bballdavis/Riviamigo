@@ -1113,7 +1113,7 @@ pub async fn run_vehicle_worker(
         // ── Software version tracking ────────────────────────────────────────
         let reported_version = event.ota_current_version.as_deref();
         let reported_hash = event.ota_current_version_git_hash.as_deref();
-        if reported_version.is_some() || reported_hash.is_some() {
+        if reported_version.is_some() {
             let needs_write = match &open_software {
                 None => true,
                 Some(open) => {
@@ -2854,7 +2854,7 @@ async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Resu
              alarm_active, service_mode, window_rear_closed,
              ota_download_progress, ota_install_progress, ota_install_ready,
              ota_install_duration_min, ota_install_type, ota_install_time,
-             ota_current_version_git_hash, ota_available_version_git_hash, updated_at
+             ota_current_version_git_hash, ota_available_version_git_hash, ota_ts, updated_at
             ) VALUES (
               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
               $11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
@@ -2866,7 +2866,7 @@ async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Resu
               $71,$72,$73,$74,$75,$76,$77,$78,$79,$80,
               $81,$82,$83,$84,$85,$86,$87,$88,$89,$90,
               $91,$92,$93,$94,$95,$96,$97,$98,$99,$100,
-              $101,$102,now()
+              $101,$102,$103,now()
             )
            ON CONFLICT (vehicle_id) DO UPDATE SET
              ts = GREATEST(EXCLUDED.ts, riviamigo.vehicle_latest_status.ts),
@@ -3042,6 +3042,7 @@ async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Resu
              ota_install_time = COALESCE(EXCLUDED.ota_install_time, riviamigo.vehicle_latest_status.ota_install_time),
              ota_current_version_git_hash = COALESCE(EXCLUDED.ota_current_version_git_hash, riviamigo.vehicle_latest_status.ota_current_version_git_hash),
              ota_available_version_git_hash = COALESCE(EXCLUDED.ota_available_version_git_hash, riviamigo.vehicle_latest_status.ota_available_version_git_hash),
+             ota_ts = GREATEST(EXCLUDED.ota_ts, riviamigo.vehicle_latest_status.ota_ts),
              hv_thermal_event = COALESCE(EXCLUDED.hv_thermal_event, riviamigo.vehicle_latest_status.hv_thermal_event),
              twelve_volt_health = COALESCE(EXCLUDED.twelve_volt_health, riviamigo.vehicle_latest_status.twelve_volt_health),
              charge_port_open = COALESCE(EXCLUDED.charge_port_open, riviamigo.vehicle_latest_status.charge_port_open),
@@ -3179,10 +3180,28 @@ async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Resu
     .bind(e.ota_install_time)
     .bind(&e.ota_current_version_git_hash)
     .bind(&e.ota_available_version_git_hash)
+    .bind(carries_ota(e).then_some(e.ts))
     .execute(pool)
     .await?;
 
     Ok(())
+}
+
+/// Whether the frame reports any OTA value. Its time becomes the latest
+/// status `ota_ts`, which, unlike `ts`, does not move with other readings.
+fn carries_ota(e: &TelemetryEvent) -> bool {
+    e.ota_current_version.is_some()
+        || e.ota_available_version.is_some()
+        || e.ota_status.is_some()
+        || e.ota_current_status.is_some()
+        || e.ota_download_progress.is_some()
+        || e.ota_install_progress.is_some()
+        || e.ota_install_ready.is_some()
+        || e.ota_install_duration_min.is_some()
+        || e.ota_install_type.is_some()
+        || e.ota_install_time.is_some()
+        || e.ota_current_version_git_hash.is_some()
+        || e.ota_available_version_git_hash.is_some()
 }
 
 /// Build a sparse JSON snapshot for the frontend WebSocket clients.
@@ -4077,7 +4096,10 @@ fn infer_vehicle_state_values(
     if matches!(charger_state, Some(ChargerState::Charging)) {
         return VehicleState::Charging;
     }
-    if ota_status == Some("installing") || ota_current_status == Some("installing") {
+    // Rivian sends TitleCase statuses ("Installing"); compare without case.
+    let installing =
+        |status: Option<&str>| status.is_some_and(|s| s.eq_ignore_ascii_case("installing"));
+    if installing(ota_status) || installing(ota_current_status) {
         return VehicleState::Updating;
     }
     match power_state {
@@ -4279,14 +4301,19 @@ pub enum SoftwareVersionAction {
 /// A new entry opens when the version changes, or when the version is the
 /// same but both the open entry's hash and the reported hash are known and
 /// differ (a re-shipped build). A known hash for an open entry without one
-/// fills it in. A hash with no version beside it belongs to the open entry's
-/// version, because Rivian sends a null for every unchanged field.
+/// fills it in.
+///
+/// A hash counts only beside a version in the same frame. Rivian sends a null
+/// for every unchanged field, so a hash alone cannot say which version it
+/// belongs to: it may be a new build arriving ahead of its version. Every
+/// (re)subscribe sends a full snapshot, which records the hash with its
+/// version.
 pub fn software_version_action(
     open: Option<&OpenSoftwareVersion>,
     reported_version: Option<&str>,
     reported_hash: Option<&str>,
 ) -> SoftwareVersionAction {
-    let Some(version) = reported_version.or(open.map(|open| open.version.as_str())) else {
+    let Some(version) = reported_version else {
         return SoftwareVersionAction::Keep;
     };
     let opened = || {
@@ -4751,6 +4778,32 @@ mod stewardship_tests {
         assert_eq!(
             infer_vehicle_state_values(Some(&PowerState::Ready), None, None, None, Some(false)),
             VehicleState::Offline
+        );
+    }
+
+    #[test]
+    fn an_installing_status_means_updating_in_any_case() {
+        for status in ["Installing", "installing", "INSTALLING"] {
+            assert_eq!(
+                infer_vehicle_state_values(
+                    Some(&PowerState::Ready),
+                    None,
+                    Some(status),
+                    None,
+                    Some(true)
+                ),
+                VehicleState::Updating
+            );
+        }
+        assert_eq!(
+            infer_vehicle_state_values(
+                Some(&PowerState::Ready),
+                None,
+                Some("Downloading"),
+                None,
+                Some(true)
+            ),
+            VehicleState::Ready
         );
     }
 }
@@ -5289,11 +5342,6 @@ mod software_version_tests {
             software_version_action(Some(&current), Some("2026.36.1"), Some("9f8e7d6c")),
             opened("2026.36.1", Some("9f8e7d6c"))
         );
-        // A hash alone belongs to the open entry's version.
-        assert_eq!(
-            software_version_action(Some(&current), None, Some("9f8e7d6c")),
-            opened("2026.36.1", Some("9f8e7d6c"))
-        );
     }
 
     #[test]
@@ -5303,10 +5351,16 @@ mod software_version_tests {
             software_version_action(Some(&current), Some("2026.36.1"), Some("0a1b2c3d")),
             SoftwareVersionAction::FillHash("0a1b2c3d".into())
         );
-        assert_eq!(
-            software_version_action(Some(&current), None, Some("0a1b2c3d")),
-            SoftwareVersionAction::FillHash("0a1b2c3d".into())
-        );
+    }
+
+    #[test]
+    fn a_hash_without_a_version_in_the_same_frame_changes_nothing() {
+        for current in [open("2026.36.1", None), open("2026.36.1", Some("0a1b2c3d"))] {
+            assert_eq!(
+                software_version_action(Some(&current), None, Some("9f8e7d6c")),
+                SoftwareVersionAction::Keep
+            );
+        }
     }
 
     #[test]
@@ -5379,10 +5433,20 @@ mod software_version_tests {
         let t0 = Utc.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap();
         let at = |minutes: i64| t0 + Duration::minutes(minutes);
 
-        // A version without a hash, then its hash: filled in, no new entry.
+        // A version without a hash, then a hash alone (ignored), then both:
+        // the hash is filled in, no new entry.
         let open = record_software_version(&pool, vehicle_id, Some("2026.36.1"), None, at(0)).await;
         assert_eq!(open.unwrap().git_hash, None);
         let open = record_software_version(&pool, vehicle_id, None, Some("0a1b2c3d"), at(1)).await;
+        assert_eq!(open.unwrap().git_hash, None);
+        let open = record_software_version(
+            &pool,
+            vehicle_id,
+            Some("2026.36.1"),
+            Some("0a1b2c3d"),
+            at(1),
+        )
+        .await;
         assert_eq!(open.unwrap().git_hash.as_deref(), Some("0a1b2c3d"));
         assert_eq!(
             history(&pool, vehicle_id).await,
@@ -5409,21 +5473,31 @@ mod software_version_tests {
             at(3),
         )
         .await;
-        // A new version.
-        let open = record_software_version(&pool, vehicle_id, Some("2026.40.0"), None, at(4)).await;
+        // A new build's hash arriving ahead of its version does not land on
+        // the old version; the new version then opens with its hash.
+        record_software_version(&pool, vehicle_id, None, Some("11112222"), at(4)).await;
+        assert_eq!(history(&pool, vehicle_id).await.len(), 2);
+        let open = record_software_version(
+            &pool,
+            vehicle_id,
+            Some("2026.40.0"),
+            Some("11112222"),
+            at(5),
+        )
+        .await;
         assert_eq!(
             open,
             Some(OpenSoftwareVersion {
                 version: "2026.40.0".into(),
-                git_hash: None,
+                git_hash: Some("11112222".into()),
             })
         );
         assert_eq!(
             history(&pool, vehicle_id).await,
             vec![
                 ("2026.36.1".into(), Some("0a1b2c3d".into()), Some(at(3))),
-                ("2026.36.1".into(), Some("9f8e7d6c".into()), Some(at(4))),
-                ("2026.40.0".into(), None, None),
+                ("2026.36.1".into(), Some("9f8e7d6c".into()), Some(at(5))),
+                ("2026.40.0".into(), Some("11112222".into()), None),
             ]
         );
         pool.close().await;
@@ -5457,6 +5531,20 @@ mod software_version_tests {
         };
         write_telemetry(&pool, &second, None, None).await.unwrap();
         upsert_latest_status(&pool, &second).await.unwrap();
+        // A later frame without OTA values does not move ota_ts.
+        let third = TelemetryEvent {
+            battery_level: Some(70.0),
+            ..TelemetryEvent::empty(vehicle_id, t0 + Duration::minutes(2))
+        };
+        upsert_latest_status(&pool, &third).await.unwrap();
+        let ota_ts: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT ota_ts FROM riviamigo.vehicle_latest_status WHERE vehicle_id = $1",
+        )
+        .bind(vehicle_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(ota_ts, Some(t0 + Duration::minutes(1)));
 
         let stored: (Option<i32>, Option<i64>, Option<String>) = sqlx::query_as(
             "SELECT ota_download_progress, ota_install_time, ota_available_version_git_hash

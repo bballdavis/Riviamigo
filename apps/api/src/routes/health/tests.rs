@@ -136,9 +136,9 @@ async fn ota_progress_and_git_hashes_are_served() {
 
     sqlx::query(
         "INSERT INTO riviamigo.vehicle_latest_status
-             (vehicle_id, ts, ota_download_progress, ota_install_ready,
+             (vehicle_id, ts, ota_ts, ota_download_progress, ota_install_ready,
               ota_current_version_git_hash, ota_install_time)
-         VALUES ($1, now(), 42, 'ota_not_available', '0a1b2c3d', 1790977560)",
+         VALUES ($1, now(), now() - interval '1 hour', 42, 'ota_not_available', '0a1b2c3d', 1790977560)",
     )
     .bind(vehicle_id)
     .execute(&pool)
@@ -147,6 +147,7 @@ async fn ota_progress_and_git_hashes_are_served() {
     let latest =
         serde_json::to_value(fetch_latest(&pool, vehicle_id).await.unwrap().unwrap()).unwrap();
     assert_eq!(latest["ota_download_progress"], 42);
+    assert!(latest["ota_ts"].is_string());
     assert_eq!(latest["ota_install_ready"], "ota_not_available");
     assert_eq!(latest["ota_current_version_git_hash"], "0a1b2c3d");
     assert_eq!(latest["ota_install_time"], 1_790_977_560_i64);
