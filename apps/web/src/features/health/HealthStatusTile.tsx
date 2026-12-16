@@ -91,7 +91,7 @@ export function HealthStatusTile({
         notes: explanation.notes,
         updated: formatUpdated(explanation.updatedAt),
         // Only the touch second-tap prompt: a resting "Select to open" read as a link
-        // the popup closed before the pointer could reach it (#227).
+        // the popup closed before the pointer could reach it (issue 227).
         hint: armed ? `Tap again to open ${target.label}` : null,
       }}
     />
