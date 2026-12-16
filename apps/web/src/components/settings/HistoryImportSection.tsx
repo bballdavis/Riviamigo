@@ -8,6 +8,7 @@ import { formatAppDate, formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { SettingsConfirmationDialog, type SettingsConfirmation } from '../../features/settings/SettingsConfirmationDialog';
 import { HomeAssistantImportCard, apiErrorMessage } from './HistoryImportForms';
 import { FileImportCard } from './HistoryImportFileCard';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 interface HistoryImportSectionProps {
   vehicles: Vehicle[];
@@ -119,12 +120,25 @@ function ImportsCard({
     <Card>
       <CardHeader className="flex-wrap gap-3">
         <div className="min-w-0">
-          <CardTitle>Imports</CardTitle>
+          <CardTitle
+            {...settingsTarget('imports-list', {
+              label: 'Past imports',
+              description: 'Imports that have run, with progress, cancel and undo.',
+              keywords: ['history', 'status', 'progress'],
+            })}>Imports</CardTitle>
           <p className="mt-1 max-w-prose text-sm text-fg-tertiary">
             History brought in from Home Assistant or a file. Undo removes only the rows an import added.
           </p>
         </div>
         {vehicles.length > 1 ? (
+          <div
+            {...settingsTarget('imports-vehicle', {
+              label: 'Import vehicle',
+              description: 'Choose which vehicle history is imported into.',
+              keywords: ['select vehicle', 'picker'],
+              fallback: 'imports-list',
+            })}
+            className="w-full sm:w-56">
           <SelectPicker
             aria-label="Vehicle"
             size="sm"
@@ -138,6 +152,7 @@ function ImportsCard({
             }))}
             onChange={onVehicleChange}
           />
+          </div>
         ) : null}
       </CardHeader>
       <CardContent>
@@ -230,6 +245,12 @@ function ImportRow({
             variant="secondary"
             size="sm"
             iconLeft={<X className="h-3.5 w-3.5" />}
+            {...settingsTarget('imports-cancel', {
+              label: 'Cancel a running import',
+              description: 'Stop an import that is in progress.',
+              keywords: ['abort', 'stop'],
+              fallback: 'imports-list',
+            })}
             loading={cancelling}
             disabled={item.cancel_requested}
             onClick={onCancel}
@@ -243,6 +264,12 @@ function ImportRow({
             variant="secondary"
             size="sm"
             iconLeft={<RotateCcw className="h-3.5 w-3.5" />}
+            {...settingsTarget('imports-undo', {
+              label: 'Undo an import',
+              description: 'Remove only the rows an import added.',
+              keywords: ['rollback', 'revert', 'delete imported', 'remove'],
+              fallback: 'imports-list',
+            })}
             loading={undoing}
             onClick={onUndo}
             aria-label={`Undo import from ${source}`}

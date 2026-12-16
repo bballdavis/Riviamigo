@@ -573,9 +573,11 @@ describe('DashboardChartWidget - smoothing controls', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Set Projected Range by Mileage as default' })
     );
+    // Saved now, so its star can clear it, and the chart the widget followed
+    // before no longer carries the default marker.
     expect(
-      screen.getByRole('button', { name: 'Projected Range by Mileage is the default chart' })
-    ).toBeDisabled();
+      screen.getByRole('button', { name: 'Clear Projected Range by Mileage as your default chart' })
+    ).toBeEnabled();
     expect(mockUpdateDashboardChartFavorite).toHaveBeenCalledWith(
       {
         key: 'dashboard:test-soc-history',
@@ -591,6 +593,59 @@ describe('DashboardChartWidget - smoothing controls', () => {
     expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent(
       'Projected Range by Mileage'
     );
+  });
+
+  it('clears a saved favorite from its star so the widget follows its default again', () => {
+    const favoriteKey = 'dashboard:test-soc-history';
+    mockFavoriteState.chart_favorites[favoriteKey] = 'projected-range-mileage';
+    const instance = {
+      ...makeInstance('soc-history', true),
+      options: {
+        chartId: 'soc-history',
+        chartIds: ['soc-history', 'projected-range-mileage'],
+        page: 'overview' as const,
+        showPicker: true,
+      },
+    };
+    renderWidget(instance, { ...CTX, dashboardSlug: 'dashboard' });
+
+    expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent('Projected Range by Mileage');
+    fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+    // The widget's own default is only a marker while a favorite is saved.
+    expect(screen.getByRole('button', { name: 'Set State of Charge as default' })).toBeEnabled();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Clear Projected Range by Mileage as your default chart' })
+    );
+
+    expect(mockUpdateDashboardChartFavorite).toHaveBeenCalledWith(
+      { key: favoriteKey, chartId: null },
+      expect.anything()
+    );
+    // Clearing doesn't switch the chart being looked at; the default marker
+    // moves to the chart the widget follows.
+    expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent('Projected Range by Mileage');
+    expect(screen.getByRole('button', { name: 'State of Charge is the default chart' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^Clear .* as your default chart$/ })).toBeNull();
+  });
+
+  it('keeps a favorite that matches the widget default clearable, so it stops pinning the page', () => {
+    mockFavoriteState.chart_favorites['dashboard:test-soc-history'] = 'soc-history';
+    renderWidget(
+      {
+        ...makeInstance('soc-history', true),
+        options: {
+          chartId: 'soc-history',
+          chartIds: ['soc-history', 'projected-range-mileage'],
+          page: 'overview' as const,
+          showPicker: true,
+        },
+      },
+      { ...CTX, dashboardSlug: 'dashboard' }
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chart' }));
+    expect(screen.getByRole('button', { name: 'Clear State of Charge as your default chart' })).toBeEnabled();
   });
 
   it('does not use the legacy browser storage value for chart defaults', () => {
@@ -1570,6 +1625,8 @@ vi.mock('@riviamigo/ui/charts', async (importOriginal) => {
       emerald: '#10b981',
       grid: 'rgba(255,255,255,0.06)',
       muted: '#94a3b8',
+      violet: '#8b5cf6',
+      sky: '#0ea5e9',
     },
     DailyChargeSessionsChart: ({
       daily,
@@ -2508,6 +2565,65 @@ describe('DashboardChartWidget — phantom_drain', () => {
     );
     // The axis ticks carry only the percent sign, not the stored "% SoC lost".
     expect(screen.getByTestId('rich-chart').getAttribute('data-y-unit')).toBe('%');
+  });
+
+  describe('stored park colors', () => {
+    const twoParks = () => {
+      const [first] = mockPhantomDrainPeriods().data.periods;
+      return {
+        data: {
+          vehicle_id: 'vehicle-1',
+          periods: [
+            { ...first!, period_start: '2024-01-01T14:00:00Z', period_end: '2024-01-01T16:00:00Z' },
+            { ...first!, period_start: '2024-01-01T18:00:00Z', period_end: '2024-01-01T20:00:00Z' },
+          ],
+        },
+        isLoading: false,
+      };
+    };
+    const renderWith = (edit: (definition: ReturnType<typeof getBundledChartDefinition>) => void) => {
+      const definition = structuredClone(getBundledChartDefinition('phantom-drain')!);
+      edit(definition);
+      mockPhantomDrainPeriods.mockReturnValue(twoParks() as never);
+      try {
+        render(
+          <DashboardChartRenderer
+            chartId="phantom-drain"
+            managedDefinition={definition}
+            ctx={CTX}
+            height={320}
+          />
+        );
+      } finally {
+        mockPhantomDrainPeriods.mockReset();
+      }
+      return (screen.getByTestId('rich-chart').getAttribute('data-series-colors') ?? '')
+        .split('|')
+        .filter((entry) => /^Parked period \d/.test(entry))
+        .map((entry) => entry.slice(entry.indexOf(':') + 1));
+    };
+
+    it('keeps violet and sky for an unedited chart', () => {
+      expect(renderWith(() => undefined)).toEqual(['#8b5cf6', '#0ea5e9']);
+    });
+
+    it('applies both stored park colors in order', () => {
+      expect(
+        renderWith((definition) => {
+          definition!.series[0]!.color = { mode: 'token', token: 'rose' };
+          definition!.series[0]!.alternateColor = { mode: 'custom', light: '#123456', dark: '#123456' };
+        })
+      ).toEqual(['var(--rm-chart-rose)', '#123456']);
+    });
+
+    it('alternates a shade of a lone first color instead of one solid bar', () => {
+      const [first, second] = renderWith((definition) => {
+        definition!.series[0]!.color = { mode: 'custom', light: '#336699', dark: '#336699' };
+      });
+      expect(first).toBe('#336699');
+      expect(second).toMatch(/^rgba\(/);
+      expect(second).not.toBe(first);
+    });
   });
 
   it('shows empty state when no drain data', () => {

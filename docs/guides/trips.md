@@ -1,0 +1,83 @@
+---
+title: Trips
+description: Read the Trips page, find a drive on the map or in the history, tag trips, and open a trip's details.
+slug: /using-riviamigo/trips/
+sidebar_label: Trips
+app_page:
+  - trips
+  - trips.detail#trip-details
+---
+
+# Trips
+
+The **Trips** page shows the drives Riviamigo recorded for the selected
+vehicle. Open **Trips** in the sidebar.
+
+The date range picker at the top sets the period. With more than one vehicle, a
+vehicle picker sits beside it, and the efficiency button switches how
+efficiency is shown on this device. Trips is an editable dashboard, so you can
+rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
+
+## What the page shows
+
+From top to bottom:
+
+- **Summary chips** for the period: **Miles Driven**, **Trips**, **Avg
+  Efficiency**, and **Avg Duration**. Select trips on the map or in the history
+  and the chips total just those trips.
+- **Trip Map**, with every route in the period drawn on one map. Select a route
+  to highlight it, and select a second to compare. With one route selected,
+  **Open trip** goes to its details. **Show all** clears the selection. The sun
+  and moon button on the map switches it between light and dark. Trips with no
+  recorded GPS route are counted below the map instead of drawn.
+- **Trip History**, the table of trips in the period.
+
+## Trip history
+
+Type in **Search start, destination, or tag** to filter by where a trip started
+or ended, or by a tag. **Rows** sets how many trips show per page. The column
+menu hides or shows columns, and on a narrow screen the table becomes a list of
+cards.
+
+Selecting a row selects that trip on the map too. The info button at the end of
+a row opens its details.
+
+### Tags
+
+Tags group trips, such as "Commute" or "Road trip". Owners and managers of the
+vehicle can tag trips; other members see the tags but cannot change them.
+Select one or more trips and a tag bar appears. Type a name in **Add tags to
+selected trips** to pick an existing tag or create a new one, then use one of
+the three buttons beside it. Hover over a button to see what it does:
+
+- **Clear all tags from selected trips** removes every tag from them.
+- **Add staged tags without overwriting existing tags** adds the tags you
+  picked and keeps the ones each trip already has.
+- **Replace all selected-trip tags with the staged tags** makes the tags you
+  picked the only tags on the selected trips.
+
+Tags also drive the **Efficiency by Tag** chart and the tag filters on
+[Efficiency](./efficiency.md).
+
+## Trip details
+
+Select a trip's info button, or **Open trip** on the map, to see the whole
+drive. The arrow beside the title returns to Trips. The page shows **Distance
+Driven**, **Avg. Effic.**, **Avg. Speed**, and **Duration**, then:
+
+- **Route Map** of the drive.
+- **Drive Chart**, with power in kilowatts and speed. Where the vehicle sent no
+  power readings, the power is worked out between battery-level updates and
+  labeled as estimated; negative values are net regeneration.
+- **Speed Histogram**, the approximate time spent in each speed band.
+- **Temperature** readings during the drive. When the outside temperature is
+  estimated, the page credits its source.
+- **Elevation Profile** across the drive.
+- **Tire Pressure** during the drive.
+
+Moving over one of the charts marks the same moment on the **Route Map** and the
+other charts. A chart with no readings for the trip says so instead of drawing
+an empty plot.
+
+Owners and managers also see a tag button beside the title. It opens a tag
+editor for just this trip; save it with the save button.

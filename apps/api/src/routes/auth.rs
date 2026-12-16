@@ -1092,7 +1092,10 @@ struct DashboardChartFavoritesResponse {
 #[derive(Deserialize)]
 struct DashboardChartFavoriteUpdateBody {
     key: String,
-    chart_id: String,
+    /// The chart to save as this widget's favorite. Null or absent clears the
+    /// favorite, so the widget follows its configured default chart again.
+    #[serde(default)]
+    chart_id: Option<String>,
 }
 
 async fn register(
@@ -2073,27 +2076,46 @@ async fn update_chart_favorite(
 ) -> Result<Json<DashboardChartFavoritesResponse>, AppError> {
     if body.key.is_empty()
         || body.key.len() > 200
-        || body.chart_id.is_empty()
-        || body.chart_id.len() > 120
+        || body
+            .chart_id
+            .as_deref()
+            .is_some_and(|chart_id| chart_id.is_empty() || chart_id.len() > 120)
     {
         return Err(AppError::Validation(
             "invalid dashboard chart favorite".into(),
         ));
     }
 
-    sqlx::query(
-        "INSERT INTO riviamigo.user_preferences (user_id, dashboard_chart_favorites, updated_at)
-         VALUES ($1, jsonb_build_object($2, $3), now())
-         ON CONFLICT (user_id) DO UPDATE SET
-           dashboard_chart_favorites = COALESCE(riviamigo.user_preferences.dashboard_chart_favorites, '{}'::jsonb) || EXCLUDED.dashboard_chart_favorites,
-           updated_at = now()",
-    )
-    .bind(auth.user_id)
-    .bind(&body.key)
-    .bind(&body.chart_id)
-    .execute(&state.pool)
-    .await?;
-    tracing::debug!(user_id = %auth.user_id, "chart favorite updated");
+    match body.chart_id.as_deref() {
+        Some(chart_id) => {
+            sqlx::query(
+                "INSERT INTO riviamigo.user_preferences (user_id, dashboard_chart_favorites, updated_at)
+                 VALUES ($1, jsonb_build_object($2, $3), now())
+                 ON CONFLICT (user_id) DO UPDATE SET
+                   dashboard_chart_favorites = COALESCE(riviamigo.user_preferences.dashboard_chart_favorites, '{}'::jsonb) || EXCLUDED.dashboard_chart_favorites,
+                   updated_at = now()",
+            )
+            .bind(auth.user_id)
+            .bind(&body.key)
+            .bind(chart_id)
+            .execute(&state.pool)
+            .await?;
+            tracing::debug!(user_id = %auth.user_id, "chart favorite updated");
+        }
+        None => {
+            sqlx::query(
+                "UPDATE riviamigo.user_preferences
+                 SET dashboard_chart_favorites = dashboard_chart_favorites - $2::text,
+                     updated_at = now()
+                 WHERE user_id = $1 AND dashboard_chart_favorites ? $2::text",
+            )
+            .bind(auth.user_id)
+            .bind(&body.key)
+            .execute(&state.pool)
+            .await?;
+            tracing::debug!(user_id = %auth.user_id, "chart favorite cleared");
+        }
+    }
 
     get_chart_favorites(State(state), auth).await
 }

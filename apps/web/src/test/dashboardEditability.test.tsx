@@ -126,7 +126,9 @@ vi.mock('@riviamigo/dashboards', async () => {
 });
 
 vi.mock('../components/layout/AppLayout', () => ({
-  AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  AppLayout: ({ children, helpPageId }: { children: React.ReactNode; helpPageId?: string | null }) => (
+    <div data-testid="app-layout" data-help-page={helpPageId ?? ''}>{children}</div>
+  ),
 }));
 
 vi.mock('../components/layout/ProtectedRoute', () => ({
@@ -250,6 +252,24 @@ describe('dashboard editability', () => {
       params: { slug: 'custom-dashboard' },
       search: { edit: 1 },
     });
+  });
+
+  it('points the help footer at the dashboard guides, and at the editing guide in edit mode', () => {
+    const { unmount } = render(<RouteComponent />);
+    expect(screen.getByTestId('app-layout')).toHaveAttribute('data-help-page', 'dashboard.view');
+    unmount();
+
+    dashboardMocks.routeSearch = { edit: 1 };
+    render(<RouteComponent />);
+    expect(screen.getByTestId('app-layout')).toHaveAttribute('data-help-page', 'dashboard.edit');
+  });
+
+  it('leaves a nav-keyed page to the layout until edit mode starts', async () => {
+    render(<DashboardPageShell navKey="charging" slug="charging" title="Charging" />);
+    expect(screen.getByTestId('app-layout')).toHaveAttribute('data-help-page', '');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit dashboard' }));
+    expect(screen.getByTestId('app-layout')).toHaveAttribute('data-help-page', 'dashboard.edit');
   });
 
   it('hides the page edit shortcut when the dashboard setting is off', () => {

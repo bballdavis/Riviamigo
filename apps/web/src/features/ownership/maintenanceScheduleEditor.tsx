@@ -14,6 +14,7 @@ import {
 import { describeInterval, dueSoFarText, timesPerYear } from './maintenanceScheduleMath';
 import { CATEGORY_OPTIONS, ITEM_COLORS, itemIcon } from './maintenanceScheduleVisuals';
 import { distanceUnit, formatWholeDistance } from './ownershipUnits';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 const MAX_ITEMS = 30;
 
@@ -106,6 +107,12 @@ export function ScheduleEditor({
                   <input
                     id={`maintenance-${draft.id}-label`}
                     aria-label="Item name"
+                    {...settingsTarget('ownership-maintenance-label', {
+                      label: 'Maintenance item name',
+                      description: 'The name of a maintenance item such as tire rotation.',
+                      keywords: ['service', 'tire rotation', 'cabin filter', 'brake fluid', 'wiper'],
+                      fallback: 'ownership-enabled',
+                    })}
                     placeholder="Item name"
                     value={draft.label}
                     disabled={!canEdit}
@@ -123,6 +130,12 @@ export function ScheduleEditor({
                   <div className="@min-[40rem]/item:order-1">
                     <Input
                       label={`Every (${distanceUnit()})`}
+                      {...settingsTarget('ownership-maintenance-miles', {
+                        label: 'Maintenance interval in miles',
+                        description: 'How often an item is due by distance.',
+                        keywords: ['every', 'mileage', 'distance', 'interval'],
+                        fallback: 'ownership-enabled',
+                      })}
                       inputMode="numeric"
                       placeholder="—"
                       value={draft.miles}
@@ -133,6 +146,12 @@ export function ScheduleEditor({
                   <div className="@min-[40rem]/item:order-2">
                     <Input
                       label="Or (months)"
+                      {...settingsTarget('ownership-maintenance-months', {
+                        label: 'Maintenance interval in months',
+                        description: 'How often an item is due by time.',
+                        keywords: ['every', 'time', 'interval', 'months'],
+                        fallback: 'ownership-enabled',
+                      })}
                       inputMode="numeric"
                       placeholder="—"
                       value={draft.months}
@@ -142,7 +161,14 @@ export function ScheduleEditor({
                   </div>
                 </div>
                 <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2 @min-[40rem]/item:contents">
-                  <div className="grid gap-1.5 @min-[40rem]/item:order-3">
+                  <div
+                    {...settingsTarget('ownership-maintenance-category', {
+                      label: 'Maintenance cost category',
+                      description: 'Which cost column an item counts toward.',
+                      keywords: ['counts as', 'service', 'tires', 'category'],
+                      fallback: 'ownership-enabled',
+                    })}
+                    className="grid gap-1.5 @min-[40rem]/item:order-3">
                     <span className="text-sm font-medium text-fg-secondary">Counts as</span>
                     <SelectPicker<OwnershipMaintenanceCategory>
                       aria-label={`Cost column for ${draft.label || 'this item'}`}
@@ -156,6 +182,12 @@ export function ScheduleEditor({
                   <div className="@min-[40rem]/item:order-4">
                     <Input
                       label="Cost ($)"
+                      {...settingsTarget('ownership-maintenance-cost', {
+                        label: 'Maintenance item cost',
+                        description: 'The price of one service.',
+                        keywords: ['price', 'dollars', 'cost'],
+                        fallback: 'ownership-enabled',
+                      })}
                       inputMode="decimal"
                       value={draft.cost}
                       onChange={(event) => change(index, { cost: event.target.value })}
@@ -195,6 +227,12 @@ export function ScheduleEditor({
             variant="secondary"
             size="sm"
             iconLeft={<Plus className="h-4 w-4" />}
+            {...settingsTarget('ownership-maintenance-add', {
+              label: 'Add a maintenance item',
+              description: 'Add another item to the maintenance schedule.',
+              keywords: ['new item', 'service', 'schedule'],
+              fallback: 'ownership-enabled',
+            })}
             disabled={drafts.length >= MAX_ITEMS}
             onClick={add}
           >
@@ -204,6 +242,12 @@ export function ScheduleEditor({
             variant="secondary"
             size="sm"
             iconLeft={<RotateCcw className="h-4 w-4" />}
+            {...settingsTarget('ownership-maintenance-reset', {
+              label: 'Reset maintenance schedule to built-in',
+              description: 'Return the schedule to the manufacturer intervals.',
+              keywords: ['defaults', 'factory', 'revert'],
+              fallback: 'ownership-enabled',
+            })}
             disabled={!canReset}
             onClick={reset}
           >

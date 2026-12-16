@@ -2,6 +2,7 @@ import React from 'react';
 import { Download, Share, Smartphone } from 'lucide-react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@riviamigo/ui/primitives';
 import { promptInstall, useInstallAvailability } from '../../pwa/installPrompt';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 /** Settings > Appearance: install Riviamigo as an app on this device. */
 export function InstallAppCard() {
@@ -27,6 +28,12 @@ export function InstallAppCard() {
         <Button
           type="button"
           className="shrink-0"
+          {...settingsTarget('appearance-install-button', {
+            label: 'Install Riviamigo',
+            description: 'Install the app in its own window.',
+            keywords: ['pwa', 'add to home screen', 'desktop app'],
+            fallback: 'appearance-install',
+          })}
           loading={installing}
           iconLeft={<Download className="h-4 w-4" aria-hidden="true" />}
           onClick={async () => {
@@ -61,7 +68,13 @@ export function InstallAppCard() {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-3">
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle
+          {...settingsTarget('appearance-install', {
+            label: 'Install the app',
+            description: 'Add Riviamigo to your home screen or dock.',
+            keywords: ['pwa', 'progressive web app', 'home screen', 'offline', 'add to home', 'standalone'],
+          })}
+          className="flex items-center gap-2">
           <Smartphone className="h-[1.125rem] w-[1.125rem] text-fg-secondary" aria-hidden="true" />
           Install app
         </CardTitle>

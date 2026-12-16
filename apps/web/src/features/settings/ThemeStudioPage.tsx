@@ -10,6 +10,7 @@ import { useThemeRuntime } from '@riviamigo/ui/lib/theme';
 import { contrastRatio } from '@riviamigo/ui/lib/color';
 import { Button, Card, CardContent, ColorPicker, Skeleton } from '@riviamigo/ui/primitives';
 import { cn } from '@riviamigo/ui/lib/utils';
+import { HelpFooter } from '../../components/layout/HelpFooter';
 
 type StudioSectionId = 'overview' | 'interface' | 'charts' | 'brand' | 'review';
 const INTERFACE_TOKENS = [
@@ -132,6 +133,7 @@ export function ThemeStudioPage({ themeId }: { themeId: string }) {
         {section === 'review' ? <StudioSection title="Review and publish" description="Saving creates an immutable revision. Publishing a newer revision never moves an active selection unless you choose Publish and apply."><ThemePreview resolved={resolved} />{criticalContrastFailures.length ? <div className="mt-4 rounded-lg border border-status-danger/30 bg-status-danger/10 p-3 text-sm text-status-danger" role="alert"><p className="font-medium">Fix critical interface contrast before saving.</p><ul className="mt-1 list-disc pl-5">{criticalContrastFailures.map((issue) => <li key={issue}>{issue}</li>)}</ul></div> : null}{chartWarnings.length ? <div className="mt-4 rounded-lg border border-status-warning/30 bg-status-warning/10 p-3 text-sm text-status-warning" role="status"><p className="font-medium">Chart colors may be difficult to distinguish.</p><ul className="mt-1 list-disc pl-5">{chartWarnings.slice(0, 4).map((issue) => <li key={issue}>{issue}</li>)}</ul></div> : null}<div className="mt-5 flex flex-wrap gap-2"><Button disabled={criticalContrastFailures.length > 0} variant="secondary" loading={publish.isPending} iconLeft={<Send className="h-4 w-4" />} onClick={() => publish.mutate(false)}>Publish</Button><Button disabled={criticalContrastFailures.length > 0} loading={publish.isPending} iconLeft={<CheckCircle2 className="h-4 w-4" />} onClick={() => publish.mutate(true)}>Publish and apply</Button>{confirmRetire ? <><Button variant="danger" loading={retire.isPending} iconLeft={<Trash2 className="h-4 w-4" />} onClick={() => retire.mutate()}>Confirm retirement</Button><Button variant="secondary" onClick={() => setConfirmRetire(false)}>Keep theme</Button></> : <Button variant="danger" iconLeft={<Trash2 className="h-4 w-4" />} onClick={() => setConfirmRetire(true)}>Retire theme</Button>}</div><RevisionHistory revisions={detail.data.revisions} activeRevision={detail.data.publishedRevision} pending={rollback.isPending} onRollback={(revision) => rollback.mutate(revision)} />{saveRevision.isError || publish.isError || rollback.isError || retire.isError ? <p className="mt-3 text-sm text-status-danger" role="alert">The theme changed elsewhere or could not be saved. Refresh before trying again.</p> : null}</StudioSection> : null}
       </main>
     </div>
+    <HelpFooter pageId="themes.editor" className="pb-6" />
     <ColorPicker open={picker !== null} value={picker?.value ?? resolved.brandPaints.accent} onOpenChange={(open) => { if (!open) setPicker(null); }} onApply={updatePair} title={picker ? `Edit ${picker.key}` : 'Edit color'} />
   </div>;
 }

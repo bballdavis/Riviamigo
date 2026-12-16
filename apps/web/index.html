@@ -14,7 +14,10 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <!-- use-credentials keeps the manifest behind the same identity-aware proxy session as the app. -->
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/pwa/apple-touch-icon-180x180.png" />
+    <!-- Static fallback. Once the theme is applied, the app replaces this href with an inline
+         PNG drawn from the active theme's favicon (src/pwa/touchIcon.ts), so iOS has nothing
+         to fetch through an identity-aware proxy. -->
+    <link rel="apple-touch-icon" sizes="180x180" href="/pwa/apple-touch-icon-180x180.png" data-rm-touch-icon />
     <title>Riviamigo</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" data-rm-favicon />
     <!-- Theme FOUC prevention: account preferences apply after authentication; use a safe default first. -->

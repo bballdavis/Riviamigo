@@ -22,6 +22,7 @@ import { OwnershipCompareCard } from './OwnershipCompareCard';
 import { CostTable } from './OwnershipCostTable';
 import { CONTROL_HEIGHT, Segmented } from './OwnershipPrimitives';
 import { SourcesCard } from './OwnershipSourcesCard';
+import { useFuelPriceRefreshToast } from './useFuelPriceRefreshToast';
 import { distanceUnit, formatWholeDistance, usdPerDistanceUnit } from './ownershipUnits';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import {
@@ -126,6 +127,7 @@ export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string;
   const ownership = useOwnership(vehicleId);
   const { isLoading, isError } = ownership;
   const data = useMemo(() => (ownership.data ? normalizeOwnershipResponse(ownership.data) : undefined), [ownership.data]);
+  useFuelPriceRefreshToast(ownership.data?.fuel_prices);
   const update = useUpdateOwnershipSettings(vehicleId);
   const [horizon, setHorizon] = useState<Horizon>('to_date');
   const [mode, setMode] = useState<ValueMode>('spent');

@@ -3,6 +3,7 @@ title: Phantom Drain
 description: Read the Phantom Drain page, which shows how much charge your Rivian loses while parked, and how Rivian's Parked Energy differs from Riviamigo's estimate.
 slug: /using-riviamigo/phantom-drain/
 sidebar_label: Phantom Drain
+app_page: battery.phantom-drain
 ---
 
 # Phantom Drain
@@ -43,7 +44,12 @@ shows:
   **Outlets**, with the energy for each.
 - When Rivian last updated it, and when the vehicle parked.
 
-If the collector has not received a reading yet, the panel says so instead.
+When Rivian reports no energy used and no range impact for the selected
+window, the panel rests as a thin strip that says nothing was used. Click the
+strip to open the full panel, and use the arrow beside the title to fold it
+again. Once any energy or range impact is reported, the panel stays open. If the
+collector has not received a reading yet, the strip says so, and opening it
+explains how to start the collector.
 
 ### Riviamigo battery-change estimate
 
@@ -64,7 +70,8 @@ The sliders button opens **Chart settings**.
 
 The star beside a chart in the dropdown makes it the default for this page. The
 page keeps its own favorite. It does not share one with the chart on the
-Battery page.
+Battery page. Click the filled star to clear it. See
+[Edit a dashboard](./dashboard-editing.md#chart-widgets).
 
 Each bar is one day. A day's bar is stacked: every park that day is its own
 segment. Hover or tap a bar to see:
@@ -74,6 +81,13 @@ segment. Hover or tap a bar to see:
 - **Daily average rate**, in percent per hour.
 - **Parked time**, in hours.
 - **Parked periods**, the number of parks that day.
+
+Neighbouring parks in a bar alternate between two colors, violet and sky by
+default, so each park is easy to tell apart. To pick your own pair, open
+**Settings > Charts**, edit **Daily Phantom Drain**, and set **Park color A** and
+**Park color B** under **Curves**. See
+[Phantom drain park colors](./chart-customization.md#phantom-drain-park-colors).
+The hover tooltip's color swatches follow your choice.
 
 Days split at midnight in the Riviamigo time zone (an administrator sets it
 under **Settings > Units > Time zone**), not your browser's. A park that runs past midnight is divided

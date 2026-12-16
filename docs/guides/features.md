@@ -2,6 +2,11 @@
 title: Features
 description: Review the dashboards, vehicles, telemetry, and workflows Riviamigo currently supports.
 slug: /overview/features/
+app_page:
+  - ownership#ownership-costs
+  - settings.ownership#maintenance-schedules
+  - settings.units#units
+  - settings.jobs#maintenance-jobs
 ---
 
 # Features
@@ -24,6 +29,12 @@ The exact information Rivian exposes can change, and a sleeping vehicle may not 
 ## Saving settings
 
 Changes in **Settings** are held until you save them. As soon as you change something, a bar appears at the bottom of the page with **Save** and **Discard**; **Save** stores every change on the page at once, and **Discard** puts everything back. On a computer, Ctrl+S (Cmd+S on a Mac) also saves. If you switch to another Settings section, another vehicle, or another page with changes still unsaved, Riviamigo asks whether to save or discard them first. Theme and map style changes preview immediately and return to your saved choice if you discard them. Actions such as creating an API key, deleting a place, running a backup, or testing a connection still happen as soon as you press them.
+
+## Searching settings
+
+The search box at the top of **Settings** looks through every control on every section you can open: switches, fields, pickers, buttons, and cards, not only section names. Type a few words (for example `time zone`, `s3 bucket`, or `home assistant token`); results are grouped by section and match names, descriptions, and related words such as `tz` or `mph`. Press **/** anywhere on the page that is not a text field to jump to the box.
+
+Use the Up and Down arrow keys to move through the results, **Enter** (or a tap) to go to one, and **Esc** to clear the box. Choosing a result opens its section, scrolls to the control, puts the keyboard focus on it, and outlines it for a moment; if you have unsaved changes, Riviamigo first asks whether to save or discard them, exactly as when you switch sections yourself. Search only offers what you can see: Backups, installation-wide jobs and connection policy, shared dashboard and chart defaults, and Authentication appear only for administrators (Authentication for the owner account). When a control is not on screen right now (for example custom unit choices while a preset is selected), search takes you to the nearest control and says so.
 
 ## Units
 

@@ -93,6 +93,7 @@ pub struct ChartSeriesDefinition {
     pub fill: Option<bool>,
     pub y_axis: String,
     pub color: ChartColorDefinition,
+    pub alternate_color: Option<ChartColorDefinition>,
     pub stroke_width: Option<f64>,
     pub point_size: Option<f64>,
     pub stack_id: Option<String>,
@@ -241,6 +242,8 @@ struct BundledRendererCapability {
     slug: String,
     renderer: String,
     editing: String,
+    #[serde(default)]
+    alternate_color: bool,
     x: BundledRendererX,
     curves: Vec<BundledRendererCurve>,
 }
@@ -455,21 +458,17 @@ pub fn parse_and_validate(value: &Value) -> Result<ChartDefinitionV1, Vec<ChartV
         &mut errors,
     );
     for (index, series) in definition.series.iter().enumerate() {
-        match &series.color {
-            ChartColorDefinition::Token { token } if !valid_chart_color_token(token) => errors
-                .push(error(
-                    &format!("config.series.{index}.color.token"),
-                    "Unknown chart color token",
-                )),
-            ChartColorDefinition::Custom { light, dark }
-                if !valid_custom_color(light) || !valid_custom_color(dark) =>
-            {
-                errors.push(error(
-                    &format!("config.series.{index}.color"),
-                    "Custom chart colors must be hex, rgb, rgba, hsl, or hsla values",
-                ))
-            }
-            _ => {}
+        validate_chart_color(
+            &series.color,
+            &format!("config.series.{index}.color"),
+            &mut errors,
+        );
+        if let Some(alternate) = &series.alternate_color {
+            validate_chart_color(
+                alternate,
+                &format!("config.series.{index}.alternateColor"),
+                &mut errors,
+            );
         }
         validate_ref(
             &series.y,
@@ -707,6 +706,12 @@ fn validate_bundled_renderer_definition(
                 &format!("The {slug} production renderer does not support this curve."),
             ));
         }
+        if series.alternate_color.is_some() && !capability.alternate_color {
+            errors.push(error(
+                &format!("config.series.{index}.alternateColor"),
+                "This bundled renderer does not use a second curve color.",
+            ));
+        }
         if series.x.is_some() {
             errors.push(error(
                 &format!("config.series.{index}.x"),
@@ -792,12 +797,34 @@ fn validate_bundled_renderer_definition(
     errors
 }
 
+fn validate_chart_color(
+    color: &ChartColorDefinition,
+    path: &str,
+    errors: &mut Vec<ChartValidationError>,
+) {
+    match color {
+        ChartColorDefinition::Token { token } if !valid_chart_color_token(token) => {
+            errors.push(error(&format!("{path}.token"), "Unknown chart color token"))
+        }
+        ChartColorDefinition::Custom { light, dark }
+            if !valid_custom_color(light) || !valid_custom_color(dark) =>
+        {
+            errors.push(error(
+                path,
+                "Custom chart colors must be hex, rgb, rgba, hsl, or hsla values",
+            ))
+        }
+        _ => {}
+    }
+}
+
 fn series_without_colors(value: &Value) -> Value {
     let mut series = value.get("series").cloned().unwrap_or(Value::Null);
     if let Some(items) = series.as_array_mut() {
         for item in items {
             if let Some(object) = item.as_object_mut() {
                 object.remove("color");
+                object.remove("alternateColor");
             }
         }
     }
@@ -1093,6 +1120,48 @@ mod tests {
         unsafe_custom["series"][0]["color"] = serde_json::json!({"mode":"custom","light":"url(https://example.test)","dark":"#123456"});
         assert!(parse_and_validate(&unsafe_custom).is_err());
     }
+    #[test]
+    fn validates_alternate_park_colors_for_the_phantom_drain_renderer_only() {
+        let defaults: Vec<Value> =
+            serde_json::from_str(include_str!("../../charts/defaults.json")).unwrap();
+        let definition_of = |slug: &str| {
+            defaults.iter().find(|chart| chart["slug"] == slug).unwrap()["definition"].clone()
+        };
+
+        let mut phantom = definition_of("phantom-drain");
+        phantom["series"][0]["alternateColor"] =
+            serde_json::json!({"mode":"token","token":"series-04"});
+        assert!(parse_and_validate_for_slug("phantom-drain", &phantom).is_ok());
+        phantom["series"][0]["color"] =
+            serde_json::json!({"mode":"custom","light":"#112233","dark":"rgb(1, 2, 3)"});
+        phantom["series"][0]["alternateColor"] =
+            serde_json::json!({"mode":"custom","light":"#445566","dark":"hsl(10, 20%, 30%)"});
+        assert!(parse_and_validate_for_slug("phantom-drain", &phantom).is_ok());
+
+        phantom["series"][0]["alternateColor"] =
+            serde_json::json!({"mode":"token","token":"series-17"});
+        let errors = parse_and_validate_for_slug("phantom-drain", &phantom).expect_err("bad token");
+        assert!(errors
+            .iter()
+            .any(|error| error.path == "config.series.0.alternateColor.token"));
+        phantom["series"][0]["alternateColor"] = serde_json::json!(
+            {"mode":"custom","light":"url(https://example.test)","dark":"#123456"}
+        );
+        let errors = parse_and_validate_for_slug("phantom-drain", &phantom).expect_err("unsafe");
+        assert!(errors
+            .iter()
+            .any(|error| error.path == "config.series.0.alternateColor"));
+
+        // Another bundled renderer has no second color to apply.
+        let mut other = definition_of("charging-sessions-energy");
+        other["series"][0]["alternateColor"] = serde_json::json!({"mode":"token","token":"sky"});
+        let errors = parse_and_validate_for_slug("charging-sessions-energy", &other)
+            .expect_err("unsupported");
+        assert!(errors
+            .iter()
+            .any(|error| error.path == "config.series.0.alternateColor"));
+    }
+
     #[test]
     fn rejects_unknown_or_mismatched_metric_series_bindings() {
         let mut unknown = valid();

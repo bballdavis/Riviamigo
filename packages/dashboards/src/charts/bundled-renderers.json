@@ -204,7 +204,8 @@
         "field": "soc_lost_pct"
       }
     ],
-    "editing": "color"
+    "editing": "color",
+    "alternateColor": true
   },
   {
     "slug": "projected-range-mileage",

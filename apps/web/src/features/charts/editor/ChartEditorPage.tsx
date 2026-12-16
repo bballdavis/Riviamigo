@@ -15,6 +15,7 @@ import {
   manifestFieldUnitLookup,
   removeCurveAndUnusedSources,
   normalizeLegacyBundledChartRecord,
+  supportsBundledAlternateColor,
   supportsBundledRendererCurve,
   supportsBundledRichEditing,
 } from '@riviamigo/dashboards';
@@ -67,6 +68,8 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
+import { ParkColorFields } from './ParkColorFields';
+import { HelpFooter } from '../../../components/layout/HelpFooter';
 
 type EditorSection = 'basics' | 'curves' | 'display' | 'advanced';
 
@@ -465,6 +468,7 @@ export function ChartEditorPage({ mode, chartId }: { mode: 'new' | 'edit'; chart
           )}
         </section>
       </main>
+      <HelpFooter pageId="charts.editor" className="pb-6" />
       {discardRequested ? (
         <div className="fixed inset-0 z-[70] flex items-stretch justify-center bg-bg-page/85 sm:items-center sm:p-4">
           <div
@@ -852,11 +856,25 @@ function CurvesListSection({
                   <option value="y2">Right axis</option>
                 </select>
               </EditorField> : null}
-              <ChartColorField
-                className="sm:col-span-2"
-                value={series.color}
-                onChange={(color) => patchSeries(onChange, index, { color })}
-              />
+              {index === 0 && supportsBundledAlternateColor(chartSlug) ? (
+                <ParkColorFields
+                  series={series}
+                  onChange={(next) =>
+                    onChange((current) => ({
+                      ...current,
+                      series: current.series.map((item, itemIndex) =>
+                        itemIndex === index ? next : item
+                      ),
+                    }))
+                  }
+                />
+              ) : (
+                <ChartColorField
+                  className="sm:col-span-2"
+                  value={series.color}
+                  onChange={(color) => patchSeries(onChange, index, { color })}
+                />
+              )}
             </div>
             {series.mark === 'line' || series.mark === 'step' || series.mark === 'area' ? (
               <ToggleRow

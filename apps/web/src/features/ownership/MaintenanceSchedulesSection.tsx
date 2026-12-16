@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, SelectPicker } from '@riviami
 import { buildLedger, scheduleTargets } from './model';
 import { normalizeScheduleEdits, toDraft, type ScheduleEdits, type ScheduleErrors } from './maintenanceScheduleDrafts';
 import { ScheduleEditor } from './maintenanceScheduleEditor';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 export {
   applyScheduleEdits,
@@ -85,6 +86,13 @@ function VehicleSchedules({ data, ownLabel, edits, errors, onEditsChange }: Vehi
 
   return (
     <div className="grid gap-4">
+      <div
+        {...settingsTarget('ownership-schedule-vehicle', {
+          label: 'Maintenance schedule vehicle',
+          description: 'Pick which vehicle schedule to edit.',
+          keywords: ['compare', 'compared vehicles', 'picker'],
+          fallback: 'ownership-enabled',
+        })}>
       <SelectPicker
         className="w-full sm:max-w-sm"
         aria-label="Vehicle schedule to edit"
@@ -96,6 +104,7 @@ function VehicleSchedules({ data, ownLabel, edits, errors, onEditsChange }: Vehi
           group: entry.key === 'own' ? 'Your vehicle' : 'Compared vehicles',
         }))}
       />
+      </div>
       <ScheduleEditor
         key={target.key}
         title={target.label}

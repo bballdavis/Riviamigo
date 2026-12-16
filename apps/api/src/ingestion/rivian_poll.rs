@@ -2411,9 +2411,9 @@ async fn refresh_account_access(
 ) {
     use crate::ingestion::rivian_auth::{VehicleRolesData, VEHICLE_ROLES_QUERY};
 
-    // Rivian answers this for driver accounts too and it is never gated, so it
-    // also serves as the worker's sign-in check: an expired session here counts
-    // toward needs_reauth like any other background read.
+    // Never gated, so it also serves as the worker's sign-in check: an expired
+    // session here counts toward needs_reauth like any other background read.
+    // Rivian refuses it to a keyless Authorized Driver account (#201).
     let result = with_vehicle_auth_retry(
         vehicle_id,
         pool,
@@ -2444,13 +2444,25 @@ async fn refresh_account_access(
                 "rivian account access checked"
             );
             account_access::store_access(pool, vehicle_id, access).await;
+            account_access::record_role_answered(pool, vehicle_id).await;
         }
         Err(error) => {
-            tracing::debug!(
-                vehicle_id = %vehicle_id,
-                error = %error,
-                "rivian account access check failed"
-            );
+            // A keyless Authorized Driver account is refused even this read
+            // (#201). Say so once; Settings then offers to declare the role.
+            if account_access::record_role_refused(pool, vehicle_id, &error).await {
+                tracing::info!(
+                    vehicle_id = %vehicle_id,
+                    operation = account_access::operations::ACCOUNT_ROLE,
+                    error = %error,
+                    "rivian account role not available to this account"
+                );
+            } else {
+                tracing::debug!(
+                    vehicle_id = %vehicle_id,
+                    error = %error,
+                    "rivian account access check failed"
+                );
+            }
         }
     }
 }

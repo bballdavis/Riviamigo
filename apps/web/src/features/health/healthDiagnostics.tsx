@@ -3,6 +3,8 @@ import { Activity, AlertTriangle, Bell, Droplets, Plug, Shield, Snowflake, Wrenc
 import { resolveGearGuardCableCapability, type VehicleStatus } from '@riviamigo/types';
 import type { BadgeProps } from '@riviamigo/ui/primitives';
 import { presentVehicleStatusDefinition, type StatusTone } from '@riviamigo/ui/lib/vehicleStatus';
+import { diagnosticGuidance, type DiagnosticKey } from './healthDiagnosticGuide';
+import type { HealthInfo } from './HealthInfoCard';
 
 type BadgeVariant = NonNullable<BadgeProps['variant']>;
 
@@ -17,6 +19,7 @@ export type DiagnosticState = {
 };
 
 export type DiagnosticRowSummary = {
+  key: DiagnosticKey;
   label: string;
   icon: React.ReactNode;
   /** What the row reports, for a label that doesn't say it on its own. */
@@ -39,26 +42,31 @@ export function summarizeDiagnostics(
   const hasGearGuardCable = resolveGearGuardCableCapability(model);
   const rows: DiagnosticRowSummary[] = [
     {
+      key: 'brake_fluid',
       label: 'Brake Fluid',
       icon: <Droplets className="h-4 w-4" />,
       state: asDiagnosticState(presentVehicleStatusDefinition('brake_fluid_warning', status)),
     },
     {
+      key: 'wiper_fluid',
       label: 'Wiper Fluid',
       icon: <Droplets className="h-4 w-4" />,
       state: asDiagnosticState(presentVehicleStatusDefinition('wiper_fluid_warning', status)),
     },
     {
+      key: 'service_mode',
       label: 'Service Mode',
       icon: <Wrench className="h-4 w-4" />,
       state: asDiagnosticState(presentVehicleStatusDefinition('service_mode', status)),
     },
     {
+      key: 'alarm',
       label: 'Alarm',
       icon: <Bell className="h-4 w-4" />,
       state: asDiagnosticState(presentVehicleStatusDefinition('alarm_status', status)),
     },
     {
+      key: 'gear_guard_cable',
       label: 'Gear Guard Cable',
       icon: <Shield className="h-4 w-4" />,
       hint:
@@ -77,21 +85,25 @@ export function summarizeDiagnostics(
           : asDiagnosticState(presentVehicleStatusDefinition('gear_guard_locked', status)),
     },
     {
+      key: 'charge_port',
       label: 'Charge Port',
       icon: <Plug className="h-4 w-4" />,
       state: asDiagnosticState(presentVehicleStatusDefinition('charge_port_open', status)),
     },
     {
+      key: 'charger_derate',
       label: 'Charger Derate',
       icon: <AlertTriangle className="h-4 w-4" />,
       state: asDiagnosticState(presentVehicleStatusDefinition('charger_derate_active', status)),
     },
     {
+      key: 'defrost',
       label: 'Defrost',
       icon: <Snowflake className="h-4 w-4" />,
       state: asDiagnosticState(presentVehicleStatusDefinition('defrost_active', status)),
     },
     {
+      key: 'cabin_precondition',
       label: 'Cabin Precondition',
       icon: <Activity className="h-4 w-4" />,
       state: asDiagnosticState(presentVehicleStatusDefinition('cabin_precon', status)),
@@ -136,4 +148,25 @@ function asBadgeVariant(tone: StatusTone): BadgeVariant {
   if (tone === 'success') return 'success';
   if (tone === 'info') return 'info';
   return 'default';
+}
+
+/** The rich explanation behind one Diagnostics row: meaning, reading, why, and what to do. */
+export function diagnosticInfo(row: DiagnosticRowSummary): HealthInfo {
+  const { state } = row;
+  const flagged = !state.isMissing && (state.variant === 'warning' || state.variant === 'danger');
+  const guidance = diagnosticGuidance(row.key, state.isMissing || state.notApplicable ? 'default' : state.variant);
+  const meaning = row.hint ?? guidance.meaning;
+  return {
+    title: row.label,
+    icon: row.icon,
+    state: { label: state.label, variant: state.variant },
+    meaning: !flagged && guidance.now ? `${meaning} ${guidance.now}` : meaning,
+    reasons: state.isMissing
+      ? [state.tooltip?.trim() || 'Rivian has not reported this reading yet.']
+      : flagged && guidance.now
+        ? [guidance.now]
+        : [],
+    actions: guidance.actions,
+    updated: state.notApplicable ? null : state.lastUpdatedLabel ?? null,
+  };
 }

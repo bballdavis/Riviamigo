@@ -300,7 +300,9 @@ async fn handle_socket(
         }
     }
 
-    let mut keepalive_interval = tokio::time::interval(tokio::time::Duration::from_secs(30));
+    let mut keepalive_interval = tokio::time::interval(tokio::time::Duration::from_secs(
+        state.config.security.ws_keepalive_seconds,
+    ));
     let mut msg_stream = pubsub.into_on_message();
 
     // Navigation is not part of the stored status, so a new socket is told

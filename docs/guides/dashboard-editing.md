@@ -3,6 +3,9 @@ title: Edit a dashboard
 description: Turn on edit mode, then move, resize, add, configure, and remove widgets on any Riviamigo dashboard.
 slug: /using-riviamigo/edit-dashboards/
 sidebar_label: Edit a dashboard
+app_page:
+  - dashboard.view
+  - dashboard.edit#move-resize-and-remove-widgets
 ---
 
 # Edit a dashboard
@@ -156,7 +159,15 @@ switch between related charts. In its settings:
 
 Outside edit mode, you can also hover a chart in the dropdown and click its
 star to make it your default for that widget. The choice is saved to your
-account.
+account, and each widget keeps its own.
+
+To go back, click the filled star on your default chart. That clears your
+choice, and the widget follows its **Default chart** setting again, including
+when a later release or an administrator changes it. The widget's own default
+shows a dimmer star while you have no choice saved. Clearing one widget leaves
+your other pages alone. Starring the widget's own default chart again saves
+that choice, so the page stops following changes to the setting. Clear the star
+instead.
 
 The sliders button beside the dropdown opens **Chart settings** for the chart
 on screen. It has **Smoothing**, which goes from **Off** through **Curve** to

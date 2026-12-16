@@ -92,6 +92,8 @@ Update docs in the same change when you modify:
 - routes, endpoints, auth flows, config, env vars, migrations, or publishing workflow
 - dashboard architecture, widget authoring, or package boundaries
 - troubleshooting steps, deployment behavior, backup behavior, or operational expectations
+- app pages or Settings sections: register the id in `config/help-pages.json`, declare it in a guide's `app_page` front matter, and run `pnpm docs:links` (see `docs/contributing.md`)
+- Settings controls: spread `settingsTarget(...)` onto each new control (or opt out with `data-settings-search="skip"` and a reason) and run `pnpm settings:index` (see "Making a setting searchable" in `docs/contributing.md`)
 
 ### Acceptable scope by document
 

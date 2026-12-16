@@ -76,7 +76,7 @@ import { normalizeLegacyBundledChartRecord } from '../../charts/legacyBaseline';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
-import { PhantomDrainChart } from './PhantomDrainChart';
+import { PhantomDrainChart, configuredPhantomDrainParkColors } from './PhantomDrainChart';
 import { convertFromDisplay, resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 // Every dashboard chart draws through the unit-aware wrapper (stored units in, user's units out).
 import { UnitAwareRichTimeSeriesChart as RichTimeSeriesChart } from './UnitAwareRichTimeSeriesChart';
@@ -234,9 +234,11 @@ export function DashboardChartWidget({
   const {
     chartId: activeChartId,
     defaultChartId,
+    favoriteChartId,
     ready: favoritesReady,
     selectChart,
     setDefault: setChartAsDefault,
+    clearDefault: clearChartDefault,
   } = useFavoriteChartSelection({
     storageKey: chartDefaultStorageKey(ctx, instance),
     chartIds: options.chartIds,
@@ -321,7 +323,9 @@ export function DashboardChartWidget({
       search={search}
       onSearchChange={setSearch}
       defaultChartId={defaultChartId}
+      favoriteChartId={favoriteChartId}
       onSetDefault={setChartAsDefault}
+      onClearDefault={clearChartDefault}
       chartTitle={activeChartTitle}
       settings={activeSettings}
       capabilities={activeCapabilities}
@@ -383,7 +387,9 @@ interface DashboardChartFrameProps {
   search: string;
   onSearchChange: (value: string) => void;
   defaultChartId: string;
+  favoriteChartId: string | null;
   onSetDefault: (value: string) => void;
+  onClearDefault: () => void;
   chartTitle: string;
   settings: ReturnType<typeof resolveChartDisplaySettings>;
   capabilities: DashboardChartSettingsCapabilities;
@@ -405,7 +411,9 @@ function DashboardChartFrame({
   search,
   onSearchChange,
   defaultChartId,
+  favoriteChartId,
   onSetDefault,
+  onClearDefault,
   chartTitle,
   settings,
   capabilities,
@@ -459,7 +467,9 @@ function DashboardChartFrame({
           className="shrink-0"
           trailing={controls}
           defaultValue={defaultChartId}
+          favoriteValue={favoriteChartId}
           onSetDefault={onSetDefault}
+          onClearDefault={onClearDefault}
         />
       ) : instance.title ? (
         <div className="mb-2 flex shrink-0 items-start justify-between gap-3">
@@ -539,7 +549,9 @@ function DashboardChartFrame({
           chartOptions={chartOptions}
           onChartChange={onChartChange}
           defaultChartId={defaultChartId}
+          favoriteChartId={favoriteChartId}
           onSetDefault={onSetDefault}
+          onClearDefault={onClearDefault}
           onClose={() => {
             setViewerOpen(false);
             requestAnimationFrame(() => expandTriggerRef.current?.focus());
@@ -580,9 +592,11 @@ function AssignedChartRuntime({
   const {
     chartId,
     defaultChartId,
+    favoriteChartId,
     ready: favoritesReady,
     selectChart,
     setDefault: setChartAsDefault,
+    clearDefault: clearChartDefault,
   } = useFavoriteChartSelection({
     storageKey: chartDefaultStorageKey(ctx, instance),
     chartIds: availableIds,
@@ -691,7 +705,9 @@ function AssignedChartRuntime({
       search={search}
       onSearchChange={setSearch}
       defaultChartId={defaultChartId}
+      favoriteChartId={favoriteChartId}
       onSetDefault={setChartAsDefault}
+      onClearDefault={clearChartDefault}
       chartTitle={active.name}
       settings={settings}
       capabilities={activeCapabilities}
@@ -1414,7 +1430,10 @@ function PhantomDrainSource({
 }: ActiveDashboardChartSourceProps) {
   const isDark = useDocumentTheme();
   const { data, isLoading } = usePhantomDrainPeriods(ctx.vehicleId, ctx.from, ctx.to, 500, 6);
-  const seriesColor = editedSeriesColor(chartDefinition, 'accent', isDark);
+  const { primary: seriesColor, secondary: alternateColor } = configuredPhantomDrainParkColors(
+    chartDefinition.series[0],
+    isDark
+  );
   return (
     <PhantomDrainChart
       periods={data?.periods ?? []}
@@ -1428,6 +1447,7 @@ function PhantomDrainSource({
       }
       interactionMode={chartInteractionMode(presentation)}
       {...(seriesColor ? { seriesColor } : {})}
+      {...(alternateColor ? { alternateColor } : {})}
     />
   );
 }

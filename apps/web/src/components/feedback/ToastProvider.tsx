@@ -52,7 +52,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       setToasts((current) => [...current.slice(-2), { ...detail, id }]);
       window.setTimeout(() => {
         setToasts((current) => current.filter((toast) => toast.id !== id));
-      }, 7000);
+      }, detail.durationMs ?? 7000);
     }
 
     window.addEventListener('riviamigo:toast', handleToast);
@@ -81,6 +81,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                   </p>
                 )}
                 <p className="mt-1 break-words text-sm leading-6 text-fg">{toast.message}</p>
+                {toast.action && (
+                  <a
+                    href={toast.action.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-1 inline-block text-sm font-medium text-accent underline-offset-2 hover:underline"
+                  >
+                    {toast.action.label}
+                  </a>
+                )}
               </div>
               <button
                 type="button"

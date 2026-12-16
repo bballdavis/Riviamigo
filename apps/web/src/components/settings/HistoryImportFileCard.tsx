@@ -14,6 +14,7 @@ import {
   useGroupSelection,
   type ImportFormProps,
 } from './HistoryImportForms';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 export function FileImportCard({ vehicleId, catalog, catalogError, onStarted }: ImportFormProps) {
   const id = React.useId();
@@ -75,6 +76,11 @@ export function FileImportCard({ vehicleId, catalog, catalogError, onStarted }: 
                 variant="secondary"
                 size="sm"
                 iconLeft={<Upload className="h-3.5 w-3.5" />}
+                {...settingsTarget('imports-file-choose', {
+                  label: 'Choose a history file',
+                  description: 'Pick a CSV or JSON file to import.',
+                  keywords: ['upload', 'csv', 'json', 'file import', 'browse'],
+                })}
                 onClick={() => fileInputRef.current?.click()}
               >
                 Choose file
@@ -97,6 +103,11 @@ export function FileImportCard({ vehicleId, catalog, catalogError, onStarted }: 
             <Button
               variant="secondary"
               size="sm"
+              {...settingsTarget('imports-file-preview', {
+                label: 'Preview a file import',
+                description: 'See what a file would add before importing.',
+                keywords: ['dry run', 'check', 'csv', 'json'],
+              })}
               loading={preview.isPending}
               disabled={file == null || metrics.length === 0 || busy}
               onClick={() => { if (file) preview.mutate(file); }}
@@ -106,6 +117,11 @@ export function FileImportCard({ vehicleId, catalog, catalogError, onStarted }: 
             <Button
               variant="primary"
               size="sm"
+              {...settingsTarget('imports-file-import', {
+                label: 'Import a history file',
+                description: 'Import the chosen file.',
+                keywords: ['upload', 'csv', 'json', 'run import'],
+              })}
               loading={run.isPending}
               disabled={file == null || metrics.length === 0 || busy || nothingToImport}
               aria-describedby={nothingToImport ? nothingId : undefined}

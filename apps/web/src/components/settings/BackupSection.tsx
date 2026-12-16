@@ -46,6 +46,7 @@ import {
   buildPayload,
   type BackupDraft,
 } from './backupSettingsDraft';
+import { InfoChip } from './BackupInfoChip';
 
 const WEEKDAYS = [
   { value: 0, label: 'Sunday' },
@@ -203,45 +204,16 @@ function Toggle({
   );
 }
 
-function InfoChip({
-  icon: Icon,
-  label,
-  value,
-  accent = false,
-}: {
-  icon: React.ElementType;
-  label: string;
-  value: string;
-  accent?: boolean;
-}) {
-  return (
-    <div
-      className={[
-        'flex min-w-0 items-center gap-2.5 rounded-lg border px-3 py-2.5',
-        accent ? 'border-accent/40 bg-accent/10' : 'border-border bg-bg-elevated/50',
-      ].join(' ')}
-    >
-      <Icon className={`h-3.5 w-3.5 shrink-0 ${accent ? 'text-accent' : 'text-fg-tertiary'}`} />
-      <div className="min-w-0">
-        <p className="truncate text-[10px] font-medium uppercase leading-none tracking-wider text-fg-tertiary">
-          {label}
-        </p>
-        <p className="mt-1 truncate font-mono text-xs font-semibold leading-none text-fg">
-          {value}
-        </p>
-      </div>
-    </div>
-  );
-}
-
 function ToggleRow({
   title,
   description,
+  anchor,
   checked,
   onChange,
   disabled = false,
 }: {
   title: string;
+  anchor: string;
   description: string;
   checked: boolean;
   onChange: (v: boolean) => void;
@@ -249,6 +221,7 @@ function ToggleRow({
 }) {
   return (
     <div
+      data-settings-anchor={anchor}
       className={[
         'flex items-center justify-between gap-3 rounded-lg border border-border bg-bg-elevated/30 px-3 py-2.5',
       ].join(' ')}
@@ -597,6 +570,7 @@ export function BackupSection() {
               variant="secondary"
               size="sm"
               iconLeft={<Play className="h-3.5 w-3.5" />}
+              data-settings-anchor="backup-run-now"
               loading={runBackupNow.isPending}
               disabled={!runNowAllowed || Boolean(activeBackupRun)}
               onClick={() => runBackupNow.mutate()}
@@ -678,6 +652,7 @@ export function BackupSection() {
           {/* Master scheduling toggle */}
           <ToggleRow
             title="Scheduled backups"
+            anchor="backup-enabled"
             description="Run automated backups on the schedule below"
             checked={draft.enabled}
             onChange={(v) => updateDraft('enabled', v)}
@@ -687,12 +662,14 @@ export function BackupSection() {
           <div className="grid gap-2 md:grid-cols-2">
             <ToggleRow
               title="Local backup"
+              anchor="backup-local"
               description="Retain each recovery package on this host"
               checked={draft.local_enabled}
               onChange={(value) => updateDraft('local_enabled', value)}
             />
             <ToggleRow
               title="S3 backup"
+              anchor="backup-s3"
               description="Upload each package to off-site S3-compatible storage"
               checked={draft.s3_enabled}
               onChange={(value) => updateDraft('s3_enabled', value)}
@@ -715,6 +692,7 @@ export function BackupSection() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  data-settings-anchor="backup-s3-test"
                   loading={testS3.isPending}
                   disabled={!s3Valid}
                   onClick={() => testS3.mutate()}
@@ -723,7 +701,7 @@ export function BackupSection() {
                 </Button>
               </div>
               <div className="grid gap-3 md:grid-cols-2">
-                <label className="grid gap-1 md:col-span-2">
+                <label data-settings-anchor="backup-s3-endpoint" className="grid gap-1 md:col-span-2">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">
                     Endpoint <span className="font-normal normal-case">(leave blank for AWS)</span>
                   </span>
@@ -734,7 +712,7 @@ export function BackupSection() {
                     className="h-9 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
                   />
                 </label>
-                <label className="grid gap-1">
+                <label data-settings-anchor="backup-s3-region" className="grid gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">
                     Region
                   </span>
@@ -745,7 +723,7 @@ export function BackupSection() {
                     className="h-9 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
                   />
                 </label>
-                <label className="grid gap-1">
+                <label data-settings-anchor="backup-s3-bucket" className="grid gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">
                     Bucket
                   </span>
@@ -755,7 +733,7 @@ export function BackupSection() {
                     className="h-9 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
                   />
                 </label>
-                <label className="grid gap-1">
+                <label data-settings-anchor="backup-s3-prefix" className="grid gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">
                     Prefix
                   </span>
@@ -766,7 +744,7 @@ export function BackupSection() {
                     className="h-9 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
                   />
                 </label>
-                <label className="grid gap-1">
+                <label data-settings-anchor="backup-s3-access-key" className="grid gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">
                     Access key
                   </span>
@@ -777,7 +755,7 @@ export function BackupSection() {
                     className="h-9 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
                   />
                 </label>
-                <label className="grid gap-1 md:col-span-2">
+                <label data-settings-anchor="backup-s3-secret-key" className="grid gap-1 md:col-span-2">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">
                     Secret key
                   </span>
@@ -798,7 +776,7 @@ export function BackupSection() {
                   />
                 </label>
                 {currentSettings.has_secret_key && (
-                  <label className="flex items-center gap-2 text-xs text-fg-tertiary md:col-span-2">
+                  <label data-settings-anchor="backup-s3-clear-secret" className="flex items-center gap-2 text-xs text-fg-tertiary md:col-span-2">
                     <input
                       type="checkbox"
                       checked={clearSecretKey}
@@ -818,13 +796,13 @@ export function BackupSection() {
 
           {/* Schedule fields */}
           <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_12rem]">
-            <div className="grid gap-1">
+            <div data-settings-anchor="backup-timezone" className="grid gap-1">
               <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Time zone</span>
               <div className="flex h-9 items-center rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg-secondary">
                 {draft.timezone} · managed in Units
               </div>
             </div>
-            <label className="grid gap-1">
+            <label data-settings-anchor="backup-run-time" className="grid gap-1">
               <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">
                 Run time
               </span>
@@ -839,7 +817,7 @@ export function BackupSection() {
           </div>
 
           <div className="grid gap-3 md:grid-cols-[10rem_10rem_10rem_10rem] md:items-end">
-            <label className="grid gap-1">
+            <label data-settings-anchor="backup-frequency" className="grid gap-1">
               <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">
                 Frequency
               </span>
@@ -857,7 +835,7 @@ export function BackupSection() {
             </label>
 
             {draft.frequency === 'weekly' && (
-              <label className="grid gap-1">
+              <label data-settings-anchor="backup-weekday" className="grid gap-1">
                 <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">
                   Weekday
                 </span>
@@ -875,7 +853,7 @@ export function BackupSection() {
             )}
 
             {draft.frequency === 'monthly' && (
-              <label className="grid gap-1">
+              <label data-settings-anchor="backup-day-of-month" className="grid gap-1">
                 <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">
                   Day of month
                 </span>
@@ -892,7 +870,7 @@ export function BackupSection() {
               </label>
             )}
 
-            <label className="grid gap-1">
+            <label data-settings-anchor="backup-retention" className="grid gap-1">
               <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">
                 Retention count
               </span>
@@ -913,11 +891,11 @@ export function BackupSection() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <History className="h-4 w-4 text-fg-secondary" />
-            <CardTitle>Recent backup runs</CardTitle>
+            <CardTitle data-settings-anchor="backup-recent-runs">Recent backup runs</CardTitle>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <Badge variant="default">Execution history</Badge>
-            <label className="flex items-center gap-2 text-xs text-fg-tertiary">
+            <label data-settings-anchor="backup-runs-per-page" className="flex items-center gap-2 text-xs text-fg-tertiary">
               Rows
               <SelectPicker
                 className="min-w-[4.5rem]"
@@ -996,6 +974,7 @@ export function BackupSection() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    data-settings-anchor="backup-runs-prev"
                     disabled={overview.data.recent_runs_page <= 1}
                     onClick={() => setRecentRunsPage((page) => Math.max(1, page - 1))}
                   >
@@ -1004,6 +983,7 @@ export function BackupSection() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    data-settings-anchor="backup-runs-next"
                     disabled={overview.data.recent_runs_page >= recentRunsPageCount}
                     onClick={() =>
                       setRecentRunsPage((page) => Math.min(recentRunsPageCount, page + 1))
@@ -1024,7 +1004,7 @@ export function BackupSection() {
           <div className="flex items-center gap-2">
             <DatabaseBackup className="h-4 w-4 text-fg-secondary" />
             <div>
-              <CardTitle>Recovery packages</CardTitle>
+              <CardTitle data-settings-anchor="backup-packages">Recovery packages</CardTitle>
               <p className="mt-1 text-xs text-fg-tertiary">
                 {s3Configured
                   ? 'Browse recovery packages stored locally and in the configured S3 target.'
@@ -1032,6 +1012,7 @@ export function BackupSection() {
               </p>
             </div>
           </div>
+          <div data-settings-anchor="backup-package-location">
           <SelectPicker
             className="min-w-[9rem]"
             value={selectedCatalogSource}
@@ -1040,6 +1021,7 @@ export function BackupSection() {
             size="sm"
             options={availableCatalogSources}
           />
+          </div>
         </CardHeader>
         <CardContent className="grid gap-3">
           {visibleArtifacts.length === 0 ? (
@@ -1105,6 +1087,7 @@ export function BackupSection() {
                           variant="secondary"
                           size="sm"
                           aria-label={`Download backup ${artifact.id}`}
+                          data-settings-anchor="backup-download"
                           iconLeft={<Download className="h-3.5 w-3.5" />}
                           loading={
                             downloadArtifact.isPending &&
@@ -1120,6 +1103,7 @@ export function BackupSection() {
                             variant="secondary"
                             size="sm"
                             aria-label={`Delete imported backup ${artifact.id}`}
+                            data-settings-anchor="backup-delete-imported"
                             iconLeft={<Trash2 className="h-3.5 w-3.5" />}
                             loading={
                               deleteUploadedArtifact.isPending &&
@@ -1344,6 +1328,7 @@ export function BackupSection() {
                 Type RESTORE to continue
               </span>
               <input
+                data-settings-search="skip" // typed confirmation in the restore dialog
                 autoFocus
                 value={restoreConfirmation}
                 onChange={(event) => setRestoreConfirmation(event.target.value)}
@@ -1476,7 +1461,7 @@ export function BackupSection() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <RotateCcw className="h-4 w-4 text-fg-secondary" />
-            <CardTitle>Restore from backup</CardTitle>
+            <CardTitle data-settings-anchor="backup-restore">Restore from backup</CardTitle>
           </div>
           <Badge variant="danger">Admin only</Badge>
         </CardHeader>
@@ -1491,7 +1476,7 @@ export function BackupSection() {
             </div>
 
             <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:items-end">
-              <label className="grid min-w-0 gap-1">
+              <label data-settings-anchor="backup-restore-select" className="grid min-w-0 gap-1">
                 <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">
                   Local backup
                 </span>
@@ -1523,6 +1508,7 @@ export function BackupSection() {
                   size="md"
                   className="w-full"
                   iconLeft={<Upload className="h-3.5 w-3.5" />}
+                  data-settings-anchor="backup-import"
                   loading={uploadArtifact.isPending}
                   onClick={() => uploadInputRef.current?.click()}
                 >
@@ -1570,6 +1556,7 @@ export function BackupSection() {
                 <Button
                   variant="danger"
                   size="sm"
+                  data-settings-anchor="backup-restore-selected"
                   loading={preflightRestore.isPending}
                   disabled={
                     !overview.data.runtime_readiness.restore_automation_available ||
@@ -1597,7 +1584,7 @@ export function BackupSection() {
           <div className="border-t border-border pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-sm font-medium text-fg">Request history</p>
+                <p data-settings-anchor="backup-restore-history" className="text-sm font-medium text-fg">Request history</p>
                 <p className="mt-0.5 text-xs text-fg-tertiary">
                   Previous restore attempts and their current status.
                 </p>

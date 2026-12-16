@@ -96,6 +96,10 @@ COPY packages/ui/ packages/ui/
 # that unregisters the installed-app service worker (docs/frontend/pwa.md).
 ARG VITE_PWA_DISABLED=false
 ENV VITE_PWA_DISABLED=$VITE_PWA_DISABLED
+# Optional: --build-arg VITE_DOCS_BASE_URL=<url> points the in-app help links at
+# a self-published copy of the guides. Empty keeps https://riviamigo.com/docs.
+ARG VITE_DOCS_BASE_URL=
+ENV VITE_DOCS_BASE_URL=$VITE_DOCS_BASE_URL
 RUN pnpm --filter @riviamigo/web build
 
 FROM postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 AS runtime

@@ -524,7 +524,7 @@ describe('/vehicle-health page cleanup', () => {
     render(<HealthContent />);
     const image = screen.getByAltText('Vehicle three-quarter view');
     expect(image).toHaveAttribute('src', 'https://example.com/three-quarter.png');
-    expect(screen.getByRole('link', { name: 'View release notes' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Release notes' })).toBeInTheDocument();
     expect(screen.queryByText(/Update .* available/)).not.toBeInTheDocument();
   });
 
@@ -576,7 +576,7 @@ describe('/vehicle-health page cleanup', () => {
       isLoading: false,
     });
     render(<HealthContent />);
-    expect(screen.getByText('Update 2026.11.0 available')).toBeInTheDocument();
+    expect(screen.getByText('2026.11.0 available')).toBeInTheDocument();
   });
 
   it('uses the active session vehicle when health is pointed at a demo truck', () => {
@@ -665,6 +665,51 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.queryByText(/30-day history|observation|No history/)).not.toBeInTheDocument();
     expect(screen.getAllByText('48 psi')).toHaveLength(2);
     expect(mockUseTelemetryLanes).not.toHaveBeenCalled();
+  });
+
+  it('names the target and the low tires on the Tire Pressure card and its Check badge', () => {
+    const lowStatus = {
+      ...statusBase,
+      tire_fl_psi: 43,
+      tire_fr_psi: 43,
+      tire_rl_psi: 43,
+      tire_rr_psi: 43,
+    };
+    mockUseCurrentVehicleStatus.mockImplementation(() => ({ data: lowStatus }));
+    const [vehicle] = healthPageMocks.vehicles;
+    Object.assign(vehicle!, { target_tire_pressure_psi: 48 });
+    try {
+      render(<HealthContent />);
+      expect(screen.getByTestId('health-tile-tires')).toHaveAccessibleName('Tires: Check');
+      const badge = screen.getByRole('button', {
+        name: 'Check: All four tires are below the 48 psi target (43 psi).',
+      });
+      expect(badge).toBeInTheDocument();
+      const note = screen.getByTestId('tire-target-note');
+      expect(note).toHaveTextContent('Target pressure 48 psi');
+      expect(note).toHaveTextContent('Front Left: 43 psi, 5 psi below target');
+      expect(note).toHaveTextContent('Rear Right: 43 psi, 5 psi below target');
+      for (const id of [
+        'health-signal-freshness',
+        'health-12v-battery',
+        'health-hv-thermal',
+        'health-tire-pressure',
+      ]) {
+        expect(document.getElementById(id)).toHaveAttribute('tabindex', '-1');
+      }
+    } finally {
+      delete (vehicle as { target_tire_pressure_psi?: number }).target_tire_pressure_psi;
+      mockUseCurrentVehicleStatus.mockImplementation(() => ({ data: statusBase }));
+    }
+  });
+
+  it('gives all four status tiles an explanation target', () => {
+    render(<HealthContent />);
+    expect(screen.getByRole('button', { name: 'Collector: Connected' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '12V: Normal' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Thermal: No event' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tires: Normal' })).toBeInTheDocument();
+    expect(screen.getByTestId('tire-target-note')).toHaveTextContent('Target pressure 40 psi');
   });
 
   it('shows live opening and closing motion on closure badges', () => {
@@ -792,7 +837,8 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.getByText('Est. Efficiency')).toBeInTheDocument();
     expect(screen.getByText('Vehicle mass')).toBeInTheDocument();
     expect(screen.getByText('Cold-weather impact')).toBeInTheDocument();
-    expect(screen.getAllByText('Connected')).toHaveLength(2);
+    // Collector tile state, Signal Freshness acquisition, and the connectivity row.
+    expect(screen.getAllByText('Connected')).toHaveLength(3);
     expect(screen.getByText('Acquisition')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'About acquisition status' })).toBeInTheDocument();
     expect(screen.queryByText(/2 reconnects/)).not.toBeInTheDocument();

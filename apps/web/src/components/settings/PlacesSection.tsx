@@ -9,6 +9,7 @@ import { HelpCircle, Home, Loader2, Pencil, Plus, Search, Zap, Trash2 } from 'lu
 import { useSettingsDraft, useSettingsLeaveGuard } from '../../features/settings/drafts/SettingsDraftProvider';
 import { useStagedValue } from '../../features/settings/drafts/useStagedValue';
 import { saveFailure } from '../../features/settings/drafts/saveFailure';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 type PlanType = 'per_kwh' | 'tou';
 type PlaceType = 'home' | 'work' | 'poi';
@@ -384,14 +385,26 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
       <Card>
         <CardHeader>
           <CardTitle>{editingPlaceId ? 'Edit Place' : 'Places'}</CardTitle>
-          <Button variant="secondary" size="sm" disabled={saving} onClick={() => requestLeave(resetEditor)}>
+          <Button variant="secondary" size="sm"
+            {...settingsTarget('places-reset', {
+              label: 'Reset or start a new place',
+              description: 'Clear the place form to start a new place.',
+              keywords: ['new place', 'clear form', 'cancel edit'],
+            })}
+            disabled={saving} onClick={() => requestLeave(resetEditor)}>
             {editingPlaceId ? 'New Place' : 'Reset'}
           </Button>
         </CardHeader>
         <CardContent className="min-w-0">
           <fieldset disabled={saving} className="contents">
           <div className="grid min-w-0 gap-4">
-              <label className="grid gap-1">
+              <label
+                {...settingsTarget('places-name', {
+                  label: 'Place name',
+                  description: 'A name for a saved place such as Home garage.',
+                  keywords: ['label', 'home', 'work', 'garage'],
+                })}
+                className="grid gap-1">
                 <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Place Name</span>
                 <input
                   value={draft.name}
@@ -404,7 +417,13 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
               </label>
 
               <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,8.5rem)] sm:items-end">
-                <label className="grid min-w-0 gap-1">
+                <label
+                  {...settingsTarget('places-address', {
+                    label: 'Place address search',
+                    description: 'Look up the address for a place.',
+                    keywords: ['geocode', 'location', 'street', 'find address', 'suggestions'],
+                  })}
+                  className="grid min-w-0 gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Address Search</span>
                   <input
                     value={draft.addressQuery}
@@ -430,13 +449,24 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                   variant="secondary"
                   size="sm"
                   className="h-9"
+                  {...settingsTarget('places-address-search', {
+                    label: 'Search for an address',
+                    description: 'Run the address search.',
+                    keywords: ['geocoding', 'lookup', 'find'],
+                  })}
                   disabled={draft.addressQuery.trim().length < 3}
                   onClick={() => setSubmittedAddressQuery(draft.addressQuery.trim())}
                 >
                   <Search className="h-4 w-4" />
                   Search
                 </Button>
-                <label className="grid gap-1 sm:min-w-0">
+                <label
+                  {...settingsTarget('places-radius', {
+                    label: 'Place radius',
+                    description: 'How far from the pin counts as being at the place.',
+                    keywords: ['geofence', 'distance', 'feet', 'meters', 'range', 'boundary'],
+                  })}
+                  className="grid gap-1 sm:min-w-0">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">{radiusInputLabel(unitSystem)}</span>
                   <input
                     value={draft.radius_m}
@@ -496,7 +526,13 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
               {fieldErrors.address ? <p className="text-xs text-status-danger">{fieldErrors.address}</p> : null}
 
               <div className="grid gap-3">
-                <label className="grid gap-1">
+                <label
+                  {...settingsTarget('places-type', {
+                    label: 'Place type',
+                    description: 'Point of interest, home or work.',
+                    keywords: ['poi', 'home', 'work', 'category'],
+                  })}
+                  className="grid gap-1">
                   <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Place Type</span>
                   <SelectPicker
                     className="w-full"
@@ -510,6 +546,11 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                 <button
                   type="button"
                   aria-pressed={draft.chargingEnabled}
+                  {...settingsTarget('places-charging-rates', {
+                    label: 'Charging rates for a place',
+                    description: 'Turn on electricity pricing for charging at this place.',
+                    keywords: ['pricing', 'electricity', 'cost', 'toggle', 'tariff', 'utility'],
+                  })}
                   onClick={() => updateDraft('chargingEnabled', !draft.chargingEnabled)}
                   className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition-colors ${draft.chargingEnabled
                     ? 'border-accent bg-accent/12 text-fg'
@@ -542,7 +583,14 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                   </div>
 
                   <div className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
-                    <label className="grid gap-1 sm:min-w-0">
+                    <label
+                      {...settingsTarget('places-pricing-type', {
+                        label: 'Pricing type',
+                        description: 'Per kWh or time-of-use pricing.',
+                        keywords: ['tou', 'time of use', 'per kwh', 'flat rate'],
+                        fallback: 'places-charging-rates',
+                      })}
+                      className="grid gap-1 sm:min-w-0">
                       <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Pricing Type</span>
                       <SelectPicker
                         className="w-full"
@@ -553,7 +601,14 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                       />
                     </label>
                     {draft.planType === 'per_kwh' && (
-                      <label className="grid gap-1 sm:min-w-0">
+                      <label
+                        {...settingsTarget('places-rate', {
+                          label: 'Rate per kWh',
+                          description: 'The price of one kilowatt-hour at this place.',
+                          keywords: ['price', 'cost', 'electricity', 'dollars', 'cents'],
+                          fallback: 'places-charging-rates',
+                        })}
+                        className="grid gap-1 sm:min-w-0">
                           <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Rate ($/kWh)</span>
                           <input
                             value={draft.energyRate}
@@ -567,7 +622,14 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                   </div>
 
                   {draft.planType === 'per_kwh' && (
-                    <label className="grid gap-1 sm:max-w-xs">
+                    <label
+                      {...settingsTarget('places-session-fee', {
+                        label: 'Session fee',
+                        description: 'A one-time charge for each charging session.',
+                        keywords: ['fee', 'connection fee', 'flat fee'],
+                        fallback: 'places-charging-rates',
+                      })}
+                      className="grid gap-1 sm:max-w-xs">
                       <div className="flex items-center gap-1.5">
                         <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Session Fee</span>
                         <div className="group relative">
@@ -590,7 +652,14 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                   {draft.planType === 'tou' && (
                     <div className="grid gap-4">
                       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)]">
-                        <label className="grid gap-1 min-w-0">
+                        <label
+                          {...settingsTarget('places-timezone', {
+                            label: 'Pricing time zone',
+                            description: 'The time zone the time-of-use schedule follows.',
+                            keywords: ['tou', 'timezone', 'tz', 'schedule'],
+                            fallback: 'places-charging-rates',
+                          })}
+                          className="grid gap-1 min-w-0">
                           <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Timezone</span>
                           <input
                             value={draft.timezone}
@@ -598,7 +667,8 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                             className="h-9 w-full min-w-0 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
                           />
                         </label>
-                        <label className="grid gap-1 min-w-0">
+                        {/* Not searchable on its own: it is one field of the place editor, which the places entries already reach. */}
+                        <label data-settings-search="skip" className="grid gap-1 min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Session Fee</span>
                             <div className="group relative">
@@ -624,6 +694,12 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                           size="md"
                           className="h-9"
                           iconLeft={<Plus className="h-3.5 w-3.5" />}
+                          {...settingsTarget('places-add-period', {
+                            label: 'Add a time-of-use period',
+                            description: 'Add a pricing period to the time-of-use schedule.',
+                            keywords: ['tou', 'peak', 'off-peak', 'schedule', 'rate period', 'tariff'],
+                            fallback: 'places-charging-rates',
+                          })}
                           onClick={() => updateDraft('schedule', buildNextSchedule(draft.schedule))}
                         >
                           Add Period
@@ -639,7 +715,8 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                           <span />
                         </div>
                         {draft.schedule.map((period, index) => (
-                          <div key={`period-${index}`} className="grid min-w-0 gap-2 rounded-lg border border-border bg-bg p-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_6.5rem_7rem]">
+                          // Not searchable per row: the rows are the schedule that the places-add-period entry adds to.
+                          <div key={`period-${index}`} data-settings-search="skip" className="grid min-w-0 gap-2 rounded-lg border border-border bg-bg p-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_6.5rem_6.5rem_6.5rem_7rem]">
                             <input
                               value={period.label}
                               onChange={(event) => updateSchedulePeriod(index, { label: event.target.value })}
@@ -720,6 +797,11 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
             <label className="sr-only" htmlFor="saved-places-search">Search saved places</label>
             <input
               id="saved-places-search"
+              {...settingsTarget('places-saved-search', {
+                label: 'Search saved places',
+                description: 'Filter the list of saved places.',
+                keywords: ['find place', 'filter'],
+              })}
               type="search"
               value={savedPlacesQuery}
               onChange={(event) => setSavedPlacesQuery(event.target.value)}
@@ -753,10 +835,22 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                   </div>
                 </div>
                 <div className="flex gap-2 sm:justify-end">
-                  <Button variant="secondary" size="sm" iconLeft={<Pencil className="h-3.5 w-3.5" />} disabled={saving} onClick={() => requestLeave(() => startEditing(place))}>
+                  <Button variant="secondary" size="sm"
+                    {...settingsTarget('places-saved-edit', {
+                      label: 'Edit a saved place',
+                      description: 'Load a saved place into the form.',
+                      keywords: ['modify', 'change'],
+                    })}
+                    iconLeft={<Pencil className="h-3.5 w-3.5" />} disabled={saving} onClick={() => requestLeave(() => startEditing(place))}>
                     Edit
                   </Button>
-                  <Button variant="danger" size="sm" iconLeft={<Trash2 className="h-3.5 w-3.5" />} loading={deletePlace.isPending} onClick={() => deletePlace.mutate(place.id)}>
+                  <Button variant="danger" size="sm"
+                    {...settingsTarget('places-saved-delete', {
+                      label: 'Delete a saved place',
+                      description: 'Remove a saved place.',
+                      keywords: ['remove', 'trash'],
+                    })}
+                    iconLeft={<Trash2 className="h-3.5 w-3.5" />} loading={deletePlace.isPending} onClick={() => deletePlace.mutate(place.id)}>
                     Delete
                   </Button>
                 </div>

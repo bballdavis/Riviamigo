@@ -9,6 +9,7 @@ import type {
 } from '@riviamigo/types';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, SegmentedControl, Switch } from '@riviamigo/ui/primitives';
 import { appDatePartsToDate } from '@riviamigo/ui/lib/dateTime';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 export interface ImportFormProps {
   vehicleId: string;
@@ -117,6 +118,11 @@ export function HomeAssistantImportCard({ vehicleId, catalog, catalogError, onSt
             <Input
               id={`${id}-url`}
               label="Home Assistant URL"
+              {...settingsTarget('imports-ha-url', {
+                label: 'Home Assistant URL',
+                description: 'The address you open Home Assistant at.',
+                keywords: ['home assistant', 'ha', 'server', 'address', 'integration'],
+              })}
               type="text"
               inputMode="url"
               autoComplete="off"
@@ -130,6 +136,11 @@ export function HomeAssistantImportCard({ vehicleId, catalog, catalogError, onSt
             <Input
               id={`${id}-token`}
               label="Long-lived access token"
+              {...settingsTarget('imports-ha-token', {
+                label: 'Home Assistant long-lived access token',
+                description: 'A token created in your Home Assistant profile.',
+                keywords: ['home assistant', 'secret', 'api key', 'bearer', 'security'],
+              })}
               type="password"
               autoComplete="off"
               spellCheck={false}
@@ -142,6 +153,11 @@ export function HomeAssistantImportCard({ vehicleId, catalog, catalogError, onSt
                 type="submit"
                 variant="secondary"
                 size="sm"
+                {...settingsTarget('imports-ha-find', {
+                  label: 'Find Rivian vehicles in Home Assistant',
+                  description: 'Connect to Home Assistant and list its Rivian vehicles.',
+                  keywords: ['discover', 'home assistant', 'search devices', 'connect'],
+                })}
                 iconLeft={<Search className="h-3.5 w-3.5" />}
                 loading={discover.isPending}
                 disabled={!canDiscover}
@@ -189,6 +205,12 @@ export function HomeAssistantImportCard({ vehicleId, catalog, catalogError, onSt
               <Input
                 id={`${id}-start`}
                 label="Start date (optional)"
+                {...settingsTarget('imports-ha-start-date', {
+                  label: 'Import start date',
+                  description: 'Optional earliest date to import from Home Assistant.',
+                  keywords: ['from date', 'since', 'range', 'home assistant'],
+                  fallback: 'imports-ha-url',
+                })}
                 type="date"
                 value={start}
                 onChange={(event) => setStart(event.target.value)}
@@ -204,6 +226,12 @@ export function HomeAssistantImportCard({ vehicleId, catalog, catalogError, onSt
                 <Button
                   variant="primary"
                   size="sm"
+                  {...settingsTarget('imports-ha-start', {
+                    label: 'Start a Home Assistant import',
+                    description: 'Begin importing the chosen vehicle’s history.',
+                    keywords: ['run import', 'begin', 'home assistant'],
+                    fallback: 'imports-ha-url',
+                  })}
                   iconLeft={<Play className="h-3.5 w-3.5" />}
                   loading={startImport.isPending}
                   disabled={!canStart}
@@ -238,7 +266,14 @@ function DiscoveredVehicles({
   onSelect: (deviceId: string) => void;
 }) {
   return (
-    <fieldset className="grid gap-2">
+    <fieldset
+      {...settingsTarget('imports-ha-vehicle', {
+        label: 'Home Assistant vehicle',
+        description: 'Choose which Home Assistant vehicle to import.',
+        keywords: ['device', 'select', 'home assistant'],
+        fallback: 'imports-ha-url',
+      })}
+      className="grid gap-2">
       <legend className="mb-1 text-sm font-medium text-fg-secondary">Home Assistant vehicle</legend>
       {vehicles.map((vehicle) => {
         const inputId = `${name}-${vehicle.device_id}`;
@@ -291,7 +326,13 @@ export function ImportOptions({
 }) {
   return (
     <>
-      <fieldset className="grid gap-2">
+      <fieldset
+        {...settingsTarget('imports-metrics', {
+          label: 'Metrics to import',
+          description: 'Which groups of metrics to bring in.',
+          keywords: ['fields', 'checkboxes', 'groups', 'battery', 'location', 'what to import'],
+        })}
+        className="grid gap-2">
         <legend className="mb-1 text-sm font-medium text-fg-secondary">Metrics</legend>
         {catalogError ? (
           <p className="text-sm text-status-danger">Could not load the list of metrics.</p>
@@ -314,7 +355,13 @@ export function ImportOptions({
           </div>
         )}
       </fieldset>
-      <div className="grid gap-1.5">
+      <div
+        {...settingsTarget('imports-mode', {
+          label: 'Import mode',
+          description: 'Add history from before Riviamigo started, or also fill gaps.',
+          keywords: ['before riviamigo', 'fill gaps', 'merge', 'overlap', 'native history'],
+        })}
+        className="grid gap-1.5">
         <span className="text-sm font-medium text-fg-secondary">Mode</span>
         <SegmentedControl<HistoryImportMode>
           label={modeLabel}
@@ -353,6 +400,8 @@ function CheckboxField({
   return (
     <div className="flex items-start gap-3 rounded-lg border border-border px-3 py-2 has-[:focus-visible]:border-accent">
       <input
+        // Not searchable on its own: these options belong to the import form that the imports entries reach.
+        data-settings-search="skip"
         id={id}
         type="checkbox"
         checked={checked}
@@ -382,7 +431,14 @@ function SwitchField({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 rounded-lg border border-border px-3 py-2">
+    <div
+      {...settingsTarget('imports-ha-statistics', {
+        label: 'Use long-term statistics for older history',
+        description: 'Include Home Assistant’s hourly averages for data it has purged.',
+        keywords: ['long term statistics', 'hourly', 'purged', 'recorder', 'home assistant'],
+        fallback: 'imports-ha-url',
+      })}
+      className="flex items-start justify-between gap-3 rounded-lg border border-border px-3 py-2">
       <div className="min-w-0">
         <span id={`${id}-label`} className="block text-sm text-fg">{label}</span>
         <p id={`${id}-description`} className="text-xs text-fg-tertiary">{description}</p>

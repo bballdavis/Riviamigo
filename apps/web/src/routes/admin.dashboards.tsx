@@ -75,7 +75,7 @@ function AdminDashboardsPage() {
   }
 
   return (
-    <AppLayout activeKey="settings">
+    <AppLayout activeKey="settings" helpPageId="admin.dashboards">
       <PageLayout title="Admin: Dashboards">
         {isLoading ? (
           <div className="text-xs text-fg-tertiary p-4">Loading…</div>

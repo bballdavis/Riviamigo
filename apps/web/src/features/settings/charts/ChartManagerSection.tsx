@@ -2,7 +2,6 @@ import React from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   CHART_SOURCE_MANIFESTS,
-  exportChartJson,
   importChartJson,
 } from '@riviamigo/dashboards';
 import {
@@ -17,59 +16,58 @@ import {
   useSetChartEnabled as useSetChartEnabledApi,
   useSetChartPlacements as useSetChartPlacementsApi,
 } from '@riviamigo/hooks';
-import type { ChartManagerEntry, ChartRecord } from '@riviamigo/types';
+import type { ChartManagerEntry } from '@riviamigo/types';
 import { useDashboards } from '@riviamigo/dashboards';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, ResponsiveDialog, Switch } from '@riviamigo/ui/primitives';
 import { Download, Ellipsis, Pencil, Plus, Upload, Copy, Search, LockKeyhole, RotateCcw, Tag, X } from 'lucide-react';
 import { useSettingsDraft } from '../drafts/SettingsDraftProvider';
+import {
+  downloadText,
+  hasChartEdits,
+  recordExport,
+  sameEntryDraft,
+  savedEntryDraft,
+  type ChartDraft,
+  type ChartDraftEntry,
+  type ChartFilter,
+} from './chartManagerDraft';
+import { defineSettingsTargets, settingsTarget } from '@/features/settings/search/settingsTarget';
 
-type ChartFilter = 'all' | 'defaults' | 'mine' | 'customized' | 'disabled' | 'unassigned';
-
-/** Staged state for one chart: whether it is enabled, and the dashboards it is assigned to (slugs, sorted). */
-interface ChartDraftEntry {
-  enabled: boolean;
-  placements: string[];
-}
-
-type ChartDraft = Record<string, ChartDraftEntry>;
-
-function downloadText(filename: string, contents: string) {
-  const blob = new Blob([contents], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
-
-function recordExport(record: ChartRecord) {
-  return exportChartJson(record);
-}
-
-function sortedSlugs(placements: Array<{ dashboardSlug: string }>) {
-  return placements.map((placement) => placement.dashboardSlug).sort();
-}
-
-function savedEntryDraft(entry: ChartManagerEntry): ChartDraftEntry {
-  return { enabled: entry.effective.isEnabled, placements: sortedSlugs(entry.effective.config.placements) };
-}
-
-function sameEntryDraft(left: ChartDraftEntry, right: ChartDraftEntry) {
-  return left.enabled === right.enabled && left.placements.join('\n') === right.placements.join('\n');
-}
-
-/**
- * Staged edits are kept sparse (only charts the user touched) and compared with
- * the current server data, so charts that load, appear, or are replaced by a
- * saved override later can never hide or invent a change.
- */
-function hasChartEdits(edits: ChartDraft, saved: ChartDraft) {
-  return Object.entries(edits).some(([id, edit]) => {
-    const current = saved[id];
-    return current !== undefined && !sameEntryDraft(edit, current);
-  });
-}
+/** Search metadata for anchors this section renders through props and lookup tables. */
+defineSettingsTargets({
+  'charts-edit': {
+    label: 'Edit a chart',
+    description: 'Open a chart in the chart editor.',
+    keywords: ['series', 'sources', 'colors', 'modify'],
+  },
+  'charts-duplicate': {
+    label: 'Duplicate a chart',
+    description: 'Make a personal copy of a chart.',
+    keywords: ['copy', 'clone'],
+  },
+  'charts-export': {
+    label: 'Export a chart',
+    description: 'Download a chart as a portable JSON file.',
+    keywords: ['download', 'json', 'share', 'save as file'],
+  },
+  'charts-lock': {
+    label: 'Lock or unlock a chart',
+    description: 'Control whether a default chart can be customized.',
+    keywords: ['protect', 'prevent edits', 'admin'],
+    requires: 'systemAdmin',
+  },
+  'charts-restore-bundled': {
+    label: 'Restore a chart to the bundled version',
+    description: 'Replace a default chart with the version shipped with Riviamigo.',
+    keywords: ['reset', 'factory', 'revert', 'original', 'admin'],
+    requires: 'systemAdmin',
+  },
+  'charts-delete': {
+    label: 'Reset or delete a chart',
+    description: 'Return a customized chart to its app default or delete your own chart.',
+    keywords: ['remove', 'trash', 'more actions', 'revert'],
+  },
+});
 
 export function ChartManagerSection() {
   const navigate = useNavigate();
@@ -267,8 +265,20 @@ export function ChartManagerSection() {
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <input ref={importInputRef} type="file" accept=".json,.riviamigo-chart.json" className="sr-only" onChange={handleImport} />
-              <Button variant="secondary" size="sm" iconLeft={<Upload className="h-4 w-4" />} aria-label="Import chart" onClick={() => importInputRef.current?.click()}>Import</Button>
-              <Button variant="primary" size="sm" iconLeft={<Plus className="h-4 w-4" />} onClick={() => navigate({ to: '/settings/charts/new' })}>Create chart</Button>
+              <Button variant="secondary" size="sm" iconLeft={<Upload className="h-4 w-4" />} aria-label="Import chart"
+                {...settingsTarget('charts-import', {
+                  label: 'Import a chart',
+                  description: 'Load a chart from a .riviamigo-chart.json file.',
+                  keywords: ['upload', 'json', 'file', 'portable'],
+                })}
+                onClick={() => importInputRef.current?.click()}>Import</Button>
+              <Button variant="primary" size="sm" iconLeft={<Plus className="h-4 w-4" />}
+                {...settingsTarget('charts-create', {
+                  label: 'Create a chart',
+                  description: 'Open the chart editor to build a new chart.',
+                  keywords: ['new chart', 'add chart', 'editor', 'author', 'build'],
+                })}
+                onClick={() => navigate({ to: '/settings/charts/new' })}>Create chart</Button>
             </div>
           </div>
         </CardHeader>
@@ -276,9 +286,21 @@ export function ChartManagerSection() {
           <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_12rem]">
             <label className="relative block">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-tertiary" />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search charts" aria-label="Search charts" className="h-10 w-full rounded-lg border border-border bg-bg-elevated pl-9 pr-3 text-sm text-fg outline-none focus:border-accent" />
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search charts" aria-label="Search charts"
+                {...settingsTarget('charts-search', {
+                  label: 'Search charts',
+                  description: 'Filter the chart list by name.',
+                  keywords: ['find', 'filter charts'],
+                })}
+                className="h-10 w-full rounded-lg border border-border bg-bg-elevated pl-9 pr-3 text-sm text-fg outline-none focus:border-accent" />
             </label>
-            <select value={filter} onChange={(event) => setFilter(event.target.value as ChartFilter)} aria-label="Filter charts" className="h-10 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent">
+            <select value={filter} onChange={(event) => setFilter(event.target.value as ChartFilter)} aria-label="Filter charts"
+              {...settingsTarget('charts-filter', {
+                label: 'Filter charts',
+                description: 'Show app defaults, your charts, customized, disabled or unassigned charts.',
+                keywords: ['app defaults', 'mine', 'customized', 'disabled', 'unassigned', 'drop-down'],
+              })}
+              className="h-10 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent">
               <option value="all">All charts</option>
               <option value="defaults">App defaults</option>
               <option value="mine">My charts</option>
@@ -405,22 +427,34 @@ function ChartManagerRow({
           <div className="flex flex-wrap items-center gap-1.5">
             {staged.placements.map((slug) => <DashboardBadge key={slug} slug={slug} name={dashboardLabels.get(slug) ?? slug} />)}
             {staged.placements.length === 0 ? <span className="text-xs text-fg-tertiary">None assigned</span> : null}
-            <button type="button" disabled={saving} aria-label={`Edit dashboard assignments for ${chart.name}`} title="Edit dashboard assignments" className="inline-flex h-6 items-center gap-1 rounded-md border border-dashed border-border px-2 text-[10px] font-medium text-fg-secondary transition-colors hover:border-accent hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60" onClick={onAssignmentToggle}><Pencil className="h-3 w-3" /><span className="sr-only">Edit dashboards</span></button>
+            <button type="button" disabled={saving}
+              {...settingsTarget('charts-assignments', {
+                label: 'Assign a chart to dashboards',
+                description: 'Choose which dashboards a chart appears on.',
+                keywords: ['placement', 'assigned dashboards', 'add to dashboard', 'where'],
+              })}
+              aria-label={`Edit dashboard assignments for ${chart.name}`} title="Edit dashboard assignments" className="inline-flex h-6 items-center gap-1 rounded-md border border-dashed border-border px-2 text-[10px] font-medium text-fg-secondary transition-colors hover:border-accent hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-60" onClick={onAssignmentToggle}><Pencil className="h-3 w-3" /><span className="sr-only">Edit dashboards</span></button>
           </div>
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
-        <IconButton label={`Edit ${chart.name}`} icon={<Pencil className="h-4 w-4" />} onClick={onEdit} />
-        <IconButton label={`Duplicate ${chart.name}`} icon={<Copy className="h-4 w-4" />} onClick={onDuplicate} />
-        <IconButton label={`Export ${chart.name}`} icon={<Download className="h-4 w-4" />} onClick={onExport} />
-        {onLock ? <IconButton label={`${chart.isLocked ? 'Unlock' : 'Lock'} ${chart.name}`} icon={<LockKeyhole className="h-4 w-4" />} onClick={onLock} /> : null}
-        {onRestore ? <IconButton label={`Restore bundled ${chart.name}`} icon={<RotateCcw className="h-4 w-4" />} onClick={onRestore} /> : null}
+        <IconButton anchor="charts-edit" label={`Edit ${chart.name}`} icon={<Pencil className="h-4 w-4" />} onClick={onEdit} />
+        <IconButton anchor="charts-duplicate" label={`Duplicate ${chart.name}`} icon={<Copy className="h-4 w-4" />} onClick={onDuplicate} />
+        <IconButton anchor="charts-export" label={`Export ${chart.name}`} icon={<Download className="h-4 w-4" />} onClick={onExport} />
+        {onLock ? <IconButton anchor="charts-lock" label={`${chart.isLocked ? 'Unlock' : 'Lock'} ${chart.name}`} icon={<LockKeyhole className="h-4 w-4" />} onClick={onLock} /> : null}
+        {onRestore ? <IconButton anchor="charts-restore-bundled" label={`Restore bundled ${chart.name}`} icon={<RotateCcw className="h-4 w-4" />} onClick={onRestore} /> : null}
         <div className="relative group">
-          <IconButton label={`More actions for ${chart.name}`} icon={<Ellipsis className="h-4 w-4" />} onClick={onDelete} />
+          <IconButton anchor="charts-delete" label={`More actions for ${chart.name}`} icon={<Ellipsis className="h-4 w-4" />} onClick={onDelete} />
           <span className="pointer-events-none absolute right-0 top-12 z-10 hidden w-44 rounded-lg border border-border bg-bg-surface p-2 text-xs text-fg-secondary shadow-xl group-focus-within:block">{entry.origin === 'override' ? 'Reset to app default' : 'Delete personal chart'}</span>
         </div>
       </div>
-      <div className="absolute bottom-3 right-4 flex items-center gap-2 text-xs font-medium text-fg-secondary"><span>{staged.enabled ? 'Enabled' : 'Disabled'}</span><Switch checked={staged.enabled} onChange={onToggle} disabled={saving} aria-label={`${staged.enabled ? 'Disable' : 'Enable'} ${chart.name}`} /></div>
+      <div className="absolute bottom-3 right-4 flex items-center gap-2 text-xs font-medium text-fg-secondary"><span>{staged.enabled ? 'Enabled' : 'Disabled'}</span><Switch
+        {...settingsTarget('charts-enable', {
+          label: 'Enable or disable a chart',
+          description: 'Turn a chart on or off everywhere it is placed.',
+          keywords: ['switch', 'toggle', 'hide', 'show'],
+        })}
+        checked={staged.enabled} onChange={onToggle} disabled={saving} aria-label={`${staged.enabled ? 'Disable' : 'Enable'} ${chart.name}`} /></div>
       {assignmentOpen ? <DashboardAssignmentsDialog chartName={chart.name} dashboards={dashboards} assigned={staged.placements} onClose={onAssignmentToggle} onDone={onAssignmentsChange} /> : null}
     </article>
   );
@@ -445,8 +479,8 @@ function DashboardBadge({ slug, name }: { slug: string; name: string }) {
   return <Badge variant={dashboardVariant(slug)} size="md" className="max-w-40"><Tag className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{name}</span></Badge>;
 }
 
-function IconButton({ label, icon, onClick, compact = false }: { label: string; icon: React.ReactNode; onClick: () => void; compact?: boolean }) {
-  return <button type="button" aria-label={label} title={label} onClick={onClick} className={`${compact ? 'h-9 w-9' : 'h-11 w-11'} inline-flex items-center justify-center rounded-lg border border-border text-fg-secondary transition-colors hover:bg-bg-elevated hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent`}>{icon}</button>;
+function IconButton({ label, icon, onClick, compact = false, anchor }: { label: string; icon: React.ReactNode; onClick: () => void; compact?: boolean; anchor?: string }) {
+  return <button type="button" data-settings-anchor={anchor} aria-label={label} title={label} onClick={onClick} className={`${compact ? 'h-9 w-9' : 'h-11 w-11'} inline-flex items-center justify-center rounded-lg border border-border text-fg-secondary transition-colors hover:bg-bg-elevated hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent`}>{icon}</button>;
 }
 
 /** Choose a chart's dashboards. Done stages the choice into the page draft; nothing is saved until the Settings bar saves. */
@@ -455,5 +489,6 @@ function DashboardAssignmentsDialog({ chartName, dashboards, assigned, onClose, 
   const [selected, setSelected] = React.useState(() => new Set(assigned));
   const normalized = query.trim().toLowerCase();
   const visible = dashboards.filter((dashboard) => !normalized || `${dashboard.name} ${dashboard.slug}`.toLowerCase().includes(normalized));
-  return <ResponsiveDialog titleId="chart-assignments-title" onClose={onClose}><header className="flex items-start justify-between gap-3 border-b border-border px-4 pb-3 pt-[max(1rem,env(safe-area-inset-top))] sm:p-5"><div><h2 id="chart-assignments-title" className="text-base font-semibold text-fg">Assigned dashboards</h2><p className="mt-1 text-sm text-fg-tertiary">Choose where {chartName} is available. Changes are saved with the page.</p></div><IconButton label="Close dashboard assignments" icon={<X className="h-4 w-4" />} onClick={onClose} compact /></header><div className="min-h-0 flex-1 overflow-y-auto p-4 sm:px-5"><label className="relative block"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-tertiary" /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search dashboards" aria-label="Search dashboards" className="h-10 w-full rounded-lg border border-border bg-bg-elevated pl-9 pr-3 text-sm text-fg outline-none focus:border-accent" /></label><div className="mt-3 grid gap-1">{visible.map((dashboard) => { const checked = selected.has(dashboard.slug); return <button key={dashboard.slug} type="button" role="checkbox" aria-checked={checked} onClick={() => setSelected((current) => { const next = new Set(current); if (next.has(dashboard.slug)) next.delete(dashboard.slug); else next.add(dashboard.slug); return next; })} className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${checked ? 'bg-accent/10 text-fg' : 'text-fg-secondary hover:bg-bg-elevated'}`}><DashboardBadge slug={dashboard.slug} name={dashboard.name} /><span className="ml-auto text-xs text-fg-tertiary">{checked ? 'Assigned' : 'Not assigned'}</span></button>; })}{visible.length === 0 ? <p className="px-3 py-6 text-center text-sm text-fg-tertiary">No dashboards found.</p> : null}</div></div><footer className="flex flex-col-reverse gap-2 border-t border-border bg-bg-surface px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 sm:flex-row sm:justify-end sm:p-5"><Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button><Button type="button" variant="primary" size="md" onClick={() => onDone([...selected].sort())}>Done</Button></footer></ResponsiveDialog>;
+  // Not searchable per field: this dialog opens from the charts-assignments entry.
+  return <ResponsiveDialog data-settings-search="skip" titleId="chart-assignments-title" onClose={onClose}><header className="flex items-start justify-between gap-3 border-b border-border px-4 pb-3 pt-[max(1rem,env(safe-area-inset-top))] sm:p-5"><div><h2 id="chart-assignments-title" className="text-base font-semibold text-fg">Assigned dashboards</h2><p className="mt-1 text-sm text-fg-tertiary">Choose where {chartName} is available. Changes are saved with the page.</p></div><IconButton label="Close dashboard assignments" icon={<X className="h-4 w-4" />} onClick={onClose} compact /></header><div className="min-h-0 flex-1 overflow-y-auto p-4 sm:px-5"><label className="relative block"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-tertiary" /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search dashboards" aria-label="Search dashboards" className="h-10 w-full rounded-lg border border-border bg-bg-elevated pl-9 pr-3 text-sm text-fg outline-none focus:border-accent" /></label><div className="mt-3 grid gap-1">{visible.map((dashboard) => { const checked = selected.has(dashboard.slug); return <button key={dashboard.slug} type="button" role="checkbox" aria-checked={checked} onClick={() => setSelected((current) => { const next = new Set(current); if (next.has(dashboard.slug)) next.delete(dashboard.slug); else next.add(dashboard.slug); return next; })} className={`flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${checked ? 'bg-accent/10 text-fg' : 'text-fg-secondary hover:bg-bg-elevated'}`}><DashboardBadge slug={dashboard.slug} name={dashboard.name} /><span className="ml-auto text-xs text-fg-tertiary">{checked ? 'Assigned' : 'Not assigned'}</span></button>; })}{visible.length === 0 ? <p className="px-3 py-6 text-center text-sm text-fg-tertiary">No dashboards found.</p> : null}</div></div><footer className="flex flex-col-reverse gap-2 border-t border-border bg-bg-surface px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 sm:flex-row sm:justify-end sm:p-5"><Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button><Button type="button" variant="primary" size="md" onClick={() => onDone([...selected].sort())}>Done</Button></footer></ResponsiveDialog>;
 }

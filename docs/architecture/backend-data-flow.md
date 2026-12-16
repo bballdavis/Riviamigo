@@ -52,7 +52,7 @@ running a refresh every five minutes. Do not stretch this policy to 12 hours or
 daily: doing so makes dashboard reads carry an increasingly large raw-data
 tail. `odometer_daily` has a separate hourly, materialized-only policy.
 
-Optional outbound services are governed by `external_connection_settings`, not environment variables. Weather and Nominatim execute on the server. Basemap and Iconify browser requests terminate at authenticated same-origin proxy routes. Ownership fuel prices are fetched by the server into `fuel_price_months` when the Ownership endpoint is read and the stored series is more than a day old; a compare-and-set on the connection's `last_attempt_at` lets only one concurrent request download while the others serve the stored months; vehicle lookup is an authenticated proxy to fueleconomy.gov. The Ownership endpoint returns monthly usage, stored prices, and cost assumptions, and the web client builds the cost ledger from them. Custom endpoints are validated before storage, secrets are age-encrypted and write-only, and disabling a provider is enforced at the shared service seam.
+Optional outbound services are governed by `external_connection_settings`, not environment variables. Weather and Nominatim execute on the server. Basemap and Iconify browser requests terminate at authenticated same-origin proxy routes. Ownership fuel prices are fetched by the server into `fuel_price_months` when the Ownership endpoint is read and the stored series is more than a day old. The download runs in a background task after the claim, so the request serves the stored months at once and reports `refresh_pending`; the client polls until it lands and shows a toast when `refresh_failed`. A compare-and-set on the connection's `last_attempt_at` lets only one concurrent request start a download while the others serve the stored months; vehicle lookup is an authenticated proxy to fueleconomy.gov. The Ownership endpoint returns monthly usage, stored prices, and cost assumptions, and the web client builds the cost ledger from them. Custom endpoints are validated before storage, secrets are age-encrypted and write-only, and disabling a provider is enforced at the shared service seam.
 
 Parallax collection runs as an integrated, isolated Tokio acquisition subsystem inside each production
 vehicle worker. It opens its own allowlisted GraphQL WebSocket and writes normalized,
@@ -105,7 +105,10 @@ speed keeps its own timestamp:
 
 The account's role on each vehicle (`owner` or `driver`) is read from Rivian
 at sign-in and at each worker start and stored in
-`vehicle_runtime_state.rivian_access`. Background reads (vehicle-state
+`vehicle_runtime_state.rivian_access`. When Rivian refuses that read (a
+keyless driver account), a role the vehicle's owner or a manager declared in Settings
+(`vehicles.rivian_driver_declared`) stands in until Rivian reports one.
+Background reads (vehicle-state
 baseline, vehicle details, wallboxes, charge history including the first-start
 backfill and post-session syncs, live session history, charging schedule) run
 through `rivian_poll::account_access::gated`: a read Rivian refuses for the

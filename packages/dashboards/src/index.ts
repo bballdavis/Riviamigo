@@ -13,7 +13,13 @@ export {
 } from './widgets/chart/DashboardChartWidget';
 export { ChartDefinitionRenderer } from './widgets/chart/ChartDefinitionRenderer';
 export { TripTagPicker } from './widgets/table/TripTagPicker';
-export { PhantomDrainChart, buildPhantomDrainDailySeries } from './widgets/chart/PhantomDrainChart';
+export {
+  PHANTOM_DRAIN_DEFAULT_PARK_COLORS,
+  PhantomDrainChart,
+  buildPhantomDrainDailySeries,
+  configuredPhantomDrainParkColors,
+  resolvePhantomDrainParkColors,
+} from './widgets/chart/PhantomDrainChart';
 export type {
   PhantomDrainChartProps,
   PhantomDrainDailyPoint,
@@ -41,6 +47,7 @@ export {
   getChartDefinitions,
   getChartOptions,
   getChartSettingsCapabilities,
+  supportsBundledAlternateColor,
   supportsBundledRichEditing,
   supportsBundledRendererCurve,
   validateBundledRendererDefinition,

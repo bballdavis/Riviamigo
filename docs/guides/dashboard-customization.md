@@ -3,6 +3,9 @@ title: Manage dashboards
 description: Understand system defaults and personal copies, and reset, export, or restore dashboards.
 slug: /using-riviamigo/dashboard-customization/
 sidebar_label: Manage dashboards
+app_page:
+  - settings.dashboards
+  - admin.dashboards#system-defaults-and-personal-copies
 ---
 
 # Manage dashboards
@@ -18,6 +21,20 @@ To change what a dashboard shows, see [Edit a dashboard](./dashboard-editing.md)
 System defaults are shared within your Riviamigo installation. Administrators and super users can edit them, and those changes affect everyone who has not made a personal override.
 
 Choose **Customize** on a system row to create your own copy with the same dashboard slug. That copy becomes **Active for you** and takes precedence when you open the normal dashboard route. Customizing does not change the system version or another user's view.
+
+Each row's actions are icon buttons. Hover, focus, or tap one to see what it does and what it will change. The buttons that apply depend on the row and on your role:
+
+| Icon | Action | Where it appears |
+| --- | --- | --- |
+| External-link arrow | **Open** / **Open default** | Every row |
+| Pencil | **Edit** / **Edit default** | Your own rows; system rows if you can manage defaults |
+| Person with pencil | **Customize** | System rows you have no personal copy of |
+| Two overlapping squares | **Duplicate** | Your own rows |
+| Download arrow | **Export** | Every row |
+| Padlock (closed or open) | **Lock** / **Unlock** | System rows, administrators only |
+| Factory | **Restore bundled** | System rows, administrators only |
+| Counter-clockwise arrow | **Reset to default** | A personal copy of a system dashboard |
+| Trash can | **Delete** | Your own rows with no system dashboard behind them |
 
 Settings actions target the row they appear on:
 

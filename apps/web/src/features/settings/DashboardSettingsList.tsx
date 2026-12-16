@@ -1,6 +1,18 @@
 import React from 'react';
-import { Download, ExternalLink, Lock, Pencil, RotateCcw, Trash2, Unlock } from 'lucide-react';
-import { Badge, Button } from '@riviamigo/ui/primitives';
+import {
+  Copy,
+  Download,
+  ExternalLink,
+  Factory,
+  Lock,
+  Pencil,
+  RotateCcw,
+  Trash2,
+  Unlock,
+  UserRoundPen,
+  type LucideIcon,
+} from 'lucide-react';
+import { Badge, Button, Tooltip } from '@riviamigo/ui/primitives';
 import { downloadDashboardYaml, getDefaultBySlug } from '@riviamigo/dashboards';
 import type {
   DashboardConfig,
@@ -11,6 +23,197 @@ import type {
   useSetAdminDashboardLock,
 } from '@riviamigo/dashboards';
 import { SettingsConfirmationDialog, type SettingsConfirmation } from './SettingsConfirmationDialog';
+import { defineSettingsTargets } from '@/features/settings/search/settingsTarget';
+
+/**
+ * Search metadata for anchors this section renders through props and lookup tables. The row
+ * actions pass their `anchor` through `DashboardActionButton`, so the JSX spells the id and
+ * this block describes it.
+ */
+defineSettingsTargets({
+  'dashboards-system-defaults': {
+    label: 'System default dashboards',
+    description: 'Dashboards shared across this installation.',
+    keywords: ['defaults', 'bundled', 'shared', 'admin'],
+  },
+  'dashboards-my-dashboards': {
+    label: 'My dashboards',
+    description: 'Your private dashboards and personal copies of defaults.',
+    keywords: ['personal', 'custom', 'mine', 'private'],
+  },
+  'dashboards-open': {
+    label: 'Open a dashboard',
+    description: 'Go to a dashboard from the list.',
+    keywords: ['view', 'launch', 'go to'],
+  },
+  'dashboards-edit': {
+    label: 'Edit a dashboard',
+    description: 'Open a dashboard in edit mode.',
+    keywords: ['layout', 'widgets', 'rearrange', 'customize layout'],
+  },
+  'dashboards-customize': {
+    label: 'Customize a default dashboard',
+    description: 'Create your own copy of a system default.',
+    keywords: ['personal copy', 'clone', 'override', 'my version'],
+  },
+  'dashboards-duplicate': {
+    label: 'Duplicate a dashboard',
+    description: 'Make a copy of one of your dashboards.',
+    keywords: ['copy', 'clone'],
+  },
+  'dashboards-export': {
+    label: 'Export a dashboard',
+    description: 'Download a dashboard as a YAML file.',
+    keywords: ['yaml', 'download', 'backup', 'share', 'save as file'],
+  },
+  'dashboards-lock': {
+    label: 'Lock or unlock a default dashboard',
+    description: 'Stop or allow people from customizing a system default.',
+    keywords: ['prevent edits', 'protect', 'admin'],
+    requires: 'systemAdmin',
+  },
+  'dashboards-restore-bundled': {
+    label: 'Restore a default dashboard to the bundled version',
+    description: 'Replace a system default with the version shipped with Riviamigo.',
+    keywords: ['reset', 'factory', 'revert', 'original', 'admin'],
+    requires: 'systemAdmin',
+  },
+  'dashboards-delete': {
+    label: 'Reset to default or delete a personal dashboard',
+    description: 'Remove your copy of a default, or delete a dashboard you made.',
+    keywords: ['remove', 'discard', 'revert', 'trash'],
+  },
+});
+
+export type DashboardActionKey =
+  | 'open'
+  | 'edit'
+  | 'customize'
+  | 'duplicate'
+  | 'export'
+  | 'lock'
+  | 'unlock'
+  | 'restoreBundled'
+  | 'reset'
+  | 'delete';
+
+/**
+ * Every row action is icon-only, so each one owns a glyph no other action shares; the rich
+ * tooltip and the accessible name carry what the icon cannot.
+ */
+export const DASHBOARD_ACTION_ICONS: Record<DashboardActionKey, LucideIcon> = {
+  open: ExternalLink,
+  edit: Pencil,
+  customize: UserRoundPen,
+  duplicate: Copy,
+  export: Download,
+  lock: Lock,
+  unlock: Unlock,
+  restoreBundled: Factory,
+  reset: RotateCcw,
+  delete: Trash2,
+};
+
+interface DashboardActionCopy {
+  label: string;
+  description: string;
+  note?: string;
+}
+
+const CONFIRMS_FIRST = 'Asks you to confirm first.';
+
+/** The tooltip and accessible-name copy for an action. Open and Edit differ between a system default and a personal row. */
+export function dashboardActionCopy(key: DashboardActionKey, isDefault: boolean): DashboardActionCopy {
+  switch (key) {
+    case 'open':
+      return isDefault
+        ? { label: 'Open default', description: 'View the shared system version, even if you have your own copy.' }
+        : { label: 'Open', description: 'View this dashboard.' };
+    case 'edit':
+      return isDefault
+        ? { label: 'Edit default', description: 'Change the shared layout for everyone who has not made their own copy.' }
+        : { label: 'Edit', description: 'Rearrange widgets and change this dashboard\'s settings.' };
+    case 'customize':
+      return {
+        label: 'Customize',
+        description: 'Create your own copy of this default. It becomes active for you; the shared version stays as it is.',
+      };
+    case 'duplicate':
+      return { label: 'Duplicate', description: 'Make an independent copy of this dashboard and open it for editing.' };
+    case 'export':
+      return { label: 'Export', description: 'Download this dashboard as a YAML file.' };
+    case 'lock':
+      return { label: 'Lock', description: 'Only administrators can change this default.' };
+    case 'unlock':
+      return { label: 'Unlock', description: 'Let other people customize this default again.' };
+    case 'restoreBundled':
+      return {
+        label: 'Restore bundled',
+        description: 'Return this system default to the layout shipped with this version of Riviamigo. Personal copies are not changed.',
+        note: CONFIRMS_FIRST,
+      };
+    case 'reset':
+      return {
+        label: 'Reset to default',
+        description: 'Remove your personal copy so the system default is active for you again.',
+        note: CONFIRMS_FIRST,
+      };
+    case 'delete':
+      return { label: 'Delete', description: 'Remove this dashboard from your account.', note: CONFIRMS_FIRST };
+  }
+}
+
+function DashboardActionButton({
+  action,
+  dashboard,
+  danger = false,
+  loading,
+  anchor,
+  onClick,
+}: {
+  action: DashboardActionKey;
+  dashboard: DashboardConfig;
+  danger?: boolean;
+  loading?: boolean;
+  anchor: string;
+  onClick: () => void;
+}) {
+  const Icon = DASHBOARD_ACTION_ICONS[action];
+  const { label, description, note } = dashboardActionCopy(action, dashboard.isDefault);
+  return (
+    <Tooltip
+      contentClassName="w-64"
+      content={
+        <span className="grid gap-1.5">
+          <span className="flex items-center gap-2">
+            <span
+              className={[
+                'grid h-6 w-6 shrink-0 place-items-center rounded-md',
+                danger ? 'bg-status-danger/15 text-status-danger' : 'bg-accent/15 text-accent',
+              ].join(' ')}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            <span className="text-xs font-semibold text-fg">{label}</span>
+          </span>
+          <span className="leading-4 text-fg-secondary">{description}</span>
+          {note ? <span className="leading-4 text-fg-tertiary">{note}</span> : null}
+        </span>
+      }
+    >
+      <Button
+        variant={danger ? 'danger' : 'secondary'}
+        size="sm"
+        className="h-11 w-11 px-0 sm:h-8 sm:w-8"
+        aria-label={`${label}: ${dashboard.name}`}
+        data-settings-anchor={anchor}
+        loading={loading ?? false}
+        iconLeft={<Icon className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />}
+        onClick={onClick}
+      />
+    </Tooltip>
+  );
+}
 
 export function dashboardActionId(dashboard: DashboardConfig) {
   if (!dashboard.isDefault) return dashboard.id;
@@ -48,7 +251,7 @@ export function DashboardSettingsList({
 }) {
   const [confirmation, setConfirmation] = React.useState<SettingsConfirmation | null>(null);
   return (
-    <section className="grid gap-2">
+    <section className="grid gap-2" data-settings-anchor={title === 'System Defaults' ? 'dashboards-system-defaults' : 'dashboards-my-dashboards'}>
       <div className="flex items-center justify-between">
         <h3 className="text-xs font-medium uppercase tracking-wider text-fg-tertiary">{title}</h3>
         <span className="text-xs text-fg-tertiary">{dashboards.length}</span>
@@ -81,85 +284,75 @@ export function DashboardSettingsList({
                     {dashboard.slug} &middot; {dashboard.widgets.length} widgets
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2 [&>button]:min-h-11 sm:[&>button]:min-h-8">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    iconLeft={<ExternalLink className="h-3.5 w-3.5" />}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <DashboardActionButton
+                    action="open"
+                    dashboard={dashboard}
+                    anchor="dashboards-open"
                     onClick={() => onEdit(dashboard, false)}
-                  >
-                    {dashboard.isDefault ? 'Open default' : 'Open'}
-                  </Button>
+                  />
                   {canEdit ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      iconLeft={<Pencil className="h-3.5 w-3.5" />}
+                    <DashboardActionButton
+                      action="edit"
+                      dashboard={dashboard}
+                      anchor="dashboards-edit"
                       onClick={() => onEdit(dashboard, true)}
-                    >
-                      {dashboard.isDefault ? 'Edit default' : 'Edit'}
-                    </Button>
+                    />
                   ) : null}
                   {dashboard.isDefault ? (
                     personalCopy ? null : (
-                      <Button
-                        variant="secondary"
-                        size="sm"
+                      <DashboardActionButton
+                        action="customize"
+                        dashboard={dashboard}
+                        anchor="dashboards-customize"
                         loading={createDashboard.isPending}
                         onClick={() => { void onCustomize(dashboard); }}
-                      >
-                        Customize
-                      </Button>
+                      />
                     )
                   ) : (
-                    <Button
-                      variant="secondary"
-                      size="sm"
+                    <DashboardActionButton
+                      action="duplicate"
+                      dashboard={dashboard}
+                      anchor="dashboards-duplicate"
                       loading={cloneDashboard.isPending && cloneDashboard.variables === dashboard.id}
                       onClick={() => { void onDuplicate(dashboard); }}
-                    >
-                      Duplicate
-                    </Button>
+                    />
                   )}
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    iconLeft={<Download className="h-3.5 w-3.5" />}
+                  <DashboardActionButton
+                    action="export"
+                    dashboard={dashboard}
+                    anchor="dashboards-export"
                     onClick={() => downloadDashboardYaml(dashboard)}
-                  >
-                    Export
-                  </Button>
+                  />
                   {dashboard.isDefault && canManageDefaults ? (
                     <>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        iconLeft={dashboard.isLocked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                      <DashboardActionButton
+                        action={dashboard.isLocked ? 'unlock' : 'lock'}
+                        dashboard={dashboard}
+                        anchor="dashboards-lock"
                         loading={setDashboardLock.isPending && setDashboardLock.variables?.id === dashboardActionId(dashboard)}
                         onClick={() => setDashboardLock.mutate({ id: dashboardActionId(dashboard), locked: !dashboard.isLocked })}
-                      >
-                        {dashboard.isLocked ? 'Unlock' : 'Lock'}
-                      </Button>
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        iconLeft={<RotateCcw className="h-3.5 w-3.5" />}
+                      />
+                      <DashboardActionButton
+                        action="restoreBundled"
+                        dashboard={dashboard}
+                        danger
+                        anchor="dashboards-restore-bundled"
                         loading={restoreDefaultDashboard.isPending && restoreDefaultDashboard.variables === dashboardActionId(dashboard)}
                         onClick={() => setConfirmation({
                           title: `Restore "${dashboard.name}" to the bundled default layout?`,
                           confirmLabel: 'Restore bundled',
                           run: () => restoreDefaultDashboard.mutateAsync(dashboardActionId(dashboard)),
                         })}
-                      >
-                        Restore bundled
-                      </Button>
+                      />
                     </>
                   ) : null}
                   {isUserOwned ? (
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      iconLeft={<Trash2 className="h-3.5 w-3.5" />}
+                    <DashboardActionButton
+                      action={systemDefault ? 'reset' : 'delete'}
+                      dashboard={dashboard}
+                      danger
+                      anchor="dashboards-delete"
                       loading={deleteDashboard.isPending && deleteDashboard.variables === dashboard.id}
                       onClick={() => setConfirmation({
                         title: systemDefault
@@ -168,9 +361,7 @@ export function DashboardSettingsList({
                         confirmLabel: systemDefault ? 'Reset to default' : 'Delete',
                         run: () => deleteDashboard.mutateAsync(dashboard.id),
                       })}
-                    >
-                      {systemDefault ? 'Reset to default' : 'Delete'}
-                    </Button>
+                    />
                   ) : null}
                 </div>
               </div>

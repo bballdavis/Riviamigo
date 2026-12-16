@@ -11,7 +11,9 @@ import { saveFailure } from './drafts/saveFailure';
 import { ThemeVehicleImage, formatMembershipRole, membershipBadgeVariant } from './vehicleSettingsDisplay';
 import { VehicleBatteryEditor } from './VehicleBatteryEditor';
 import { VehicleConfirmDialogs } from './VehicleConfirmDialogs';
+import { isAuthorizedDriverAccount } from './VehicleRivianAccount';
 import { VehicleSharingPanel } from './VehicleSharingPanel';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
 export interface VehiclesSectionProps {
   vehicles: Vehicle[] | undefined;
@@ -24,7 +26,7 @@ export interface VehiclesSectionProps {
   onLatestInviteTokenChange: (token: string | null) => void;
 }
 
-/** Vehicle list with defaults, artwork, collection pause, editing, sharing, and deletion. */
+/** Vehicle list with defaults, artwork, collection pause, Rivian account role, editing, sharing, and deletion. */
 export function VehiclesSection({
   vehicles,
   defaultVehicleId,
@@ -148,6 +150,12 @@ export function VehiclesSection({
               <Button
                 variant="secondary"
                 size="sm"
+                {...settingsTarget('vehicles-demo-vehicle', {
+                  label: 'Add a demo vehicle',
+                  description: 'Create a vehicle with sample data (R1T, R1S or R2).',
+                  keywords: ['sample data', 'fake', 'test vehicle', 'r1t', 'r1s', 'r2', 'try it out'],
+                  requires: 'backups',
+                })}
                 iconLeft={<Plus className="h-3.5 w-3.5" />}
                 loading={createDemoVehicle.isPending}
                 onClick={() => setDemoPickerOpen((current) => !current)}
@@ -171,6 +179,11 @@ export function VehiclesSection({
             </div>
           )}
           <Button variant="secondary" size="sm" iconLeft={<Plus className="h-3.5 w-3.5" />}
+            {...settingsTarget('vehicles-add-vehicle', {
+              label: 'Add a vehicle',
+              description: 'Connect another Rivian vehicle to Riviamigo.',
+              keywords: ['connect', 'link', 'new vehicle', 'rivian login', 'pair', 'onboard'],
+            })}
             onClick={() => navigate({ to: '/connect' })}>
             Vehicle
           </Button>
@@ -258,7 +271,13 @@ export function VehiclesSection({
 
             return (
             <div key={v.id} className="py-2">
-              <div className="@container/vehicle rounded-lg border border-border bg-bg-elevated/35 p-3">
+              <div
+                {...settingsTarget('vehicles-list', {
+                  label: 'Vehicle list',
+                  description: 'Connected vehicles with their status, model, VIN, Rivian ID and credential renewal date.',
+                  keywords: ['vin', 'model', 'status', 'connected', 'rivian id', 'renewal', 'worker health', 'garage'],
+                })}
+                className="@container/vehicle rounded-lg border border-border bg-bg-elevated/35 p-3">
                 {/* Sized by the card, not the window: image and details sit side by side once
                     the card is wide enough, and the actions join that row only when the
                     details still have room, so nothing overlaps at in-between widths. */}
@@ -330,6 +349,12 @@ export function VehiclesSection({
                           <span className="text-fg">
                             {expectedRenewalDate ? `${expectedRenewalDate} (estimated)` : 'Estimate unavailable'}
                           </span>
+                          {isAuthorizedDriverAccount(v) && (
+                            <>
+                              <span className="whitespace-nowrap text-fg-tertiary">Rivian account</span>
+                              <span className="text-fg">Authorized Driver</span>
+                            </>
+                          )}
                         </>
                       )}
                     </div>
@@ -346,6 +371,11 @@ export function VehiclesSection({
                       <Tooltip content="Set as default vehicle">
                         <Button
                           aria-label={`Set ${v.display_name} as default vehicle`}
+                          {...settingsTarget('vehicles-default-vehicle', {
+                            label: 'Set the default vehicle',
+                            description: 'Choose which vehicle opens first.',
+                            keywords: ['star', 'primary', 'active vehicle', 'preferred', 'main vehicle'],
+                          })}
                           variant="secondary"
                           size="sm"
                           className="h-8 w-8 px-0"
@@ -360,6 +390,11 @@ export function VehiclesSection({
                       <Tooltip content={isSharingExpanded ? 'Hide sharing' : 'Manage sharing'}>
                         <Button
                           aria-label={`${isSharingExpanded ? 'Hide sharing for' : 'Manage sharing for'} ${v.display_name}`}
+                          {...settingsTarget('vehicles-sharing', {
+                            label: 'Share a vehicle',
+                            description: 'Manage who has access to a vehicle and invite people.',
+                            keywords: ['invite', 'members', 'access', 'role', 'viewer', 'manager', 'owner', 'collaborators', 'family', 'permissions'],
+                          })}
                           variant="secondary"
                           size="sm"
                           className="h-8 w-8 px-0"
@@ -376,6 +411,11 @@ export function VehiclesSection({
                         <Button
                           aria-label={`${collectionPaused ? 'Resume' : 'Pause'} data collection for ${v.display_name}`}
                           aria-pressed={collectionPaused}
+                          {...settingsTarget('vehicles-pause-collection', {
+                            label: 'Pause or resume data collection',
+                            description: 'Stop or restart collecting telemetry from Rivian for one vehicle.',
+                            keywords: ['stop polling', 'rivian collection', 'production copy', 'suspend', 'halt', 'resume'],
+                          })}
                           variant="secondary"
                           size="sm"
                           className={[
@@ -395,6 +435,11 @@ export function VehiclesSection({
                       <Tooltip content="Refresh Rivian login">
                         <Button
                           aria-label={`Refresh Rivian login for ${v.display_name}`}
+                          {...settingsTarget('vehicles-refresh-login', {
+                            label: 'Refresh Rivian login',
+                            description: 'Sign in to Rivian again when credentials expire.',
+                            keywords: ['reauth', 're-authenticate', 'credentials', 'token', 'renew', 'expired', 'otp', 'mfa', 'two factor', 'password'],
+                          })}
                           variant="secondary"
                           size="sm"
                           className={[
@@ -413,6 +458,12 @@ export function VehiclesSection({
                       <Tooltip content="Clear local artwork cache; the next artwork view restores it">
                         <Button
                           aria-label={`Clear local artwork cache for ${v.display_name}`}
+                          {...settingsTarget('vehicles-clear-artwork-cache', {
+                            label: 'Clear the vehicle artwork cache',
+                            description: 'Remove locally cached vehicle images; the next view restores them.',
+                            keywords: ['images', 'pictures', 'photos', 'purge', 'cache'],
+                            requires: 'systemAdmin',
+                          })}
                           variant="secondary"
                           size="sm"
                           className="h-8 w-8 px-0"
@@ -427,6 +478,12 @@ export function VehiclesSection({
                       <Tooltip content={collectionPaused ? 'Resume data collection to refresh artwork from Rivian' : 'Refresh vehicle artwork from Rivian'}>
                         <Button
                           aria-label={`Refresh vehicle artwork for ${v.display_name}`}
+                          {...settingsTarget('vehicles-refresh-artwork', {
+                            label: 'Refresh vehicle artwork',
+                            description: 'Download the vehicle images from Rivian again.',
+                            keywords: ['images', 'pictures', 'photos', 'renders', 'update'],
+                            requires: 'systemAdmin',
+                          })}
                           variant="secondary"
                           size="sm"
                           className="h-8 w-8 px-0"
@@ -442,6 +499,12 @@ export function VehiclesSection({
                       <Tooltip content="Refresh demo data">
                         <Button
                           aria-label={`Refresh demo data for ${v.display_name}`}
+                          {...settingsTarget('vehicles-refresh-demo', {
+                            label: 'Refresh demo data',
+                            description: 'Regenerate the sample data of a demo vehicle.',
+                            keywords: ['sample data', 'reset demo', 'regenerate'],
+                            requires: 'systemAdmin',
+                          })}
                           variant="secondary"
                           size="sm"
                           className="h-8 w-8 px-0"
@@ -456,6 +519,37 @@ export function VehiclesSection({
                       <Tooltip content="Edit vehicle">
                         <Button
                           aria-label={`Edit ${v.display_name}`}
+                          {...settingsTarget('vehicles-edit', {
+                            label: 'Edit a vehicle',
+                            description: 'Rename the vehicle and set its battery capacity and tire pressure target.',
+                            keywords: ['rename', 'edit vehicle', 'details', 'settings'],
+                            also: [
+                              {
+                                id: 'vehicles-name',
+                                label: 'Vehicle name',
+                                description: 'The display name shown across Riviamigo.',
+                                keywords: ['rename', 'display name', 'nickname', 'title'],
+                              },
+                              {
+                                id: 'vehicles-battery',
+                                label: 'Battery capacity',
+                                description: 'Factory battery generation, pack and usable kWh.',
+                                keywords: ['kwh', 'battery pack', 'generation', 'max pack', 'large pack', 'standard', 'factory', 'usable'],
+                              },
+                              {
+                                id: 'vehicles-tire-pressure',
+                                label: 'Target tire pressure',
+                                description: 'The pressure the tire widgets compare against.',
+                                keywords: ['tpms', 'psi', 'kpa', 'tires', 'tyre', 'inflation'],
+                              },
+                              {
+                                id: 'vehicles-rivian-driver-account',
+                                label: 'Authorized Driver account',
+                                description: 'In the vehicle editor, when Rivian does not report the account’s role: say Riviamigo signs in with an Authorized Driver account.',
+                                keywords: ['driver account', 'authorized driver', 'keyless', 'rivian role', 'charge history missing', 'wallboxes', 'charging schedule', 'user is unauthenticated'],
+                              },
+                            ],
+                          })}
                           variant="secondary"
                           size="sm"
                           className="h-8 w-8 px-0"
@@ -469,6 +563,11 @@ export function VehiclesSection({
                       <Tooltip content="Delete vehicle">
                         <Button
                           aria-label={`Delete ${v.display_name}`}
+                          {...settingsTarget('vehicles-delete', {
+                            label: 'Delete a vehicle',
+                            description: 'Permanently remove a vehicle and its history (owners only).',
+                            keywords: ['remove', 'erase', 'destroy', 'owner'],
+                          })}
                           variant="danger"
                           size="sm"
                           className="h-8 w-8 px-0"

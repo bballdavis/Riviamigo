@@ -8,6 +8,7 @@ import { AppLayout } from '../../components/layout/AppLayout';
 import { ConnectedVehicleSuccess } from '../../components/connect/ConnectedVehicleSuccess';
 import { connectErrorMessage } from '../../components/connect/connectError';
 import { emitAuthError } from '../../components/feedback/toast';
+import { announceUnnamedRivianRole } from './announceUnnamedRivianRole';
 import { Car, Check, KeyRound, ShieldCheck, Zap } from 'lucide-react';
 
 export function ConnectContent() {
@@ -121,6 +122,8 @@ export function ConnectContent() {
       setSuccessVehicleName(formatVehicleName(vehicle));
       // An existing vehicle keeps the credentials it already collects with.
       setSuccessVehicleAccess(added.telemetry_status === 'unchanged' ? null : vehicle.access ?? null);
+      // Only a newly added vehicle: an existing one keeps what it was set up with.
+      if (added.telemetry_status !== 'unchanged') announceUnnamedRivianRole(vehicle);
       setSuccessWaitingMessage(
         added.telemetry_status === 'unchanged'
           ? 'Your vehicle access is ready. Existing telemetry settings are unchanged.'
@@ -134,7 +137,7 @@ export function ConnectContent() {
   }
 
   return (
-    <AppLayout activeKey="settings">
+    <AppLayout activeKey="settings" helpPageId="connect">
       <PageLayout
         title={refreshVehicle ? 'Refresh Rivian Login' : 'Add a Vehicle'}
         subtitle={

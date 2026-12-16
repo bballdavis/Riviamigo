@@ -153,6 +153,9 @@ vi.mock('@riviamigo/hooks', () => ({
     places: { all: ['places'] },
     externalConnections: { all: ['external-connections'] },
   },
+  vehicleRivianAccessClient: {
+    update: vi.fn().mockResolvedValue({ ok: true, rivian_driver_declared: true, rivian_access: 'driver', rivian_access_reported: null }),
+  },
   themeClient: {
     getCatalog: vi.fn().mockResolvedValue({ builtInThemes: ['classic', 'rad'], customThemes: [] }),
     getPreferences: vi.fn().mockImplementation(() => Promise.resolve(settingsMocks.themePreferences)),
@@ -552,7 +555,9 @@ vi.mock('@riviamigo/dashboards', () => ({
 }));
 
 vi.mock('../../components/layout/AppLayout', () => ({
-  AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  AppLayout: ({ children, helpPageId }: { children: React.ReactNode; helpPageId?: string | null }) => (
+    <div data-testid="app-layout" data-help-page={helpPageId ?? ''}>{children}</div>
+  ),
 }));
 vi.mock('../../components/layout/AuthGuard', () => ({
   AuthGuard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
@@ -568,6 +573,7 @@ vi.mock('lucide-react', () => ({
   Clipboard: () => <svg data-testid="icon-clipboard" />,
   Database: () => <svg data-testid="icon-database" />,
   DatabaseBackup: () => <svg data-testid="icon-database-backup" />,
+  Info: () => <svg data-testid="icon-info" />,
   Upload: () => <svg data-testid="icon-upload" />,
   Calendar: () => <svg data-testid="icon-calendar" />,
   Check: () => <svg data-testid="icon-check" />,
@@ -630,6 +636,9 @@ vi.mock('lucide-react', () => ({
   X: () => <svg data-testid="icon-x" />,
   Trash2: () => <svg data-testid="icon-trash" />,
   Unlock: () => <svg data-testid="icon-unlock" />,
+  Factory: () => <svg data-testid="icon-factory" />,
+  Copy: () => <svg data-testid="icon-copy" />,
+  UserRoundPen: () => <svg data-testid="icon-user-round-pen" />,
 }));
 
 import { SettingsContent } from '../settings';
@@ -854,6 +863,17 @@ describe('Settings page', () => {
     expect(screen.getByRole('option', { name: 'Backups' })).toBeInTheDocument();
   });
 
+  it('points the help footer at the guide for the open Settings section', () => {
+    renderSettings();
+    expect(screen.getByTestId('app-layout')).toHaveAttribute('data-help-page', 'settings.vehicles');
+
+    navigateSettingsRoute({ section: 'appearance' });
+    expect(screen.getByTestId('app-layout')).toHaveAttribute('data-help-page', 'settings.appearance');
+
+    navigateSettingsRoute({ section: 'units' });
+    expect(screen.getByTestId('app-layout')).toHaveAttribute('data-help-page', 'settings.units');
+  });
+
   it('shows Vehicles for a plain /settings navigation after another section was open', () => {
     renderSettings({ section: 'account' });
     expect(screen.getByText('Sign Out')).toBeInTheDocument();
@@ -1021,6 +1041,62 @@ describe('Settings page', () => {
     await waitFor(() => expect(hooks.api.updateVehicleCollection).toHaveBeenCalledWith('v1', false));
   });
 
+  it('offers the Authorized Driver switch in the vehicle editor only while Rivian has not named the role', async () => {
+    settingsMocks.me = { user_id: 'u1', email: 'owner@example.com', role: 'user', default_vehicle_id: 'v1' };
+    const vehicle = {
+      id: 'v1',
+      display_name: 'Adventure Truck',
+      model: 'R1T',
+      year: null,
+      trim: null,
+      vin: null,
+      rivian_vehicle_id: 'rivian-1',
+      battery_capacity_kwh: 135,
+      target_tire_pressure_psi: 48,
+      membership_role: 'owner',
+      is_demo: false,
+      rivian_access: null,
+      rivian_access_reported: null,
+      rivian_driver_declared: false,
+      rivian_access_refused: true,
+    };
+    settingsMocks.vehicles = [vehicle];
+    const hooks = await import('@riviamigo/hooks');
+    const { unmount } = renderSettings();
+
+    // The card carries no Rivian account text and no switch until the editor opens.
+    expect(screen.queryByText('Rivian account')).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Authorized Driver' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Edit Adventure Truck'));
+    const driverSwitch = screen.getByRole('switch', { name: 'Authorized Driver' });
+    expect(driverSwitch).toHaveAttribute('aria-checked', 'false');
+    // The explanation lives behind the info icon (its content is covered by VehicleRivianAccount.test), not in body text.
+    expect(screen.getByRole('button', { name: 'About the Authorized Driver setting' })).toBeInTheDocument();
+    expect(screen.queryByText(/Rivian didn’t say which role this account has/)).not.toBeInTheDocument();
+
+    // Staged with the other editor fields: nothing is sent until Save.
+    fireEvent.click(driverSwitch);
+    expect(hooks.vehicleRivianAccessClient.update).not.toHaveBeenCalled();
+    saveUnsavedChanges();
+    await waitFor(() => expect(hooks.vehicleRivianAccessClient.update).toHaveBeenCalledWith('v1', true));
+    unmount();
+
+    // A declared account shows on the card, and the switch stays on in the editor so it can be withdrawn.
+    settingsMocks.vehicles = [Object.assign({}, vehicle, { rivian_access: 'driver', rivian_driver_declared: true })];
+    const declared = renderSettings();
+    expect(screen.getByText('Rivian account').nextElementSibling).toHaveTextContent('Authorized Driver');
+    fireEvent.click(screen.getByLabelText('Edit Adventure Truck'));
+    expect(screen.getByRole('switch', { name: 'Authorized Driver' })).toHaveAttribute('aria-checked', 'true');
+    declared.unmount();
+
+    // Once Rivian names the role, its answer wins and there is nothing to declare.
+    settingsMocks.vehicles = [Object.assign({}, vehicle, { rivian_access: 'owner', rivian_access_reported: 'owner', rivian_access_refused: false })];
+    renderSettings();
+    expect(screen.queryByText('Rivian account')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Edit Adventure Truck'));
+    expect(screen.queryByRole('switch', { name: 'Authorized Driver' })).not.toBeInTheDocument();
+  });
+
   it('blocks artwork refresh for a paused vehicle and reports refused row actions', async () => {
     settingsMocks.me = { user_id: 'u1', email: 'admin@example.com', role: 'admin', default_vehicle_id: 'v1' };
     const vehicle = {
@@ -1113,8 +1189,8 @@ describe('Settings page', () => {
       .closest('details');
     expect(ownershipDetails).not.toHaveAttribute('open');
 
-    const openDefaultButton = screen.getByRole('button', { name: 'Open default' });
-    const firstExportButton = screen.getAllByRole('button', { name: 'Export' })[0]!;
+    const openDefaultButton = screen.getByRole('button', { name: /^Open default:/ });
+    const firstExportButton = screen.getAllByRole('button', { name: /^Export:/ })[0]!;
     expect(firstExportButton).toHaveAttribute('variant', openDefaultButton.getAttribute('variant'));
 
     fireEvent.click(openDefaultButton);
@@ -1124,14 +1200,14 @@ describe('Settings page', () => {
       search: { dashboardId: '00000000-0000-0000-0000-000000000001' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit default' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit default:/ }));
     expect(mockNavigate).toHaveBeenCalledWith({
       to: '/d/$slug',
       params: { slug: 'dashboard' },
       search: { dashboardId: '00000000-0000-0000-0000-000000000001', edit: 1 },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Customize:/ }));
     await waitFor(() => {
       expect(dashboardMocks.createMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1149,16 +1225,16 @@ describe('Settings page', () => {
       });
     });
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Export' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Export:/ })[0]!);
     expect(dashboardMocks.downloadDashboardYaml).toHaveBeenCalledWith(dashboardMocks.dashboards[0]);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Unlock:/ }));
     expect(dashboardMocks.lockMutate).toHaveBeenCalledWith({
       id: '00000000-0000-0000-0000-000000000001',
       locked: false,
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Restore bundled' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Restore bundled:/ }));
     const restoreDialog = screen.getByRole('dialog');
     expect(within(restoreDialog).getByRole('heading', { name: 'Restore "Overview" to the bundled default layout?' })).toBeInTheDocument();
     expect(dashboardMocks.restoreMutateAsync).not.toHaveBeenCalled();
@@ -1166,7 +1242,7 @@ describe('Settings page', () => {
     expect(dashboardMocks.restoreMutateAsync).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Delete:/ }));
     const deleteDialog = screen.getByRole('dialog');
     expect(within(deleteDialog).getByRole('heading', { name: 'Delete "My Charging"? This removes your saved dashboard.' })).toBeInTheDocument();
     fireEvent.click(within(deleteDialog).getByRole('button', { name: 'Delete' }));
@@ -1214,16 +1290,16 @@ describe('Settings page', () => {
     clickSettingsSection('Dashboards');
 
     expect(screen.getAllByText('Active for you')).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Customize' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Customize:/ })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open default' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open default:/ }));
     expect(mockNavigate).toHaveBeenLastCalledWith({
       to: '/d/$slug',
       params: { slug: 'dashboard' },
       search: { dashboardId: '00000000-0000-0000-0000-000000000001' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Reset to default:/ }));
     const resetDialog = screen.getByRole('dialog');
     expect(within(resetDialog).getByRole('heading', { name: 'Reset "Overview" to the system default? This removes your personal dashboard copy.' })).toBeInTheDocument();
     fireEvent.click(within(resetDialog).getByRole('button', { name: 'Reset to default' }));
@@ -1248,13 +1324,13 @@ describe('Settings page', () => {
     renderSettings();
     clickSettingsSection('Dashboards');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Restore bundled' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Restore bundled:/ }));
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(dashboardMocks.restoreMutateAsync).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Restore bundled' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Restore bundled:/ })).toBeInTheDocument();
   });
 
   it('navigates to /connect when Vehicle is clicked', () => {
@@ -1502,8 +1578,8 @@ describe('Settings page', () => {
       mockNavigate.mockReset();
     };
 
-    const openDefaults = screen.getAllByRole('button', { name: 'Open default' });
-    const editDefaults = screen.getAllByRole('button', { name: 'Edit default' });
+    const openDefaults = screen.getAllByRole('button', { name: /^Open default:/ });
+    const editDefaults = screen.getAllByRole('button', { name: /^Edit default:/ });
     expect(openDefaults).toHaveLength(DEFAULT_DASHBOARDS.length);
     expect(editDefaults).toHaveLength(DEFAULT_DASHBOARDS.length);
 
@@ -1514,9 +1590,9 @@ describe('Settings page', () => {
       expectNavigatesToValidDashboardRoute(dashboard.slug, dashboard.id, true);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open:/ }));
     expectNavigatesToValidDashboardRoute(owned.slug, owned.id, false);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
     expectNavigatesToValidDashboardRoute(owned.slug, owned.id, true);
   });
 
@@ -2577,5 +2653,50 @@ describe('Settings page', () => {
     );
     expect(settingsMocks.auth.clearSession).toHaveBeenCalledOnce();
     expect(mockNavigate).toHaveBeenCalledWith({ to: '/login', search: { password_changed: '1' } });
+  });
+  describe('search', () => {
+    const searchBox = () => screen.getByRole('combobox', { name: 'Search settings' });
+    const results = () => screen.queryByRole('listbox', { name: 'Settings search results' });
+
+    it('sits full width above the section picker and jumps through the page section switch', async () => {
+      window.HTMLElement.prototype.scrollIntoView = vi.fn();
+      renderSettings();
+
+      const picker = screen.getByLabelText('Settings section');
+      expect(searchBox().compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      fireEvent.change(searchBox(), { target: { value: 'time zone' } });
+      fireEvent.click(within(await screen.findByRole('listbox', { name: 'Settings search results' })).getByRole('option', { name: /Application time zone/ }));
+
+      // A search jump keeps the scroll so the router does not undo its scroll to the control.
+      expect(mockNavigate).toHaveBeenCalledWith({ to: '/settings', search: { section: 'units' }, resetScroll: false });
+      await waitFor(() => {
+        expect(document.querySelector('[data-settings-anchor="units-timezone"]')).toHaveAttribute('data-settings-highlight');
+      });
+      expect(picker).toHaveValue('units');
+    });
+
+    it('searches only what a regular user can see', () => {
+      renderSettings();
+
+      fireEvent.change(searchBox(), { target: { value: 'S3 bucket' } });
+      expect(results()).not.toBeInTheDocument();
+      fireEvent.change(searchBox(), { target: { value: 'issuer url' } });
+      expect(results()).not.toBeInTheDocument();
+      fireEvent.change(searchBox(), { target: { value: 'demo vehicle' } });
+      expect(results()).not.toBeInTheDocument();
+      fireEvent.change(searchBox(), { target: { value: 'sign out' } });
+      expect(within(results()!).getByRole('option', { name: /Sign out/ })).toBeInTheDocument();
+    });
+
+    it('adds Backups results for administrators but not Authentication', () => {
+      settingsMocks.me = { user_id: 'u1', email: 'admin@example.com', role: 'admin', default_vehicle_id: 'v1' };
+      renderSettings();
+
+      fireEvent.change(searchBox(), { target: { value: 'S3 bucket' } });
+      expect(within(results()!).getByRole('group', { name: 'Backups' })).toBeInTheDocument();
+      fireEvent.change(searchBox(), { target: { value: 'issuer url' } });
+      expect(results()).not.toBeInTheDocument();
+    });
   });
 });

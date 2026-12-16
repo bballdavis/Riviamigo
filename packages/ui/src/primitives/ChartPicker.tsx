@@ -17,8 +17,16 @@ export interface ChartPickerProps<TValue extends string = string> {
   selectLabel?: string;
   className?: string;
   trailing?: React.ReactNode;
+  /** The option the widget opens on. */
   defaultValue?: TValue;
   onSetDefault?: (value: TValue) => void;
+  /**
+   * The option the user starred, or null while the widget follows its own
+   * default. With `onClearDefault`, the starred option's star removes the
+   * favorite instead of staying disabled.
+   */
+  favoriteValue?: TValue | null;
+  onClearDefault?: () => void;
   variant?: 'default' | 'compact';
 }
 
@@ -34,6 +42,8 @@ export function ChartPicker<TValue extends string = string>({
   trailing,
   defaultValue,
   onSetDefault,
+  favoriteValue,
+  onClearDefault,
   variant = 'default',
 }: ChartPickerProps<TValue>) {
   const [isOpen, setIsOpen] = React.useState(false);
@@ -75,24 +85,47 @@ export function ChartPicker<TValue extends string = string>({
 
   function renderDefaultButton(option: ChartPickerOption & { value: TValue }) {
     if (!onSetDefault) return null;
+    const canClear = favoriteValue !== undefined && Boolean(onClearDefault);
     const isDefault = option.value === defaultValue;
+    // The option the user starred: its star takes the favorite back off.
+    const isFavorite = canClear && option.value === favoriteValue;
+    // The option the widget opens on by itself. It isn't saved, so it stays a
+    // quiet marker; starring it would pin the page to it.
+    const followsDefault = canClear && !isFavorite && isDefault;
+    const label = isFavorite
+      ? `Clear ${option.label} as your default chart`
+      : isDefault
+        ? `${option.label} is the default chart`
+        : `Set ${option.label} as default`;
+    const title = isFavorite
+      ? 'Your default chart. Click to clear it and follow the page default.'
+      : followsDefault
+        ? 'Default chart (follows the page default)'
+        : isDefault
+          ? 'Default chart'
+          : `Set ${option.label} as default`;
     return (
       <button
         type="button"
-        aria-label={isDefault ? `${option.label} is the default chart` : `Set ${option.label} as default`}
-        title={isDefault ? 'Default chart' : `Set ${option.label} as default`}
+        aria-label={label}
+        title={title}
         aria-pressed={isDefault}
-        disabled={isDefault}
+        disabled={isDefault && !isFavorite}
         onClick={(event) => {
           event.stopPropagation();
-          onSetDefault(option.value);
+          if (isFavorite) onClearDefault?.();
+          else onSetDefault(option.value);
         }}
         className={cn(
           'flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-accent',
           'sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100',
-          isDefault
-            ? 'text-accent sm:opacity-100'
-            : 'text-fg-tertiary hover:bg-bg-elevated hover:text-accent',
+          isFavorite
+            ? 'text-accent hover:bg-bg-elevated sm:opacity-100'
+            : followsDefault
+              ? 'text-accent/60 sm:opacity-100'
+              : isDefault
+                ? 'text-accent sm:opacity-100'
+                : 'text-fg-tertiary hover:bg-bg-elevated hover:text-accent',
         )}
       >
         <Star className="h-4 w-4" fill={isDefault ? 'currentColor' : 'none'} />

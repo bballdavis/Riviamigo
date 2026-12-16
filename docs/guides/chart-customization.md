@@ -1,3 +1,9 @@
+---
+app_page:
+  - settings.charts
+  - charts.editor#editor
+---
+
 # Chart customization
 
 Open **Settings > Charts** to manage chart defaults and personal charts. The manager distinguishes app defaults, customized copies, personal charts, disabled charts, locked rows, and unassigned rows.
@@ -8,7 +14,7 @@ Open **Settings > Charts** to manage chart defaults and personal charts. The man
 - Reset to app default removes that personal customization and reveals the bundled chart again.
 - Duplicate creates an independent personal chart with a new slug.
 
-- App defaults and same-slug customizations always use the same established production renderer. Rich-editable charts expose the curve, axis, color, mark, fill, ordering, and display inputs their specialized renderer consumes. Fixed-geometry aggregate, charging-curve, pill-bar, phantom-drain, and tire charts expose only supported color controls; ignored visual edits are rejected instead of being silently saved.
+- App defaults and same-slug customizations always use the same established production renderer. Rich-editable charts expose the curve, axis, color, mark, fill, ordering, and display inputs their specialized renderer consumes. Fixed-geometry aggregate, charging-curve, pill-bar, phantom-drain, and tire charts expose only supported color controls (the Daily Phantom Drain has two, one for each alternating park); ignored visual edits are rejected instead of being silently saved.
 - A disabled chart keeps its dashboard assignments. Re-enabling restores those placements and preserves the stored favorite.
 - Assignments control which dashboard catalogs include an enabled chart. An enabled chart with no assignments is saved as **Unassigned**.
 
@@ -30,6 +36,16 @@ Use **Create chart** or **Import** for a personal chart. Imports are validated b
 ## Editor
 
 The full-window editor is available at `/settings/charts/new` and `/settings/charts/:chartId`. Rich-editable and independent charts use the curve-first workflow: choose values, then edit each supported curve input. Fixed-geometry bundled charts keep their established curve type, ordering, axes, and display behavior and show only supported color controls. Bundled charts inherit the active dashboard timeframe, while independent charts may choose dashboard, relative, or lifetime policies. The editor derives and validates the trusted X domain; Advanced JSON cannot change a bundled renderer's required X field or save an option that component ignores. The live preview uses the unsaved draft through the same runtime adapter as a saved chart, so supported visual changes appear before saving. Saved definitions can reference only Riviamigo's allowlisted source registry. They cannot contain SQL, JavaScript, remote URLs, HTML, or executable imports.
+
+### Phantom drain park colors
+
+The Daily Phantom Drain draws each parked period of a day as its own segment and alternates two colors between neighbouring parks. In **Curves**, **Park color A** and **Park color B** use the same color field as every other chart: theme accents, semantic and status colors, or a custom color. Both start on their **Default** option, violet and sky, so a chart you never edited looks the same as before. Hover tooltips on the chart's Battery > Phantom Drain page show each park's swatch in its color.
+
+- If you choose only **Park color A**, **Park color B** becomes a lighter shade of it on a dark theme and a darker shade on a light theme, so parks stay distinguishable instead of drawing one solid bar.
+- If you choose only **Park color B**, **Park color A** stays violet.
+- Choose a **Default** option again to put one color back. Resetting the chart to the app default restores both.
+
+The second color is stored on the chart's first curve as `alternateColor` in its definition, validated like any other chart color (a known token, or a hex, `rgb()`, `rgba()`, `hsl()`, or `hsla()` custom value). Only the Daily Phantom Drain accepts it; the other bundled charts reject it.
 
 Bundled charts always use the active dashboard date range. An independent chart may use a relative or lifetime policy, labeled by the editor and runtime so its scope is explicit. Dashboard-specific display settings continue to override visual defaults without changing the saved chart.
 

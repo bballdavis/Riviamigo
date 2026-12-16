@@ -77,3 +77,57 @@ describe('Phantom drain tooltip', () => {
     expect(chart.richTooltipSwatch({}, 1)).not.toBeNull();
   });
 });
+
+describe('phantom drain park colors', () => {
+  it('keeps violet then sky when nothing is customized', () => {
+    expect(drain.resolvePhantomDrainParkColors({})).toEqual(drain.PHANTOM_DRAIN_DEFAULT_PARK_COLORS);
+    expect(drain.PHANTOM_DRAIN_DEFAULT_PARK_COLORS).toEqual(['var(--rm-chart-violet)', 'var(--rm-chart-sky)']);
+    expect(drain.configuredPhantomDrainParkColors({ color: { mode: 'token', token: 'accent' } }, false)).toEqual({});
+  });
+
+  it('uses both chosen colors, or the default for the one left unset', () => {
+    expect(drain.resolvePhantomDrainParkColors({ primary: '#112233', secondary: '#445566' })).toEqual([
+      '#112233',
+      '#445566',
+    ]);
+    expect(drain.resolvePhantomDrainParkColors({ secondary: '#445566' })).toEqual([
+      'var(--rm-chart-violet)',
+      '#445566',
+    ]);
+  });
+
+  it('alternates a lighter shade on dark themes and a darker one on light themes for a lone first color', () => {
+    const dark = drain.resolvePhantomDrainParkColors({ primary: '#336699', isDark: true });
+    const light = drain.resolvePhantomDrainParkColors({ primary: '#336699', isDark: false });
+    expect(dark[0]).toBe('#336699');
+    expect(light[0]).toBe('#336699');
+    expect(dark[1]).toBe('rgba(133, 163, 194, 1)');
+    expect(light[1]).toBe('rgba(36, 71, 107, 1)');
+    expect(dark[1]).not.toBe(dark[0]);
+    expect(light[1]).not.toBe(light[0]);
+  });
+
+  it('resolves a themed first color before shading it and falls back to color-mix for unparsed colors', () => {
+    const resolved = drain.resolvePhantomDrainParkColors({
+      primary: 'var(--rm-chart-teal)',
+      isDark: true,
+      resolve: () => '#336699',
+    });
+    expect(resolved).toEqual(['var(--rm-chart-teal)', 'rgba(133, 163, 194, 1)']);
+    expect(drain.phantomDrainParkShade('oklch(60% 0.1 200)', false)).toBe(
+      'color-mix(in srgb, oklch(60% 0.1 200) 60%, black)'
+    );
+  });
+
+  it('reads the stored curve colors by the mode and theme of the viewer', () => {
+    const series = {
+      color: { mode: 'custom', light: '#111111', dark: '#eeeeee' },
+      alternateColor: { mode: 'token', token: 'rose' },
+    } as const;
+    expect(drain.configuredPhantomDrainParkColors(series, true)).toEqual({
+      primary: '#eeeeee',
+      secondary: 'var(--rm-chart-rose)',
+    });
+    expect(drain.configuredPhantomDrainParkColors(series, false).primary).toBe('#111111');
+  });
+});

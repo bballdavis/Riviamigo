@@ -1,6 +1,9 @@
 ---
 title: Appearance and custom themes
 description: Choose an account theme, customize chart colors, and work safely with Theme Studio revisions.
+app_page:
+  - settings.appearance
+  - themes.editor#create-a-custom-theme
 ---
 
 # Appearance and custom themes
@@ -19,6 +22,20 @@ Appearance mode and theme are separate:
 
 Riviamigo does not copy a previous browser's local theme setting into the
 account. Before sign-in and after logout it uses Classic dark.
+
+## Help links
+
+**Show help links on pages** is off by default. Turn it on and save to add a
+quiet **Help with this page** line, with an external-link icon, at the very end
+of each page. It opens that page's guide on riviamigo.com in a new tab, at the
+matching section where the guide has one. It does not appear in the sidebar or
+anywhere else, and nothing is added while the switch is off. Unlike the theme,
+this switch is saved for your user in the current browser, so set it on each
+browser or installed app where you want it.
+
+Self-hosters who publish their own copy of the guides can point the links at it
+with the build-time `VITE_DOCS_BASE_URL`; see the
+[environment variable reference](../environment-variables.md).
 
 ## Classic and RAD
 

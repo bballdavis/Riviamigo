@@ -1,6 +1,7 @@
 //! Monthly regular and premium gasoline prices: the EIA series, its response
 //! parser, and the refresh that stores them for the ownership cost ledger.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration as StdDuration;
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
@@ -27,7 +28,9 @@ const FUEL_PRICE_REFRESH_INTERVAL: Duration = Duration::hours(24);
 /// After any attempt, successful or not, wait before contacting the provider
 /// again so a failing provider is not retried on every page load.
 const FUEL_PRICE_RETRY_INTERVAL: Duration = Duration::hours(6);
-const FUEL_PRICE_FETCH_TIMEOUT: StdDuration = StdDuration::from_secs(8);
+/// The refresh runs after the response is sent, so it can wait longer than a
+/// page would: EIA's API is often slow to answer the full monthly series.
+const FUEL_PRICE_FETCH_TIMEOUT: StdDuration = StdDuration::from_secs(45);
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct FuelPriceMonth {
@@ -45,6 +48,55 @@ pub struct FuelPrices {
     /// True when the most recent refresh attempt failed and stored months are
     /// being served instead.
     pub refresh_failed: bool,
+    /// True when this request started a refresh in the background. The stored
+    /// months are served now; a later request returns the refreshed ones, or
+    /// `refresh_failed` if the provider did not answer.
+    pub refresh_pending: bool,
+}
+
+/// Set while a background refresh runs in this process, so requests made
+/// meanwhile report it as pending instead of reading the previous attempt's
+/// error as this one's.
+static REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+/// Clears [`REFRESH_IN_FLIGHT`] when the refresh ends, even by a panic.
+struct InFlightGuard;
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        REFRESH_IN_FLIGHT.store(false, Ordering::Release);
+    }
+}
+
+/// What a request learned about the stored series before serving it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RefreshState {
+    connection_enabled: bool,
+    refresh_failed: bool,
+    refresh_pending: bool,
+}
+
+impl RefreshState {
+    const DISABLED: Self = Self {
+        connection_enabled: false,
+        refresh_failed: false,
+        refresh_pending: false,
+    };
+
+    fn serving(refresh_failed: bool) -> Self {
+        if REFRESH_IN_FLIGHT.load(Ordering::Acquire) {
+            return Self {
+                connection_enabled: true,
+                refresh_failed: false,
+                refresh_pending: true,
+            };
+        }
+        Self {
+            connection_enabled: true,
+            refresh_failed,
+            refresh_pending: false,
+        }
+    }
 }
 
 /// Build the EIA v2 request for the two national retail gasoline series.
@@ -238,20 +290,21 @@ pub(super) async fn claim_fuel_price_refresh<'e>(
     Ok(claimed.is_some())
 }
 
-/// Refresh the stored series when the connection is enabled and the stored
-/// copy is stale. Failures are recorded on the connection and never surface
-/// as a request error: the page keeps working from stored months.
-async fn refresh_fuel_prices_if_stale(
+/// Start a refresh of the stored series when the connection is enabled and
+/// the stored copy is stale. The provider is contacted in a background task,
+/// never while a page waits: the request serves the stored months at once.
+/// Failures are recorded on the connection and reported by later requests.
+async fn start_fuel_price_refresh_if_stale(
     pool: &PgPool,
     age_key: &str,
-) -> Result<(bool, bool), AppError> {
+) -> Result<RefreshState, AppError> {
     let settings = match connections::load(pool, connections::FUEL_PRICES).await {
         Ok(settings) => settings,
-        Err(AppError::NotFound) => return Ok((false, false)),
+        Err(AppError::NotFound) => return Ok(RefreshState::DISABLED),
         Err(error) => return Err(error),
     };
     if !settings.is_active() {
-        return Ok((false, false));
+        return Ok(RefreshState::DISABLED);
     }
 
     let (last_attempt_at, last_success_at, last_error) =
@@ -277,16 +330,18 @@ async fn refresh_fuel_prices_if_stale(
         last_error.is_some(),
         last_stored_at,
     ) {
-        RefreshDecision::Serve { refresh_failed } => return Ok((true, refresh_failed)),
+        RefreshDecision::Serve { refresh_failed } => {
+            return Ok(RefreshState::serving(refresh_failed))
+        }
         RefreshDecision::Refresh { previously_failed } => previously_failed,
     };
 
     // Concurrent page loads all see the same stale state. Only the request
-    // that records the attempt contacts the provider; the others serve the
-    // stored months, exactly as if the attempt had just been made.
+    // that records the attempt starts a refresh; the others serve the stored
+    // months, exactly as if the attempt had just been made.
     match claim_fuel_price_refresh(pool, connections::FUEL_PRICES, last_attempt_at).await {
         Ok(true) => {}
-        Ok(false) => return Ok((true, previously_failed)),
+        Ok(false) => return Ok(RefreshState::serving(previously_failed)),
         Err(error) => {
             // A refresh failure never fails the page; serve what is stored.
             tracing::warn!(
@@ -294,10 +349,25 @@ async fn refresh_fuel_prices_if_stale(
                 error = %error,
                 "fuel price refresh claim failed, serving stored prices"
             );
-            return Ok((true, previously_failed));
+            return Ok(RefreshState::serving(previously_failed));
         }
     }
     let api_key = decrypt_api_key(age_key, settings.api_key_encrypted.as_deref());
+    let pool = pool.clone();
+    REFRESH_IN_FLIGHT.store(true, Ordering::Release);
+    tokio::spawn(async move {
+        let _in_flight = InFlightGuard;
+        refresh_fuel_prices(&pool, api_key).await;
+    });
+    Ok(RefreshState {
+        connection_enabled: true,
+        refresh_failed: false,
+        refresh_pending: true,
+    })
+}
+
+/// Download, store and record one refresh. Runs in a background task.
+async fn refresh_fuel_prices(pool: &PgPool, api_key: Option<String>) {
     let started = std::time::Instant::now();
     let fetched = tokio::time::timeout(
         FUEL_PRICE_FETCH_TIMEOUT,
@@ -324,7 +394,6 @@ async fn refresh_fuel_prices_if_stale(
                 "fuel prices refreshed"
             );
             connections::record_success(pool, connections::FUEL_PRICES).await;
-            Ok((true, false))
         }
         Err(message) => {
             // The message names the failure (for example `HTTP 503`) and never
@@ -336,17 +405,17 @@ async fn refresh_fuel_prices_if_stale(
                 "fuel price refresh failed, serving stored prices"
             );
             connections::record_failure(pool, connections::FUEL_PRICES, &message).await;
-            Ok((true, true))
         }
     }
 }
 
-/// Stored monthly prices, refreshed first when the connection allows it.
-/// Stored months are returned even while the connection is disabled.
+/// Stored monthly prices. A stale copy starts a background refresh when the
+/// connection allows it, and is served meanwhile. Stored months are returned
+/// even while the connection is disabled.
 pub async fn fuel_prices(pool: &PgPool, age_key: &str) -> Result<FuelPrices, AppError> {
     // A refresh problem never fails the page: report it as a failed refresh
     // and serve whatever months are stored.
-    let (connection_enabled, refresh_failed) = refresh_fuel_prices_if_stale(pool, age_key)
+    let state = start_fuel_price_refresh_if_stale(pool, age_key)
         .await
         .unwrap_or_else(|error| {
             tracing::warn!(
@@ -354,7 +423,7 @@ pub async fn fuel_prices(pool: &PgPool, age_key: &str) -> Result<FuelPrices, App
                 error = %error,
                 "fuel price refresh check failed, serving stored prices"
             );
-            (true, true)
+            RefreshState::serving(true)
         });
     let rows = sqlx::query_as::<_, (NaiveDate, Option<f64>, Option<f64>, Option<DateTime<Utc>>)>(
         "SELECT month,
@@ -369,7 +438,7 @@ pub async fn fuel_prices(pool: &PgPool, age_key: &str) -> Result<FuelPrices, App
     .await?;
     let last_updated_at = rows.iter().filter_map(|row| row.3).max();
     Ok(FuelPrices {
-        connection_enabled,
+        connection_enabled: state.connection_enabled,
         months: rows
             .into_iter()
             .map(|row| FuelPriceMonth {
@@ -379,6 +448,7 @@ pub async fn fuel_prices(pool: &PgPool, age_key: &str) -> Result<FuelPrices, App
             })
             .collect(),
         last_updated_at,
-        refresh_failed,
+        refresh_failed: state.refresh_failed,
+        refresh_pending: state.refresh_pending,
     })
 }

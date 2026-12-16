@@ -2,6 +2,7 @@ import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, queryKeys } from '@riviamigo/hooks';
 import { Badge, Button, Input } from '@riviamigo/ui/primitives';
+import { settingsTarget } from '@/features/settings/search/settingsTarget';
 export function AccountIdentitySection() {
   const qc = useQueryClient();
   const q = useQuery({
@@ -41,7 +42,13 @@ export function AccountIdentitySection() {
   if (!data) return null;
   return (
     <div className="grid gap-4">
-      <div className="flex items-center justify-between gap-3">
+      <div
+        {...settingsTarget('account-password-signin', {
+          label: 'Password sign-in status',
+          description: 'Whether this account has a password.',
+          keywords: ['login', 'credentials', 'configured'],
+        })}
+        className="flex items-center justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-fg">Password sign-in</p>
           <p className="text-xs text-fg-tertiary">
@@ -52,7 +59,13 @@ export function AccountIdentitySection() {
           {data.password_setup_allowed === false ? 'Unavailable' : data.password_configured ? 'Active' : 'Missing'}
         </Badge>
       </div>
-      <div className="flex items-center justify-between gap-3">
+      <div
+        {...settingsTarget('account-sso', {
+          label: 'Single sign-on',
+          description: 'Link or unlink your account with the configured SSO provider.',
+          keywords: ['sso', 'oidc', 'openid', 'login', 'identity', 'link account'],
+        })}
+        className="flex items-center justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-fg">Single sign-on</p>
           <p className="text-xs text-fg-tertiary">
@@ -72,6 +85,12 @@ export function AccountIdentitySection() {
         ) : (
           <Button
             size="sm"
+            {...settingsTarget('account-sso-connect', {
+              label: 'Connect SSO to your account',
+              description: 'Link the configured provider to this account.',
+              keywords: ['sso', 'oidc', 'link', 'sign in with'],
+              fallback: 'account-sso',
+            })}
             loading={link.isPending}
             disabled={!data.oidc_link_available}
             onClick={() => link.mutate()}
@@ -81,7 +100,14 @@ export function AccountIdentitySection() {
         )}
       </div>
       {data.oidc_linked && !data.password_configured && data.password_setup_allowed !== false && (
-        <div className="grid max-w-sm gap-3 rounded-lg border border-border bg-surface-subtle p-4">
+        <div
+          {...settingsTarget('account-recovery-password', {
+            label: 'Set a recovery password',
+            description: 'Add a password to an SSO-only account.',
+            keywords: ['sso only', 'fallback login', 'backup password'],
+            fallback: 'account-sso',
+          })}
+          className="grid max-w-sm gap-3 rounded-lg border border-border bg-surface-subtle p-4">
           <div>
             <p className="text-sm font-medium text-fg">Set a recovery password</p>
             <p className="mt-1 text-xs text-fg-tertiary">
@@ -123,7 +149,14 @@ export function AccountIdentitySection() {
         </div>
       )}
       {data.oidc_linked && data.password_configured && (
-        <div className="grid max-w-sm gap-2">
+        <div
+          {...settingsTarget('account-disconnect-sso', {
+            label: 'Disconnect SSO',
+            description: 'Unlink the SSO provider (needs your password).',
+            keywords: ['unlink', 'remove sso', 'oidc'],
+            fallback: 'account-sso',
+          })}
+          className="grid max-w-sm gap-2">
           <Input
             label="Current password to disconnect SSO"
             type="password"

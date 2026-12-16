@@ -5,6 +5,31 @@ import { api, type MaintenanceJobStatus } from '@riviamigo/hooks';
 import type { Vehicle } from '@riviamigo/types';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, SelectPicker } from '@riviamigo/ui/primitives';
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
+import { defineSettingsTargets, settingsTarget } from '@/features/settings/search/settingsTarget';
+
+/** Search metadata for anchors this section renders through props and lookup tables. */
+defineSettingsTargets({
+  'jobs-site-automatic': {
+    label: 'Automatic site jobs',
+    description: 'Scheduled jobs: weather lookups, location catch-up, scheduled backups, security log cleanup.',
+    keywords: ['weather lookups', 'location and weather catch-up', 'security log cleanup', 'scheduled backups', 'run now', 'cron'],
+    requires: 'backups',
+    fallback: 'jobs-site',
+  },
+  'jobs-site-manual': {
+    label: 'Manual site jobs',
+    description: 'Run repairs on demand: recalculate charging costs and trip energy, recover missed sessions, trim charging windows.',
+    keywords: ['recalculate charging costs', 'recalculate trip energy', 'recover missed charging sessions', 'trim charging sessions', 'repair', 'reprice', 'run'],
+    requires: 'backups',
+    fallback: 'jobs-site',
+  },
+  'jobs-backfill-run': {
+    label: 'Run charging history backfill',
+    description: 'Download the vehicle’s full charging history from Rivian and merge it with recorded sessions.',
+    keywords: ['backfill', 'import charging', 'rivian history', 'sync', 'missing sessions', 'catch up'],
+    fallback: 'jobs-vehicle',
+  },
+});
 
 interface JobsSectionProps {
   vehicles: Vehicle[];
@@ -44,7 +69,13 @@ function SiteJobsCard() {
   return (
     <Card>
       <CardHeader className="flex-col items-start gap-1">
-        <CardTitle>Site-wide jobs</CardTitle>
+        <CardTitle
+          {...settingsTarget('jobs-site', {
+            label: 'Site-wide jobs',
+            description: 'Background work and repairs that cover every vehicle.',
+            keywords: ['maintenance', 'repair', 'background', 'tasks', 'admin'],
+            requires: 'backups',
+          })}>Site-wide jobs</CardTitle>
         <p className="text-sm text-fg-tertiary">Background work and repairs that cover every vehicle.</p>
       </CardHeader>
       <CardContent>
@@ -54,12 +85,12 @@ function SiteJobsCard() {
           <p className="text-sm text-fg-tertiary">Loading jobs…</p>
         ) : (
           <div className="grid gap-6">
-            <JobGroup heading="Automatic">
+            <JobGroup heading="Automatic" anchor="jobs-site-automatic">
               {automatic.map((job) => (
                 <MaintenanceJobRow key={job.kind} job={job} canStart start={start} startKey={job.kind} />
               ))}
             </JobGroup>
-            <JobGroup heading="Manual">
+            <JobGroup heading="Manual" anchor="jobs-site-manual">
               {manual.map((job) => (
                 <MaintenanceJobRow key={job.kind} job={job} canStart start={start} startKey={job.kind} />
               ))}
@@ -115,10 +146,23 @@ function VehicleJobsCard({ vehicles }: { vehicles: Vehicle[] }) {
     <Card>
       <CardHeader className="flex-wrap gap-3">
         <div className="min-w-0">
-          <CardTitle>Vehicle jobs</CardTitle>
+          <CardTitle
+            {...settingsTarget('jobs-vehicle', {
+              label: 'Vehicle jobs',
+              description: 'Repairs for one vehicle’s history.',
+              keywords: ['maintenance', 'repair', 'history', 'tasks'],
+            })}>Vehicle jobs</CardTitle>
           <p className="mt-1 text-sm text-fg-tertiary">Repairs for one vehicle's history.</p>
         </div>
         {vehicles.length > 0 ? (
+          <div
+            {...settingsTarget('jobs-vehicle-picker', {
+              label: 'Vehicle jobs vehicle picker',
+              description: 'Choose which vehicle the jobs apply to.',
+              keywords: ['select vehicle', 'picker'],
+              fallback: 'jobs-vehicle',
+            })}
+            className="w-full sm:w-56">
           <SelectPicker
             aria-label="Vehicle"
             size="sm"
@@ -132,13 +176,21 @@ function VehicleJobsCard({ vehicles }: { vehicles: Vehicle[] }) {
             }))}
             onChange={setSelectedId}
           />
+          </div>
         ) : null}
       </CardHeader>
       <CardContent>
         {vehicle == null ? (
           <p className="text-sm text-fg-tertiary">No vehicles connected yet.</p>
         ) : (
-          <ul className="divide-y divide-border">
+          <ul
+            {...settingsTarget('jobs-vehicle-list', {
+              label: 'Vehicle job list',
+              description: 'Per-vehicle maintenance jobs and their last run.',
+              keywords: ['status', 'last run', 'maintenance jobs'],
+              fallback: 'jobs-vehicle',
+            })}
+            className="divide-y divide-border">
             <JobRow
               title="Charging history backfill"
               description="Downloads this vehicle's full charging history from Rivian and merges it with recorded sessions."
@@ -154,6 +206,7 @@ function VehicleJobsCard({ vehicles }: { vehicles: Vehicle[] }) {
               action={(
                 <RunButton
                   label="Run charging history backfill"
+                  anchor="jobs-backfill-run"
                   loading={triggerBackfill.isPending && triggerBackfill.variables === vehicleId}
                   disabled={backfillState === 'running' || backfillState === 'queued' || !canManage}
                   onClick={() => triggerBackfill.mutate(vehicleId)}
@@ -176,9 +229,9 @@ function VehicleJobsCard({ vehicles }: { vehicles: Vehicle[] }) {
   );
 }
 
-function JobGroup({ heading, children }: { heading: string; children: React.ReactNode }) {
+function JobGroup({ heading, anchor, children }: { heading: string; anchor: string; children: React.ReactNode }) {
   return (
-    <section>
+    <section data-settings-anchor={anchor}>
       <h4 className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">{heading}</h4>
       <ul className="mt-1 divide-y divide-border">{children}</ul>
     </section>
@@ -262,12 +315,14 @@ function JobRow({
 
 function RunButton({
   label,
+  anchor,
   text = 'Run',
   loading,
   disabled,
   onClick,
 }: {
   label: string;
+  anchor?: string;
   text?: string;
   loading: boolean;
   disabled: boolean;
@@ -278,6 +333,7 @@ function RunButton({
       variant="secondary"
       size="sm"
       iconLeft={<Play className="h-3.5 w-3.5" />}
+      data-settings-anchor={anchor}
       loading={loading}
       disabled={disabled}
       onClick={onClick}

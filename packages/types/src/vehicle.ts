@@ -64,9 +64,22 @@ export interface Vehicle {
    * The role of the Rivian account Riviamigo collects with: `driver` for an
    * Authorized Driver account, which Rivian refuses charge history,
    * wallboxes, the charging schedule, the vehicle-state baseline and vehicle
-   * details. Null when unknown.
+   * details. The role Rivian reported, else `driver` when the vehicle's
+   * manager declared one; null when neither.
    */
   rivian_access?: RivianAccountAccess | null;
+  /** The role Rivian itself last reported; null when it has not said. */
+  rivian_access_reported?: RivianAccountAccess | null;
+  /**
+   * Declared in Settings: the account is an Authorized Driver's. Only applies
+   * while Rivian has not reported a role.
+   */
+  rivian_driver_declared?: boolean;
+  /**
+   * Rivian refused to list the account's role, as it does a keyless
+   * Authorized Driver account.
+   */
+  rivian_access_refused?: boolean;
   credential_issued_at?: string | null;
   expected_renewal_at?: string | null;
   renewal_state?: RivianCredentialRenewalState | null;
