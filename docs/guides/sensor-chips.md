@@ -296,6 +296,16 @@ These are the fields you can use in value paths, formulas, and templates.
 | `cabin_temp_c`, `driver_temp_c`, `outside_temp_c` | Temperatures, Celsius |
 | `tire_fl_psi`, `tire_fr_psi`, `tire_rl_psi`, `tire_rr_psi` | Tire pressures |
 | `tire_min_psi` | Lowest tire pressure |
+| `ota_status` | Over-the-air update stage, as Rivian sends it |
+| `ota_download_progress`, `ota_install_progress` | Update download and install progress, percent |
+| `ota_install_duration_min` | Expected update install time, minutes |
+
+The built-in **OTA Status** chip shows the update stage in words, such as
+**Downloading** or **Scheduled to install**, with the percent underneath while
+an update downloads or installs. **OTA Progress** shows the download percent
+while an update downloads and the install percent while it installs; at other
+times it shows `-` with the stage underneath. Both show **Unavailable** until
+Rivian has reported an update stage.
 
 For how the underlying data is collected and stored, see the
 [Metrics reference](../metrics-reference.md) and
