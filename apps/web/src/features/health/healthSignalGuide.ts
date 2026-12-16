@@ -1,4 +1,5 @@
-import type { HealthFact, HealthTileState } from './healthTypes';
+import { readOtaStage } from '@riviamigo/ui/lib/ota';
+import type { HealthTileState } from './healthTypes';
 
 const titleCase = (value: string) =>
   value.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -99,73 +100,16 @@ export function thermalActions(reading: SignalReading): string[] {
 }
 
 // --- Software updates --------------------------------------------------------
+// The stage vocabulary is shared with the OTA sensors (`@riviamigo/ui/lib/ota`);
+// the facts and next steps live in `softwareSummary.ts`.
 
 type UpdateStage = { label: string; variant: HealthTileState['variant']; action?: string };
 
-const UPDATE_STAGES: Record<string, UpdateStage> = {
-  idle: { label: 'No update in progress', variant: 'default' },
-  ready_to_download: {
-    label: 'Ready to download',
-    variant: 'info',
-    action: 'Start the download from the Software screen in the vehicle or in the Rivian app. Wi-Fi makes it faster.',
-  },
-  downloading: { label: 'Downloading', variant: 'info' },
-  connection_lost: {
-    label: 'Download paused, no connection',
-    variant: 'warning',
-    action: 'Park where the vehicle has Wi-Fi or a good cell signal. The download picks up where it stopped.',
-  },
-  preparing: { label: 'Preparing to install', variant: 'info' },
-  awaiting_install: {
-    label: 'Downloaded, ready to install',
-    variant: 'info',
-    action: "Install it from the vehicle or the Rivian app. You can't drive while it installs, so pick a time you won't need the vehicle.",
-  },
-  scheduled_to_install: { label: 'Scheduled to install', variant: 'info', action: "The vehicle installs it at the scheduled time. It can't be driven while it installs." },
-  install_countdown: { label: 'Install starting', variant: 'info' },
-  installing: { label: 'Installing', variant: 'info', action: "The vehicle can't be driven until the install finishes." },
-  install_success: { label: 'Installed', variant: 'success' },
-  up_to_date: { label: 'Up to date', variant: 'success' },
-  install_failed: {
-    label: 'Install failed',
-    variant: 'danger',
-    action: 'Try again from the Software screen in the vehicle. If it fails again, contact Rivian Service.',
-  },
-};
-
 export function readUpdateStage(raw: string | null | undefined): UpdateStage | null {
-  const value = norm(raw);
-  if (!value) return null;
-  return UPDATE_STAGES[value] ?? { label: titleCase(value), variant: /fail|error/.test(value) ? 'danger' : 'default' };
+  const stage = readOtaStage(raw);
+  if (!stage) return null;
+  return { label: stage.label, variant: stage.tone, ...(stage.action ? { action: stage.action } : {}) };
 }
 
 export const SOFTWARE_MEANING =
   'The software version running on the vehicle, and the progress of any over-the-air update Rivian has sent.';
-
-export function softwareFacts(input: {
-  currentVersion: string;
-  availableVersion: string | null;
-  otaStatus: string | null | undefined;
-  otaCurrentStatus: string | null | undefined;
-}): HealthFact[] {
-  const stage = readUpdateStage(input.otaStatus);
-  const last = readUpdateStage(input.otaCurrentStatus);
-  const facts: HealthFact[] = [{ label: 'Installed', value: input.currentVersion }];
-  facts.push({
-    label: 'Available',
-    value: input.availableVersion ?? 'Up to date',
-    tone: input.availableVersion ? 'info' : 'success',
-  });
-  if (stage) facts.push({ label: 'Update', value: stage.label, tone: stage.variant === 'default' ? undefined : stage.variant });
-  if (last) facts.push({ label: 'Last install', value: last.label, tone: last.variant === 'default' ? undefined : last.variant });
-  return facts;
-}
-
-export function softwareActions(otaStatus: string | null | undefined, otaCurrentStatus: string | null | undefined): string[] {
-  const actions: string[] = [];
-  const stage = readUpdateStage(otaStatus);
-  if (stage?.action) actions.push(stage.action);
-  const last = readUpdateStage(otaCurrentStatus);
-  if (last?.variant === 'danger' && last.action && last.action !== stage?.action) actions.push(last.action);
-  return actions;
-}

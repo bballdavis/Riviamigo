@@ -5,6 +5,7 @@ import type {
   VehicleStatusFieldAvailability,
 } from '@riviamigo/types';
 import { formatAppDateTime } from './dateTime';
+import { otaStageProgress, readOtaStage } from './ota';
 
 export type StatusTone = 'default' | 'success' | 'warning' | 'danger' | 'info';
 
@@ -31,6 +32,8 @@ const DEFINITION_FIELDS: Record<string, string[]> = {
   twelve_volt_health: ['twelve_volt_health'],
   ota_current_version: ['ota_current_version'],
   ota_available_version: ['ota_available_version'],
+  ota_status: ['ota_status'],
+  ota_progress: ['ota_status', 'ota_download_progress', 'ota_install_progress'],
   charge_port_open: ['charge_port_open'],
   charger_derate_active: ['charger_derate_active'],
   cabin_precon: ['cabin_precon_status', 'cabin_precon_type'],
@@ -169,6 +172,29 @@ export function presentVehicleStatusDefinition(
     case 'ota_available_version': {
       const value = status?.ota_available_version;
       return value ? presentResolvedStatus(value, 'info', availability, tooltip) : unavailableBase;
+    }
+    case 'ota_status': {
+      const stage = readOtaStage(status?.ota_status);
+      if (!stage) return unavailableBase;
+      const progress = otaStageProgress(status?.ota_status, status?.ota_download_progress, status?.ota_install_progress);
+      return {
+        ...presentResolvedStatus(stage.label, stage.tone, availability, tooltip),
+        secondaryText: progress ? `${progress.percent}%` : null,
+      };
+    }
+    case 'ota_progress': {
+      // A percent only while downloading or installing; otherwise a neutral
+      // empty value, with the stage underneath when one is reported.
+      const stage = readOtaStage(status?.ota_status);
+      if (!stage) return unavailableBase;
+      const progress = otaStageProgress(status?.ota_status, status?.ota_download_progress, status?.ota_install_progress);
+      if (!progress) {
+        return { ...presentResolvedStatus('-', 'default', availability, tooltip), secondaryText: stage.label };
+      }
+      return {
+        ...presentResolvedStatus(`${progress.percent}%`, 'info', availability, tooltip),
+        secondaryText: stage.label,
+      };
     }
     case 'charge_port_open':
       return presentBoolLikeStatus(status?.charge_port_open, availability, tooltip, {

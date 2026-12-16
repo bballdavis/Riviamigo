@@ -929,6 +929,42 @@ describe('dashboard sensor chips', () => {
     expect(screen.getByText(/Last updated/)).toBeInTheDocument();
   });
 
+  it('shows the OTA stage in words, with the percent while downloading', () => {
+    metricMocks.vehicleStatus = { ota_status: 'downloading', ota_download_progress: 42 };
+    const view = render(
+      <DashboardRenderer config={config(false, false, {}, 'ota_status', 'OTA Status')} ctx={defaultCtx} />
+    );
+    expect(screen.getByText('Downloading')).toBeInTheDocument();
+    expect(screen.getByText('42%')).toBeInTheDocument();
+    view.unmount();
+
+    metricMocks.vehicleStatus = { ota_status: 'Scheduled_To_Install' };
+    render(<DashboardRenderer config={config(false, false, {}, 'ota_status', 'OTA Status')} ctx={defaultCtx} />);
+    expect(screen.getByText('Scheduled to install')).toBeInTheDocument();
+  });
+
+  it('shows OTA progress only while downloading or installing', () => {
+    metricMocks.vehicleStatus = { ota_status: 'installing', ota_download_progress: 100, ota_install_progress: 63 };
+    const installing = render(
+      <DashboardRenderer config={config(false, false, {}, 'ota_progress', 'OTA Progress')} ctx={defaultCtx} />
+    );
+    expect(screen.getByText('63%')).toBeInTheDocument();
+    expect(screen.getByText('Installing')).toBeInTheDocument();
+    installing.unmount();
+
+    metricMocks.vehicleStatus = { ota_status: 'idle', ota_download_progress: 100 };
+    const idle = render(
+      <DashboardRenderer config={config(false, false, {}, 'ota_progress', 'OTA Progress')} ctx={defaultCtx} />
+    );
+    expect(screen.queryByText('100%')).not.toBeInTheDocument();
+    expect(screen.getByText('No update in progress')).toBeInTheDocument();
+    idle.unmount();
+
+    metricMocks.vehicleStatus = {};
+    render(<DashboardRenderer config={config(false, false, {}, 'ota_progress', 'OTA Progress')} ctx={defaultCtx} />);
+    expect(screen.getByTestId('sensor-unavailable-chip')).toHaveTextContent('Unavailable');
+  });
+
   it('renders composite window status when at least one field is current', () => {
     metricMocks.vehicleStatus = {
       window_fl_closed: true,
