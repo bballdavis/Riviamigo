@@ -636,6 +636,9 @@ vi.mock('lucide-react', () => ({
   X: () => <svg data-testid="icon-x" />,
   Trash2: () => <svg data-testid="icon-trash" />,
   Unlock: () => <svg data-testid="icon-unlock" />,
+  Factory: () => <svg data-testid="icon-factory" />,
+  Copy: () => <svg data-testid="icon-copy" />,
+  UserRoundPen: () => <svg data-testid="icon-user-round-pen" />,
 }));
 
 import { SettingsContent } from '../settings';
@@ -1186,8 +1189,8 @@ describe('Settings page', () => {
       .closest('details');
     expect(ownershipDetails).not.toHaveAttribute('open');
 
-    const openDefaultButton = screen.getByRole('button', { name: 'Open default' });
-    const firstExportButton = screen.getAllByRole('button', { name: 'Export' })[0]!;
+    const openDefaultButton = screen.getByRole('button', { name: /^Open default:/ });
+    const firstExportButton = screen.getAllByRole('button', { name: /^Export:/ })[0]!;
     expect(firstExportButton).toHaveAttribute('variant', openDefaultButton.getAttribute('variant'));
 
     fireEvent.click(openDefaultButton);
@@ -1197,14 +1200,14 @@ describe('Settings page', () => {
       search: { dashboardId: '00000000-0000-0000-0000-000000000001' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit default' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit default:/ }));
     expect(mockNavigate).toHaveBeenCalledWith({
       to: '/d/$slug',
       params: { slug: 'dashboard' },
       search: { dashboardId: '00000000-0000-0000-0000-000000000001', edit: 1 },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Customize:/ }));
     await waitFor(() => {
       expect(dashboardMocks.createMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1222,16 +1225,16 @@ describe('Settings page', () => {
       });
     });
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Export' })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /^Export:/ })[0]!);
     expect(dashboardMocks.downloadDashboardYaml).toHaveBeenCalledWith(dashboardMocks.dashboards[0]);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Unlock' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Unlock:/ }));
     expect(dashboardMocks.lockMutate).toHaveBeenCalledWith({
       id: '00000000-0000-0000-0000-000000000001',
       locked: false,
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Restore bundled' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Restore bundled:/ }));
     const restoreDialog = screen.getByRole('dialog');
     expect(within(restoreDialog).getByRole('heading', { name: 'Restore "Overview" to the bundled default layout?' })).toBeInTheDocument();
     expect(dashboardMocks.restoreMutateAsync).not.toHaveBeenCalled();
@@ -1239,7 +1242,7 @@ describe('Settings page', () => {
     expect(dashboardMocks.restoreMutateAsync).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Delete:/ }));
     const deleteDialog = screen.getByRole('dialog');
     expect(within(deleteDialog).getByRole('heading', { name: 'Delete "My Charging"? This removes your saved dashboard.' })).toBeInTheDocument();
     fireEvent.click(within(deleteDialog).getByRole('button', { name: 'Delete' }));
@@ -1287,16 +1290,16 @@ describe('Settings page', () => {
     clickSettingsSection('Dashboards');
 
     expect(screen.getAllByText('Active for you')).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Customize' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Customize:/ })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open default' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open default:/ }));
     expect(mockNavigate).toHaveBeenLastCalledWith({
       to: '/d/$slug',
       params: { slug: 'dashboard' },
       search: { dashboardId: '00000000-0000-0000-0000-000000000001' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Reset to default:/ }));
     const resetDialog = screen.getByRole('dialog');
     expect(within(resetDialog).getByRole('heading', { name: 'Reset "Overview" to the system default? This removes your personal dashboard copy.' })).toBeInTheDocument();
     fireEvent.click(within(resetDialog).getByRole('button', { name: 'Reset to default' }));
@@ -1321,13 +1324,13 @@ describe('Settings page', () => {
     renderSettings();
     clickSettingsSection('Dashboards');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Restore bundled' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Restore bundled:/ }));
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(dashboardMocks.restoreMutateAsync).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Restore bundled' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Restore bundled:/ })).toBeInTheDocument();
   });
 
   it('navigates to /connect when Vehicle is clicked', () => {
@@ -1575,8 +1578,8 @@ describe('Settings page', () => {
       mockNavigate.mockReset();
     };
 
-    const openDefaults = screen.getAllByRole('button', { name: 'Open default' });
-    const editDefaults = screen.getAllByRole('button', { name: 'Edit default' });
+    const openDefaults = screen.getAllByRole('button', { name: /^Open default:/ });
+    const editDefaults = screen.getAllByRole('button', { name: /^Edit default:/ });
     expect(openDefaults).toHaveLength(DEFAULT_DASHBOARDS.length);
     expect(editDefaults).toHaveLength(DEFAULT_DASHBOARDS.length);
 
@@ -1587,9 +1590,9 @@ describe('Settings page', () => {
       expectNavigatesToValidDashboardRoute(dashboard.slug, dashboard.id, true);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open:/ }));
     expectNavigatesToValidDashboardRoute(owned.slug, owned.id, false);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Edit:/ }));
     expectNavigatesToValidDashboardRoute(owned.slug, owned.id, true);
   });
 
