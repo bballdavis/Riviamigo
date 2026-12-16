@@ -5,6 +5,7 @@ import type {
 } from '@riviamigo/types';
 import { getBundledChartDefinition } from './defaults';
 import { ChartDefinitionV1Schema } from './schema';
+import { structurallyEqual } from './structurallyEqual';
 
 interface LegacyMileageBaseline {
   primaryField: string;
@@ -72,27 +73,6 @@ function matchesLegacyMileageBaseline(
     candidate.series[0].color = structuredClone(baseline.series[0].color);
   }
   return structurallyEqual(candidate, baseline);
-}
-
-function structurallyEqual(left: unknown, right: unknown): boolean {
-  if (Object.is(left, right)) return true;
-  if (Array.isArray(left) || Array.isArray(right)) {
-    return (
-      Array.isArray(left) &&
-      Array.isArray(right) &&
-      left.length === right.length &&
-      left.every((value, index) => structurallyEqual(value, right[index]))
-    );
-  }
-  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
-  const leftRecord = left as Record<string, unknown>;
-  const rightRecord = right as Record<string, unknown>;
-  const leftKeys = Object.keys(leftRecord).sort();
-  const rightKeys = Object.keys(rightRecord).sort();
-  return (
-    structurallyEqual(leftKeys, rightKeys) &&
-    leftKeys.every((key) => structurallyEqual(leftRecord[key], rightRecord[key]))
-  );
 }
 
 function legacyMileageDefinition({

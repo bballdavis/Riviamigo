@@ -73,8 +73,10 @@ page keeps its own favorite. It does not share one with the chart on the
 Battery page. Click the filled star to clear it. See
 [Edit a dashboard](./dashboard-editing.md#chart-widgets).
 
-Each bar is one day. A day's bar is stacked: every park that day is its own
-segment. Hover or tap a bar to see:
+Each bar is one day, and the axis names days by date, such as "Dec 15". A
+day's bar is stacked: every park that day is its own segment. A window shorter
+than a day, such as the last 12 hours, shows that one day. Hover or tap a bar to
+see:
 
 - Each park by its time range, such as "Parked 9:55 PM–Dec 14, 7:10 AM". A
   date appears on any end that falls outside that day.

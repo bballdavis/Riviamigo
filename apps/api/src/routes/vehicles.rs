@@ -24,7 +24,7 @@ use crate::{
     errors::AppError,
     ingestion::{
         rivian_auth::{RivianAuthError, RivianVehicleSummary},
-        rivian_poll::account_access::{effective_access, RivianAccess},
+        rivian_poll::account_access::{effective_access, forget_refusals, RivianAccess},
         supervisor::SupervisorCommand,
     },
     middleware::auth::{require_vehicle_access, AppState, AuthUser},
@@ -1364,6 +1364,7 @@ async fn add_vehicle(
             &state.pool,
             vehicle_id,
             verified.access,
+            verified.access_refused,
         )
         .await;
     }
@@ -1538,6 +1539,7 @@ async fn refresh_vehicle_credentials(
         &state.pool,
         vid,
         verified.access,
+        verified.access_refused,
     )
     .await;
 
@@ -1905,7 +1907,8 @@ struct UpdateVehicleRivianAccessBody {
 /// Declare that the vehicle's Rivian account is an Authorized Driver's, or
 /// withdraw that. Only stands in while Rivian has not reported the role,
 /// which it refuses to a keyless driver account (#201); background reads go
-/// by it from their next run, so the worker needs no restart.
+/// by it from their next run, so the worker needs no restart. Withdrawing it
+/// makes the reads Rivian had refused run again.
 async fn update_vehicle_rivian_access(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -1935,6 +1938,11 @@ async fn update_vehicle_rivian_access(
         .await?;
     let reported = reported.as_deref().and_then(RivianAccess::parse);
     let access = effective_access(reported, body.driver_declared);
+    // The reads Rivian refused stay skipped only while the account is taken to
+    // be a driver's. Once it is not, they run again at their next turn.
+    if access != Some(RivianAccess::Driver) {
+        forget_refusals(&state.pool, vid).await;
+    }
     info!(
         user_id = %auth.user_id,
         vehicle_id = %vid,

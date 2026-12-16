@@ -34,6 +34,29 @@ describe('ChartColorField', () => {
     expect(onAutomatic).toHaveBeenCalledOnce();
   });
 
+  it('shows the default option as unselected, and as an action, once a color is chosen', () => {
+    const { rerender } = render(
+      <ChartColorField
+        value={{ mode: 'token', token: 'accent' }}
+        automatic={{ active: true, color: 'var(--rm-series-01)', onSelect: vi.fn(), label: 'Shade of color A' }}
+        onChange={vi.fn()}
+      />
+    );
+    const option = () => screen.getByRole('radio', { name: 'Shade of color A' });
+    expect(option()).toHaveAttribute('aria-checked', 'true');
+    expect(option()).toHaveTextContent('Theme default');
+
+    rerender(
+      <ChartColorField
+        value={{ mode: 'token', token: 'series-03' }}
+        automatic={{ active: false, color: 'var(--rm-series-01)', onSelect: vi.fn(), label: 'Shade of color A' }}
+        onChange={vi.fn()}
+      />
+    );
+    expect(option()).toHaveAttribute('aria-checked', 'false');
+    expect(option()).toHaveTextContent('Use theme default');
+  });
+
   it('supports arrow-key navigation through accent overrides', () => {
     const onChange = vi.fn();
     render(<ChartColorField value={{ mode: 'token', token: 'series-01' }} onChange={onChange} />);

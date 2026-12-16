@@ -45,7 +45,6 @@ export type { SidebarProps, NavItem } from './Sidebar';
 export { StatusBar, VehicleOnlineStateIcon, getBatteryIcon, getVehicleOnlineStateLabel } from './StatusBar';
 export type { StatusBarProps, VehicleOnlineState } from './StatusBar';
 
-export { AmbientOrbs } from './AmbientOrbs';
 
 export { AssistantWave } from './AssistantWave';
 export type { AssistantWaveProps } from './AssistantWave';

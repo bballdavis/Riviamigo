@@ -4,8 +4,8 @@ import { UserRound } from 'lucide-react';
 interface RivianDriverAccountNoticeProps {
   /**
    * Where the notice is shown: right after connecting, or on the Charging
-   * page; `role-unknown` asks on the Charging page when Rivian refused to say
-   * which role the account has.
+   * page; `role-unknown` asks on the Charging page when Rivian refused, at
+   * sign-in, to say which role the account has.
    */
   context: 'connect' | 'charging' | 'role-unknown' | 'role-unknown-viewer';
   /** Optional follow-up, such as opening Settings. */

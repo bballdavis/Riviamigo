@@ -1821,6 +1821,101 @@ async fn vehicles_only_returns_current_users_vehicles() {
 }
 
 #[tokio::test]
+async fn withdrawing_the_driver_declaration_lets_the_refused_reads_run_again() {
+    let app = TestApp::new().await;
+    let email = "withdrawn-driver@example.com";
+    let token = register_and_login(&app, email).await;
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email = $1")
+        .bind(email)
+        .fetch_one(&app.pool)
+        .await
+        .expect("user id");
+    let vehicle_id = insert_vehicle(&app.pool, user_id, "withdrawn-driver", "Keyless").await;
+    sqlx::query(
+        "INSERT INTO riviamigo.vehicle_runtime_state (vehicle_id, rivian_unavailable_operations)
+         VALUES ($1, jsonb_build_object(
+             'account_role', now()::text,
+             'charge_history', now()::text,
+             'wallboxes', now()::text))",
+    )
+    .bind(vehicle_id)
+    .execute(&app.pool)
+    .await
+    .expect("seed runtime state");
+    let path = format!("/v1/vehicles/{vehicle_id}/rivian-access");
+    let refused_keys = || async {
+        let value: serde_json::Value = sqlx::query_scalar(
+            "SELECT rivian_unavailable_operations FROM riviamigo.vehicle_runtime_state
+             WHERE vehicle_id = $1",
+        )
+        .bind(vehicle_id)
+        .fetch_one(&app.pool)
+        .await
+        .expect("refusals");
+        let mut keys: Vec<String> = value.as_object().expect("object").keys().cloned().collect();
+        keys.sort();
+        keys
+    };
+
+    // Declaring keeps what Rivian already refused: those reads stay skipped.
+    let declared = app
+        .request(
+            Method::PUT,
+            &path,
+            Some(json!({ "driver_declared": true })),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(declared.status, StatusCode::OK);
+    assert_eq!(
+        refused_keys().await,
+        ["account_role", "charge_history", "wallboxes"]
+    );
+
+    // Withdrawing it forgets the refused reads, so they run at their next
+    // turn, but keeps the role note that lets Settings offer the switch.
+    let withdrawn = app
+        .request(
+            Method::PUT,
+            &path,
+            Some(json!({ "driver_declared": false })),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(withdrawn.status, StatusCode::OK);
+    assert!(withdrawn.body["rivian_access"].is_null());
+    assert_eq!(refused_keys().await, ["account_role"]);
+
+    // When Rivian itself reports a driver, withdrawing the declaration changes
+    // nothing: the account is still a driver's, so its refusals stand.
+    sqlx::query(
+        "UPDATE riviamigo.vehicle_runtime_state
+         SET rivian_access = 'driver',
+             rivian_unavailable_operations = rivian_unavailable_operations
+                 || jsonb_build_object('charge_history', now()::text)
+         WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .execute(&app.pool)
+    .await
+    .expect("report driver");
+    let again = app
+        .request(
+            Method::PUT,
+            &path,
+            Some(json!({ "driver_declared": false })),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::OK);
+    assert_eq!(again.body["rivian_access"], "driver");
+    assert_eq!(refused_keys().await, ["account_role", "charge_history"]);
+}
+
+#[tokio::test]
 async fn a_vehicle_manager_can_declare_a_driver_account_rivian_will_not_name() {
     let app = TestApp::new().await;
     let email = "declared-driver@example.com";
@@ -2923,6 +3018,137 @@ async fn overview_view_preference_is_saved_per_user() {
         )
         .await;
     assert_eq!(view(&unchanged.body).as_deref(), Some("map"));
+}
+
+#[tokio::test]
+async fn a_hidden_notice_stays_hidden_for_that_user_and_vehicle_only() {
+    let app = TestApp::new().await;
+    let token = register_and_login(&app, "hidden-notice@example.com").await;
+    // Registration closes after the first account; add the second directly.
+    let other = insert_user_and_login(
+        &app,
+        "hidden-notice-other@example.com",
+        "correctpassword123",
+    )
+    .await;
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email = $1")
+        .bind("hidden-notice@example.com")
+        .fetch_one(&app.pool)
+        .await
+        .expect("user id");
+    let other_id: Uuid = sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email = $1")
+        .bind("hidden-notice-other@example.com")
+        .fetch_one(&app.pool)
+        .await
+        .expect("other user id");
+    let vehicle = insert_vehicle(&app.pool, user_id, "hidden-notice-r1s", "Forest R1S").await;
+    let others_vehicle =
+        insert_vehicle(&app.pool, other_id, "hidden-notice-other-r1t", "Other R1T").await;
+    let key = format!("rivian-role-unknown:{vehicle}");
+    let notices = |body: &Value| body["dismissed_notices"].clone();
+    let preferences = |token: String| {
+        let app = &app;
+        async move {
+            app.request(
+                Method::GET,
+                "/v1/auth/preferences",
+                None,
+                Some(&token),
+                None,
+            )
+            .await
+        }
+    };
+
+    let defaults = preferences(token.clone()).await;
+    assert_eq!(
+        defaults.status,
+        StatusCode::OK,
+        "response: {}",
+        defaults.body
+    );
+    assert_eq!(notices(&defaults.body), json!({}));
+
+    let hidden = app
+        .request(
+            Method::PUT,
+            "/v1/auth/preferences/dismissed-notices",
+            Some(json!({ "notice": key, "dismissed": true })),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(hidden.status, StatusCode::OK, "response: {}", hidden.body);
+    let hidden_at = notices(&hidden.body)[&key].clone();
+    assert!(hidden_at.is_string(), "response: {}", hidden.body);
+    assert_eq!(
+        notices(&preferences(token.clone()).await.body)[&key],
+        hidden_at
+    );
+
+    // Hiding it again keeps the first time; the other notice is separate.
+    let again = app
+        .request(
+            Method::PUT,
+            "/v1/auth/preferences/dismissed-notices",
+            Some(json!({ "notice": key, "dismissed": true })),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(notices(&again.body)[&key], hidden_at);
+    assert!(notices(&again.body)
+        .get(format!("rivian-driver-account:{vehicle}"))
+        .is_none());
+
+    // Another user's preferences are untouched.
+    assert_eq!(notices(&preferences(other.clone()).await.body), json!({}));
+
+    for (body, status) in [
+        (
+            json!({ "notice": format!("app-update:{vehicle}"), "dismissed": true }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        (
+            json!({ "notice": "rivian-role-unknown:not-a-vehicle", "dismissed": true }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+        // A vehicle the user cannot see.
+        (
+            json!({ "notice": format!("rivian-role-unknown:{others_vehicle}"), "dismissed": true }),
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        let refused = app
+            .request(
+                Method::PUT,
+                "/v1/auth/preferences/dismissed-notices",
+                Some(body.clone()),
+                Some(&token),
+                None,
+            )
+            .await;
+        assert_eq!(refused.status, status, "{body}: {}", refused.body);
+    }
+    let mut only_hidden = serde_json::Map::new();
+    only_hidden.insert(key.clone(), hidden_at.clone());
+    assert_eq!(
+        notices(&preferences(token.clone()).await.body),
+        Value::Object(only_hidden)
+    );
+
+    let shown = app
+        .request(
+            Method::PUT,
+            "/v1/auth/preferences/dismissed-notices",
+            Some(json!({ "notice": key, "dismissed": false })),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(shown.status, StatusCode::OK, "response: {}", shown.body);
+    assert_eq!(notices(&shown.body), json!({}));
+    assert_eq!(notices(&preferences(token).await.body), json!({}));
 }
 
 #[tokio::test]

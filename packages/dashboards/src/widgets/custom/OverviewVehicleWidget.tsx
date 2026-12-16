@@ -357,7 +357,7 @@ export function CurrentVehicleStatePanel({
             <div className="grid gap-2 text-sm @min-[34rem]/overview:gap-1.5 @min-[58rem]/overview:gap-2">
               <SocDatum label="Range" value={formatMiles(status?.range_miles)} />
               <SocDatum label="Limit" value={formatPercent(status?.battery_limit)} />
-              <SocDatum label="Charging" value={<ChargingGlyph status={status} />} />
+              <ChargingStatus status={status} />
               {isCharging(status) ? (
                 <SocDatum label="To Limit" value={formatTimeToFull(status?.time_to_end_of_charge_min)} />
               ) : null}
@@ -549,21 +549,48 @@ function SocDatum({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function ChargingGlyph({ status }: { status: VehicleStatus | null | undefined }) {
-  const charging = isCharging(status);
-  const pluggedIn = isVehiclePluggedIn(status);
-  const state = charging ? 'charging' : pluggedIn ? 'connected' : 'disconnected';
-  const label = charging ? 'Charging' : pluggedIn ? 'Connected, not charging' : 'Not connected';
+type ChargingState = 'charging' | 'complete' | 'connected' | 'disconnected';
+
+// The words carry the state, so it reads at a glance and on touch screens,
+// where a hover tooltip never shows. Green means plugged in: a softer green
+// (the positive token eased toward the text color, so it stays readable on
+// both themes) while connected, the full token while power is flowing.
+const CONNECTED_TONE = 'text-[color-mix(in_oklab,var(--rm-status-positive)_60%,var(--rm-text-primary))]';
+const CHARGING_STATE_COPY: Record<ChargingState, { text: string; tone: string }> = {
+  charging: { text: 'Charging', tone: 'text-status-positive' },
+  complete: { text: 'Complete', tone: CONNECTED_TONE },
+  connected: { text: 'Connected', tone: CONNECTED_TONE },
+  disconnected: { text: 'Standby', tone: 'text-fg-tertiary' },
+};
+
+function resolveChargingState(status: VehicleStatus | null | undefined): ChargingState {
+  if (isCharging(status)) return 'charging';
+  if (!isVehiclePluggedIn(status)) return 'disconnected';
+  return status?.charger_state?.toLowerCase() === 'done' ? 'complete' : 'connected';
+}
+
+/**
+ * The plug's state in words, in a chip of its own: the state on the left, set
+ * like the labels of the rows above it, and the plug on the right where those
+ * rows put their values. A row of its own, since a state word has no room
+ * beside a label in the narrow tiers.
+ */
+function ChargingStatus({ status }: { status: VehicleStatus | null | undefined }) {
+  const state = resolveChargingState(status);
+  const { text, tone } = CHARGING_STATE_COPY[state];
+  const Icon = state === 'disconnected' ? PiPlugsFill : PiPlugsConnectedFill;
   return (
-    <span
-      data-testid="overview-charging-glyph"
+    <div
+      data-testid="overview-charging-status"
       data-charging-state={state}
-      aria-label={label}
-      title={label}
-      className={`inline-flex items-center justify-center ${charging ? 'text-accent' : 'text-fg-tertiary'}`}
+      // Sized to the narrowest tier: from 34rem to 58rem the details column is a
+      // fixed 107px, so there the chip trades the icon's gap, its padding, and
+      // the text size down until the longest word ("Connected") fits on a line.
+      className={`flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:gap-1.5 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:gap-2 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${tone}`}
     >
-      {pluggedIn ? <PiPlugsConnectedFill className="h-4 w-4" /> : <PiPlugsFill className="h-4 w-4" />}
-    </span>
+      <span className="min-w-0 text-sm leading-tight @min-[34rem]/overview:text-xs @min-[58rem]/overview:text-sm">{text}</span>
+      <Icon aria-hidden="true" className="block h-4 w-4 shrink-0 @min-[34rem]/overview:h-3.5 @min-[34rem]/overview:w-3.5 @min-[58rem]/overview:h-4 @min-[58rem]/overview:w-4" />
+    </div>
   );
 }
 

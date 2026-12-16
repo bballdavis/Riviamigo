@@ -3,6 +3,7 @@ import type { WidgetDef } from '../registry';
 import bundledRendererData from './bundled-renderers.json';
 import { BUNDLED_CHART_DEFINITIONS } from './defaults';
 import { ChartDefinitionV1Schema } from './schema';
+import { structurallyEqual } from './structurallyEqual';
 
 export type DashboardChartPage = 'overview' | 'battery' | 'charging' | 'efficiency' | 'trips';
 
@@ -182,9 +183,9 @@ export function supportsBundledAlternateColor(slug: string): boolean {
   return bundledCapabilityBySlug.get(slug)?.alternateColor === true;
 }
 
-function sameConfigValue(left: unknown, right: unknown) {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
+// Not JSON.stringify: a definition read back from the database has the same
+// content as the bundled one but not the same key order.
+const sameConfigValue = structurallyEqual;
 
 export function validateBundledRendererDefinition(
   slug: string,

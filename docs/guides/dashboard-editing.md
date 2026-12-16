@@ -72,6 +72,10 @@ The grid is 12 columns wide, and widgets snap to whole columns and rows.
 Widgets marked **Fixed** in the catalog, such as Charging Connection, keep
 their size and show a lock instead of a resize handle.
 
+A table, such as Charging Sessions or Trip History, shows every row of its
+current page. On a wide screen it grows taller than its saved height when the
+page has more rows than fit, and the widgets below it move down to make room.
+
 The layout you arrange is what wide screens show. Where the dashboard has
 less room, such as a phone, a tablet, a foldable, or a narrow browser window,
 it rearranges the widgets in grid order (top to bottom, then left to right)

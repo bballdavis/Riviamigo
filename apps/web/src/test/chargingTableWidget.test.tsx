@@ -39,6 +39,7 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 import { ChargingTableWidget } from '../../../../packages/dashboards/src/widgets/table/ChargingTableWidget';
+import { getWidget } from '../../../../packages/dashboards/src/registry';
 
 describe('ChargingTableWidget', () => {
   it('renders every session for a 100-row desktop page', () => {
@@ -59,6 +60,10 @@ describe('ChargingTableWidget', () => {
     const table = screen.getByRole('table');
     expect(within(table).getAllByRole('row')).toHaveLength(40);
     expect(container.firstElementChild).toHaveClass('!h-auto');
+  });
+
+  it('asks the dashboard grid to grow its rows to hold every row it shows', () => {
+    expect(getWidget('custom', 'charging.sessions.table')?.growsToFit).toBe(true);
   });
 
   it('uses live fallbacks and pending cost for an active desktop row', () => {

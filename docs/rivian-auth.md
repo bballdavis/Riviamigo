@@ -132,13 +132,21 @@ NULL when unknown).
 
 Rivian refuses even this request to a keyless Authorized Driver account: it
 answers `currentUser.vehicles` with `User is unauthenticated`
-[`INTERNAL_SERVER_ERROR`], so the role stays unknown. The worker notes that
-refusal under the `account_role` key of
-`vehicle_runtime_state.rivian_unavailable_operations` (logged once at info
-level, `rivian account role not available to this account`) and clears it
-once Rivian answers. Because the same message also comes from two servers
-sharing an owner's login, the refusal alone is never taken as proof of a
-driver account. Instead, an owner or manager of the vehicle can declare it with
+[`INTERNAL_SERVER_ERROR`], so the role stays unknown. A refusal at sign-in (a
+new vehicle or a login refresh), on a session that was just created, is noted
+under the `account_role` key of
+`vehicle_runtime_state.rivian_unavailable_operations` and cleared once Rivian
+answers. The worker's own role read never notes it: it logs the refusal at
+info level once per worker start (`rivian account role not available to this
+account`) and at debug on the periodic recheck. An owner's long-running session
+can drift into the same refusal, as can two servers sharing an owner's login,
+and signing in again clears it, so only the sign-in refusal says anything
+about the account. Migration `0055_forget_worker_role_refusals.sql` removed the
+notes earlier versions let the worker write, so vehicles connected before
+stopped being asked without signing in again.
+
+Even a sign-in refusal is never taken as proof of a driver account. Instead,
+an owner or manager of the vehicle can declare it with
 the **Authorized Driver** switch in the vehicle editor in **Settings >
 Vehicles** (`PUT /v1/vehicles/{id}/rivian-access` with
 `{"driver_declared": true}`), which sets `vehicles.rivian_driver_declared`.
@@ -157,20 +165,24 @@ When a vehicle is added, the same refusal is read from the sign-in session that
 was just created, so it cannot be explained by two servers sharing a login
 session. `/v1/vehicles/connect` then marks each vehicle summary
 `access_refused: true` (and leaves `access` empty) when the roles request
-answered `User is unauthenticated` without the `UNAUTHENTICATED` code. That is
-the only thing the sign-in does with the refusal: it never turns on the
-declaration. The browser shows a notification after the vehicle is added, with
+answered `User is unauthenticated` without the `UNAUTHENTICATED` code. Besides
+noting it under `account_role`, as for a login refresh, the sign-in never acts
+on the refusal: it never turns on the declaration. The browser shows a notification after the vehicle is added, with
 a **Read how and why** link to the guide section "When Rivian doesn't report
 the role" (page id `connect.authorized-driver`). It appears only for a newly
 added vehicle, not for a login refresh or a vehicle that was already set up, and
 not when Rivian named the role. A refusal with `UNAUTHENTICATED`, or any other
-error, is not flagged: the role stays unknown and the sign-in is unaffected.
+error such as a timeout, is not flagged: the role stays unknown, the sign-in is
+unaffected, and nothing asks until a later sign-in is refused or a manager
+declares the account.
 
 `GET /v1/vehicles` returns `rivian_access` (the role background reads go by:
 the reported one, else `driver` when declared), `rivian_access_reported`,
 `rivian_driver_declared`, and `rivian_access_refused` (Rivian refused the
-role read). Settings and the Charging page use the last one to ask whether the
-account is a driver's.
+role read at the last sign-in). Settings and the Charging page use the last one
+to ask whether the account is a driver's. Each Charging note can be hidden per user and vehicle,
+through `dismissed_notices` in the user's preferences; hiding one changes
+nothing the worker does.
 
 Rivian refuses an Authorized Driver account owner-level requests: charge
 history, wallboxes, the charging schedule, the vehicle-state baseline and
@@ -181,17 +193,25 @@ occurred`, while the live subscription keeps working. Only
 rotates the CSRF pair and counts toward `needs_reauth`. `User is
 unauthenticated` with another code is classified as a refusal
 (`RequestError::Denied`) and never touches the sign-in state; the same message
-also appears on an owner's account when two servers poll one Rivian login.
+also appears on an owner's account when two servers poll one Rivian login, or
+once an owner's long-running session has drifted. Refreshing the Rivian login
+clears both.
 
 `ingestion::rivian_poll::account_access::gated` wraps the background reads.
 A refused read (a denial, or on a driver account, reported or declared, any
 GraphQL error from one of the five reads above; live-session history must be denied outright) is stored
 in `vehicle_runtime_state.rivian_unavailable_operations` with its time, logged
-once at info level (`rivian poll not available to this account`), and skipped
-for 24 hours on a driver account or one hour otherwise, then tried again. A
-success clears it, and so does a successful manual backfill or schedule edit;
-refreshing the Rivian login clears them all. Requests someone asks for, such
-as charging-schedule edits, are never skipped.
+once at info level (`rivian poll not available to this account`), and skipped.
+On a driver account, reported or declared, the five reads Rivian refuses
+drivers stay skipped until something clears the refusal; no timer retries them.
+Clearing happens when the Rivian login is refreshed, when the manager turns the
+**Authorized Driver** switch off (and Rivian has not itself reported a driver),
+when a successful manual backfill or schedule edit shows Rivian answers, or when
+Rivian reports an owner, after which the account is not a driver's and the
+usual hour applies. Every other refused read, including live-session history on
+a driver account, is tried again after 24 hours on a driver account or one
+hour otherwise, and a success clears it. Requests someone asks for, such as
+charging-schedule edits, are never skipped.
 
 The roles request is never skipped, so it doubles as the worker's sign-in
 check. It runs at worker start and in place of each skipped periodic
