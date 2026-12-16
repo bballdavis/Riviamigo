@@ -197,6 +197,25 @@ The drawer's top bar has two buttons:
 If a save fails, your edits stay open and an error explains why, so nothing is
 lost.
 
+### Leaving with unsaved changes
+
+If you try to leave a dashboard that has unsaved changes, Riviamigo asks first
+instead of dropping your work. This covers the sidebar links, any other link
+inside the app, and your browser's **Back** button. A prompt offers three
+choices:
+
+- **Save** saves your changes, then goes where you were headed. If the save
+  fails, you stay on the page with your edits open and the error shown.
+- **Discard** drops your changes and goes where you were headed.
+- **Continue editing** (also **Esc**) closes the prompt and leaves you in edit
+  mode with your changes intact. It is the choice that has focus when the prompt
+  opens.
+
+With no unsaved changes, links go straight through with no prompt. Refreshing
+the page or closing the tab with unsaved changes shows your browser's own
+"Leave site?" warning instead, because browsers do not allow a custom prompt
+there.
+
 ## Edit on a phone
 
 Edit mode works on a phone too. The drawer becomes a panel along the bottom of
