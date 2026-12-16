@@ -1,7 +1,7 @@
 import React from 'react';
 import { DASHBOARD_GRID_COLUMNS, DASHBOARD_ROW_HEIGHT } from './dashboardModel';
 import { WidgetChrome } from './WidgetChrome';
-import type { WidgetCtx } from './registry';
+import { getWidgetForInstance, type WidgetCtx } from './registry';
 import type { WidgetInstance } from './schema';
 
 /*
@@ -18,7 +18,11 @@ import type { WidgetInstance } from './schema';
  *   foldables, tablets, phones in landscape and narrow desktop windows.
  * - Layout, from 58rem: the saved 12-column layout with fixed row heights.
  *   58rem is where the Vehicle Overview card reaches its full layout and four
- *   quarter-width sensor chips fit their values.
+ *   quarter-width sensor chips fit their values. The one exception is a
+ *   widget that grows to fit (`growsToFit`, such as a table with a long page of
+ *   rows): the rows under it grow to hold its content, so it never runs past
+ *   its cell over what lies below. The other cells are size-contained, so
+ *   only that content can change a row's height.
  */
 const DASHBOARD_GRID_GAP = 16;
 const STACK_CELL_MAX_HEIGHT = 480;
@@ -44,7 +48,8 @@ export function orderWidgetsForReading(widgets: readonly WidgetInstance[]): Widg
 const GRID_CLASS = [
   'grid grid-cols-1 gap-4',
   '@min-[34rem]/dashboard:grid-cols-12',
-  '@min-[58rem]/dashboard:auto-rows-[var(--dashboard-row-height)]',
+  // Rows are at least one row high and grow only for a `growsToFit` widget.
+  '@min-[58rem]/dashboard:auto-rows-[minmax(var(--dashboard-row-height),auto)]',
 ].join(' ');
 
 const CELL_PLACEMENT_CLASS = [
@@ -57,6 +62,10 @@ const CELL_PLACEMENT_CLASS = [
 // given; other widgets take a minimum and grow to fit their content.
 const CHART_CELL_SIZE_CLASS = 'h-[var(--dashboard-stack-height)] @min-[34rem]/dashboard:h-[var(--dashboard-cell-height)] @min-[58rem]/dashboard:h-auto';
 const CONTENT_CELL_SIZE_CLASS = 'min-h-[var(--dashboard-stack-height)] @min-[34rem]/dashboard:min-h-[var(--dashboard-cell-height)] @min-[58rem]/dashboard:min-h-0';
+// In the layout tier a cell that does not grow to fit takes no height from its
+// content, so it fills the rows it spans, and a row grows only for a widget
+// that asked to.
+const FIXED_CELL_CLASS = '@min-[58rem]/dashboard:[contain:size]';
 
 function cellStyle(widget: WidgetInstance): React.CSSProperties {
   const { x, y, w, h } = widget.layout;
@@ -67,6 +76,10 @@ function cellStyle(widget: WidgetInstance): React.CSSProperties {
     '--dashboard-layout-column': `${x + 1} / span ${w}`,
     '--dashboard-layout-row': `${y + 1} / span ${h}`,
   } as React.CSSProperties;
+}
+
+function growsToFit(widget: WidgetInstance) {
+  return widget.componentType !== 'chart' && getWidgetForInstance(widget)?.growsToFit === true;
 }
 
 export interface DashboardGridProps {
@@ -142,7 +155,12 @@ export function DashboardGrid({ widgets, ctx }: DashboardGridProps) {
             data-widget-id={widget.id}
             data-widget-type={widget.componentType}
             data-widget-definition={widget.definitionId}
-            className={`${CELL_PLACEMENT_CLASS} ${widget.componentType === 'chart' ? CHART_CELL_SIZE_CLASS : CONTENT_CELL_SIZE_CLASS}`}
+            className={[
+              CELL_PLACEMENT_CLASS,
+              widget.componentType === 'chart' ? CHART_CELL_SIZE_CLASS : CONTENT_CELL_SIZE_CLASS,
+              growsToFit(widget) ? '' : FIXED_CELL_CLASS,
+            ].filter(Boolean).join(' ')}
+            data-grows-to-fit={growsToFit(widget) ? 'true' : undefined}
             style={cellStyle(widget)}
           >
             <DeferredWidget enabled={shouldDeferWidget(widget)}>

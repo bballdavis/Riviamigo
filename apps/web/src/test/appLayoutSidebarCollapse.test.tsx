@@ -169,6 +169,19 @@ describe('AppLayout sidebar collapse', () => {
     expect(main).not.toHaveClass('lg:pl-[72px]');
   });
 
+  it('paints no fixed decoration behind the page', () => {
+    render(
+      <AppLayout activeKey="dashboard">
+        <div>Dashboard content</div>
+      </AppLayout>
+    );
+
+    // The page wrapper's opaque background paints over a fixed layer at a
+    // negative z-index everywhere except below content that overflows the
+    // page, where the layer used to show as a tinted rectangle in the corner.
+    expect(document.querySelector('.fixed.-z-10')).toBeNull();
+  });
+
   it('keeps the sidebar collapsed after navigating from a collapsed nav item', () => {
     render(
       <AppLayout activeKey="dashboard">
