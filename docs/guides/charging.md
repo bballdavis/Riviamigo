@@ -27,7 +27,10 @@ From top to bottom:
   **Charges**, **Total Cost**, **Home Charging**, and **DC Fast Charging**.
 - **Charging Connection** while the vehicle is plugged in. While it is
   unplugged, the same space shows **Charge Efficiency**, **Max Charge Limit**,
-  **Max Charge Rate**, and **Avg / Session** instead.
+  **Max Charge Rate**, and **Avg / Session** instead. Those four cards leave
+  the right half of the **Home Charging** row empty, so **Home Charging** and
+  **DC Fast Charging** widen to share the whole row. If you put another card
+  in that space, they keep the widths you gave them instead.
 - **Charging Charts**, with a dropdown to switch between **Daily Charge
   Sessions**, **Charge Level**, **Energy Charged**, and **DC Charging Curve
   Trend**.

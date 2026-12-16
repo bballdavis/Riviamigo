@@ -125,21 +125,43 @@ export function resolveDashboardViewWidgets(
   );
 }
 
+/**
+ * Unplugged, the bundled Charging layout hides the connection panel and leaves
+ * the right half of the Home / DC Fast Charging row empty, so those two cards
+ * stretch to share the full row. That only applies while the space they grow
+ * into is empty: once someone has put another visible card there (or moved
+ * either card), the saved layout is drawn exactly as the editor shows it, so a
+ * stretched card never lands on top of another one.
+ */
 function expandUnpluggedChargingMixRow(
   widgets: readonly WidgetInstance[],
   pluggedIn: boolean,
 ): WidgetInstance[] {
   if (pluggedIn) return [...widgets];
 
+  const expanded = new Map<string, WidgetLayout>();
+  for (const widget of widgets) {
+    if (isChargingMixSensor(widget, 'home')) expanded.set(widget.id, { ...widget.layout, x: 0, w: 6 });
+    else if (isChargingMixSensor(widget, 'dc')) expanded.set(widget.id, { ...widget.layout, x: 6, w: 6 });
+  }
+  if (expanded.size === 0) return [...widgets];
+
+  const others = widgets.filter((widget) => !expanded.has(widget.id));
+  const targets = [...expanded.values()];
+  const blocked = targets.some((target, index) => (
+    others.some((widget) => layoutsOverlap(target, widget.layout))
+    || targets.some((other, otherIndex) => otherIndex !== index && layoutsOverlap(target, other))
+  ));
+  if (blocked) return [...widgets];
+
   return widgets.map((widget) => {
-    if (isChargingMixSensor(widget, 'home')) {
-      return { ...widget, layout: { ...widget.layout, x: 0, w: 6 } };
-    }
-    if (isChargingMixSensor(widget, 'dc')) {
-      return { ...widget, layout: { ...widget.layout, x: 6, w: 6 } };
-    }
-    return widget;
+    const layout = expanded.get(widget.id);
+    return layout ? { ...widget, layout } : widget;
   });
+}
+
+function layoutsOverlap(a: WidgetLayout, b: WidgetLayout) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
 function isChargingMixSensor(widget: WidgetInstance, mix: 'home' | 'dc') {
