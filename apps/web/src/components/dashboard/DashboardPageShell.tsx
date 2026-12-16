@@ -32,6 +32,7 @@ import {
 } from '../../lib/dates';
 import { useDashboardEditDraft } from './useDashboardEditDraft';
 import { useDashboardEditButtonPreference } from './useDashboardEditButtonPreference';
+import { DashboardLeaveGuard } from './DashboardLeaveGuard';
 import type { HelpPageId } from '../../lib/helpLinks';
 
 export interface DashboardPageShellRenderState {
@@ -88,44 +89,65 @@ export function canManageSystemDashboards(role: string | null | undefined) {
   return role === 'admin' || role === 'super_user';
 }
 
-export function createDefaultDashboardEditActions({ updateDashboard, updateAdminDashboard, createDashboard, qc, isAdmin }: DashboardEditMutations) {
-  return function renderDefaultDashboardEditActions({ isEditMode, isDirty, localConfig, savedConfig, exitEdit, setSaveError }: DashboardPageShellRenderState) {
+/**
+ * Saves the open draft through the same routing the Save button uses: update an
+ * owned copy, create one on first save, or update the system default for an
+ * admin. Resolves true when the draft was saved (and edit mode closed); on a
+ * failure it records the page's save error, keeps the edits open, and resolves
+ * false. The leave prompt awaits this so a failed save keeps the user on the page.
+ */
+export async function saveDashboardDraft(
+  { localConfig, savedConfig, exitEdit, setSaveError }: Pick<
+    DashboardPageShellRenderState,
+    'localConfig' | 'savedConfig' | 'exitEdit' | 'setSaveError'
+  >,
+  { updateDashboard, updateAdminDashboard, createDashboard, qc, isAdmin }: DashboardEditMutations,
+): Promise<boolean> {
+  setSaveError(null);
+  if (!localConfig || !savedConfig) { exitEdit(); return true; }
+  try {
+    const isSystemDefault = isSystemDefaultDashboard(savedConfig);
+
+    if (isSystemDefault && isAdmin) {
+      await updateAdminDashboard.mutateAsync(materializeSystemDashboardDraft(localConfig, savedConfig));
+    } else {
+      const ownedCopy = savedConfig?.ownerId != null
+        ? savedConfig
+        : findOwnedDashboardBySlug(qc.getQueryData<DashboardConfig[]>(['dashboards']), localConfig.slug) ?? null;
+      if (ownedCopy) {
+        await updateDashboard.mutateAsync(materializeUserDashboardDraft(localConfig, ownedCopy));
+      } else {
+        try {
+          await createDashboard.mutateAsync(materializeUserDashboardDraft(localConfig));
+        } catch {
+          await qc.refetchQueries({ queryKey: ['dashboards', 'slug', localConfig.slug] });
+          const refreshedBySlug = qc.getQueryData<DashboardConfig>(['dashboards', 'slug', localConfig.slug]);
+          const refreshedOwned =
+            refreshedBySlug?.ownerId != null
+              ? refreshedBySlug
+              : findOwnedDashboardBySlug(qc.getQueryData<DashboardConfig[]>(['dashboards']), localConfig.slug);
+          if (!refreshedOwned) throw new Error('Could not find owned dashboard after refetch');
+          await updateDashboard.mutateAsync(materializeUserDashboardDraft(localConfig, refreshedOwned));
+        }
+      }
+    }
+    exitEdit();
+    return true;
+  } catch (error) {
+    setSaveError(dashboardSaveErrorMessage(error));
+    return false;
+  }
+}
+
+export function createDefaultDashboardEditActions(mutations: DashboardEditMutations) {
+  const { updateDashboard, updateAdminDashboard, createDashboard } = mutations;
+  return function renderDefaultDashboardEditActions(state: DashboardPageShellRenderState) {
+    const { isEditMode, isDirty, exitEdit } = state;
     if (!isEditMode) return undefined;
     const isPending = updateDashboard.isPending || updateAdminDashboard.isPending || createDashboard.isPending;
 
-    async function handleSave() {
-      setSaveError(null);
-      if (!localConfig || !savedConfig) { exitEdit(); return; }
-      try {
-        const isSystemDefault = isSystemDefaultDashboard(savedConfig);
-
-        if (isSystemDefault && isAdmin) {
-          await updateAdminDashboard.mutateAsync(materializeSystemDashboardDraft(localConfig, savedConfig));
-        } else {
-          const ownedCopy = savedConfig?.ownerId != null
-            ? savedConfig
-            : findOwnedDashboardBySlug(qc.getQueryData<DashboardConfig[]>(['dashboards']), localConfig.slug) ?? null;
-          if (ownedCopy) {
-            await updateDashboard.mutateAsync(materializeUserDashboardDraft(localConfig, ownedCopy));
-          } else {
-            try {
-              await createDashboard.mutateAsync(materializeUserDashboardDraft(localConfig));
-            } catch {
-              await qc.refetchQueries({ queryKey: ['dashboards', 'slug', localConfig.slug] });
-              const refreshedBySlug = qc.getQueryData<DashboardConfig>(['dashboards', 'slug', localConfig.slug]);
-              const refreshedOwned =
-                refreshedBySlug?.ownerId != null
-                  ? refreshedBySlug
-                  : findOwnedDashboardBySlug(qc.getQueryData<DashboardConfig[]>(['dashboards']), localConfig.slug);
-              if (!refreshedOwned) throw new Error('Could not find owned dashboard after refetch');
-              await updateDashboard.mutateAsync(materializeUserDashboardDraft(localConfig, refreshedOwned));
-            }
-          }
-        }
-        exitEdit();
-      } catch (error) {
-        setSaveError(dashboardSaveErrorMessage(error));
-      }
+    function handleSave() {
+      return saveDashboardDraft(state, mutations);
     }
 
     return (
@@ -133,7 +155,7 @@ export function createDefaultDashboardEditActions({ updateDashboard, updateAdmin
         <span className="text-[11px] font-medium text-fg-tertiary">{isDirty ? 'Unsaved' : 'Dashboard'}</span>
         <button
           type="button"
-          onClick={handleSave}
+          onClick={() => { void handleSave(); }}
           disabled={isPending}
           title="Save changes"
           aria-label="Save dashboard changes"
@@ -378,14 +400,15 @@ function DashboardPageShellContent({
   const efficiencyDisplayAction = showEfficiencyDisplayToggle && !currentEditMode && unitMode !== 'custom' ? (
     <EfficiencyDisplayToggle />
   ) : null;
+  const editMutations: DashboardEditMutations = {
+    updateDashboard,
+    updateAdminDashboard,
+    createDashboard,
+    qc,
+    isAdmin,
+  };
   const dashboardEditActions = currentEditMode && canEditDashboard
-    ? createDefaultDashboardEditActions({
-      updateDashboard,
-      updateAdminDashboard,
-      createDashboard,
-      qc,
-      isAdmin,
-    })(shellState)
+    ? createDefaultDashboardEditActions(editMutations)(shellState)
     : undefined;
   const pageExtraActions = currentEditMode ? undefined : renderActions?.(shellState);
   const pageLeadingActions = currentEditMode ? undefined : renderLeadingActions?.(shellState);
@@ -412,6 +435,9 @@ function DashboardPageShellContent({
 
   return (
     <AppLayout activeKey={navKey} helpPageId={currentEditMode ? 'dashboard.edit' : helpPageId}>
+      {currentEditMode && isDirty ? (
+        <DashboardLeaveGuard onSave={() => saveDashboardDraft(shellState, editMutations)} />
+      ) : null}
       <PageLayout
         title={title ?? activeConfig?.name ?? slug}
         titleAction={renderTitleAction?.(shellState) ?? defaultTitleAction}
