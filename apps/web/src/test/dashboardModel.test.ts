@@ -137,6 +137,38 @@ describe('dashboard model helpers', () => {
     ]);
   });
 
+  // #215: a card added beside Home and DC Fast Charging was drawn under a
+  // stretched DC Fast Charging card once saved, though the editor showed none.
+  it('draws an edited charging mix row as saved, with no card on top of another', () => {
+    const charging = getDefaultBySlug('charging')!;
+    const currentSoc = sensorWidget('88888888-8888-8888-8888-888888888888', 'battery_level', {}, { x: 6, y: 4, w: 3, h: 2 });
+    const batteryHealth = sensorWidget('99999999-9999-9999-9999-999999999999', 'battery_health_pct', {}, { x: 9, y: 4, w: 3, h: 2 });
+
+    for (const added of [[currentSoc], [currentSoc, batteryHealth]]) {
+      const widgets = [...charging.widgets, ...added];
+      const visible = resolveDashboardViewWidgets(widgets, { 'vehicle-connection': 'unplugged' });
+      const byId = new Map(visible.map((widget) => [widget.id, widget.layout]));
+
+      for (const widget of widgets.filter((candidate) => byId.has(candidate.id))) {
+        expect(byId.get(widget.id)).toEqual(widget.layout);
+      }
+      for (const [index, a] of visible.entries()) {
+        for (const b of visible.slice(index + 1)) {
+          const overlap = a.layout.x < b.layout.x + b.layout.w && b.layout.x < a.layout.x + a.layout.w
+            && a.layout.y < b.layout.y + b.layout.h && b.layout.y < a.layout.y + a.layout.h;
+          expect(overlap, `${a.definitionId} overlaps ${b.definitionId}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('still stretches the bundled charging mix row into the space the connection panel leaves', () => {
+    const charging = getDefaultBySlug('charging')!;
+    const visible = resolveDashboardViewWidgets(charging.widgets, { 'vehicle-connection': 'unplugged' });
+    expect(visible.find((widget) => widget.definitionId === 'charging_home_share')?.layout).toMatchObject({ x: 0, w: 6 });
+    expect(visible.find((widget) => widget.definitionId === 'charging_dc_share')?.layout).toMatchObject({ x: 6, w: 6 });
+  });
+
   it('keeps both charging connection states compact before the chart', () => {
     const charging = getDefaultBySlug('charging');
     expect(charging).toBeDefined();
