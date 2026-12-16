@@ -560,7 +560,7 @@ const CHARGING_STATE_COPY: Record<ChargingState, { text: string; tone: string }>
   charging: { text: 'Charging', tone: 'text-status-positive' },
   complete: { text: 'Complete', tone: CONNECTED_TONE },
   connected: { text: 'Connected', tone: CONNECTED_TONE },
-  disconnected: { text: 'Standby', tone: 'text-fg-secondary' },
+  disconnected: { text: 'Standby', tone: 'text-fg-tertiary' },
 };
 
 function resolveChargingState(status: VehicleStatus | null | undefined): ChargingState {
@@ -570,9 +570,10 @@ function resolveChargingState(status: VehicleStatus | null | undefined): Chargin
 }
 
 /**
- * The plug's state in words, in a chip of its own. The icon and the text sit in
- * one flex line, so they center on each other; the label-and-value rows around
- * it have no room for a state word beside a label in the narrow tiers.
+ * The plug's state in words, in a chip of its own: the state on the left, set
+ * like the labels of the rows above it, and the plug on the right where those
+ * rows put their values. A row of its own, since a state word has no room
+ * beside a label in the narrow tiers.
  */
 function ChargingStatus({ status }: { status: VehicleStatus | null | undefined }) {
   const state = resolveChargingState(status);
@@ -585,10 +586,10 @@ function ChargingStatus({ status }: { status: VehicleStatus | null | undefined }
       // Sized to the narrowest tier: from 34rem to 58rem the details column is a
       // fixed 107px, so there the chip trades the icon's gap, its padding, and
       // the text size down until the longest word ("Connected") fits on a line.
-      className={`flex min-h-10 min-w-0 items-center gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:gap-1.5 @min-[34rem]/overview:px-2 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:gap-2 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${tone}`}
+      className={`flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:gap-1.5 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:gap-2 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${tone}`}
     >
+      <span className="min-w-0 text-sm leading-tight @min-[34rem]/overview:text-xs @min-[58rem]/overview:text-sm">{text}</span>
       <Icon aria-hidden="true" className="block h-4 w-4 shrink-0 @min-[34rem]/overview:h-3.5 @min-[34rem]/overview:w-3.5 @min-[58rem]/overview:h-4 @min-[58rem]/overview:w-4" />
-      <span className="min-w-0 text-sm font-medium leading-tight @min-[34rem]/overview:text-xs @min-[58rem]/overview:text-sm">{text}</span>
     </div>
   );
 }

@@ -230,7 +230,7 @@ describe('overview vehicle anchors', () => {
   });
 
   it.each([
-    ['Disconnected', 'disconnected', 'Standby', 'text-fg-secondary'],
+    ['Disconnected', 'disconnected', 'Standby', 'text-fg-tertiary'],
     ['Connected', 'connected', 'Connected', 'color-mix'],
     ['Done', 'complete', 'Complete', 'color-mix'],
     ['Charging', 'charging', 'Charging', 'text-status-positive'],
@@ -260,14 +260,21 @@ describe('overview vehicle anchors', () => {
     expect(screen.getByTestId('overview-charging-status')).toHaveClass('text-status-positive');
   });
 
-  it('centers the plug icon and its words on one line', () => {
+  it('puts the state on the left like the row labels above it, with the plug on the right', () => {
     overviewMocks.chargerState = 'Disconnected';
 
     renderOverviewForModel('R1T');
 
-    // A bare inline icon beside a label sits on the text baseline and rides
-    // above the row's center; a flex line with items-center does not.
-    expect(screen.getByTestId('overview-charging-status')).toHaveClass('flex', 'items-center');
+    const status = screen.getByTestId('overview-charging-status');
+    // A flex line with items-center keeps the icon on the text's center; a bare
+    // inline icon sits on the baseline and rides above it.
+    expect(status).toHaveClass('flex', 'items-center', 'justify-between');
+    const [text, icon] = Array.from(status.children);
+    expect(text).toHaveTextContent('Standby');
+    expect(icon?.tagName.toLowerCase()).toBe('svg');
+    // Standby takes the same grey as the "Range" and "Limit" labels.
+    expect(screen.getByText('Range')).toHaveClass('text-fg-tertiary');
+    expect(status).toHaveClass('text-fg-tertiary');
   });
 
   it('renders seeded overhead demo art for the overview stage', () => {
