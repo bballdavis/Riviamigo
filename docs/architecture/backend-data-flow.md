@@ -105,7 +105,10 @@ speed keeps its own timestamp:
 
 The account's role on each vehicle (`owner` or `driver`) is read from Rivian
 at sign-in and at each worker start and stored in
-`vehicle_runtime_state.rivian_access`. When Rivian refuses that read (a
+`vehicle_runtime_state.rivian_access`. Only a refusal at sign-in is noted
+for Settings and the Charging page to ask about; the worker's role read only
+logs one, because an owner's long-running session can drift into the same
+refusal. When Rivian refuses that read (a
 keyless driver account), a role the vehicle's owner or a manager declared in Settings
 (`vehicles.rivian_driver_declared`) stands in until Rivian reports one.
 Background reads (vehicle-state

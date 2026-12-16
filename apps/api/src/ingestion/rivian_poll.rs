@@ -2408,6 +2408,7 @@ async fn refresh_account_access(
     pool: &PgPool,
     client: &reqwest::Client,
     age_key: &str,
+    at_worker_start: bool,
 ) {
     use crate::ingestion::rivian_auth::{VehicleRolesData, VEHICLE_ROLES_QUERY};
 
@@ -2448,8 +2449,11 @@ async fn refresh_account_access(
         }
         Err(error) => {
             // A keyless Authorized Driver account is refused even this read
-            // (#201). Say so once; Settings then offers to declare the role.
-            if account_access::record_role_refused(pool, vehicle_id, &error).await {
+            // (#201), but so is an owner's long-running session once it has
+            // drifted. Only a refusal at sign-in is noted for Settings and the
+            // Charging page to ask; here it is logged, at info once per worker
+            // start and at debug on the periodic recheck.
+            if at_worker_start && account_access::is_role_refusal(&error) {
                 tracing::info!(
                     vehicle_id = %vehicle_id,
                     operation = account_access::operations::ACCOUNT_ROLE,
@@ -2516,7 +2520,7 @@ pub async fn run_startup_polls(
 
     // Read the account's role first: a driver account's refusals below are
     // then recognized on the first run.
-    refresh_account_access(vehicle_id, &pool, &client, &age_key).await;
+    refresh_account_access(vehicle_id, &pool, &client, &age_key, true).await;
 
     // A one-shot baseline fills fields that did not change after the socket
     // subscribed. Keep the selection small and tolerate schema differences.
@@ -2946,7 +2950,7 @@ pub(crate) async fn run_poll_loop(
                         // Without this read nothing else checks the session on
                         // this cadence, so an expired sign-in would otherwise
                         // surface only when the skip ends.
-                        refresh_account_access(vehicle_id, &pool, &client, &age_key).await;
+                        refresh_account_access(vehicle_id, &pool, &client, &age_key, false).await;
                     } else {
                         // Repeats on every cadence tick while Rivian is failing:
                         // warn once, then count the rest at DEBUG until recovery.
