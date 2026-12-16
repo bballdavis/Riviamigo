@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { MapStylePreference, OverviewViewPreference, UserPreferencesResponse } from '@riviamigo/types';
+import type {
+  DismissibleNotice,
+  MapStylePreference,
+  OverviewViewPreference,
+  UserPreferencesResponse,
+} from '@riviamigo/types';
 import { api } from './api';
 import { useAuthReady } from './useAuthState';
 import { queryKeys } from './queryKeys';
@@ -104,6 +109,44 @@ export function useUpdateOverviewMapExpanded() {
       return { previous };
     },
     onError: (_error, _expanded, context) => {
+      if (context?.previous) queryClient.setQueryData(queryKeys.unitPreferences.current, context.previous);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.unitPreferences.current });
+    },
+  });
+}
+
+/** The key a hidden notice is stored under: one notice, for one vehicle. */
+export function dismissedNoticeKey(notice: DismissibleNotice, vehicleId: string): string {
+  return `${notice}:${vehicleId}`;
+}
+
+/**
+ * Hide a notice for good for the signed-in user, on every device. Takes a
+ * {@link dismissedNoticeKey}. The notice disappears at once and comes back if
+ * the server refuses.
+ */
+export function useDismissNotice() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) =>
+      api.apiFetch<{ dismissed_notices: Record<string, string> }>('PUT', '/v1/auth/preferences/dismissed-notices', {
+        notice: key,
+        dismissed: true,
+      }),
+    onMutate: async (key) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.unitPreferences.current });
+      const previous = queryClient.getQueryData<UserPreferencesResponse>(queryKeys.unitPreferences.current);
+      if (previous) {
+        queryClient.setQueryData(queryKeys.unitPreferences.current, {
+          ...previous,
+          dismissed_notices: { ...previous.dismissed_notices, [key]: new Date().toISOString() },
+        });
+      }
+      return { previous };
+    },
+    onError: (_error, _key, context) => {
       if (context?.previous) queryClient.setQueryData(queryKeys.unitPreferences.current, context.previous);
     },
     onSettled: () => {

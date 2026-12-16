@@ -170,7 +170,9 @@ error, is not flagged: the role stays unknown and the sign-in is unaffected.
 the reported one, else `driver` when declared), `rivian_access_reported`,
 `rivian_driver_declared`, and `rivian_access_refused` (Rivian refused the
 role read). Settings and the Charging page use the last one to ask whether the
-account is a driver's.
+account is a driver's. Each Charging note can be hidden per user and vehicle,
+through `dismissed_notices` in the user's preferences; hiding one changes
+nothing the worker does.
 
 Rivian refuses an Authorized Driver account owner-level requests: charge
 history, wallboxes, the charging schedule, the vehicle-state baseline and

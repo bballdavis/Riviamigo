@@ -11,7 +11,7 @@ use sqlx::{Executor, Postgres, Row};
 use uuid::Uuid;
 
 use crate::{
-    db::vehicles::get_default_vehicle_id,
+    db::vehicles::{get_default_vehicle_id, require_vehicle_read_access},
     errors::AppError,
     middleware::auth::{issue_session_access_token, AppState, AuthUser},
     routes::users_support::hash_password,
@@ -69,6 +69,10 @@ pub fn metadata_router() -> Router<AppState> {
         .route(
             "/auth/preferences/overview-map-expanded",
             axum::routing::put(update_overview_map_expanded),
+        )
+        .route(
+            "/auth/preferences/dismissed-notices",
+            axum::routing::put(update_dismissed_notice),
         )
         .route(
             "/auth/preferences/chart-favorites",
@@ -1047,6 +1051,9 @@ struct PreferencesResponse {
     overview_view: String,
     /// Whether the Vehicle Overview's location map is expanded; off by default.
     overview_map_expanded: bool,
+    /// Notices hidden for good, keyed `<notice>:<vehicle id>`, each with when
+    /// it was hidden.
+    dismissed_notices: serde_json::Value,
 }
 
 #[derive(Deserialize)]
@@ -1082,6 +1089,34 @@ fn is_valid_overview_view(value: &str) -> bool {
 #[derive(Deserialize, Serialize)]
 struct OverviewMapExpandedBody {
     overview_map_expanded: bool,
+}
+
+/// Notices a user can hide for one vehicle. Keep in step with
+/// `DismissibleNotice` in `packages/types`.
+const DISMISSIBLE_NOTICES: &[&str] = &["rivian-driver-account", "rivian-role-unknown"];
+
+#[derive(Deserialize)]
+struct DismissedNoticeBody {
+    /// `<notice>:<vehicle id>`, such as `rivian-role-unknown:<uuid>`.
+    notice: String,
+    /// True hides the notice; false shows it again.
+    dismissed: bool,
+}
+
+#[derive(Serialize)]
+struct DismissedNoticesResponse {
+    dismissed_notices: serde_json::Value,
+}
+
+/// The stored form of a `<notice>:<vehicle id>` key for a notice that can be
+/// hidden, and the vehicle it is about.
+fn parse_dismissed_notice(key: &str) -> Option<(String, Uuid)> {
+    let (notice, vehicle) = key.split_once(':')?;
+    if !DISMISSIBLE_NOTICES.contains(&notice) {
+        return None;
+    }
+    let vehicle_id = Uuid::parse_str(vehicle).ok()?;
+    Some((format!("{notice}:{vehicle_id}"), vehicle_id))
 }
 
 #[derive(Serialize)]
@@ -1743,7 +1778,8 @@ async fn get_preferences(
                 custom_distance_unit, custom_speed_unit, custom_temperature_unit, \
                 custom_pressure_unit, custom_altitude_unit, custom_place_radius_unit, \
                 custom_efficiency_display, theme_mode, theme_palette, map_style, \
-                ownership_enabled, overview_view, overview_map_expanded \
+                ownership_enabled, overview_view, overview_map_expanded, \
+                dismissed_notices \
          FROM riviamigo.user_preferences WHERE user_id = $1",
     )
     .bind(auth.user_id)
@@ -1769,6 +1805,14 @@ async fn get_preferences(
         .as_ref()
         .and_then(|row| row.try_get::<bool, _>("overview_map_expanded").ok())
         .unwrap_or(false);
+    let dismissed_notices = row
+        .as_ref()
+        .and_then(|row| {
+            row.try_get::<serde_json::Value, _>("dismissed_notices")
+                .ok()
+        })
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
 
     let theme = row
         .as_ref()
@@ -1848,6 +1892,7 @@ async fn get_preferences(
         ownership_enabled,
         overview_view,
         overview_map_expanded,
+        dismissed_notices,
     }))
 }
 
@@ -2050,6 +2095,51 @@ async fn update_overview_map_expanded(
         "overview map expanded updated"
     );
     Ok(Json(body))
+}
+
+/// Hide a notice for good, or show it again, for the signed-in user. Only the
+/// notices in [`DISMISSIBLE_NOTICES`], and only for a vehicle the user can
+/// see, which also bounds how many one user can store.
+async fn update_dismissed_notice(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<DismissedNoticeBody>,
+) -> Result<Json<DismissedNoticesResponse>, AppError> {
+    let (key, vehicle_id) = parse_dismissed_notice(&body.notice)
+        .ok_or_else(|| AppError::Validation("Unknown notice".into()))?;
+    require_vehicle_read_access(&state.pool, &auth, vehicle_id).await?;
+    let dismissed_notices = if body.dismissed {
+        // An earlier hide keeps its time.
+        sqlx::query_scalar::<_, serde_json::Value>(
+            "INSERT INTO riviamigo.user_preferences (user_id, dismissed_notices, updated_at) \
+             VALUES ($1, jsonb_build_object($2::text, to_jsonb(now())), now()) \
+             ON CONFLICT (user_id) DO UPDATE \
+                 SET dismissed_notices = EXCLUDED.dismissed_notices \
+                         || riviamigo.user_preferences.dismissed_notices, \
+                     updated_at = now() \
+             RETURNING dismissed_notices",
+        )
+    } else {
+        sqlx::query_scalar::<_, serde_json::Value>(
+            "INSERT INTO riviamigo.user_preferences (user_id, updated_at) \
+             VALUES ($1, now()) \
+             ON CONFLICT (user_id) DO UPDATE \
+                 SET dismissed_notices = riviamigo.user_preferences.dismissed_notices - $2::text, \
+                     updated_at = now() \
+             RETURNING dismissed_notices",
+        )
+    }
+    .bind(auth.user_id)
+    .bind(&key)
+    .fetch_one(&state.pool)
+    .await?;
+    tracing::debug!(
+        user_id = %auth.user_id,
+        notice = %key,
+        dismissed = body.dismissed,
+        "notice visibility updated"
+    );
+    Ok(Json(DismissedNoticesResponse { dismissed_notices }))
 }
 
 async fn get_chart_favorites(
@@ -2335,6 +2425,33 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_listed_notices_for_a_vehicle_can_be_hidden() {
+        let vehicle = Uuid::new_v4();
+        assert_eq!(
+            parse_dismissed_notice(&format!("rivian-role-unknown:{vehicle}")),
+            Some((format!("rivian-role-unknown:{vehicle}"), vehicle))
+        );
+        // Stored in one form, whatever case the client sent.
+        let upper = format!(
+            "rivian-driver-account:{}",
+            vehicle.to_string().to_uppercase()
+        );
+        assert_eq!(
+            parse_dismissed_notice(&upper),
+            Some((format!("rivian-driver-account:{vehicle}"), vehicle))
+        );
+        assert_eq!(
+            parse_dismissed_notice(&format!("app-update:{vehicle}")),
+            None
+        );
+        assert_eq!(
+            parse_dismissed_notice("rivian-role-unknown:not-a-vehicle"),
+            None
+        );
+        assert_eq!(parse_dismissed_notice("rivian-role-unknown"), None);
+    }
 
     #[test]
     fn public_oidc_requires_a_first_owner() {

@@ -62,6 +62,17 @@ vehicle's card then shows **Rivian account: Authorized Driver**, and from the
 next check Riviamigo handles the account like any other driver account, with no
 restart needed.
 
+Rivian also answers an owner's account this way, refusing reads an owner
+normally gets, while another server or integration is signed in with the same
+Rivian login. If the account is the owner's, pause or sign out the other one,
+then refresh the Rivian login in **Settings > Vehicles**. Once Rivian names the
+role, Riviamigo keeps it and stops asking.
+
+Either **Charging** note has a **Don’t show again** button. It hides that note
+for you, for that vehicle, on every device you sign in on; other people who
+share the vehicle still see it. Hiding a note doesn't change what Riviamigo
+collects or how it treats the account.
+
 The switch appears only while Rivian hasn't reported a role and has refused to
 (or you have already turned it on). If Rivian later lists the account as the
 owner or a driver, its answer wins and the switch goes away. Riviamigo turns

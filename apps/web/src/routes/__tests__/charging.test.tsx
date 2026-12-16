@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 vi.mock('@riviamigo/ui/primitives', async () => {
   const m = await import('../../test/mockPrimitives');
@@ -10,11 +10,23 @@ const vehicleMocks = vi.hoisted(() => ({
   vehicles: [{ id: 'v1', display_name: 'Forest R1S' }] as Array<Record<string, unknown>>,
 }));
 
+const preferenceMocks = vi.hoisted(() => ({
+  isPending: false,
+  dismissed: {} as Record<string, string>,
+  dismiss: vi.fn(),
+}));
+
 vi.mock('@riviamigo/hooks', () => ({
   useAuth: () => ({ defaultVehicleId: 'v1', accessToken: 'tok' }),
   useMe: () => ({ data: { role: 'user' } }),
   useCurrentVehicleStatus: () => ({ data: null }),
   useVehicles: () => ({ data: vehicleMocks.vehicles }),
+  useUserPreferences: () => ({
+    isPending: preferenceMocks.isPending,
+    data: preferenceMocks.isPending ? undefined : { dismissed_notices: preferenceMocks.dismissed },
+  }),
+  useDismissNotice: () => ({ mutate: preferenceMocks.dismiss }),
+  dismissedNoticeKey: (notice: string, vehicleId: string) => `${notice}:${vehicleId}`,
   useResolvedVehicleSelection: () => ({
     authReady: true,
     effectiveVehicleId: 'v1',
@@ -131,6 +143,9 @@ import { ChargingDashboardPage } from '../../components/dashboard/ChargingDashbo
 describe('Charging dashboard page', () => {
   beforeEach(() => {
     vehicleMocks.vehicles = [{ id: 'v1', display_name: 'Forest R1S' }];
+    preferenceMocks.isPending = false;
+    preferenceMocks.dismissed = {};
+    preferenceMocks.dismiss.mockReset();
   });
 
   it('renders the page title', () => {
@@ -192,6 +207,64 @@ describe('Charging dashboard page', () => {
     }];
     render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
     expect(screen.getByRole('note')).toHaveTextContent('Connected with an Authorized Driver account');
+  });
+
+  it('hides the question for good when the user chooses not to see it again', () => {
+    vehicleMocks.vehicles = [{
+      id: 'v1',
+      display_name: 'Forest R1S',
+      rivian_access: null,
+      rivian_access_refused: true,
+      membership_role: 'owner',
+    }];
+    render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Don’t show again' }));
+    expect(preferenceMocks.dismiss).toHaveBeenCalledWith('rivian-role-unknown:v1');
+  });
+
+  it('lets a viewer and a driver account hide their note too', () => {
+    vehicleMocks.vehicles = [{
+      id: 'v1',
+      display_name: 'Forest R1S',
+      rivian_access: null,
+      rivian_access_refused: true,
+      membership_role: 'viewer',
+    }];
+    const { unmount } = render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
+    expect(screen.getByRole('button', { name: 'Don’t show again' })).toBeInTheDocument();
+    unmount();
+
+    vehicleMocks.vehicles = [{ id: 'v1', display_name: 'Forest R1S', rivian_access: 'driver' }];
+    render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Don’t show again' }));
+    expect(preferenceMocks.dismiss).toHaveBeenCalledWith('rivian-driver-account:v1');
+  });
+
+  it('does not show a note the user hid for this vehicle', () => {
+    vehicleMocks.vehicles = [{
+      id: 'v1',
+      display_name: 'Forest R1S',
+      rivian_access: null,
+      rivian_access_refused: true,
+      membership_role: 'owner',
+    }];
+    preferenceMocks.dismissed = { 'rivian-role-unknown:v1': '2026-12-16T05:00:00Z' };
+    render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+  });
+
+  it('still shows the driver note after only the question was hidden', () => {
+    vehicleMocks.vehicles = [{ id: 'v1', display_name: 'Forest R1S', rivian_access: 'driver' }];
+    preferenceMocks.dismissed = { 'rivian-role-unknown:v1': '2026-12-16T05:00:00Z' };
+    render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
+    expect(screen.getByRole('note')).toHaveTextContent('Connected with an Authorized Driver account');
+  });
+
+  it('shows no note until the user’s preferences have loaded', () => {
+    vehicleMocks.vehicles = [{ id: 'v1', display_name: 'Forest R1S', rivian_access: 'driver' }];
+    preferenceMocks.isPending = true;
+    render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
   it('shows no account note for an owner account', () => {

@@ -1411,9 +1411,17 @@ export interface UserPreferencesResponse {
   overview_view?: OverviewViewPreference;
   /** Whether the Vehicle Overview's location map is expanded; missing on older servers means collapsed. */
   overview_map_expanded?: boolean;
+  /**
+   * Notices the user hid for good, keyed `<notice>:<vehicle id>`, each with when it was hidden.
+   * Missing on older servers means none.
+   */
+  dismissed_notices?: Record<string, string>;
 }
 
 export type OverviewViewPreference = 'cluster' | 'map';
+
+/** A notice a user can hide for one vehicle. Keep in step with `DISMISSIBLE_NOTICES` in the API. */
+export type DismissibleNotice = 'rivian-driver-account' | 'rivian-role-unknown';
 
 export type DashboardChartFavorites = Record<string, string>;
 

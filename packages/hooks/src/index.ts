@@ -77,6 +77,8 @@ export { useTelemetryLanes } from './useTelemetryLanes';
 export { BASEMAP_CONFIG_QUERY_KEY, useBasemapConfig } from './useBasemapConfig';
 export type { BasemapConfigPayload } from './useBasemapConfig';
 export {
+  dismissedNoticeKey,
+  useDismissNotice,
   useOwnershipEnabled,
   useUpdateMapStyle,
   useUpdateOverviewMapExpanded,
