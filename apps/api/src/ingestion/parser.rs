@@ -160,12 +160,27 @@ pub fn parse_ws_message(raw: &str, vehicle_id: Uuid) -> Result<Option<TelemetryE
         closure_tailgate_locked: extract_locked(state, "/closureTailgateLocked/value"),
         closure_tailgate_closed: extract_closed(state, "/closureTailgateClosed/value"),
 
-        ota_current_version: extract_str(state, "/otaCurrentVersion/value")
-            .or_else(|| extract_str(state, "/otaCurrentVersionGitHash/value"))
-            .map(String::from),
+        // The git hashes have their own fields. Rivian sends a null for every
+        // unchanged field, so a frame where only the hash changed (a re-shipped
+        // build) carries no version, and the hash must not stand in for one.
+        ota_current_version: extract_str(state, "/otaCurrentVersion/value").map(String::from),
         ota_available_version: extract_ota_available_version(state),
         ota_status: extract_str(state, "/otaStatus/value").map(String::from),
         ota_current_status: extract_str(state, "/otaCurrentStatus/value").map(String::from),
+        ota_download_progress: extract_percent(state, "/otaDownloadProgress/value"),
+        ota_install_progress: extract_percent(state, "/otaInstallProgress/value"),
+        ota_install_ready: extract_text(state, "/otaInstallReady/value"),
+        ota_install_duration_min: extract_i32(state, "/otaInstallDuration/value")
+            .filter(|minutes| *minutes >= 0),
+        ota_install_type: extract_text(state, "/otaInstallType/value"),
+        ota_install_time: state
+            .pointer("/otaInstallTime/value")
+            .and_then(Value::as_i64),
+        ota_current_version_git_hash: extract_git_hash(state, "/otaCurrentVersionGitHash/value"),
+        ota_available_version_git_hash: extract_git_hash(
+            state,
+            "/otaAvailableVersionGitHash/value",
+        ),
 
         hv_thermal_event: extract_str(state, "/batteryHvThermalEvent/value").map(String::from),
         twelve_volt_health: extract_str(state, "/twelveVoltBatteryHealth/value").map(String::from),
@@ -255,13 +270,32 @@ pub fn parse_charging_session_message(
     Ok(Some(event))
 }
 
+/// `0.0.0` is Rivian's "no update available" sentinel.
 fn extract_ota_available_version(state: &Value) -> Option<String> {
-    if let Some(value) = extract_str(state, "/otaAvailableVersion/value") {
-        return (value.trim() != "0.0.0").then(|| value.to_string());
-    }
-    extract_str(state, "/otaAvailableVersionGitHash/value")
+    extract_str(state, "/otaAvailableVersion/value")
         .filter(|value| value.trim() != "0.0.0")
         .map(str::to_string)
+}
+
+/// A non-empty, trimmed string.
+fn extract_text(state: &Value, ptr: &str) -> Option<String> {
+    extract_str(state, ptr)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+/// A git hash, lowercased so the same build always compares equal. Blank or
+/// all-zero values mean "not reported".
+fn extract_git_hash(state: &Value, ptr: &str) -> Option<String> {
+    extract_text(state, ptr)
+        .filter(|hash| hash.chars().any(|c| c != '0' && c != '.'))
+        .map(|hash| hash.to_ascii_lowercase())
+}
+
+/// A 0-100 percentage. Anything outside that range is not a progress value.
+fn extract_percent(state: &Value, ptr: &str) -> Option<i32> {
+    extract_i32(state, ptr).filter(|value| (0..=100).contains(value))
 }
 
 pub fn parse_battery_cell_type(raw: &str) -> Result<Option<String>, ParseError> {
@@ -944,6 +978,96 @@ mod tests {
             parse_battery_cell_type(msg).unwrap().as_deref(),
             Some("4680")
         );
+    }
+
+    #[test]
+    fn parses_ota_progress_and_git_hashes() {
+        let msg = serde_json::json!({
+            "type": "next",
+            "payload": { "data": { "vehicleState": {
+                "otaCurrentVersion": { "timeStamp": "2026-12-01T10:00:00Z", "value": "2026.36.1" },
+                "otaAvailableVersion": { "timeStamp": "2026-12-01T10:00:00Z", "value": "2026.40.0" },
+                "otaDownloadProgress": { "timeStamp": "2026-12-01T10:00:00Z", "value": 42 },
+                "otaInstallProgress": { "timeStamp": "2026-12-01T10:00:00Z", "value": 0 },
+                "otaInstallReady": { "timeStamp": "2026-12-01T10:00:00Z", "value": "ota_not_available" },
+                "otaInstallDuration": { "timeStamp": "2026-12-01T10:00:00Z", "value": 50 },
+                "otaInstallType": { "timeStamp": "2026-12-01T10:00:00Z", "value": "standard" },
+                "otaInstallTime": { "timeStamp": "2026-12-01T10:00:00Z", "value": 1790977560 },
+                "otaCurrentVersionGitHash": { "timeStamp": "2026-12-01T10:00:00Z", "value": "0A1B2C3D" },
+                "otaAvailableVersionGitHash": { "timeStamp": "2026-12-01T10:00:00Z", "value": "9f8e7d6c" }
+            }}}
+        })
+        .to_string();
+        let event = parse_ws_message(&msg, vid()).unwrap().unwrap();
+        assert_eq!(event.ota_current_version.as_deref(), Some("2026.36.1"));
+        assert_eq!(event.ota_available_version.as_deref(), Some("2026.40.0"));
+        assert_eq!(event.ota_download_progress, Some(42));
+        assert_eq!(event.ota_install_progress, Some(0));
+        assert_eq!(
+            event.ota_install_ready.as_deref(),
+            Some("ota_not_available")
+        );
+        assert_eq!(event.ota_install_duration_min, Some(50));
+        assert_eq!(event.ota_install_type.as_deref(), Some("standard"));
+        assert_eq!(event.ota_install_time, Some(1_790_977_560));
+        assert_eq!(
+            event.ota_current_version_git_hash.as_deref(),
+            Some("0a1b2c3d")
+        );
+        assert_eq!(
+            event.ota_available_version_git_hash.as_deref(),
+            Some("9f8e7d6c")
+        );
+    }
+
+    #[test]
+    fn a_git_hash_alone_is_not_a_version() {
+        // Rivian sends null for unchanged fields, so a re-shipped build can
+        // arrive as a hash with no version beside it.
+        let msg = serde_json::json!({
+            "type": "next",
+            "payload": { "data": { "vehicleState": {
+                "otaCurrentVersion": null,
+                "otaAvailableVersion": null,
+                "otaCurrentVersionGitHash": { "value": "0a1b2c3d" },
+                "otaAvailableVersionGitHash": { "value": "9f8e7d6c" }
+            }}}
+        })
+        .to_string();
+        let event = parse_ws_message(&msg, vid()).unwrap().unwrap();
+        assert_eq!(event.ota_current_version, None);
+        assert_eq!(event.ota_available_version, None);
+        assert_eq!(
+            event.ota_current_version_git_hash.as_deref(),
+            Some("0a1b2c3d")
+        );
+        assert_eq!(
+            event.ota_available_version_git_hash.as_deref(),
+            Some("9f8e7d6c")
+        );
+    }
+
+    #[test]
+    fn drops_out_of_range_ota_progress_and_blank_hashes() {
+        let msg = serde_json::json!({
+            "type": "next",
+            "payload": { "data": { "vehicleState": {
+                "otaDownloadProgress": { "value": 101 },
+                "otaInstallProgress": { "value": -1 },
+                "otaInstallDuration": { "value": -5 },
+                "otaInstallReady": { "value": "  " },
+                "otaCurrentVersionGitHash": { "value": "" },
+                "otaAvailableVersionGitHash": { "value": "0.0.0" }
+            }}}
+        })
+        .to_string();
+        let event = parse_ws_message(&msg, vid()).unwrap().unwrap();
+        assert_eq!(event.ota_download_progress, None);
+        assert_eq!(event.ota_install_progress, None);
+        assert_eq!(event.ota_install_duration_min, None);
+        assert_eq!(event.ota_install_ready, None);
+        assert_eq!(event.ota_current_version_git_hash, None);
+        assert_eq!(event.ota_available_version_git_hash, None);
     }
 
     #[test]

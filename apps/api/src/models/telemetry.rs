@@ -116,6 +116,17 @@ pub struct TelemetryEvent {
     pub ota_available_version: Option<String>,
     pub ota_status: Option<String>,
     pub ota_current_status: Option<String>,
+    /// OTA download and install progress, 0-100.
+    pub ota_download_progress: Option<i32>,
+    pub ota_install_progress: Option<i32>,
+    /// Rivian's install readiness, such as `ota_available`.
+    pub ota_install_ready: Option<String>,
+    pub ota_install_duration_min: Option<i32>,
+    pub ota_install_type: Option<String>,
+    /// Raw `otaInstallTime`; its meaning is not established.
+    pub ota_install_time: Option<i64>,
+    pub ota_current_version_git_hash: Option<String>,
+    pub ota_available_version_git_hash: Option<String>,
 
     pub hv_thermal_event: Option<String>,
     pub twelve_volt_health: Option<String>,
@@ -237,6 +248,14 @@ impl TelemetryEvent {
             ota_available_version: None,
             ota_status: None,
             ota_current_status: None,
+            ota_download_progress: None,
+            ota_install_progress: None,
+            ota_install_ready: None,
+            ota_install_duration_min: None,
+            ota_install_type: None,
+            ota_install_time: None,
+            ota_current_version_git_hash: None,
+            ota_available_version_git_hash: None,
             hv_thermal_event: None,
             twelve_volt_health: None,
             is_online: None,
