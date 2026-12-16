@@ -62,9 +62,11 @@ On the right are three compact panels:
   **Rivian reference** is a separate reference efficiency figure from Rivian,
   and it can be present even when the learned value is missing. When Rivian
   hasn't sent a learned efficiency, the line reads **Not reported yet**
-  instead of a dash, and the hover says so and gives the reference. The
-  line only shows the newest value Rivian sent, not an older one. Efficiency
-  follows your efficiency display setting.
+  instead of a dash, and the hover says so and gives the reference. If
+  Rivian's newest updates don't include a learned efficiency but an earlier
+  one did, the line shows that last learned value with **Last sent** and its
+  date under it, and the reference moves to the hover. Efficiency follows
+  your efficiency display setting.
 - **Signal Freshness** shows **Live**, **Recent**, **Stale**, or **Old**, the
   last vehicle event, when the page's data was generated, and the extended
   telemetry **Acquisition** state. The info icon beside Acquisition explains

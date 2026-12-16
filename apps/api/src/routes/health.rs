@@ -129,7 +129,10 @@ struct NetworkHealth {
 struct EfficiencyHealth {
     source_at: DateTime<Utc>,
     reference_wh_per_km: Option<i32>,
+    /// The newest learned efficiency the vehicle has sent, which can be older
+    /// than `source_at`: some frames carry only the reference value.
     learned_wh_per_km: Option<i32>,
+    learned_source_at: Option<DateTime<Utc>>,
     mode_ranges_km: serde_json::Value,
 }
 
@@ -295,9 +298,16 @@ async fn fetch_extended_telemetry(
         .bind(vid)
         .fetch_optional(pool),
         sqlx::query_as::<_, EfficiencyHealth>(
-            r#"SELECT source_at, reference_wh_per_km, learned_wh_per_km, mode_ranges_km
-               FROM timeseries.parallax_efficiency_samples
-               WHERE vehicle_id = $1 ORDER BY source_at DESC LIMIT 1"#,
+            r#"SELECT latest.source_at, latest.reference_wh_per_km, latest.mode_ranges_km,
+                      learned.learned_wh_per_km, learned.source_at AS learned_source_at
+               FROM (SELECT source_at, reference_wh_per_km, mode_ranges_km
+                     FROM timeseries.parallax_efficiency_samples
+                     WHERE vehicle_id = $1 ORDER BY source_at DESC LIMIT 1) latest
+               LEFT JOIN LATERAL (
+                     SELECT learned_wh_per_km, source_at
+                     FROM timeseries.parallax_efficiency_samples
+                     WHERE vehicle_id = $1 AND learned_wh_per_km IS NOT NULL
+                     ORDER BY source_at DESC LIMIT 1) learned ON true"#,
         )
         .bind(vid)
         .fetch_optional(pool),

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
+import { formatAppDate, formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { useQuery } from '@tanstack/react-query';
 import { GiWeight } from 'react-icons/gi';
 import {
@@ -821,9 +821,17 @@ function EfficiencyEstimateLine({
   const learned = efficiency?.learned_wh_per_km;
   const reference = efficiency?.reference_wh_per_km;
   const referenceText = reference == null ? null : `Rivian reference: ${formatEfficiencyFromWhPerKm(reference)}`;
+  // The learned value comes from the newest frame that carried one, which can
+  // be older than the newest frame. Say when, so an old value isn't read as current.
+  const learnedAt = efficiency?.learned_source_at;
+  const learnedIsOlder =
+    learned != null && learnedAt != null && efficiency != null && Date.parse(learnedAt) < Date.parse(efficiency.source_at);
+  const learnedDate = learnedIsOlder ? formatAppDate(learnedAt) : null;
   const tooltip =
     learned != null
-      ? `Rivian's learned efficiency, estimated from this vehicle's driving. ${referenceText ?? 'Rivian has not sent a reference efficiency.'}`
+      ? `Rivian's learned efficiency, estimated from this vehicle's driving.${
+          learnedDate ? ` Last sent ${learnedDate}; Rivian's newer updates haven't included one.` : ''
+        } ${referenceText ?? 'Rivian has not sent a reference efficiency.'}`
       : reference != null
         ? `Rivian hasn't sent a learned efficiency yet. ${referenceText}`
         : "Rivian hasn't sent a learned or reference efficiency yet.";
@@ -834,7 +842,7 @@ function EfficiencyEstimateLine({
         icon={<Gauge className="h-4 w-4" />}
         label="Est. Efficiency"
         value={learned != null ? formatEfficiencyFromWhPerKm(learned) : 'Not reported yet'}
-        detail={referenceText ?? undefined}
+        detail={learnedDate ? `Last sent ${learnedDate}` : (referenceText ?? undefined)}
       />
     </Tooltip>
   );

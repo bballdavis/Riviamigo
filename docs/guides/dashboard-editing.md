@@ -209,7 +209,8 @@ pointer when you hover it. Click or tap it, or press Enter or Space while it
 has keyboard focus, and the chart widget switches to the linked chart. If the
 chart widget is off screen, the page scrolls to it. This only changes what is
 on screen: the widget's **Default chart** and your starred favorite stay as
-they were, and the next visit opens on them again. Chips without a link work
+they were, and the next visit opens on them again. A hover tooltip on the
+chip's value still shows on a linked chip. Chips without a link work
 as before. While you are editing, chips never act as links.
 
 If the chart widget is later removed or hidden, or the chart is disabled or
