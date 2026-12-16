@@ -61,6 +61,14 @@ export interface WidgetDef {
   /** Declares the compact shared data this widget needs in dashboard view. */
   dataRequirements?: (instance: WidgetInstance) => DashboardDataRequirements | undefined;
   editor?: Partial<WidgetEditorMeta>;
+  /**
+   * The widget shows all of its content instead of scrolling inside its box,
+   * as a table does with a long page of rows. In the saved 12-column layout the
+   * rows under it grow to hold that content, so it never runs past its cell
+   * over the widgets or page footer below it. Every other widget keeps the
+   * saved height.
+   */
+  growsToFit?: boolean;
   component: React.ComponentType<{ instance: WidgetInstance; ctx: WidgetCtx }>;
 }
 

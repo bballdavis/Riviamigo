@@ -8,6 +8,7 @@ import {
 } from '../../../../packages/dashboards/src/DashboardGrid';
 import { useTableFit } from '@riviamigo/ui/hooks';
 import type { WidgetInstance } from '@riviamigo/dashboards';
+import { registerWidget } from '../../../../packages/dashboards/src/registry';
 
 vi.mock('../../../../packages/dashboards/src/WidgetHost', () => ({
   WidgetHost: ({ instance }: { instance: { id: string; definitionId: string } }) => (
@@ -91,6 +92,66 @@ describe('DashboardGrid', () => {
     expect(sensor.className).toContain('min-h-[var(--dashboard-cell-height)]');
     expect(sensor.className).not.toContain(' h-[var(');
     expect(screen.getByTestId('widget-host-left')).toBeInTheDocument();
+  });
+});
+
+describe('DashboardGrid rows that grow to fit', () => {
+  registerWidget({
+    componentType: 'custom',
+    definitionId: 'grows-definition',
+    title: 'Grows',
+    defaultSize: { w: 12, h: 12 },
+    minSize: { w: 6, h: 6 },
+    growsToFit: true,
+    component: () => null,
+  });
+
+  const widgets = [
+    widget('chart', 'chart', { x: 0, y: 0, w: 12, h: 4 }),
+    widget('sensor', 'sensor', { x: 0, y: 4, w: 12, h: 2 }),
+    widget('grows', 'custom', { x: 0, y: 6, w: 12, h: 12 }),
+  ];
+
+  it('lets the layout-tier rows grow past their saved height', () => {
+    const { container } = render(<DashboardGrid widgets={widgets} ctx={CTX} />);
+    const grid = container.querySelector('[data-dashboard-grid="view"]') as HTMLElement;
+
+    expect(grid.className).toContain('@min-[58rem]/dashboard:auto-rows-[minmax(var(--dashboard-row-height),auto)]');
+  });
+
+  it('lets only a widget that grows to fit set the height of the rows it spans', () => {
+    const { container } = render(<DashboardGrid widgets={widgets} ctx={CTX} />);
+    const cell = (id: string) => container.querySelector(`[data-widget-id="${id}"]`) as HTMLElement;
+
+    // A table with a long page of rows needs its rows to grow, or it runs
+    // past its cell over the widgets and the page footer below it.
+    expect(cell('grows')).toHaveAttribute('data-grows-to-fit', 'true');
+    expect(cell('grows').className).not.toContain('contain:size');
+
+    // Every other cell fills the rows it spans, as it did with fixed rows.
+    for (const id of ['chart', 'sensor']) {
+      expect(cell(id)).not.toHaveAttribute('data-grows-to-fit');
+      expect(cell(id).className).toContain('@min-[58rem]/dashboard:[contain:size]');
+    }
+  });
+
+  it('never lets a chart grow its rows, whatever its definition says', () => {
+    registerWidget({
+      componentType: 'chart',
+      definitionId: 'grows-chart-definition',
+      title: 'Grows chart',
+      defaultSize: { w: 12, h: 4 },
+      minSize: { w: 4, h: 3 },
+      growsToFit: true,
+      component: () => null,
+    });
+    const { container } = render(
+      <DashboardGrid widgets={[widget('grows-chart', 'chart', { x: 0, y: 0, w: 12, h: 4 })]} ctx={CTX} />,
+    );
+    const cell = container.querySelector('[data-widget-id="grows-chart"]') as HTMLElement;
+
+    expect(cell).not.toHaveAttribute('data-grows-to-fit');
+    expect(cell.className).toContain('@min-[58rem]/dashboard:[contain:size]');
   });
 });
 

@@ -446,5 +446,6 @@ registerWidget({
   defaultSize: { w: 12, h: 12 },
   minSize: { w: 6, h: 6 },
   defaultOptions: {},
+  growsToFit: true,
   component: TripsTableWidget,
 });

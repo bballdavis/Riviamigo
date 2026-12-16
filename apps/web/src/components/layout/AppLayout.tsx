@@ -3,7 +3,6 @@ import { useNavigate } from '@tanstack/react-router';
 import {
   Sidebar,
   ThemeToggle,
-  AmbientOrbs,
   DEFAULT_NAV_ITEMS,
   type NavItem,
 } from '@riviamigo/ui/primitives';
@@ -188,8 +187,6 @@ export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
 
   return (
     <div className="min-h-screen bg-bg-page text-fg" data-unit-system={unitSystem}>
-      <AmbientOrbs />
-
       <Sidebar
         activeKey={activeKey}
         onNavigate={(href) => navigate({ to: href })}

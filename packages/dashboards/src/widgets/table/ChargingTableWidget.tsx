@@ -245,5 +245,6 @@ registerWidget({
   defaultSize: { w: 12, h: 10 },
   minSize: { w: 6, h: 6 },
   defaultOptions: {},
+  growsToFit: true,
   component: ChargingTableWidget,
 });
