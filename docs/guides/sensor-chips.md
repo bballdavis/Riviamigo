@@ -33,6 +33,9 @@ Using **Usable Capacity** (top row, third from left) as the example:
 - **Badges.** **Lifetime** marks a chip that counts your whole history instead
   of the dashboard's selected dates. A **?** beside a title opens an
   explanation of how that value is calculated.
+- **Chart icon.** A small chart icon after the title marks a chip linked to a
+  chart on the same dashboard. Click or tap the chip to show that chart. See
+  [Link a card to a chart](./dashboard-editing.md#link-a-card-to-a-chart).
 
 ## Add or edit a chip
 

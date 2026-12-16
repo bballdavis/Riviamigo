@@ -48,6 +48,7 @@ import {
   type OverviewMapStyle,
 } from '../widgets/custom/overviewMap';
 import { IconPicker } from './IconPicker';
+import { LinkedChartField } from './LinkedChartField';
 import { resolveIconId } from './iconMigration';
 
 const DEFAULT_WINDOW_DAYS = 30;
@@ -61,9 +62,21 @@ interface WidgetEditFormProps {
   onChange: (next: WidgetInstance) => void;
   onClose: () => void;
   onRemove?: () => void;
+  /** Every widget on the dashboard, for settings that point at another widget. */
+  dashboardWidgets?: readonly WidgetInstance[];
+  dashboardSlug?: string;
 }
 
-export function WidgetEditForm({ widget, onChange, onClose, onRemove }: WidgetEditFormProps) {
+const NO_WIDGETS: readonly WidgetInstance[] = [];
+
+export function WidgetEditForm({
+  widget,
+  onChange,
+  onClose,
+  onRemove,
+  dashboardWidgets = NO_WIDGETS,
+  dashboardSlug,
+}: WidgetEditFormProps) {
   const def = getWidgetForInstance(widget);
   const { data: catalog = [] } = useMetricCatalog();
   const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
@@ -581,6 +594,17 @@ export function WidgetEditForm({ widget, onChange, onClose, onRemove }: WidgetEd
               label="Orange accent border"
               checked={accentBorder}
               onChange={(c) => patch({ accentBorder: c })}
+            />
+          </Section>
+        ) : null}
+
+        {sensorMode ? (
+          <Section title="Linked chart">
+            <LinkedChartField
+              options={options}
+              dashboardWidgets={dashboardWidgets}
+              dashboardSlug={dashboardSlug}
+              onChange={(next) => (next ? patch({ linkedChart: next }) : clearOption('linkedChart'))}
             />
           </Section>
         ) : null}

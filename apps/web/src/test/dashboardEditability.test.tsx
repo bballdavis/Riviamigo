@@ -80,6 +80,8 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
     useBatteryHealth: () => ({ data: null, isFetching: false }),
     useChargingSummary: () => ({ data: null, isFetching: false }),
     useEfficiencySummary: () => ({ data: null, isFetching: false }),
+    // A sensor card's Linked chart setting lists its Charts section's charts.
+    useEffectiveCharts: () => ({ data: [], isError: false, isLoading: false }),
   };
 });
 
