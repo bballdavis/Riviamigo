@@ -129,8 +129,8 @@ export function resolveDashboardViewWidgets(
  * Unplugged, the bundled Charging layout hides the connection panel and leaves
  * the right half of the Home / DC Fast Charging row empty, so those two cards
  * stretch to share the full row. That only applies while the space they grow
- * into is empty: once someone has put another visible card there (or moved
- * either card), the saved layout is drawn exactly as the editor shows it, so a
+ * into is empty: once another visible card sits where either stretched card
+ * would go, the saved layout is drawn exactly as the editor shows it, so a
  * stretched card never lands on top of another one.
  */
 function expandUnpluggedChargingMixRow(
