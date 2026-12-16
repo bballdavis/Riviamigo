@@ -65,6 +65,23 @@ pub struct RivianVehicleSummary {
     /// The account's role on the vehicle, when Rivian said.
     #[serde(default)]
     pub access: Option<RivianAccess>,
+    /// Rivian listed the vehicle but refused to name the account's role
+    /// ("User is unauthenticated" without the `UNAUTHENTICATED` code), in the
+    /// session that was just signed in. A keyless Authorized Driver account
+    /// looks like this (#201), so the web app points the person to the guide
+    /// for declaring it. Never set when Rivian named the role.
+    #[serde(default)]
+    pub access_refused: bool,
+}
+
+/// What Rivian answered to the role request.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RoleRead {
+    /// The roles Rivian listed, by vehicle id.
+    Listed(HashMap<String, RivianAccess>),
+    /// Rivian refused the request for this account (see
+    /// [`RivianVehicleSummary::access_refused`]); the session itself is fine.
+    Refused,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -511,17 +528,25 @@ pub async fn rivian_user_vehicles(
                 model: v.vehicle.as_ref().and_then(|details| details.model.clone()),
                 model_year,
                 access: None,
+                access_refused: false,
             }
         })
         .collect::<Vec<_>>();
 
     // The role comes from a second request so that a failure there never
-    // stops anyone connecting.
+    // stops anyone connecting. The vehicle list above was just read in this
+    // same session, so a refusal here is about the account, not the session.
     let mut vehicles = vehicles;
     match rivian_vehicle_access(client, tokens).await {
-        Ok(access) => {
+        Ok(RoleRead::Listed(access)) => {
             for vehicle in &mut vehicles {
                 vehicle.access = access.get(&vehicle.id).copied();
+            }
+        }
+        Ok(RoleRead::Refused) => {
+            tracing::debug!("rivian vehicle roles refused for this account");
+            for vehicle in &mut vehicles {
+                vehicle.access_refused = true;
             }
         }
         Err(error) => {
@@ -534,11 +559,14 @@ pub async fn rivian_user_vehicles(
 
 /// The account's role on each of its vehicles, by Rivian vehicle id, from the
 /// `roles` Rivian lists in `getUserInfo` (`primary-owner`, `driver`). A
-/// vehicle without roles is left out.
+/// vehicle without roles is left out. Rivian refuses this request to a keyless
+/// Authorized Driver account, answering HTTP 200 with the GraphQL error "User
+/// is unauthenticated" and a code other than `UNAUTHENTICATED`: that is
+/// [`RoleRead::Refused`], not a failure. Any other error stays one.
 pub async fn rivian_vehicle_access(
     client: &reqwest::Client,
     tokens: &RivianTokenBundle,
-) -> Result<HashMap<String, RivianAccess>, RivianAuthError> {
+) -> Result<RoleRead, RivianAuthError> {
     let body = serde_json::json!({
         "operationName": "getUserInfo",
         "query": VEHICLE_ROLES_QUERY,
@@ -569,16 +597,42 @@ pub async fn rivian_vehicle_access(
     let parsed = bounded_json::<VehicleRolesResponse>(response).await?;
     if let Some(errors) = parsed.errors {
         if !errors.is_empty() {
+            if role_read_refused(&errors) {
+                return Ok(RoleRead::Refused);
+            }
             return Err(RivianAuthError::UnexpectedResponse(format_gql_error(
                 &errors,
             )));
         }
     }
 
-    Ok(parsed
-        .data
-        .map(VehicleRolesData::access_by_vehicle)
-        .unwrap_or_default())
+    Ok(RoleRead::Listed(
+        parsed
+            .data
+            .map(VehicleRolesData::access_by_vehicle)
+            .unwrap_or_default(),
+    ))
+}
+
+/// Rivian's refusal of the role request: the message "User is unauthenticated"
+/// without the `UNAUTHENTICATED` code. With that code the sign-in itself is
+/// rejected, which is a failure, not a refusal. The worker classifies the same
+/// answer as `RequestError::Denied`.
+fn role_read_refused(errors: &[GqlError]) -> bool {
+    let sign_in_rejected = errors.iter().any(|error| {
+        error
+            .extensions
+            .as_ref()
+            .and_then(|extensions| extensions.code.as_deref())
+            == Some("UNAUTHENTICATED")
+    });
+    !sign_in_rejected
+        && errors.iter().any(|error| {
+            error
+                .message
+                .trim()
+                .eq_ignore_ascii_case("user is unauthenticated")
+        })
 }
 
 pub async fn rivian_vehicle_images(
@@ -963,6 +1017,7 @@ mod tests {
                 model: Some("R1T".into()),
                 model_year: Some(2022),
                 access: Some(RivianAccess::Driver),
+                access_refused: false,
             }]
         );
 
@@ -1054,7 +1109,58 @@ mod tests {
             Err(RivianAuthError::InvalidCredentials)
         ));
 
+        // Rivian refuses the roles request to a keyless Authorized Driver
+        // account: the connect still works, and the vehicle is flagged.
+        let driver = RivianTokenBundle {
+            user_session_token: "driver-user-session".into(),
+            ..tokens.clone()
+        };
+        let refused = rivian_user_vehicles(&client, &driver).await.unwrap();
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0].access, None);
+        assert!(refused[0].access_refused);
+
+        // A rejected sign-in is not a refusal: the role stays unknown and
+        // nothing is flagged.
+        let rejected = RivianTokenBundle {
+            user_session_token: "rejected-user-session".into(),
+            ..tokens.clone()
+        };
+        let unflagged = rivian_user_vehicles(&client, &rejected).await.unwrap();
+        assert_eq!(unflagged[0].access, None);
+        assert!(!unflagged[0].access_refused);
+
         std::env::remove_var("RIVIAN_GRAPHQL_GATEWAY_URL");
+    }
+
+    #[test]
+    fn refusal_needs_the_message_and_no_sign_in_rejection_code() {
+        let error = |message: &str, code: Option<&str>| GqlError {
+            message: message.into(),
+            extensions: code.map(|code| GqlErrorExtensions {
+                code: Some(code.into()),
+                reason: None,
+            }),
+        };
+        assert!(role_read_refused(&[error(
+            "User is unauthenticated",
+            Some("INTERNAL_SERVER_ERROR")
+        )]));
+        assert!(role_read_refused(&[error(
+            " user is UNAUTHENTICATED ",
+            None
+        )]));
+        // A rejected sign-in is a failure, not a refusal.
+        assert!(!role_read_refused(&[error(
+            "User is unauthenticated",
+            Some("UNAUTHENTICATED")
+        )]));
+        // Any other error stays an error.
+        assert!(!role_read_refused(&[error(
+            "Unexpected error occurred",
+            None
+        )]));
+        assert!(!role_read_refused(&[]));
     }
 
     async fn mock_rivian_gateway(
@@ -1072,11 +1178,44 @@ mod tests {
             .and_then(|value| value.to_str().ok())
             .unwrap_or("")
             .to_string();
+        let asks_for_roles = body["query"]
+            .as_str()
+            .is_some_and(|query| query.contains("roles"));
         recorded.lock().unwrap().push(RecordedRequest {
             operation_name: operation_name.clone(),
             headers,
             body,
         });
+        // The roles request, answered as Rivian answers a keyless Authorized
+        // Driver account, and as it answers a rejected sign-in.
+        if operation_name == "getUserInfo"
+            && asks_for_roles
+            && user_session == "driver-user-session"
+        {
+            return (
+                StatusCode::OK,
+                Json(json!({
+                    "errors": [{
+                        "message": "User is unauthenticated",
+                        "extensions": { "code": "INTERNAL_SERVER_ERROR" }
+                    }]
+                })),
+            );
+        }
+        if operation_name == "getUserInfo"
+            && asks_for_roles
+            && user_session == "rejected-user-session"
+        {
+            return (
+                StatusCode::OK,
+                Json(json!({
+                    "errors": [{
+                        "message": "User is unauthenticated",
+                        "extensions": { "code": "UNAUTHENTICATED" }
+                    }]
+                })),
+            );
+        }
         if operation_name == "getVehicleImages" && user_session == "broken-user-session" {
             return (
                 StatusCode::OK,

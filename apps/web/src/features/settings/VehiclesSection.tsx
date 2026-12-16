@@ -11,6 +11,7 @@ import { saveFailure } from './drafts/saveFailure';
 import { ThemeVehicleImage, formatMembershipRole, membershipBadgeVariant } from './vehicleSettingsDisplay';
 import { VehicleBatteryEditor } from './VehicleBatteryEditor';
 import { VehicleConfirmDialogs } from './VehicleConfirmDialogs';
+import { isAuthorizedDriverAccount } from './VehicleRivianAccount';
 import { VehicleSharingPanel } from './VehicleSharingPanel';
 import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
@@ -25,7 +26,7 @@ export interface VehiclesSectionProps {
   onLatestInviteTokenChange: (token: string | null) => void;
 }
 
-/** Vehicle list with defaults, artwork, collection pause, editing, sharing, and deletion. */
+/** Vehicle list with defaults, artwork, collection pause, Rivian account role, editing, sharing, and deletion. */
 export function VehiclesSection({
   vehicles,
   defaultVehicleId,
@@ -348,6 +349,12 @@ export function VehiclesSection({
                           <span className="text-fg">
                             {expectedRenewalDate ? `${expectedRenewalDate} (estimated)` : 'Estimate unavailable'}
                           </span>
+                          {isAuthorizedDriverAccount(v) && (
+                            <>
+                              <span className="whitespace-nowrap text-fg-tertiary">Rivian account</span>
+                              <span className="text-fg">Authorized Driver</span>
+                            </>
+                          )}
                         </>
                       )}
                     </div>
@@ -534,6 +541,12 @@ export function VehiclesSection({
                                 label: 'Target tire pressure',
                                 description: 'The pressure the tire widgets compare against.',
                                 keywords: ['tpms', 'psi', 'kpa', 'tires', 'tyre', 'inflation'],
+                              },
+                              {
+                                id: 'vehicles-rivian-driver-account',
+                                label: 'Authorized Driver account',
+                                description: 'In the vehicle editor, when Rivian does not report the account’s role: say Riviamigo signs in with an Authorized Driver account.',
+                                keywords: ['driver account', 'authorized driver', 'keyless', 'rivian role', 'charge history missing', 'wallboxes', 'charging schedule', 'user is unauthenticated'],
                               },
                             ],
                           })}

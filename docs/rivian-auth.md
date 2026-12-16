@@ -128,7 +128,49 @@ the owner and `driver` for an Authorized Driver invited by the owner. Riviamigo
 asks for them in a separate request (so a failure there never blocks
 connecting) when a Rivian account signs in and at each worker start, and keeps
 the result in `vehicle_runtime_state.rivian_access` (`owner`, `driver`, or
-NULL when unknown). `GET /v1/vehicles` returns it as `rivian_access`.
+NULL when unknown).
+
+Rivian refuses even this request to a keyless Authorized Driver account: it
+answers `currentUser.vehicles` with `User is unauthenticated`
+[`INTERNAL_SERVER_ERROR`], so the role stays unknown. The worker notes that
+refusal under the `account_role` key of
+`vehicle_runtime_state.rivian_unavailable_operations` (logged once at info
+level, `rivian account role not available to this account`) and clears it
+once Rivian answers. Because the same message also comes from two servers
+sharing an owner's login, the refusal alone is never taken as proof of a
+driver account. Instead, an owner or manager of the vehicle can declare it with
+the **Authorized Driver** switch in the vehicle editor in **Settings >
+Vehicles** (`PUT /v1/vehicles/{id}/rivian-access` with
+`{"driver_declared": true}`), which sets `vehicles.rivian_driver_declared`.
+The switch is a staged field of the editor, saved with the page's Save bar, and
+is offered only while Rivian has not reported a role and either refused the role
+read or a declaration is already set; the vehicle card shows **Rivian account:
+Authorized Driver** whenever `rivian_access` is `driver`.
+The declaration stands in only while Rivian has not reported a role; a role
+Rivian reports always wins, so an owner's account is never treated as a
+driver's. It survives login refreshes and takes effect from the next
+background read, without restarting the worker. Once Rivian reports the
+owner (at sign-in or a worker role read), the declaration is withdrawn, so it
+cannot outlive a switch to the owner's account.
+
+When a vehicle is added, the same refusal is read from the sign-in session that
+was just created, so it cannot be explained by two servers sharing a login
+session. `/v1/vehicles/connect` then marks each vehicle summary
+`access_refused: true` (and leaves `access` empty) when the roles request
+answered `User is unauthenticated` without the `UNAUTHENTICATED` code. That is
+the only thing the sign-in does with the refusal: it never turns on the
+declaration. The browser shows a notification after the vehicle is added, with
+a **Read how and why** link to the guide section "When Rivian doesn't report
+the role" (page id `connect.authorized-driver`). It appears only for a newly
+added vehicle, not for a login refresh or a vehicle that was already set up, and
+not when Rivian named the role. A refusal with `UNAUTHENTICATED`, or any other
+error, is not flagged: the role stays unknown and the sign-in is unaffected.
+
+`GET /v1/vehicles` returns `rivian_access` (the role background reads go by:
+the reported one, else `driver` when declared), `rivian_access_reported`,
+`rivian_driver_declared`, and `rivian_access_refused` (Rivian refused the
+role read). Settings and the Charging page use the last one to ask whether the
+account is a driver's.
 
 Rivian refuses an Authorized Driver account owner-level requests: charge
 history, wallboxes, the charging schedule, the vehicle-state baseline and
@@ -142,8 +184,8 @@ unauthenticated` with another code is classified as a refusal
 also appears on an owner's account when two servers poll one Rivian login.
 
 `ingestion::rivian_poll::account_access::gated` wraps the background reads.
-A refused read (a denial, or on a driver account any GraphQL error from one
-of the five reads above; live-session history must be denied outright) is stored
+A refused read (a denial, or on a driver account, reported or declared, any
+GraphQL error from one of the five reads above; live-session history must be denied outright) is stored
 in `vehicle_runtime_state.rivian_unavailable_operations` with its time, logged
 once at info level (`rivian poll not available to this account`), and skipped
 for 24 hours on a driver account or one hour otherwise, then tried again. A

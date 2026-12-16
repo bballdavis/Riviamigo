@@ -212,6 +212,71 @@ describe('ConnectContent', () => {
     );
   });
 
+  describe('when Rivian will not name the account role', () => {
+    const refusedVehicle = {
+      id: 'rivian-vehicle-1',
+      name: 'Launch Green',
+      vin: '7FCTGAAL0NN000001',
+      model: 'R1S',
+      model_year: 2023,
+      access_refused: true,
+    };
+
+    async function connectWith(vehicle: Record<string, unknown>, added: Record<string, unknown>) {
+      apiMocks.connectRivian.mockResolvedValue({
+        status: 'connected',
+        requires_otp: false,
+        challenge_id: null,
+        vehicle_id: null,
+        vehicles: [vehicle],
+      });
+      apiMocks.addVehicle.mockResolvedValue(added);
+
+      const toasts: CustomEvent[] = [];
+      const listener = (event: Event) => toasts.push(event as CustomEvent);
+      window.addEventListener('riviamigo:toast', listener);
+
+      const user = userEvent.setup();
+      renderWithQueryClient(<ConnectContent />);
+      await user.type(screen.getByPlaceholderText('you@example.com'), 'driver@example.com');
+      await user.type(screen.getByPlaceholderText('Password'), 'secret123');
+      await user.click(screen.getByRole('button', { name: /connect account/i }));
+      // The success screen words an already-set-up vehicle differently.
+      await screen.findByText(/Launch Green was saved|Your vehicle access is ready/);
+
+      window.removeEventListener('riviamigo:toast', listener);
+      return toasts;
+    }
+
+    it('points a newly added vehicle to the guide for the Authorized Driver switch', async () => {
+      const toasts = await connectWith(refusedVehicle, { vehicle_id: 'local-vehicle-1', telemetry_status: 'starting' });
+
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]?.detail).toMatchObject({
+        variant: 'info',
+        title: 'Signed in with an Authorized Driver account?',
+        action: {
+          label: 'Read how and why',
+          href: 'https://riviamigo.com/docs/getting-started/rivian-account/#when-rivian-doesnt-report-the-role',
+        },
+      });
+      expect(toasts[0]?.detail.message).toContain('turn on Authorized Driver when you edit the vehicle in Settings');
+    });
+
+    it('stays quiet for a vehicle that was already set up', async () => {
+      const toasts = await connectWith(refusedVehicle, { vehicle_id: 'local-vehicle-1', telemetry_status: 'unchanged' });
+      expect(toasts).toHaveLength(0);
+    });
+
+    it('stays quiet when Rivian named the role or answered normally', async () => {
+      const named = await connectWith(
+        { ...refusedVehicle, access_refused: false, access: 'driver' },
+        { vehicle_id: 'local-vehicle-1', telemetry_status: 'starting' },
+      );
+      expect(named).toHaveLength(0);
+    });
+  });
+
   it('refreshes cached vehicle state and the active live socket after credential repair', async () => {
     routerMocks.search = {
       challenge_id: '',
@@ -443,6 +508,45 @@ describe('ConnectOtpContent', () => {
       expect(apiMocks.setDefaultVehicleId).toHaveBeenCalledWith('local-vehicle-2');
       expect(screen.getByText(/Forest R1S was saved/)).toBeInTheDocument();
     });
+  });
+
+  it('points to the guide when Rivian will not name the account role', async () => {
+    apiMocks.connectRivianOtp.mockResolvedValue({
+      status: 'connected',
+      requires_otp: false,
+      challenge_id: null,
+      vehicle_id: null,
+      vehicles: [
+        {
+          id: 'rivian-vehicle-2',
+          name: 'Forest R1S',
+          vin: '7PDSGABL0PN000002',
+          model: 'R1S',
+          model_year: 2023,
+          access_refused: true,
+        },
+      ],
+    });
+    apiMocks.addVehicle.mockResolvedValue({ vehicle_id: 'local-vehicle-2', telemetry_status: 'starting' });
+
+    const toasts: CustomEvent[] = [];
+    const listener = (event: Event) => toasts.push(event as CustomEvent);
+    window.addEventListener('riviamigo:toast', listener);
+
+    try {
+      const user = userEvent.setup();
+      renderWithQueryClient(<ConnectOtpContent />);
+      await user.type(screen.getByPlaceholderText('123456'), '654321');
+      await user.click(screen.getByRole('button', { name: /verify and connect/i }));
+      await screen.findByText(/Forest R1S was saved/);
+
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]?.detail.action.href).toBe(
+        'https://riviamigo.com/docs/getting-started/rivian-account/#when-rivian-doesnt-report-the-role',
+      );
+    } finally {
+      window.removeEventListener('riviamigo:toast', listener);
+    }
   });
 
   it('explains when Rivian rejects the verification code', async () => {

@@ -1,6 +1,8 @@
 //! Background Rivian polls that the vehicle's account may not make: a refusal
 //! is stored, the poll is skipped for a while (an hour, or a day on a driver
-//! account), a success clears it, and new credentials start over. Needs the local TimescaleDB.
+//! account), a success clears it, and new credentials start over. A declared
+//! driver stands in while Rivian has not named the role. Needs the local
+//! TimescaleDB.
 
 mod support;
 
@@ -8,7 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use riviamigo_api::ingestion::rivian_poll::{
     account_access::{
-        gated, is_unavailable, reset_for_new_credentials, store_access, RivianAccess,
+        gated, is_unavailable, record_role_answered, record_role_refused,
+        reset_for_new_credentials, store_access, RivianAccess,
     },
     RequestError,
 };
@@ -169,4 +172,107 @@ async fn new_credentials_forget_old_refusals() {
     gated(&pool, vehicle_id, "charge_history", || async { Ok(()) })
         .await
         .expect("runs with the new account");
+}
+
+async fn declare_driver(pool: &PgPool, vehicle_id: Uuid) {
+    sqlx::query("UPDATE riviamigo.vehicles SET rivian_driver_declared = TRUE WHERE id = $1")
+        .bind(vehicle_id)
+        .execute(pool)
+        .await
+        .expect("declare driver");
+}
+
+#[tokio::test]
+async fn a_declared_driver_is_treated_as_one_while_rivian_has_not_said() {
+    let (_database, pool) = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await;
+    declare_driver(&pool, vehicle_id).await;
+
+    // No role stored (Rivian refused the role read, #201): the plain
+    // "Unexpected error occurred" from a read Rivian refuses drivers is a
+    // refusal, and it is skipped for a day rather than an hour.
+    let first = gated(&pool, vehicle_id, "charge_history", || async {
+        Err::<(), _>(unexpected())
+    })
+    .await;
+    assert!(is_unavailable(&first.unwrap_err()));
+    sqlx::query(
+        "UPDATE riviamigo.vehicle_runtime_state
+         SET rivian_unavailable_operations = jsonb_build_object(
+             'charge_history', (now() - INTERVAL '2 hours')::text)
+         WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .execute(&pool)
+    .await
+    .expect("age the refusal");
+    let calls = AtomicUsize::new(0);
+    let second = gated(&pool, vehicle_id, "charge_history", || async {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    })
+    .await;
+    assert!(is_unavailable(&second.unwrap_err()));
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    // Live-session history is not one of those reads, so a passing fault
+    // there still surfaces.
+    let live = gated(&pool, vehicle_id, "live_session_history", || async {
+        Err::<(), _>(unexpected())
+    })
+    .await;
+    assert!(!is_unavailable(&live.unwrap_err()));
+}
+
+async fn declared(pool: &PgPool, vehicle_id: Uuid) -> bool {
+    sqlx::query_scalar("SELECT rivian_driver_declared FROM riviamigo.vehicles WHERE id = $1")
+        .bind(vehicle_id)
+        .fetch_one(pool)
+        .await
+        .expect("read declaration")
+}
+
+#[tokio::test]
+async fn a_role_rivian_reports_wins_over_the_declaration() {
+    let (_database, pool) = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await;
+    declare_driver(&pool, vehicle_id).await;
+    // Rivian naming a driver keeps the declaration; naming the owner
+    // withdraws it, so it can't outlive a switch to the owner's account.
+    store_access(&pool, vehicle_id, Some(RivianAccess::Driver)).await;
+    assert!(declared(&pool, vehicle_id).await);
+    store_access(&pool, vehicle_id, Some(RivianAccess::Owner)).await;
+    assert!(!declared(&pool, vehicle_id).await);
+    declare_driver(&pool, vehicle_id).await;
+    reset_for_new_credentials(&pool, vehicle_id, Some(RivianAccess::Owner)).await;
+    assert!(!declared(&pool, vehicle_id).await);
+    reset_for_new_credentials(&pool, vehicle_id, None).await;
+    declare_driver(&pool, vehicle_id).await;
+    store_access(&pool, vehicle_id, Some(RivianAccess::Owner)).await;
+
+    let result = gated(&pool, vehicle_id, "wallboxes", || async {
+        Err::<(), _>(unexpected())
+    })
+    .await;
+    assert!(!is_unavailable(&result.unwrap_err()));
+}
+
+#[tokio::test]
+async fn a_refused_role_read_is_noted_once_and_cleared_by_an_answer() {
+    let (_database, pool) = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await;
+
+    // A passing fault is not noted.
+    assert!(!record_role_refused(&pool, vehicle_id, &unexpected()).await);
+    assert!(record_role_refused(&pool, vehicle_id, &denied()).await);
+    assert!(!record_role_refused(&pool, vehicle_id, &denied()).await);
+    assert!(refused(&pool, vehicle_id).await["account_role"].is_string());
+
+    // The note never skips anything: the role read is not gated.
+    gated(&pool, vehicle_id, "wallboxes", || async { Ok(()) })
+        .await
+        .expect("other polls run");
+
+    record_role_answered(&pool, vehicle_id).await;
+    assert_eq!(refused(&pool, vehicle_id).await, serde_json::json!({}));
 }
