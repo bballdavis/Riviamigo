@@ -66,6 +66,7 @@ struct ExtendedTelemetry {
     efficiency: Option<EfficiencyHealth>,
     mass: Option<MassHealth>,
     cold_weather: Option<ColdWeatherHealth>,
+    ota: Option<OtaHealth>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -150,6 +151,29 @@ struct ColdWeatherHealth {
     cold_range_impact_km: Option<f64>,
 }
 
+/// The newest Parallax `ota.deployment.state` frame.
+#[derive(Serialize, sqlx::FromRow)]
+struct OtaHealth {
+    source_at: DateTime<Utc>,
+    status: Option<String>,
+    update_in_progress: bool,
+    download_progress: Option<i32>,
+    install_progress: Option<i32>,
+    /// Counts down during `install_countdown`.
+    time_remaining_s: Option<i32>,
+    install_duration_min: Option<i32>,
+    /// Minutes after the vehicle's local midnight.
+    install_time_of_day_min: Option<i32>,
+    install_ready: Option<bool>,
+    last_install_result: Option<String>,
+    deployment_intent: Option<String>,
+    pending_reasons: Vec<String>,
+    current_version: Option<String>,
+    current_git_hash: Option<String>,
+    available_version: Option<String>,
+    available_git_hash: Option<String>,
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 struct HealthVehicle {
     name: Option<String>,
@@ -179,6 +203,15 @@ struct LatestHealthTelemetry {
     ota_available_version: Option<String>,
     ota_status: Option<String>,
     ota_current_status: Option<String>,
+    ota_download_progress: Option<i32>,
+    ota_install_progress: Option<i32>,
+    ota_install_ready: Option<String>,
+    ota_install_duration_min: Option<i32>,
+    ota_install_type: Option<String>,
+    /// Raw `otaInstallTime`; its meaning is not established.
+    ota_install_time: Option<i64>,
+    ota_current_version_git_hash: Option<String>,
+    ota_available_version_git_hash: Option<String>,
     is_online: Option<bool>,
 }
 
@@ -210,6 +243,9 @@ struct Closures {
 #[derive(Serialize, sqlx::FromRow)]
 struct SoftwareEntry {
     version: Option<String>,
+    /// The build's git hash, when Rivian reported it. The same version can be
+    /// shipped again as a different build.
+    git_hash: Option<String>,
     installed_at: DateTime<Utc>,
     observed_until: Option<DateTime<Utc>>,
 }
@@ -261,7 +297,7 @@ async fn fetch_extended_telemetry(
     pool: &sqlx::PgPool,
     vid: Uuid,
 ) -> Result<ExtendedTelemetry, AppError> {
-    let (collector, parallax, legacy, repair, network, efficiency, mass, cold_weather) = tokio::try_join!(
+    let (collector, parallax, legacy, repair, network, efficiency, mass, cold_weather, ota) = tokio::try_join!(
         sqlx::query_as::<_, CollectorHealth>(
             // updated_at is the collector heartbeat; two minutes allows for
             // transient scheduling delays while making stale connected rows false.
@@ -327,6 +363,17 @@ async fn fetch_extended_telemetry(
         )
         .bind(vid)
         .fetch_optional(pool),
+        sqlx::query_as::<_, OtaHealth>(
+            r#"SELECT source_at, status, update_in_progress, download_progress,
+                      install_progress, time_remaining_s, install_duration_min,
+                      install_time_of_day_min, install_ready, last_install_result,
+                      deployment_intent, pending_reasons, current_version, current_git_hash,
+                      available_version, available_git_hash
+               FROM timeseries.parallax_ota_samples
+               WHERE vehicle_id = $1 ORDER BY source_at DESC, received_at DESC LIMIT 1"#,
+        )
+        .bind(vid)
+        .fetch_optional(pool),
     )?;
     Ok(ExtendedTelemetry {
         collector,
@@ -346,6 +393,7 @@ async fn fetch_extended_telemetry(
         efficiency,
         mass,
         cold_weather,
+        ota,
     })
 }
 
@@ -388,6 +436,9 @@ async fn fetch_latest(
     let row = sqlx::query_as::<_, LatestHealthTelemetry>(
         r#"SELECT COALESCE(ls.ts, ls.updated_at) AS ts, ls.twelve_volt_health, ls.hv_thermal_event, ls.ota_current_version,
                   ls.ota_available_version, ls.ota_status, ls.ota_current_status,
+                  ls.ota_download_progress, ls.ota_install_progress, ls.ota_install_ready,
+                  ls.ota_install_duration_min, ls.ota_install_type, ls.ota_install_time,
+                  ls.ota_current_version_git_hash, ls.ota_available_version_git_hash,
                   rs.is_online
            FROM riviamigo.vehicle_latest_status ls
            LEFT JOIN riviamigo.vehicle_runtime_state rs ON rs.vehicle_id = ls.vehicle_id
@@ -458,7 +509,7 @@ async fn fetch_closures(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<Closure
 
 async fn fetch_sw_history(pool: &sqlx::PgPool, vid: Uuid) -> Result<Vec<SoftwareEntry>, AppError> {
     let rows = sqlx::query_as::<_, SoftwareEntry>(
-        r#"SELECT version, installed_at, observed_until
+        r#"SELECT version, git_hash, installed_at, observed_until
            FROM riviamigo.software_versions
            WHERE vehicle_id = $1
            ORDER BY installed_at DESC

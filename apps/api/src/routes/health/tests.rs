@@ -1,4 +1,4 @@
-use super::fetch_latest;
+use super::{fetch_extended_telemetry, fetch_latest, fetch_sw_history};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use uuid::Uuid;
 
@@ -71,5 +71,98 @@ async fn each_health_value_is_its_own_last_known_value() {
     );
     assert_eq!(latest.hv_thermal_event.as_deref(), Some("off"));
     assert_eq!(latest.ota_status.as_deref(), Some("Idle"));
+    pool.close().await;
+}
+
+/// The newest Parallax OTA frame is served under `extended_telemetry.ota`,
+/// the vehicleState OTA fields under `latest`, and each software history
+/// entry carries its git hash.
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn ota_progress_and_git_hashes_are_served() {
+    let database =
+        crate::db::test_database::TestDatabase::create("riviamigo_health_ota_test").await;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(database.url())
+        .await
+        .expect("connect");
+    crate::db::migrations::run_current_migrations(&pool)
+        .await
+        .expect("migrate");
+    let vehicle_id = seed_vehicle(&pool).await;
+
+    let extended = fetch_extended_telemetry(&pool, vehicle_id).await.unwrap();
+    assert!(extended.ota.is_none());
+
+    for (minutes, hash, status, progress) in [
+        (10, b"older".as_slice(), "downloading", 40),
+        (20, b"newer".as_slice(), "downloading", 42),
+    ] {
+        sqlx::query(
+            "INSERT INTO timeseries.parallax_ota_samples
+                 (vehicle_id, source_at, received_at, payload_hash, status, update_in_progress,
+                  download_progress, install_ready, pending_reasons, current_version,
+                  current_git_hash, available_version, available_git_hash)
+             VALUES ($1, now() - make_interval(mins => 30 - $2), now(), $3, $4, true, $5,
+                     false, ARRAY['not_parked','unplugged'], '2026.36.1', '0a1b2c3d',
+                     '2026.40.0', '9f8e7d6c')",
+        )
+        .bind(vehicle_id)
+        .bind(minutes)
+        .bind(hash)
+        .bind(status)
+        .bind(progress)
+        .execute(&pool)
+        .await
+        .expect("insert OTA sample");
+    }
+    let ota = fetch_extended_telemetry(&pool, vehicle_id)
+        .await
+        .unwrap()
+        .ota
+        .expect("OTA sample");
+    let json = serde_json::to_value(&ota).unwrap();
+    assert_eq!(json["status"], "downloading");
+    assert_eq!(json["download_progress"], 42);
+    assert_eq!(json["update_in_progress"], true);
+    assert_eq!(json["install_progress"], serde_json::Value::Null);
+    assert_eq!(
+        json["pending_reasons"],
+        serde_json::json!(["not_parked", "unplugged"])
+    );
+    assert_eq!(json["available_git_hash"], "9f8e7d6c");
+    assert!(json["source_at"].is_string());
+
+    sqlx::query(
+        "INSERT INTO riviamigo.vehicle_latest_status
+             (vehicle_id, ts, ota_download_progress, ota_install_ready,
+              ota_current_version_git_hash, ota_install_time)
+         VALUES ($1, now(), 42, 'ota_not_available', '0a1b2c3d', 1790977560)",
+    )
+    .bind(vehicle_id)
+    .execute(&pool)
+    .await
+    .expect("latest status");
+    let latest =
+        serde_json::to_value(fetch_latest(&pool, vehicle_id).await.unwrap().unwrap()).unwrap();
+    assert_eq!(latest["ota_download_progress"], 42);
+    assert_eq!(latest["ota_install_ready"], "ota_not_available");
+    assert_eq!(latest["ota_current_version_git_hash"], "0a1b2c3d");
+    assert_eq!(latest["ota_install_time"], 1_790_977_560_i64);
+    assert_eq!(latest["ota_install_progress"], serde_json::Value::Null);
+
+    sqlx::query(
+        "INSERT INTO riviamigo.software_versions (vehicle_id, version, git_hash, installed_at, observed_until)
+         VALUES ($1, '2026.36.1', '0a1b2c3d', now() - interval '2 days', now() - interval '1 day'),
+                ($1, '2026.36.1', NULL, now() - interval '1 day', NULL)",
+    )
+    .bind(vehicle_id)
+    .execute(&pool)
+    .await
+    .expect("software history");
+    let history = serde_json::to_value(fetch_sw_history(&pool, vehicle_id).await.unwrap()).unwrap();
+    assert_eq!(history[0]["git_hash"], serde_json::Value::Null);
+    assert_eq!(history[1]["git_hash"], "0a1b2c3d");
     pool.close().await;
 }
