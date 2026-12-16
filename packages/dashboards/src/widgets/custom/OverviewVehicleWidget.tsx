@@ -87,11 +87,20 @@ const MAP_CANVAS_STYLE = { '--rm-map-overlay-inset-x': 'calc((100% - 100cqw) / 2
 // wider grid sits in a fixed-height cell and keeps the one-row tier. Every
 // class here also carries the card's 34rem query, so it lands after the
 // one-row tier's classes in the stylesheet and replaces them.
-const SPLIT_LAYOUT = '@max-[58rem]/dashboard:@min-[34rem]/overview:mx-0 @max-[58rem]/dashboard:@min-[34rem]/overview:grid-cols-[13rem_minmax(0,1fr)]';
+const SPLIT_LAYOUT = '@max-[58rem]/dashboard:@min-[34rem]/overview:mx-0 @max-[58rem]/dashboard:@min-[34rem]/overview:grid-cols-[12.5rem_minmax(0,1fr)]';
 // With the map on its own row, expanding only makes it taller: the SoC panel
 // keeps its details and every panel keeps its full border and rounding.
 const SPLIT_SOC_PANEL = '@max-[58rem]/dashboard:@min-[34rem]/overview:rounded-l-2xl @max-[58rem]/dashboard:@min-[34rem]/overview:border-l @max-[58rem]/dashboard:@min-[34rem]/overview:grid-cols-[2.25rem_minmax(0,1fr)]';
 const SPLIT_SOC_DETAILS = '@max-[58rem]/dashboard:@min-[34rem]/overview:flex';
+// The split SoC column has room for a label and its value on one line, so its
+// rows read like the plug-state row instead of stacking as the narrower
+// one-row tier must. A value too long for the line (ten hours or more to the
+// limit) wraps below its label rather than cutting the label short.
+const SPLIT_SOC_DATUM = '@max-[58rem]/dashboard:@min-[34rem]/overview:flex-row @max-[58rem]/dashboard:@min-[34rem]/overview:flex-wrap @max-[58rem]/dashboard:@min-[34rem]/overview:items-center @max-[58rem]/dashboard:@min-[34rem]/overview:gap-x-1 @max-[58rem]/dashboard:@min-[34rem]/overview:gap-y-1 @max-[58rem]/dashboard:@min-[34rem]/overview:px-2';
+const SPLIT_SOC_DATUM_LABEL = '@max-[58rem]/dashboard:@min-[34rem]/overview:shrink-0';
+const SPLIT_CHARGING_STATUS = '@max-[58rem]/dashboard:@min-[34rem]/overview:gap-2 @max-[58rem]/dashboard:@min-[34rem]/overview:px-2';
+const SPLIT_CHARGING_STATUS_TEXT = '@max-[58rem]/dashboard:@min-[34rem]/overview:text-sm';
+const SPLIT_CHARGING_STATUS_ICON = '@max-[58rem]/dashboard:@min-[34rem]/overview:h-4 @max-[58rem]/dashboard:@min-[34rem]/overview:w-4';
 const SPLIT_IMAGE_STAGE = '@max-[58rem]/dashboard:@min-[34rem]/overview:min-h-60';
 const SPLIT_SECOND_ROW = '@max-[58rem]/dashboard:@min-[34rem]/overview:col-span-full';
 const SPLIT_MAP_PANEL = '@max-[58rem]/dashboard:@min-[34rem]/overview:rounded-r-xl @max-[58rem]/dashboard:@min-[34rem]/overview:border-r';
@@ -542,8 +551,8 @@ function OverviewViewToggle({ view, onChange }: { view: OverviewView; onChange: 
 
 function SocDatum({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 leading-none @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:gap-1 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:gap-2 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2">
-      <span className="min-w-0 truncate text-sm text-fg-tertiary">{label}</span>
+    <div className={`flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 leading-none @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:gap-1 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:gap-2 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_SOC_DATUM}`}>
+      <span className={`min-w-0 truncate text-sm text-fg-tertiary ${SPLIT_SOC_DATUM_LABEL}`}>{label}</span>
       <span className="shrink-0 font-mono text-sm font-medium tabular-nums text-fg">{value}</span>
     </div>
   );
@@ -583,13 +592,15 @@ function ChargingStatus({ status }: { status: VehicleStatus | null | undefined }
     <div
       data-testid="overview-charging-status"
       data-charging-state={state}
-      // Sized to the narrowest tier: from 34rem to 58rem the details column is a
-      // fixed 107px, so there the chip trades the icon's gap, its padding, and
-      // the text size down until the longest word ("Connected") fits on a line.
-      className={`flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:gap-1.5 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:gap-2 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${tone}`}
+      // Sized to the narrowest tier: where all three regions share one row
+      // between 34rem and 58rem the details column is a fixed 107px, so there
+      // the chip trades the icon's gap, its padding, and the text size down
+      // until the longest word ("Connected") fits on a line. The split tier's
+      // wider column keeps the full text size.
+      className={`flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:gap-1.5 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:gap-2 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_CHARGING_STATUS} ${tone}`}
     >
-      <span className="min-w-0 text-sm leading-tight @min-[34rem]/overview:text-xs @min-[58rem]/overview:text-sm">{text}</span>
-      <Icon aria-hidden="true" className="block h-4 w-4 shrink-0 @min-[34rem]/overview:h-3.5 @min-[34rem]/overview:w-3.5 @min-[58rem]/overview:h-4 @min-[58rem]/overview:w-4" />
+      <span className={`min-w-0 text-sm leading-tight @min-[34rem]/overview:text-xs @min-[58rem]/overview:text-sm ${SPLIT_CHARGING_STATUS_TEXT}`}>{text}</span>
+      <Icon aria-hidden="true" className={`block h-4 w-4 shrink-0 @min-[34rem]/overview:h-3.5 @min-[34rem]/overview:w-3.5 @min-[58rem]/overview:h-4 @min-[58rem]/overview:w-4 ${SPLIT_CHARGING_STATUS_ICON}`} />
     </div>
   );
 }

@@ -277,6 +277,20 @@ describe('overview vehicle anchors', () => {
     expect(status).toHaveClass('text-fg-tertiary');
   });
 
+  it('sets each SoC row on one line in the split tier, where the column has room', () => {
+    overviewMocks.chargerState = 'Disconnected';
+
+    renderOverviewForModel('R1T');
+
+    const split = '@max-[58rem]/dashboard:@min-[34rem]/overview:';
+    expect(screen.getByTestId('overview-layout').className).toContain(`${split}grid-cols-[12.5rem_minmax(0,1fr)]`);
+    const range = screen.getByText('Range');
+    // The one-row tier still stacks label over value; the split tier undoes it
+    // and lets a value too long for the line wrap instead of truncating the label.
+    expect(range.parentElement).toHaveClass('@min-[34rem]/overview:flex-col', `${split}flex-row`, `${split}flex-wrap`);
+    expect(range).toHaveClass(`${split}shrink-0`);
+  });
+
   it('renders seeded overhead demo art for the overview stage', () => {
     renderOverviewForModel('R1T');
     expect(screen.getAllByRole('img').map((image) => image.getAttribute('src'))).toEqual(

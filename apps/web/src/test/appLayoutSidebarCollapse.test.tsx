@@ -294,6 +294,20 @@ describe('AppLayout sidebar collapse', () => {
     window.removeEventListener('riviamigo:toast', toast as EventListener);
   });
 
+  it('leaves a gap between the fixed mobile header and the page content', () => {
+    const { container } = render(
+      <AppLayout activeKey="dashboard">
+        <div>Dashboard content</div>
+      </AppLayout>
+    );
+
+    // The header is 3.5rem plus the top inset; the content clears it and then
+    // pads like its other sides, so the page title never touches the header.
+    const content = container.querySelector('.rm-app-content');
+    expect(content).toHaveClass('pt-[calc(4.5rem+env(safe-area-inset-top,0px))]');
+    expect(content).toHaveClass('sm:pt-[calc(5rem+env(safe-area-inset-top,0px))]');
+  });
+
   it('shows a paused vehicle as paused and raises no feed warning', () => {
     vehicleCollectionPaused = true;
     currentStatusData = {
