@@ -97,7 +97,8 @@ the info mark beside a title for what its value means and what to do.
   type (such as **Bug fix** or **Security update**), when it is scheduled to
   install, how long the install is expected to take, the time left before an
   install starts, what the install is waiting for (such as "Waiting for: park
-  the vehicle, plug in"), the result of the last install, and what to do next.
+  the vehicle, plug in"), whether the last update failed to install, and
+  what to do next.
   A row is left out when Rivian has not reported it for your vehicle.
   **Release notes** links to Rivian's notes when they are known.
 
@@ -171,13 +172,17 @@ together. Its badge reads **Up to date**, **Update available**, or the stage
 of an update that is under way, such as **Downloading 42%** or **Scheduled**.
 
 - **Installed** shows the version running on the vehicle, its short build hash
-  when Rivian sends one, and when Riviamigo first saw it.
-- **Update** shows the available version with its build hash and update type,
-  a progress bar while it downloads or installs, the scheduled install time,
-  the expected install time, the time left before an install starts, the last
-  install's result, and what the install is waiting for. Details Rivian has
-  not reported are left out. With nothing waiting it says so, and the release
-  notes link sits at the bottom.
+  when Rivian sends one, and when Riviamigo first saw it. With nothing waiting,
+  it also carries the release notes link and, only if the last update failed
+  or couldn't start installing, a line saying so. A successful install is not
+  called out: the installed version already says it.
+- **Update** appears only while an update is available or under way. It shows
+  the available version with its build hash and update type, a progress bar
+  while it downloads or installs, and one line of details under it: the
+  scheduled install time (only when the install is scheduled), the expected
+  install time, the time left before an install starts, a failed last update,
+  and the release notes link. What the install is waiting for sits below that
+  line. Details Rivian has not reported are left out.
 - **History** lists every build Riviamigo has seen, newest first: its version,
   its short build hash when known, the dates it was seen, and for how long.
   The current build is marked **Current**. A build re-shipped under the same

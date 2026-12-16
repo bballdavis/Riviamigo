@@ -147,7 +147,9 @@ export function buildSoftwareSummary(health: VehicleHealth | null | undefined, n
     stage,
     progress,
     pending,
-    scheduledAt: pending ? formatOtaTimeOfDay(ota.installTimeOfDayMin) : null,
+    // Only a scheduled install has a start time; Rivian may also send a
+    // default install time of day when nothing is scheduled.
+    scheduledAt: SCHEDULED_STAGES.has(stageKey) ? formatOtaTimeOfDay(ota.installTimeOfDayMin) : null,
     installDuration: pending ? formatOtaMinutes(ota.installDurationMin) : null,
     countdown: stageKey === 'install_countdown' ? formatOtaSeconds(ota.timeRemainingS) : null,
     intent: pending ? formatOtaIntent(ota.deploymentIntent) : null,
@@ -165,6 +167,8 @@ export function buildSoftwareSummary(health: VehicleHealth | null | undefined, n
   };
 }
 
+const SCHEDULED_STAGES = new Set(['scheduled_to_install', 'install_countdown']);
+
 const tone = (variant: HealthTileState['variant']) => (variant === 'default' ? undefined : variant);
 
 /** The readings behind the Software panel's state. Rows Rivian has not reported are left out. */
@@ -181,7 +185,7 @@ export function softwareFacts(summary: SoftwareSummary): HealthFact[] {
   if (summary.scheduledAt) facts.push({ label: 'Scheduled for', value: summary.scheduledAt });
   if (summary.installDuration) facts.push({ label: 'Install takes', value: `About ${summary.installDuration}` });
   if (summary.lastInstall) {
-    facts.push({ label: 'Last install', value: summary.lastInstall.label, tone: tone(summary.lastInstall.variant) });
+    facts.push({ label: 'Last update', value: summary.lastInstall.label, tone: tone(summary.lastInstall.variant) });
   }
   return facts;
 }

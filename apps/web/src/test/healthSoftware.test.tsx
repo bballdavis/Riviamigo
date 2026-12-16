@@ -134,7 +134,7 @@ describe('software summary', () => {
 
   it('adds the failed install step', () => {
     const summary = buildSoftwareSummary(health({ ota: ota({ last_install_result: 'install_failed' }) }), NOW);
-    expect(softwareFacts(summary)).toContainEqual({ label: 'Last install', value: 'Install failed', tone: 'danger' });
+    expect(softwareFacts(summary)).toContainEqual({ label: 'Last update', value: 'Last update failed to install', tone: 'danger' });
     expect(softwareActions(summary).join(' ')).toMatch(/Rivian Service/);
   });
 
@@ -171,11 +171,17 @@ describe('Software card', () => {
     expect(screen.queryByTestId('software-update')).not.toBeInTheDocument();
   });
 
+  it('says nothing about a successful last install', () => {
+    const summary = buildSoftwareSummary(health({ latest: { ota_current_status: 'Install_Success' } }), NOW);
+    render(<SoftwareCard summary={summary} releaseNotesUrl={null} isLoading={false} />);
+    expect(screen.queryByText(/Last (install|update)/)).not.toBeInTheDocument();
+  });
+
   it('puts the last install result in the installed block when nothing is waiting', () => {
     const summary = buildSoftwareSummary(health({ latest: { ota_current_status: 'install_failed' } }), NOW);
     render(<SoftwareCard summary={summary} releaseNotesUrl={null} isLoading={false} />);
     const installed = screen.getByRole('region', { name: 'Installed software' });
-    expect(within(installed).getByText(/^Last install: /)).toHaveClass('text-status-danger');
+    expect(within(installed).getByText('Last update failed to install')).toHaveClass('text-status-danger');
     expect(screen.queryByTestId('software-update')).not.toBeInTheDocument();
   });
 
@@ -202,10 +208,11 @@ describe('Software card', () => {
     expect(within(update).getByText('Security update')).toBeInTheDocument();
     expect(within(update).getByRole('progressbar', { name: 'Downloading' })).toHaveAttribute('aria-valuenow', '42');
     expect(within(update).getByText('42%')).toBeInTheDocument();
-    // One compact line under the bar, not a grid of chips.
+    // One compact line under the bar, not a grid of chips. A time of day
+    // while downloading is not a schedule, so it is not shown.
     const details = within(update).getByTestId('software-details');
-    expect(details).toHaveTextContent('Scheduled for 2:00 AM');
     expect(details).toHaveTextContent('Install takes about 25 min');
+    expect(details).not.toHaveTextContent('Scheduled for');
     expect(within(update).getByText('Waiting for: park the vehicle')).toBeInTheDocument();
     expect(screen.getByText('Downloading 42%')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Release notes' })).not.toBeInTheDocument();

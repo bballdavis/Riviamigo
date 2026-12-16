@@ -110,10 +110,8 @@ function ReleaseNotesLink({ href }: { href: string }) {
 
 function lastInstallDetail(summary: SoftwareSummary) {
   if (!summary.lastInstall) return null;
-  const tone = summary.lastInstall.variant === 'default' || summary.lastInstall.variant === 'success'
-    ? undefined
-    : summary.lastInstall.variant;
-  return { key: 'last-install', icon: <Download />, text: `Last install: ${summary.lastInstall.label}`, tone };
+  const tone = summary.lastInstall.variant === 'default' ? undefined : summary.lastInstall.variant;
+  return { key: 'last-install', icon: <Download />, text: summary.lastInstall.label, tone };
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
