@@ -1364,6 +1364,7 @@ async fn add_vehicle(
             &state.pool,
             vehicle_id,
             verified.access,
+            verified.access_refused,
         )
         .await;
     }
@@ -1538,6 +1539,7 @@ async fn refresh_vehicle_credentials(
         &state.pool,
         vid,
         verified.access,
+        verified.access_refused,
     )
     .await;
 

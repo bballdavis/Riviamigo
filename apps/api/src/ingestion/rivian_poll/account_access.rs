@@ -18,9 +18,10 @@
 //! tried again after a while, so an account that gains access recovers by
 //! itself: a day for the driver account's other polls
 //! ([`DRIVER_RECHECK_AFTER`]), an hour otherwise ([`RECHECK_AFTER`]). On an
-//! owner's account the same "User is
-//! unauthenticated" also comes from two servers sharing one Rivian login, which
-//! clears once one of them is paused. A refusal is a [`RequestError::Denied`],
+//! owner's account the same "User is unauthenticated" also comes from two
+//! servers sharing one Rivian login, which clears once one of them is paused,
+//! and from a long-running session that has drifted, which signing in again
+//! clears. A refusal is a [`RequestError::Denied`],
 //! or any GraphQL error from a read Rivian refuses drivers on an account taken
 //! to be a driver's ([`effective_access`]). A skipped or refused poll
 //! returns [`OperationUnavailable`], which callers log at debug level; the
@@ -28,9 +29,13 @@
 //!
 //! The account's role is read from Rivian at sign-in and at each worker start
 //! and kept in `vehicle_runtime_state.rivian_access`. Rivian refuses even that
-//! read to a keyless driver account (#201); the refusal is noted under
-//! [`operations::ACCOUNT_ROLE`] so Settings can ask, and the vehicle's manager
-//! can then declare the account a driver's (`vehicles.rivian_driver_declared`).
+//! read to a keyless driver account (#201). A refusal at sign-in, on a session
+//! that was just created, is noted under [`operations::ACCOUNT_ROLE`] so
+//! Settings and the Charging page can ask, and the vehicle's manager can then
+//! declare the account a driver's (`vehicles.rivian_driver_declared`). A
+//! refusal at a worker start is only logged ([`is_role_refusal`]): an owner's
+//! long-running session can drift into the same answer, so it says nothing
+//! about the account.
 //! A role Rivian reports always wins over the declaration ([`effective_access`]).
 
 use std::future::Future;
@@ -53,8 +58,9 @@ pub mod operations {
     pub const LIVE_SESSION_HISTORY: &str = "live_session_history";
     pub const CHARGING_SCHEDULE: &str = "charging_schedule";
     /// The role read itself. Never gated, because it doubles as the worker's
-    /// sign-in check; only noted when Rivian refuses it, so Settings can
-    /// suggest declaring a driver account.
+    /// sign-in check; noted only when Rivian refuses it at sign-in, so
+    /// Settings and the Charging page can ask whether the account is a
+    /// driver's.
     pub const ACCOUNT_ROLE: &str = "account_role";
 
     /// Every poll that goes through [`super::gated`], so a refusal of any of
@@ -231,25 +237,31 @@ async fn withdraw_declaration_for_owner(
 
 /// Start over for credentials from a different sign-in: record the new
 /// account's role (unknown when Rivian did not say) and forget what Rivian
-/// refused the old one. Logged and ignored on failure, like [`store_access`].
+/// refused the old one. When Rivian refused this sign-in the role read
+/// (`role_refused`), note that, so Settings and the Charging page ask whether
+/// the account is a driver's. Logged and ignored on failure, like
+/// [`store_access`].
 pub async fn reset_for_new_credentials(
     pool: &PgPool,
     vehicle_id: Uuid,
     access: Option<RivianAccess>,
+    role_refused: bool,
 ) {
     withdraw_declaration_for_owner(pool, vehicle_id, access).await;
     let result = sqlx::query(
         "INSERT INTO riviamigo.vehicle_runtime_state
-             (vehicle_id, rivian_access, rivian_access_checked_at, updated_at)
-         VALUES ($1, $2, now(), now())
+             (vehicle_id, rivian_access, rivian_access_checked_at,
+              rivian_unavailable_operations, updated_at)
+         VALUES ($1, $2, now(), $3, now())
          ON CONFLICT (vehicle_id) DO UPDATE
              SET rivian_access = EXCLUDED.rivian_access,
                  rivian_access_checked_at = now(),
-                 rivian_unavailable_operations = '{}'::jsonb,
+                 rivian_unavailable_operations = EXCLUDED.rivian_unavailable_operations,
                  updated_at = now()",
     )
     .bind(vehicle_id)
     .bind(access.map(RivianAccess::as_str))
+    .bind(sign_in_refusals(access, role_refused))
     .execute(pool)
     .await;
     if let Err(error) = result {
@@ -377,48 +389,27 @@ async fn clear_refused(pool: &PgPool, vehicle_id: Uuid, operation: &str) {
     }
 }
 
+/// The refusals a new sign-in starts with: only the role read's, and only when
+/// Rivian refused it without naming a role.
+fn sign_in_refusals(access: Option<RivianAccess>, role_refused: bool) -> serde_json::Value {
+    if role_refused && access.is_none() {
+        serde_json::json!({ operations::ACCOUNT_ROLE: Utc::now().to_rfc3339() })
+    } else {
+        serde_json::json!({})
+    }
+}
+
 /// Rivian answered the role read: forget that it once refused it.
 pub async fn record_role_answered(pool: &PgPool, vehicle_id: Uuid) {
     clear_refused(pool, vehicle_id, operations::ACCOUNT_ROLE).await;
 }
 
-/// The role read failed with `error`. When Rivian refused it outright (the
-/// "User is unauthenticated" a keyless driver account gets), note that so
-/// Settings can suggest declaring the account a driver's. Returns true only
-/// the first time, so the caller logs it once.
-pub async fn record_role_refused(pool: &PgPool, vehicle_id: Uuid, error: &anyhow::Error) -> bool {
-    if !is_refusal(error, None, operations::ACCOUNT_ROLE) {
-        return false;
-    }
-    let result: sqlx::Result<Option<i32>> = sqlx::query_scalar(
-        "INSERT INTO riviamigo.vehicle_runtime_state
-             (vehicle_id, rivian_unavailable_operations, updated_at)
-         VALUES ($1, jsonb_build_object($2::text, $3::text), now())
-         ON CONFLICT (vehicle_id) DO UPDATE
-             SET rivian_unavailable_operations =
-                     vehicle_runtime_state.rivian_unavailable_operations
-                     || jsonb_build_object($2::text, $3::text),
-                 updated_at = now()
-             WHERE (vehicle_runtime_state.rivian_unavailable_operations ->> $2::text) IS NULL
-         RETURNING 1",
-    )
-    .bind(vehicle_id)
-    .bind(operations::ACCOUNT_ROLE)
-    .bind(Utc::now().to_rfc3339())
-    .fetch_optional(pool)
-    .await;
-    match result {
-        Ok(row) => row.is_some(),
-        Err(error) => {
-            tracing::warn!(
-                vehicle_id = %vehicle_id,
-                operation = operations::ACCOUNT_ROLE,
-                error = %error,
-                "rivian unavailable operation update failed"
-            );
-            false
-        }
-    }
+/// Whether the worker's role read failed because Rivian refused it outright,
+/// the "User is unauthenticated" a keyless driver account gets. Nothing is
+/// noted: on a long-running session an owner's account gets the same answer
+/// once the session drifts, and signing in again clears it.
+pub fn is_role_refusal(error: &anyhow::Error) -> bool {
+    is_refusal(error, None, operations::ACCOUNT_ROLE)
 }
 
 /// Whether Rivian refused `error`'s request for `operation` on this account.

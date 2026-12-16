@@ -55,7 +55,10 @@ an owner's, so some refused reads (those Rivian answers with `Unexpected
 error occurred`) keep being logged as warnings at every connection, the rest
 are retried every hour instead of being left alone, and the
 **Charging** page asks **Is this an Authorized Driver account?** instead of
-showing the note. When you add a vehicle and Rivian won't name the role, a notification says so
+showing the note. Riviamigo asks only when Rivian refuses this as you sign in,
+with a session that was just created; a refusal later on, in a session that has
+been running, can happen to an owner's account too (see below), so it doesn't
+ask then. When you add a vehicle and Rivian won't name the role, a notification says so
 right away, with a **Read how and why** link to this section. To fix it, open **Settings > Vehicles**, select the pencil
 (**Edit vehicle**) on the vehicle's card, turn on **Authorized Driver** at the
 bottom of the editor, and select **Save** (owners and managers of the vehicle
@@ -65,11 +68,40 @@ next check Riviamigo handles the account like any other driver account, with no
 restart needed. Turning the switch off again makes the reads Rivian had refused
 run again at their next turn.
 
+If the switch isn't there for a keyless driver account, refresh the Rivian login
+in **Settings > Vehicles** and look again. Riviamigo learns that Rivian won't
+name the role only at a sign-in, so a vehicle connected with an earlier version
+of Riviamigo, or whose sign-in check failed for another reason such as a
+timeout, doesn't offer it until then.
+
+Either **Charging** note has a **Don’t show again** button. It hides that note
+for you, for that vehicle, on every device you sign in on; other people who
+share the vehicle still see it. Hiding a note doesn't change what Riviamigo
+collects or how it treats the account.
+
 The switch appears only while Rivian hasn't reported a role and has refused to
 (or you have already turned it on). If Rivian later lists the account as the
 owner or a driver, its answer wins and the switch goes away. Riviamigo turns
 the setting off by itself once Rivian lists the account as the owner, for
 example after you refresh the login with the owner's account.
+
+### When an owner's account is refused reads
+
+Rivian sometimes refuses an owner's account the reads an owner normally gets:
+its role, charging history, home chargers, the charging schedule, the starting
+state snapshot and vehicle details. It happens after a Rivian session has been
+running for a long time, and while another server or integration is signed in
+with the same Rivian login. The live feed keeps working, so the dashboard looks
+normal, but charging history from Rivian stops syncing and the app log shows
+`rivian poll not available to this account` and `rivian account role not
+available to this account`.
+
+To fix it, refresh the Rivian login in **Settings > Vehicles** with the
+owner's account. If another server or integration uses the same Rivian login,
+pause or sign it out first. The new session gets the owner's reads back:
+Riviamigo reads the role and keeps it, and the reads it skipped start again
+right away. Riviamigo doesn't ask whether the account is a driver's for a
+refusal like this, because it didn't happen at sign-in.
 
 ## Vehicle generation and battery capacity
 

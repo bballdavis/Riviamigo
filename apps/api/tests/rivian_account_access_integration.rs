@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use riviamigo_api::ingestion::rivian_poll::{
     account_access::{
-        forget_refusals, gated, is_unavailable, record_role_answered, record_role_refused,
+        forget_refusals, gated, is_role_refusal, is_unavailable, record_role_answered,
         reset_for_new_credentials, store_access, RivianAccess,
     },
     RequestError,
@@ -158,7 +158,7 @@ async fn new_credentials_forget_old_refusals() {
     })
     .await;
 
-    reset_for_new_credentials(&pool, vehicle_id, Some(RivianAccess::Owner)).await;
+    reset_for_new_credentials(&pool, vehicle_id, Some(RivianAccess::Owner), false).await;
 
     let access: Option<String> = sqlx::query_scalar(
         "SELECT rivian_access FROM riviamigo.vehicle_runtime_state WHERE vehicle_id = $1",
@@ -244,9 +244,9 @@ async fn a_role_rivian_reports_wins_over_the_declaration() {
     store_access(&pool, vehicle_id, Some(RivianAccess::Owner)).await;
     assert!(!declared(&pool, vehicle_id).await);
     declare_driver(&pool, vehicle_id).await;
-    reset_for_new_credentials(&pool, vehicle_id, Some(RivianAccess::Owner)).await;
+    reset_for_new_credentials(&pool, vehicle_id, Some(RivianAccess::Owner), false).await;
     assert!(!declared(&pool, vehicle_id).await);
-    reset_for_new_credentials(&pool, vehicle_id, None).await;
+    reset_for_new_credentials(&pool, vehicle_id, None, false).await;
     declare_driver(&pool, vehicle_id).await;
     store_access(&pool, vehicle_id, Some(RivianAccess::Owner)).await;
 
@@ -258,14 +258,12 @@ async fn a_role_rivian_reports_wins_over_the_declaration() {
 }
 
 #[tokio::test]
-async fn a_refused_role_read_is_noted_once_and_cleared_by_an_answer() {
+async fn only_a_role_read_refused_at_sign_in_is_noted() {
     let (_database, pool) = test_pool().await;
     let vehicle_id = insert_vehicle(&pool).await;
 
-    // A passing fault is not noted.
-    assert!(!record_role_refused(&pool, vehicle_id, &unexpected()).await);
-    assert!(record_role_refused(&pool, vehicle_id, &denied()).await);
-    assert!(!record_role_refused(&pool, vehicle_id, &denied()).await);
+    // A sign-in Rivian refused the role read: Settings and Charging ask.
+    reset_for_new_credentials(&pool, vehicle_id, None, true).await;
     assert!(refused(&pool, vehicle_id).await["account_role"].is_string());
 
     // The note never skips anything: the role read is not gated.
@@ -273,8 +271,52 @@ async fn a_refused_role_read_is_noted_once_and_cleared_by_an_answer() {
         .await
         .expect("other polls run");
 
+    // An answer from Rivian later clears it.
     record_role_answered(&pool, vehicle_id).await;
     assert_eq!(refused(&pool, vehicle_id).await, serde_json::json!({}));
+
+    // A sign-in that named the role, or failed some other way, notes nothing.
+    reset_for_new_credentials(&pool, vehicle_id, Some(RivianAccess::Owner), true).await;
+    assert_eq!(refused(&pool, vehicle_id).await, serde_json::json!({}));
+    reset_for_new_credentials(&pool, vehicle_id, None, false).await;
+    assert_eq!(refused(&pool, vehicle_id).await, serde_json::json!({}));
+
+    // The worker's own role read only tells a refusal from a passing fault.
+    assert!(is_role_refusal(&denied()));
+    assert!(!is_role_refusal(&unexpected()));
+}
+
+const FORGET_WORKER_ROLE_REFUSALS_SQL: &str =
+    include_str!("../migrations/0055_forget_worker_role_refusals.sql");
+
+#[tokio::test]
+async fn the_upgrade_forgets_role_refusals_the_worker_noted() {
+    let (_database, pool) = test_pool().await;
+    let noted = insert_vehicle(&pool).await;
+    let untouched = insert_vehicle(&pool).await;
+    sqlx::query(
+        "INSERT INTO riviamigo.vehicle_runtime_state (vehicle_id, rivian_unavailable_operations)
+         VALUES ($1, jsonb_build_object('account_role', now()::text, 'wallboxes', now()::text)),
+                ($2, jsonb_build_object('charge_history', now()::text))",
+    )
+    .bind(noted)
+    .bind(untouched)
+    .execute(&pool)
+    .await
+    .expect("seed refusals");
+    declare_driver(&pool, noted).await;
+
+    sqlx::raw_sql(FORGET_WORKER_ROLE_REFUSALS_SQL)
+        .execute(&pool)
+        .await
+        .expect("run migration");
+
+    let noted_refusals = refused(&pool, noted).await;
+    assert!(noted_refusals.get("account_role").is_none());
+    assert!(noted_refusals["wallboxes"].is_string());
+    assert!(refused(&pool, untouched).await["charge_history"].is_string());
+    // A declaration already made is kept.
+    assert!(declared(&pool, noted).await);
 }
 
 /// Age every stored refusal to `interval` ago, as the text the poll stores.
@@ -370,6 +412,8 @@ async fn the_reads_run_again_once_rivian_names_an_owner() {
 async fn forgetting_refusals_keeps_the_role_note_and_lets_every_poll_run() {
     let (_database, pool) = test_pool().await;
     let vehicle_id = insert_vehicle(&pool).await;
+    // A sign-in Rivian refused the role read notes it.
+    reset_for_new_credentials(&pool, vehicle_id, None, true).await;
     declare_driver(&pool, vehicle_id).await;
     for operation in ["charge_history", "wallboxes", "charging_schedule"] {
         let _ = gated(&pool, vehicle_id, operation, || async {
@@ -377,13 +421,6 @@ async fn forgetting_refusals_keeps_the_role_note_and_lets_every_poll_run() {
         })
         .await;
     }
-    let error: anyhow::Error = RequestError::Denied {
-        operation: "getUserInfo".into(),
-        details: "User is unauthenticated [INTERNAL_SERVER_ERROR]".into(),
-    }
-    .into();
-    assert!(record_role_refused(&pool, vehicle_id, &error).await);
-
     forget_refusals(&pool, vehicle_id).await;
 
     let remaining = refused(&pool, vehicle_id).await;

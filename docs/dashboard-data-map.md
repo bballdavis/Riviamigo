@@ -64,6 +64,16 @@ the choice across browsers and sessions. Managed chart catalogs may gain new
 definitions during an upgrade; a saved favorite remains the initial chart when
 it is still present in the catalog. `PUT` with a null or missing `chart_id`
 removes the entry, and the widget follows its configured default chart again.
+
+Hidden notices are account data too. `PUT /v1/auth/preferences/dismissed-notices`
+with `{ "notice": "<notice>:<vehicle id>", "dismissed": true }` hides a notice
+for the signed-in user on every device, and `"dismissed": false` shows it
+again. `GET /v1/auth/preferences` returns the `dismissed_notices` object, keyed
+the same way, with when each notice was hidden; hiding one again keeps the
+first time. Only the notices the API lists (`rivian-driver-account` and
+`rivian-role-unknown`, the Charging page's account notes) and only vehicles the
+user can see are accepted: others get 422 and 403. The object lives in
+`user_preferences.dismissed_notices` (migration 0054).
 Deleting a personal chart removes the account's favorites that name its slug
 unless a bundled chart with that slug remains, and migration 0052 pruned the
 favorites that earlier deletions left behind.
