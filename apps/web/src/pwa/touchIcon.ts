@@ -17,6 +17,7 @@
  * iOS reads the icon once, when the app is added to the home screen, so a theme
  * change later does not repaint an icon already on the home screen.
  */
+import { rgbToHex } from '@riviamigo/ui/lib/color';
 import { resolveThemeColor } from './themeColor';
 
 /** iPhone home-screen icon size in pixels; iOS scales it for other devices. */
@@ -100,7 +101,7 @@ const browserDeps: TouchIconDeps = {
 function tileColor(context: IconSurface): string | null {
   try {
     const { data } = context.getImageData(Math.round(TOUCH_ICON_SIZE * TILE_COLOR_INSET), Math.round(TOUCH_ICON_SIZE / 2), 1, 1);
-    return data[3] === 255 ? `rgb(${data[0]}, ${data[1]}, ${data[2]})` : null;
+    return data[3] === 255 ? rgbToHex({ r: data[0]!, g: data[1]!, b: data[2]! }) : null;
   } catch {
     return null;
   }

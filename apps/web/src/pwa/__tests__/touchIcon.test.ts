@@ -99,7 +99,7 @@ describe('renderTouchIcon', () => {
   it("backs a rounded tile with the tile's own edge color so its edge ends flush", async () => {
     const { deps, context } = fakeDeps({ pixel: [18, 59, 67, 255] });
     await renderTouchIcon('/rad-favicon.svg', '#FFFFFF', deps);
-    expect(context.fillStyle).toBe('rgb(18, 59, 67)');
+    expect(context.fillStyle.toLowerCase()).toBe('#123b43');
     expect(context.getImageData).toHaveBeenCalledWith(14, 90, 1, 1);
   });
 
