@@ -30,8 +30,8 @@ function RivianDriverHelp() {
         account (invited by the owner), so the reads Rivian refuses drivers stop being reported as errors.
       </span>
       <span className="mt-2 block border-t border-border pt-2 leading-snug text-fg-secondary">
-        While it’s on, charge history, home chargers and the charging schedule are checked once a day instead of
-        reported as errors, and Charging explains what Rivian doesn’t share.
+        While it’s on, Riviamigo stops asking Rivian for charge history, home chargers and the charging schedule
+        instead of reporting errors, and Charging explains what Rivian doesn’t share.
       </span>
     </>
   );
