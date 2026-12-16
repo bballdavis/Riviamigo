@@ -50,13 +50,21 @@ set to reduce motion, and keyboard focus moves to the card. On a touch screen
 the first tap shows the explanation and a second tap on the same tile goes to
 the card.
 
-On the right are two compact panels:
+On the right are three compact panels:
 
-- **Connectivity** shows Wi-Fi signal, throughput, and Wi-Fi status, plus
-  **Est. Efficiency**, **Vehicle mass**, and **Cold-weather impact** when Rivian
-  reports them. Rivian estimates these values. They need the extended
-  telemetry collector. See
+- **Connectivity** shows Wi-Fi signal, throughput, and Wi-Fi status. It needs
+  the extended telemetry collector. See
   [Extended Vehicle Telemetry](./extended-vehicle-telemetry.md).
+- **Rivian estimates** appears when Rivian reports any of them: **Est.
+  Efficiency**, **Vehicle mass**, and **Cold-weather impact**. These are
+  Rivian's own estimates, from the same extended telemetry collector.
+  **Est. Efficiency** is Rivian's *learned* efficiency. Under it,
+  **Rivian reference** is a separate reference efficiency figure from Rivian,
+  and it can be present even when the learned value is missing. When Rivian
+  hasn't sent a learned efficiency, the line reads **Not reported yet**
+  instead of a dash, and the hover says so and gives the reference. The
+  line only shows the newest value Rivian sent, not an older one. Efficiency
+  follows your efficiency display setting.
 - **Signal Freshness** shows **Live**, **Recent**, **Stale**, or **Old**, the
   last vehicle event, when the page's data was generated, and the extended
   telemetry **Acquisition** state. The info icon beside Acquisition explains

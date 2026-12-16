@@ -120,6 +120,7 @@ export function VehicleHealthContent() {
 
   const diagnostics = summarizeDiagnostics(status, data?.vehicle?.model ?? activeVehicle?.model);
   const extended = data?.extended_telemetry;
+  const showEstimates = !isLoading && Boolean(extended?.efficiency || extended?.mass || extended?.cold_weather);
   const [unitMode, setUnitMode] = useState(() => getUnitPreferences().mode);
   // Unit formatters read preferences at render time, so any preference change
   // (not just the mode) has to re-render this page.
@@ -323,7 +324,11 @@ export function VehicleHealthContent() {
                 </div>
               </Card>
 
-              <div className="grid min-w-0 gap-2 xl:h-full xl:grid-rows-[auto_minmax(0,1fr)]">
+              <div
+                className={`grid min-w-0 gap-2 xl:h-full ${
+                  showEstimates ? 'xl:grid-rows-[auto_auto_minmax(0,1fr)]' : 'xl:grid-rows-[auto_minmax(0,1fr)]'
+                }`}
+              >
                 <Card data-testid="vehicle-telemetry-summary" padding="none" className="px-3 py-2">
                   <CardHeader className="mb-0.5 flex-wrap items-start gap-1">
                     <div className="min-w-0">
@@ -336,24 +341,27 @@ export function VehicleHealthContent() {
                     ) : !extended?.network && !extended?.efficiency && !extended?.mass && !extended?.cold_weather ? (
                       <EmptyPanel text="Extended telemetry has not produced a meaningful frame yet. Canonical vehicle telemetry continues independently." />
                     ) : (
+                      <ConnectivitySection network={extended?.network} />
+                    )}
+                  </CardContent>
+                </Card>
+
+                {showEstimates ? (
+                  <Card data-testid="vehicle-rivian-estimates" padding="none" className="px-3 py-2">
+                    <CardHeader className="mb-0.5 flex-wrap items-start gap-1">
+                      <div className="min-w-0">
+                        <CardTitle>Rivian estimates</CardTitle>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
                       <div className="grid gap-2">
-                        <ConnectivitySection network={extended?.network} />
                         <div className="grid gap-1.5 sm:grid-cols-2">
-                          <Tooltip
-                            content={formatEfficiencyProvenance(extended.efficiency?.reference_wh_per_km)}
-                            className="w-full min-w-0"
-                          >
-                            <HealthLine
-                              icon={<Gauge className="h-4 w-4" />}
-                              label="Est. Efficiency"
-                              value={formatEfficiencyFromWhPerKm(extended.efficiency?.learned_wh_per_km)}
-                            />
-                          </Tooltip>
+                          <EfficiencyEstimateLine efficiency={extended?.efficiency} />
                           <Tooltip content="Rivian estimate" className="w-full min-w-0">
                             <HealthLine
                               icon={<GiWeight className="h-4 w-4" />}
                               label="Vehicle mass"
-                              value={formatMassKg(extended.mass?.estimated_mass_kg)}
+                              value={formatMassKg(extended?.mass?.estimated_mass_kg)}
                             />
                           </Tooltip>
                         </div>
@@ -370,9 +378,9 @@ export function VehicleHealthContent() {
                           />
                         ) : null}
                       </div>
-                    )}
-                  </CardContent>
-                </Card>
+                    </CardContent>
+                  </Card>
+                ) : null}
 
                 <Card
                   id={HEALTH_TILE_TARGETS.collector.id}
@@ -805,10 +813,31 @@ function ConnectivityMetric({
   );
 }
 
-function formatEfficiencyProvenance(referenceWhPerKm: number | null | undefined) {
-  return referenceWhPerKm == null
-    ? 'Rivian estimate. No reference efficiency is available.'
-    : `Rivian estimate · ${formatEfficiencyFromWhPerKm(referenceWhPerKm)} reference`;
+function EfficiencyEstimateLine({
+  efficiency,
+}: {
+  efficiency: VehicleHealth['extended_telemetry']['efficiency'] | undefined;
+}) {
+  const learned = efficiency?.learned_wh_per_km;
+  const reference = efficiency?.reference_wh_per_km;
+  const referenceText = reference == null ? null : `Rivian reference: ${formatEfficiencyFromWhPerKm(reference)}`;
+  const tooltip =
+    learned != null
+      ? `Rivian's learned efficiency, estimated from this vehicle's driving. ${referenceText ?? 'Rivian has not sent a reference efficiency.'}`
+      : reference != null
+        ? `Rivian hasn't sent a learned efficiency yet. ${referenceText}`
+        : "Rivian hasn't sent a learned or reference efficiency yet.";
+
+  return (
+    <Tooltip content={tooltip} className="w-full min-w-0">
+      <HealthLine
+        icon={<Gauge className="h-4 w-4" />}
+        label="Est. Efficiency"
+        value={learned != null ? formatEfficiencyFromWhPerKm(learned) : 'Not reported yet'}
+        detail={referenceText ?? undefined}
+      />
+    </Tooltip>
+  );
 }
 
 function formatAcquisitionTooltip(extended: VehicleHealth['extended_telemetry'] | undefined) {

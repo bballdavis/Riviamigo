@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@riviamigo/ui/primitives', async () => {
@@ -837,6 +837,20 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.getByText('Est. Efficiency')).toBeInTheDocument();
     expect(screen.getByText('Vehicle mass')).toBeInTheDocument();
     expect(screen.getByText('Cold-weather impact')).toBeInTheDocument();
+    // Estimates sit in their own card, not under the Connectivity heading.
+    const estimates = screen.getByTestId('vehicle-rivian-estimates');
+    const connectivityCard = screen.getByTestId('vehicle-telemetry-summary');
+    expect(within(estimates).getByText('Rivian estimates')).toBeInTheDocument();
+    expect(within(estimates).getByText('Est. Efficiency')).toBeInTheDocument();
+    expect(within(estimates).getByText('Vehicle mass')).toBeInTheDocument();
+    expect(within(estimates).getByText('Cold-weather impact')).toBeInTheDocument();
+    expect(within(connectivityCard).queryByText('Est. Efficiency')).not.toBeInTheDocument();
+    expect(within(connectivityCard).queryByText('Vehicle mass')).not.toBeInTheDocument();
+    expect(within(connectivityCard).queryByText('Cold-weather impact')).not.toBeInTheDocument();
+    expect(within(connectivityCard).getByText('Connectivity')).toBeInTheDocument();
+    // Learned value present: shown as the value, reference labelled beside it.
+    expect(within(estimates).queryByText('Not reported yet')).not.toBeInTheDocument();
+    expect(within(estimates).getByText(/Rivian reference: /)).toBeInTheDocument();
     // Collector tile state, Signal Freshness acquisition, and the connectivity row.
     expect(screen.getAllByText('Connected')).toHaveLength(3);
     expect(screen.getByText('Acquisition')).toBeInTheDocument();
@@ -908,5 +922,94 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.getByText('Disconnected')).toBeInTheDocument();
     expect(screen.getByText(/canonical vehicle telemetry continues independently/i)).toBeInTheDocument();
     expect(screen.queryByTestId('extended-vehicle-telemetry')).not.toBeInTheDocument();
+  });
+
+  describe('Est. Efficiency states', () => {
+    const efficiencyHealth = (efficiency: unknown) => ({
+      data: {
+        ...healthDataBase,
+        extended_telemetry: {
+          collector: {
+            status: 'connected',
+            running: true,
+            connected_at: '2026-05-30T00:00:00Z',
+            last_event_at: '2026-05-30T01:00:00Z',
+            last_error: null,
+            updated_at: '2026-05-30T01:00:00Z',
+          },
+          parallax: null,
+          legacy_charging_session: null,
+          session_repair: null,
+          network: null,
+          efficiency,
+          mass: null,
+          cold_weather: null,
+        },
+      },
+      isLoading: false,
+    });
+
+    it('shows the learned value and labels the reference separately', () => {
+      mockUseVehicleHealth.mockReturnValueOnce(
+        efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: 207, learned_wh_per_km: 248, mode_ranges_km: {} }),
+      );
+      render(<HealthContent />);
+      const estimates = screen.getByTestId('vehicle-rivian-estimates');
+      expect(within(estimates).queryByText('Not reported yet')).not.toBeInTheDocument();
+      expect(within(estimates).getByText(/^Rivian reference: .+/)).toBeInTheDocument();
+      expect(estimates.querySelector('[data-tooltip-content]')?.getAttribute('data-tooltip-content')).toMatch(
+        /^Rivian's learned efficiency.*Rivian reference: /,
+      );
+    });
+
+    it('says the learned value is not reported yet when only the reference exists', () => {
+      mockUseVehicleHealth.mockReturnValueOnce(
+        efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: 207, learned_wh_per_km: null, mode_ranges_km: {} }),
+      );
+      render(<HealthContent />);
+      const estimates = screen.getByTestId('vehicle-rivian-estimates');
+      expect(within(estimates).getByText('Not reported yet')).toBeInTheDocument();
+      expect(within(estimates).getByText(/^Rivian reference: .+/)).toBeInTheDocument();
+      const tooltips = Array.from(estimates.querySelectorAll('[data-tooltip-content]')).map((el) =>
+        el.getAttribute('data-tooltip-content'),
+      );
+      expect(tooltips.some((t) => /^Rivian hasn't sent a learned efficiency yet\. Rivian reference: .+/.test(t ?? ''))).toBe(true);
+    });
+
+    it('says nothing was reported when neither value exists', () => {
+      mockUseVehicleHealth.mockReturnValueOnce(
+        efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: null, learned_wh_per_km: null, mode_ranges_km: {} }),
+      );
+      render(<HealthContent />);
+      const estimates = screen.getByTestId('vehicle-rivian-estimates');
+      expect(within(estimates).getByText('Not reported yet')).toBeInTheDocument();
+      expect(within(estimates).queryByText(/Rivian reference: /)).not.toBeInTheDocument();
+      const tooltips = Array.from(estimates.querySelectorAll('[data-tooltip-content]')).map((el) =>
+        el.getAttribute('data-tooltip-content'),
+      );
+      expect(tooltips).toContain("Rivian hasn't sent a learned or reference efficiency yet.");
+    });
+  });
+
+  it('hides the Rivian estimates card when no estimate is reported', () => {
+    mockUseVehicleHealth.mockReturnValueOnce({
+      data: {
+        ...healthDataBase,
+        extended_telemetry: {
+          collector: { status: 'connected', running: true, connected_at: null, last_event_at: null, last_error: null, updated_at: '2026-05-30T01:00:00Z' },
+          parallax: null,
+          legacy_charging_session: null,
+          session_repair: null,
+          network: null,
+          efficiency: null,
+          mass: null,
+          cold_weather: null,
+        },
+      },
+      isLoading: false,
+    });
+    render(<HealthContent />);
+    expect(screen.queryByTestId('vehicle-rivian-estimates')).not.toBeInTheDocument();
+    expect(screen.queryByText('Rivian estimates')).not.toBeInTheDocument();
   });
 });
