@@ -90,7 +90,9 @@ export function HealthStatusTile({
         actions: explanation.actions,
         notes: explanation.notes,
         updated: formatUpdated(explanation.updatedAt),
-        hint: armed ? `Tap again to open ${target.label}` : `Select to open ${target.label}`,
+        // Only the touch second-tap prompt: a resting "Select to open" read as a link
+        // the popup closed before the pointer could reach it (#227).
+        hint: armed ? `Tap again to open ${target.label}` : null,
       }}
     />
   );

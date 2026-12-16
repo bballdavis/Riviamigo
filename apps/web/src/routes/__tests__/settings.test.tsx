@@ -643,7 +643,7 @@ vi.mock('lucide-react', () => ({
 
 import { SettingsContent } from '../settings';
 
-type SettingsSearch = { section?: string };
+type SettingsSearch = { section?: string; edit?: string };
 type InitialSection = NonNullable<NonNullable<Parameters<typeof SettingsContent>[0]>['initialSection']>;
 
 /** Sets the Settings route search from outside the page, as a sidebar link or back/forward would. */
@@ -665,7 +665,12 @@ function SettingsRouteHarness({ initialSearch }: { initialSearch: SettingsSearch
       applyRouteSearch = null;
     };
   }, []);
-  return <SettingsContent {...(search.section ? { initialSection: search.section as InitialSection } : {})} />;
+  return (
+    <SettingsContent
+      {...(search.section ? { initialSection: search.section as InitialSection } : {})}
+      {...(search.edit ? { initialEditVehicleId: search.edit } : {})}
+    />
+  );
 }
 
 function renderSettings(initialSearch: SettingsSearch = {}) {
@@ -2698,5 +2703,21 @@ describe('Settings page', () => {
       fireEvent.change(searchBox(), { target: { value: 'issuer url' } });
       expect(results()).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('Settings ?edit= deep link (Vehicle Health tire target)', () => {
+  it('opens that vehicle\'s editor and focuses the target tire pressure field', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    renderSettings({ edit: 'v1' });
+    const field = await screen.findByLabelText('Target Tire Pressure');
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it('opens nothing for a vehicle that is not in the list', async () => {
+    renderSettings({ edit: '00000000-0000-4000-8000-000000000000' });
+    await screen.findByLabelText('Edit Adventure Truck');
+    expect(screen.queryByLabelText('Target Tire Pressure')).not.toBeInTheDocument();
   });
 });

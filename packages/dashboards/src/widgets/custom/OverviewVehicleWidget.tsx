@@ -558,7 +558,7 @@ function SocDatum({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-type ChargingState = 'charging' | 'complete' | 'connected' | 'disconnected';
+type ChargingState = 'charging' | 'complete' | 'standby' | 'connected' | 'disconnected';
 
 // The words carry the state, so it reads at a glance and on touch screens,
 // where a hover tooltip never shows. Green means plugged in: a softer green
@@ -568,14 +568,18 @@ const CONNECTED_TONE = 'text-[color-mix(in_oklab,var(--rm-status-positive)_60%,v
 const CHARGING_STATE_COPY: Record<ChargingState, { text: string; tone: string }> = {
   charging: { text: 'Charging', tone: 'text-status-positive' },
   complete: { text: 'Complete', tone: CONNECTED_TONE },
+  // Rivian's own word for plugged in and waiting, such as for a charging schedule.
+  standby: { text: 'Standby', tone: CONNECTED_TONE },
   connected: { text: 'Connected', tone: CONNECTED_TONE },
-  disconnected: { text: 'Standby', tone: 'text-fg-tertiary' },
+  disconnected: { text: 'Unplugged', tone: 'text-fg-tertiary' },
 };
 
 function resolveChargingState(status: VehicleStatus | null | undefined): ChargingState {
   if (isCharging(status)) return 'charging';
   if (!isVehiclePluggedIn(status)) return 'disconnected';
-  return status?.charger_state?.toLowerCase() === 'done' ? 'complete' : 'connected';
+  const chargerState = status?.charger_state?.toLowerCase();
+  if (chargerState === 'done') return 'complete';
+  return chargerState === 'standby' ? 'standby' : 'connected';
 }
 
 /**

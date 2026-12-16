@@ -50,12 +50,14 @@ for (const viewport of [
     await expect(card.getByTestId('sensor-chip-link-icon')).toBeVisible();
     await expect(link).toHaveCSS('cursor', 'pointer');
 
-    // The whole card is the target, and at least 44px tall.
+    // The whole card is the target, and at least 44px tall. Its bottom edge hits the
+    // full-size button; the value takes the pointer itself, so a tooltip on it
+    // still shows, and a click there opens the chart too (below).
     const box = await card.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(44);
     const hit = await card.evaluate((element) => {
       const rect = element.getBoundingClientRect();
-      const topmost = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      const topmost = document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 6);
       return topmost?.getAttribute('data-testid');
     });
     expect(hit).toBe('sensor-chip-link');
@@ -76,7 +78,8 @@ for (const viewport of [
     await page.getByRole('option', { name: /^State of Charge/ }).click();
     await expect(section.getByRole('button', { name: 'Chart', exact: true })).toContainText('State of Charge');
     await page.evaluate(() => window.scrollTo(0, 0));
-    await link.click();
+    // Where a person taps: the middle of the card, on its value.
+    await card.click();
     await expect(section.getByRole('button', { name: 'Chart', exact: true })).toContainText('Battery Health');
     expect(writes.favorites).toEqual([]);
   });

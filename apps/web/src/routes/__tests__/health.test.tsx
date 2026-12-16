@@ -7,6 +7,12 @@ vi.mock('@riviamigo/ui/primitives', async () => {
   return m;
 });
 
+const navigateMock = vi.hoisted(() => vi.fn());
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  useNavigate: () => navigateMock,
+}));
+
 const healthPageMocks = vi.hoisted(() => ({
   auth: {
     defaultVehicleId: 'veh-1' as string | null,
@@ -710,6 +716,28 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.getByRole('button', { name: 'Thermal: No event' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Tires: Normal' })).toBeInTheDocument();
     expect(screen.getByTestId('tire-target-note')).toHaveTextContent('Target pressure 40 psi');
+  });
+
+  it('puts the tire target in a chip with a Change button that opens the vehicle in Settings', () => {
+    const vehicle = healthPageMocks.vehicles[0] as { membership_role?: string };
+    vehicle.membership_role = 'owner';
+    navigateMock.mockClear();
+    try {
+      render(<HealthContent />);
+      const chip = screen.getByTestId('tire-target-chip');
+      expect(chip).toHaveTextContent('Target pressure 40 psi');
+      fireEvent.click(within(chip).getByRole('button', { name: 'Change the target tire pressure in Settings' }));
+      expect(navigateMock).toHaveBeenCalledWith({ to: '/settings', search: { edit: 'veh-1' } });
+    } finally {
+      delete vehicle.membership_role;
+    }
+  });
+
+  it('names where the tire target lives, without a button, for a viewer who cannot edit the vehicle', () => {
+    render(<HealthContent />);
+    const chip = screen.getByTestId('tire-target-chip');
+    expect(within(chip).queryByRole('button')).not.toBeInTheDocument();
+    expect(chip).toHaveTextContent('Settings > Vehicles');
   });
 
   it('shows live opening and closing motion on closure badges', () => {
