@@ -857,7 +857,9 @@ export interface VehicleHealth {
     efficiency: {
       source_at: string;
       reference_wh_per_km: number | null;
+      /** Newest learned value sent; may be older than `source_at`. */
       learned_wh_per_km: number | null;
+      learned_source_at: string | null;
       mode_ranges_km: Record<string, number>;
     } | null;
     mass: {

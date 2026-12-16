@@ -805,6 +805,7 @@ describe('/vehicle-health page cleanup', () => {
             source_at: '2026-05-30T01:00:00Z',
             reference_wh_per_km: 207,
             learned_wh_per_km: 248,
+            learned_source_at: '2026-05-30T01:00:00Z',
             mode_ranges_km: { '1': 531 },
           },
           mass: {
@@ -951,7 +952,7 @@ describe('/vehicle-health page cleanup', () => {
 
     it('shows the learned value and labels the reference separately', () => {
       mockUseVehicleHealth.mockReturnValueOnce(
-        efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: 207, learned_wh_per_km: 248, mode_ranges_km: {} }),
+        efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: 207, learned_wh_per_km: 248, learned_source_at: '2026-05-30T01:00:00Z', mode_ranges_km: {} }),
       );
       render(<HealthContent />);
       const estimates = screen.getByTestId('vehicle-rivian-estimates');
@@ -962,9 +963,28 @@ describe('/vehicle-health page cleanup', () => {
       );
     });
 
+    it('dates a learned value that is older than the newest update', () => {
+      mockUseVehicleHealth.mockReturnValueOnce(
+        efficiencyHealth({
+          source_at: '2026-05-30T01:00:00Z',
+          reference_wh_per_km: 207,
+          learned_wh_per_km: 248,
+          learned_source_at: '2026-04-12T18:00:00Z',
+          mode_ranges_km: {},
+        }),
+      );
+      render(<HealthContent />);
+      const estimates = screen.getByTestId('vehicle-rivian-estimates');
+      expect(within(estimates).queryByText('Not reported yet')).not.toBeInTheDocument();
+      expect(within(estimates).getByText(/^Last sent .+/)).toBeInTheDocument();
+      expect(estimates.querySelector('[data-tooltip-content]')?.getAttribute('data-tooltip-content')).toMatch(
+        /^Rivian's learned efficiency.* Last sent .+; Rivian's newer updates haven't included one\. Rivian reference: /,
+      );
+    });
+
     it('says the learned value is not reported yet when only the reference exists', () => {
       mockUseVehicleHealth.mockReturnValueOnce(
-        efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: 207, learned_wh_per_km: null, mode_ranges_km: {} }),
+        efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: 207, learned_wh_per_km: null, learned_source_at: null, mode_ranges_km: {} }),
       );
       render(<HealthContent />);
       const estimates = screen.getByTestId('vehicle-rivian-estimates');
@@ -978,7 +998,7 @@ describe('/vehicle-health page cleanup', () => {
 
     it('says nothing was reported when neither value exists', () => {
       mockUseVehicleHealth.mockReturnValueOnce(
-        efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: null, learned_wh_per_km: null, mode_ranges_km: {} }),
+        efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: null, learned_wh_per_km: null, learned_source_at: null, mode_ranges_km: {} }),
       );
       render(<HealthContent />);
       const estimates = screen.getByTestId('vehicle-rivian-estimates');
