@@ -15,6 +15,7 @@ import {
 import { registerServiceWorker } from './pwa/serviceWorkerRegistration';
 import { installInstallPromptCapture } from './pwa/installPrompt';
 import { installThemeColorSync } from './pwa/themeColor';
+import { installTouchIconSync } from './pwa/touchIcon';
 import './index.css';
 
 const router = createRouter({
@@ -32,6 +33,7 @@ declare module '@tanstack/react-router' {
 installGlobalClientErrorHandlers();
 installInstallPromptCapture();
 installThemeColorSync();
+installTouchIconSync();
 void registerServiceWorker({
   enabled: import.meta.env.PROD,
   disabled: import.meta.env.VITE_PWA_DISABLED === 'true',

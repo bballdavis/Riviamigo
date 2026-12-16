@@ -27,6 +27,11 @@ browser, or:
 Long-press the app icon on Android, or right-click it on desktop, for shortcuts
 to Charging, Trips, and Battery.
 
+On iPhone and iPad, the home-screen icon is drawn from your current theme
+(Classic or RAD) at the moment you add Riviamigo. iOS keeps that icon, so after
+you change themes, remove the app from your home screen and add it again to
+update the icon.
+
 ## Updates
 
 Riviamigo updates when your server does. When a new version is ready, a notice
@@ -59,7 +64,10 @@ hours old.
 
 If Riviamigo sits behind Cloudflare Access, Authentik, or a similar gateway,
 the gateway must pass `/manifest.webmanifest`, `/sw.js`, and `/pwa/*` through
-to Riviamigo for signed-in users, the same as the rest of the app. On iPhone
+to Riviamigo for signed-in users, the same as the rest of the app. iPhone and
+iPad fetch the home-screen icon outside your signed-in session, which a gateway
+blocks, so Riviamigo draws that icon itself once the page loads and iOS never
+asks the gateway for it. On iPhone
 and iPad, the installed app has its own sign-in, separate from Safari, so you
 may need to sign in to the gateway and to Riviamigo once inside the app. When
 the gateway's own sign-in expires while Riviamigo is open, the page reloads so
