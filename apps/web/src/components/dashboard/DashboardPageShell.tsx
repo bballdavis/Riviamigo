@@ -400,13 +400,7 @@ function DashboardPageShellContent({
   const efficiencyDisplayAction = showEfficiencyDisplayToggle && !currentEditMode && unitMode !== 'custom' ? (
     <EfficiencyDisplayToggle />
   ) : null;
-  const editMutations: DashboardEditMutations = {
-    updateDashboard,
-    updateAdminDashboard,
-    createDashboard,
-    qc,
-    isAdmin,
-  };
+  const editMutations: DashboardEditMutations = { updateDashboard, updateAdminDashboard, createDashboard, qc, isAdmin };
   const dashboardEditActions = currentEditMode && canEditDashboard
     ? createDefaultDashboardEditActions(editMutations)(shellState)
     : undefined;
