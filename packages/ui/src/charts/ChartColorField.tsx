@@ -102,9 +102,13 @@ export function ChartColorField({ value, onChange, label = 'Color', className, a
                 automatic.active ? 'border-accent bg-accent-muted text-fg' : 'border-border bg-bg-surface text-fg-secondary hover:border-border-strong',
               )}
             >
+              {/* A radio mark, so a color picked below visibly deselects this option rather than leaving it to read as the current source. */}
+              <span aria-hidden="true" className={cn('inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border', automatic.active ? 'border-accent' : 'border-border-strong')}>
+                {automatic.active ? <span className="h-1.5 w-1.5 rounded-full bg-accent" /> : null}
+              </span>
               <span className="h-3 w-3 rounded-full border border-border" style={{ backgroundColor: automatic.color }} />
               <span>{automatic.label ?? 'Automatic'}</span>
-              <span className="text-[11px] text-fg-tertiary">Theme default</span>
+              <span className="text-[11px] text-fg-tertiary">{automatic.active ? 'Theme default' : 'Use theme default'}</span>
             </button>
             <ThemeSeriesPicker value={value} onChange={onChange} automaticActive={automaticActive} />
           </div>

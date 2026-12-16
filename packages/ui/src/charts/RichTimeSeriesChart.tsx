@@ -470,8 +470,54 @@ export function getAdaptiveDecimalPrecision(values: number[], maxPrecision = 4) 
 export function formatAxisDateForSpan(seconds: number, spanSeconds: number) {
   if (spanSeconds <= 24 * 3600) return formatDateForSpan(seconds, spanSeconds);
   const d = new Date(seconds * 1000);
-  if (spanSeconds <= 90 * 86400) return formatAppDate(d, { month: 'short', day: 'numeric' });
-  return formatAppDate(d, { month: 'short', year: '2-digit' });
+  // `formatAppDate` adds the year and the day unless told otherwise. That made
+  // every multi-day tick ("Dec 15, 2026", "Feb 1, 27") wide enough to clip at
+  // the plot's edge, and the long-range one read as a day of the month.
+  if (spanSeconds <= 90 * 86400) return formatAppDate(d, { month: 'short', day: 'numeric', year: undefined });
+  return formatAppDate(d, { month: 'short', year: 'numeric', day: undefined });
+}
+
+/** A bar slot this wide or wider is a calendar day (or more), not a point in time. */
+const CALENDAR_BAR_SLOT_SECONDS = 12 * 3600;
+
+/**
+ * The width of one bar's slot on the x scale: how close the nearest two bars
+ * sit. A lone bar has no neighbor to measure against, so it takes a day on a
+ * time axis (uPlot's own single-point guess is a thousand days) and one unit
+ * on a numeric axis.
+ */
+export function getBarSlotWidth(xs: ArrayLike<number>, xTime = true) {
+  let slot = Number.POSITIVE_INFINITY;
+  for (let index = 1; index < xs.length; index += 1) {
+    const gap = xs[index]! - xs[index - 1]!;
+    if (gap > 0 && gap < slot) slot = gap;
+  }
+  return Number.isFinite(slot) ? slot : xTime ? 86400 : 1;
+}
+
+/** The x extent that leaves each end bar half a slot of room instead of clipping it in half. */
+export function getBarXExtent(xs: ArrayLike<number>, slot: number): [number, number] | null {
+  if (xs.length === 0) return null;
+  return [xs[0]! - slot / 2, xs[xs.length - 1]! + slot / 2];
+}
+
+/**
+ * Tick positions for daily bars: the bars' own days, so each label sits under
+ * the bar it names. When more bars are in view than labels fit, every n-th bar
+ * is labeled, counting back from the newest.
+ */
+export function getBarDateSplits(xs: ArrayLike<number>, scaleMin: number, scaleMax: number, maximum = 7) {
+  const visible: number[] = [];
+  for (let index = 0; index < xs.length; index += 1) {
+    const value = xs[index]!;
+    if (value >= scaleMin && value <= scaleMax) visible.push(value);
+  }
+  const safeMaximum = Math.max(2, Math.floor(maximum));
+  if (visible.length <= safeMaximum) return visible;
+  const step = Math.ceil((visible.length - 1) / (safeMaximum - 1));
+  const picked: number[] = [];
+  for (let index = visible.length - 1; index >= 0; index -= step) picked.push(visible[index]!);
+  return picked.reverse();
 }
 
 /** Avoid repeated date labels from uPlot's hourly automatic splits. */
@@ -498,7 +544,9 @@ export function formatAxisDateValuesForScale(
   values: number[],
   scaleMin: number | undefined,
   scaleMax: number | undefined,
-  fallbackSpan: number
+  fallbackSpan: number,
+  /** Label every tick as a calendar date, even when one day or less is in view (a chart of daily bars). */
+  dateOnly = false
 ) {
   const visibleSpan =
     scaleMin != null &&
@@ -508,7 +556,8 @@ export function formatAxisDateValuesForScale(
     scaleMax > scaleMin
       ? scaleMax - scaleMin
       : fallbackSpan;
-  return values.map((value) => formatAxisDateForSpan(value, visibleSpan));
+  const labelSpan = dateOnly ? Math.max(visibleSpan, 24 * 3600 + 1) : visibleSpan;
+  return values.map((value) => formatAxisDateForSpan(value, labelSpan));
 }
 
 /** Keep calendar labels readable as the plot narrows or gains a second Y axis. */
@@ -911,17 +960,25 @@ export function RichTimeSeriesChart({
 
     const xValues = alignedDataRef.current[0] as number[];
     const xSpan = xValues.length > 1 ? (xValues[xValues.length - 1]! - xValues[0]!) : 86400;
-    const usesCalendarDateSplits = xTime && !xSplits && xSpan > 24 * 3600;
     const hasRightDataAxis = seriesRef.current.some((s) => !s.tooltipOnly && s.yScale === 'y2');
 
     const isBarChart = series.some((s) => (s.mode ?? mode) === 'bar');
+    // A bar fills a slot of the x scale centered on its value. Bars a day or
+    // more wide are calendar days: ticks name those days at any zoom.
+    const barSlot = isBarChart ? getBarSlotWidth(xValues, xTime) : 0;
+    const calendarBars = isBarChart && xTime && barSlot >= CALENDAR_BAR_SLOT_SECONDS;
+    const usesCalendarDateSplits = xTime && !xSplits && !calendarBars && xSpan > 24 * 3600;
 
     // Lines run edge to edge: without an explicit range the x scale covers only
-    // where a drawn series has values. Bars keep their slot padding.
+    // where a drawn series has values. Bars get half a slot at each end, so the
+    // first and last are whole, and a lone bar gets its own day rather than
+    // the thousand days uPlot would invent for a single point.
     const plottedXRange = !xRange && !isBarChart && xValues.length > 1
       ? getPlottedXExtent(alignedDataRef.current, series, hiddenKeys)
       : null;
-    const fullXRange: [number, number] = xRange ?? plottedXRange ?? [xValues[0]!, xValues[xValues.length - 1]!];
+    const barXRange = !xRange && isBarChart ? getBarXExtent(xValues, barSlot) : null;
+    const autoXRange = plottedXRange ?? barXRange;
+    const fullXRange: [number, number] = xRange ?? autoXRange ?? [xValues[0]!, xValues[xValues.length - 1]!];
 
     const yScaleConfig: uPlot.Scale = yRange
       ? getExplicitScaleConfig(yRange)
@@ -931,16 +988,16 @@ export function RichTimeSeriesChart({
 
     const dataXMin = xValues[0];
     const dataXMax = xValues[xValues.length - 1];
-    const xScaleConfig: uPlot.Scale = plottedXRange
+    const xScaleConfig: uPlot.Scale = autoXRange
       ? {
           auto: true,
           time: xTime,
           // uPlot passes the whole data span when it autoscales and the
-          // selected span when the user zooms; only the former is narrowed.
+          // selected span when the user zooms; only the former is replaced.
           range: (_u: uPlot, min: number, max: number) => (
             min == null || max == null || !Number.isFinite(min) || !Number.isFinite(max)
             || (dataXMin != null && dataXMax != null && min <= dataXMin && max >= dataXMax)
-              ? plottedXRange
+              ? autoXRange
               : [min, max]
           ) as [number, number],
         }
@@ -959,6 +1016,17 @@ export function RichTimeSeriesChart({
       ...(xAxisLabel ? { label: xAxisLabel, labelSize: 24, labelGap: 4 } : {}),
       ...(xSplits
         ? { splits: () => xSplits }
+        : calendarBars
+          ? {
+              splits: (u, _axisIdx, scaleMin, scaleMax) =>
+                getBarDateSplits(
+                  xValues,
+                  scaleMin,
+                  scaleMax,
+                  // The plot's width in CSS pixels; `bbox` is in device pixels.
+                  getResponsiveCalendarTickMaximum(u.bbox.width / (window.devicePixelRatio || 1))
+                ),
+            }
         : usesCalendarDateSplits
           ? {
               splits: (u, _axisIdx, scaleMin, scaleMax) =>
@@ -978,7 +1046,8 @@ export function RichTimeSeriesChart({
             vals,
             u.scales.x?.min,
             u.scales.x?.max,
-            xSpan
+            xSpan,
+            calendarBars
           );
         }
         return vals.map((v) => formatChartNumber(v, xUnitRef.current, 0));
@@ -1066,6 +1135,17 @@ export function RichTimeSeriesChart({
     // When a secondary top axis is present we need extra top padding so its
     // labels are not clipped; otherwise keep the default small gutter.
     const topPadding = xSecondaryAxisConfig ? 44 : 10;
+    // The last bar's date label is centered under that bar, which sits at the
+    // plot's right edge, so half of it hangs past the plot. Leave room for it.
+    const lastBarLabel = calendarBars && barXRange
+      ? (xValueFormatterRef.current
+          ? xValueFormatterRef.current(xValues[xValues.length - 1]!)
+          : formatAxisDateValuesForScale([xValues[xValues.length - 1]!], barXRange[0], barXRange[1], xSpan, true)[0])
+      : undefined;
+    const rightPadding = Math.max(
+      hasRightDataAxis ? 10 : 14,
+      lastBarLabel ? Math.ceil(measureChartText(lastBarLabel) / 2) + 2 : 0
+    );
 
     const allAxes: uPlot.Axis[] = [xAxisConfig, yAxisConfig];
     if (xSecondaryAxisConfig) allAxes.push(xSecondaryAxisConfig);
@@ -1121,7 +1201,7 @@ export function RichTimeSeriesChart({
       height: chartHeight,
       data: alignedDataRef.current,
       // Matching gutters on both sides, so a right axis mirrors the left one.
-      padding: [topPadding, hasRightDataAxis ? 10 : 14, 0, 10],
+      padding: [topPadding, rightPadding, 0, 10],
       cursor: {
         drag: { x: interactionMode !== 'touch-explore', y: false },
         points: { size: 6 },

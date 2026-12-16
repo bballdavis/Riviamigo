@@ -2,7 +2,13 @@ import React from 'react';
 import { render, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { carryForwardTooltipValues, formatAxisDateForSpan, formatAxisDateValuesForScale, formatChartNumber, getAdaptiveDecimalPrecision, getCalendarDateSplits, getResponsiveCalendarTickMaximum, isZoomedXRange, RichTimeSeriesChart } from '@riviamigo/ui/charts';
-import { buildRichTimeSeriesAlignedData, getPlottedXExtent } from '../../../../packages/ui/src/charts/RichTimeSeriesChart';
+import {
+  buildRichTimeSeriesAlignedData,
+  getBarDateSplits,
+  getBarSlotWidth,
+  getBarXExtent,
+  getPlottedXExtent,
+} from '../../../../packages/ui/src/charts/RichTimeSeriesChart';
 
 describe('RichTimeSeriesChart aligned data', () => {
   it('drops invalid x values and reorders every series with the same stable permutation', () => {
@@ -188,5 +194,61 @@ describe('RichTimeSeriesChart multi-day time axes', () => {
     expect(labels).toHaveLength(2);
     expect(new Set(labels).size).toBe(2);
     expect(labels.every((label) => label.includes('Aug'))).toBe(true);
+  });
+});
+
+describe('RichTimeSeriesChart axis dates', () => {
+  const day = 86400;
+  const dec15 = Date.parse('2026-12-15T07:00:00Z') / 1000;
+
+  it('labels a multi-day axis without the year, so the last tick fits at the plot edge', () => {
+    const label = formatAxisDateForSpan(dec15, 30 * day);
+    expect(label).toBe('Dec 15');
+    expect(label).not.toMatch(/2026/);
+  });
+
+  it('labels a long axis by month and year, not by a day that reads as a year', () => {
+    const label = formatAxisDateForSpan(Date.parse('2027-02-01T07:00:00Z') / 1000, 365 * day);
+    expect(label).toBe('Feb 2027');
+  });
+
+  it('can force date labels on a one-day window, where times would otherwise show', () => {
+    expect(formatAxisDateValuesForScale([dec15], dec15 - day / 2, dec15 + day / 2, day)[0]).toMatch(/AM|PM|:/);
+    expect(formatAxisDateValuesForScale([dec15], dec15 - day / 2, dec15 + day / 2, day, true)).toEqual(['Dec 15']);
+  });
+});
+
+describe('RichTimeSeriesChart bar slots', () => {
+  const day = 86400;
+  const start = Date.parse('2026-12-01T07:00:00Z') / 1000;
+  const days = Array.from({ length: 30 }, (_, index) => start + index * day);
+
+  it('measures a slot by the closest two bars, and gives a lone bar one day', () => {
+    expect(getBarSlotWidth([start, start + 3 * day, start + 4 * day])).toBe(day);
+    expect(getBarSlotWidth([start])).toBe(day);
+    expect(getBarSlotWidth([5], false)).toBe(1);
+  });
+
+  it('leaves half a slot at each end so the end bars are whole', () => {
+    expect(getBarXExtent(days, day)).toEqual([start - day / 2, start + 29 * day + day / 2]);
+    expect(getBarXExtent([], day)).toBeNull();
+  });
+
+  it('gives a lone bar a one-day extent, not the thousand days uPlot invents for a single point', () => {
+    const [min, max] = getBarXExtent([start], getBarSlotWidth([start]))!;
+    expect(max - min).toBe(day);
+  });
+
+  it('puts every tick on a bar, counting back from the newest, within the label budget', () => {
+    const splits = getBarDateSplits(days, days[0]! - day / 2, days[29]! + day / 2, 7);
+    expect(splits.length).toBeLessThanOrEqual(7);
+    expect(splits.at(-1)).toBe(days[29]);
+    expect(splits.every((split) => days.includes(split))).toBe(true);
+    expect(new Set(splits).size).toBe(splits.length);
+  });
+
+  it('labels every bar when few are in view, and only the bars inside a zoomed window', () => {
+    expect(getBarDateSplits(days.slice(0, 3), 0, Number.MAX_SAFE_INTEGER)).toEqual(days.slice(0, 3));
+    expect(getBarDateSplits(days, days[10]! - 1, days[12]! + 1)).toEqual(days.slice(10, 13));
   });
 });

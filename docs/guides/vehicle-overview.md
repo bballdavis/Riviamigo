@@ -20,8 +20,9 @@ to any other dashboard from the editor's **Add widget** catalog.
 The cluster view has three areas, left to right:
 
 - **Battery.** A charge bar and the state of charge, with the estimated range,
-  the charge limit, and whether the vehicle is charging. While it charges, the
-  time to full appears here too.
+  the charge limit, and the plug's state in words: **Standby** (not plugged
+  in), **Connected** in a soft green, **Complete** once the charge has
+  finished, or **Charging** in a brighter green. While it charges, the time to full appears here too.
 - **Vehicle.** An overhead image of your vehicle with a pressure reading at
   each tire, outlined in green, amber, or red by tire health. Lock icons sit on
   each door, the frunk, and the rear gate, plus the side bins on an R1T. The

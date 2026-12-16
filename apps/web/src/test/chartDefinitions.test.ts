@@ -21,6 +21,7 @@ import {
   supportsBundledRichEditing,
 } from '@riviamigo/dashboards';
 import type { ChartRecord } from '@riviamigo/types';
+import { jsonbKeyOrder } from './fixtures/jsonbKeyOrder';
 
 function firstBaselineMileageConfig({
   primaryField,
@@ -216,6 +217,24 @@ describe('managed chart contracts', () => {
     for (const definition of BUNDLED_CHART_DEFINITIONS) {
       expect(validateBundledRendererDefinition(definition.slug, definition), definition.slug).toEqual([]);
     }
+  });
+
+  it('accepts a stored bundled default whose keys come back in the database order', () => {
+    // A default nobody edited does not serialize like the bundled file it was seeded from.
+    for (const definition of BUNDLED_CHART_DEFINITIONS) {
+      const stored = jsonbKeyOrder(definition) as ChartRecord['config'];
+      expect(JSON.stringify(stored), definition.slug).not.toBe(JSON.stringify(definition));
+      expect(validateBundledRendererDefinition(definition.slug, stored), definition.slug).toEqual([]);
+    }
+
+    // The order no longer hides a real change: an edited bundled field is still refused.
+    const phantom = jsonbKeyOrder(
+      structuredClone(BUNDLED_CHART_DEFINITIONS.find((chart) => chart.slug === 'phantom-drain'))
+    ) as ChartRecord['config'];
+    phantom.display.grid = !phantom.display.grid;
+    expect(validateBundledRendererDefinition('phantom-drain', phantom)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'config.display' })])
+    );
   });
 
   it('rejects bundled advanced properties that its specialized renderer cannot apply', () => {

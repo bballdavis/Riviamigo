@@ -1,10 +1,10 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const overviewMocks = vi.hoisted(() => ({
   model: 'R1T' as 'R1T' | 'R1S' | 'R2',
-  chargerState: 'Disconnected' as 'Disconnected' | 'Connected' | 'Charging',
+  chargerState: 'Disconnected' as 'Disconnected' | 'Connected' | 'Charging' | 'Done',
   batteryLevel: 64,
   hasApiArtwork: true,
   isDemo: false,
@@ -45,7 +45,7 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
         charger_status:
           overviewMocks.chargerState === 'Charging'
             ? 'chrgr_sts_connected_charging'
-            : overviewMocks.chargerState === 'Connected'
+            : overviewMocks.chargerState === 'Connected' || overviewMocks.chargerState === 'Done'
               ? 'chrgr_sts_connected_no_chrg'
               : 'chrgr_sts_not_connected',
         time_to_end_of_charge_min: overviewMocks.chargerState === 'Charging' ? 95 : null,
@@ -230,18 +230,44 @@ describe('overview vehicle anchors', () => {
   });
 
   it.each([
-    ['Disconnected', 'disconnected', 'Not connected', 'text-fg-tertiary'],
-    ['Connected', 'connected', 'Connected, not charging', 'text-fg-tertiary'],
-    ['Charging', 'charging', 'Charging', 'text-accent'],
-  ] as const)('renders the %s plug state distinctly', (chargerState, expectedState, label, toneClass) => {
+    ['Disconnected', 'disconnected', 'Standby', 'text-fg-secondary'],
+    ['Connected', 'connected', 'Connected', 'color-mix'],
+    ['Done', 'complete', 'Complete', 'color-mix'],
+    ['Charging', 'charging', 'Charging', 'text-status-positive'],
+  ] as const)('says the %s plug state in words', (chargerState, expectedState, text, tone) => {
     overviewMocks.chargerState = chargerState;
 
     renderOverviewForModel('R1T');
 
-    const glyph = screen.getByTestId('overview-charging-glyph');
-    expect(glyph).toHaveAttribute('data-charging-state', expectedState);
-    expect(glyph).toHaveAccessibleName(label);
-    expect(glyph).toHaveClass(toneClass);
+    // The state is visible text, not only a tooltip, so touch screens and
+    // screen readers get it too.
+    const status = screen.getByTestId('overview-charging-status');
+    expect(status).toHaveAttribute('data-charging-state', expectedState);
+    expect(status).toHaveTextContent(text);
+    expect(status.className).toContain(tone);
+    expect(within(status).queryByRole('img')).not.toBeInTheDocument();
+  });
+
+  it('keeps plugged in softer than charging: a mixed green, then the full positive green', () => {
+    overviewMocks.chargerState = 'Connected';
+    renderOverviewForModel('R1T');
+    expect(screen.getByTestId('overview-charging-status').className).toContain('color-mix(in_oklab,var(--rm-status-positive)');
+    expect(screen.getByTestId('overview-charging-status')).not.toHaveClass('text-status-positive');
+    cleanup();
+
+    overviewMocks.chargerState = 'Charging';
+    renderOverviewForModel('R1T');
+    expect(screen.getByTestId('overview-charging-status')).toHaveClass('text-status-positive');
+  });
+
+  it('centers the plug icon and its words on one line', () => {
+    overviewMocks.chargerState = 'Disconnected';
+
+    renderOverviewForModel('R1T');
+
+    // A bare inline icon beside a label sits on the text baseline and rides
+    // above the row's center; a flex line with items-center does not.
+    expect(screen.getByTestId('overview-charging-status')).toHaveClass('flex', 'items-center');
   });
 
   it('renders seeded overhead demo art for the overview stage', () => {

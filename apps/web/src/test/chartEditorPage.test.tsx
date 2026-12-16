@@ -5,6 +5,7 @@ import { getBundledChartDefinition } from '@riviamigo/dashboards';
 import { setUnitSystem } from '@riviamigo/ui/lib/utils';
 import type { ChartRecord } from '@riviamigo/types';
 import { ChartEditorPage } from '../features/charts/editor/ChartEditorPage';
+import { jsonbKeyOrder } from './fixtures/jsonbKeyOrder';
 
 function firstBaselineMileageConfig(
   primaryField: string,
@@ -313,6 +314,31 @@ describe('ChartEditorPage preview data flow', () => {
       fireEvent.click(screen.getByRole('radio', { name: 'Default sky' }));
       expect(previewSeries().color).toEqual({ mode: 'token', token: 'accent' });
       expect('alternateColor' in previewSeries()).toBe(false);
+    });
+
+    it('lets the stored app default be saved once a park color changes', () => {
+      const bundled = getBundledChartDefinition('phantom-drain');
+      if (!bundled) throw new Error('phantom-drain default is missing');
+      const { slug, title, description, ...config } = bundled;
+      // The app default as the database returns it: same content, jsonb key order.
+      const system: ChartRecord = jsonbKeyOrder({
+        id: 'system-phantom', ownerId: null, slug, name: title, description,
+        isDefault: true, isLocked: false, isEnabled: true, baselineRevision: 5, config,
+      });
+      managerDataMock.value = [{
+        effective: system, personalOverride: null, systemBase: system, origin: 'system',
+        permissions: { read: true, edit: false, duplicate: true, reset: false, restore: false, delete: false, lock: false },
+      }];
+      render(<ChartEditorPage mode="edit" chartId="system-phantom" />);
+      fireEvent.click(screen.getByRole('button', { name: 'curves' }));
+
+      // Nothing was edited, so nothing is wrong with it.
+      expect(screen.queryByText(/This bundled renderer owns/)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Rose' })[1]!);
+      expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
     });
 
     it('names the second default as a shade of the first once the first is customized', () => {
