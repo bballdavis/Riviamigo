@@ -286,7 +286,10 @@ The main Rivian feed also reports download and install progress, readiness,
 and both git hashes. Those values appear in vehicle status and in Settings >
 Raw data. Rivian can ship a build again under the same version number. When
 the git hash of the installed build changes, the software history starts a
-new entry for the same version.
+new entry for the same version. Riviamigo records the hash only from an update that
+also carries the version number. Rivian often leaves unchanged values out, so
+such an entry can start a little later than the install, usually at the next
+reconnect.
 
 Rivian may send none of these values to a vehicle or an account type. Missing
 values are hidden, not shown as zero.
