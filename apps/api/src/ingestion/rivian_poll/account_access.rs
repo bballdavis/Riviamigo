@@ -8,13 +8,20 @@
 //! error occurred", at every session start. The session itself is fine, so
 //! these are never sign-in failures.
 //!
-//! [`gated`] wraps a background poll. Once Rivian refuses one, it is skipped
-//! for a while and then tried again, so an account that gains access recovers
-//! by itself: a day on a driver account ([`DRIVER_RECHECK_AFTER`]), an hour
-//! otherwise ([`RECHECK_AFTER`]). On an owner's account the same "User is
-//! unauthenticated" also comes from two servers sharing one Rivian login, which
-//! clears once one of them is paused, and from a long-running session that has
-//! drifted, which signing in again clears. A refusal is a [`RequestError::Denied`],
+//! [`gated`] wraps a background poll. Once Rivian refuses one, it is skipped.
+//! On a driver account the reads Rivian refuses drivers
+//! ([`operations::REFUSED_TO_DRIVERS`]) stay skipped until something clears the
+//! refusal: new credentials ([`reset_for_new_credentials`]), the manager
+//! turning the driver declaration off ([`forget_refusals`]), a success of the
+//! same request made on purpose ([`record_allowed`]), or Rivian naming an
+//! owner, after which the account is no longer a driver's. Every other poll is
+//! tried again after a while, so an account that gains access recovers by
+//! itself: a day for the driver account's other polls
+//! ([`DRIVER_RECHECK_AFTER`]), an hour otherwise ([`RECHECK_AFTER`]). On an
+//! owner's account the same "User is unauthenticated" also comes from two
+//! servers sharing one Rivian login, which clears once one of them is paused,
+//! and from a long-running session that has drifted, which signing in again
+//! clears. A refusal is a [`RequestError::Denied`],
 //! or any GraphQL error from a read Rivian refuses drivers on an account taken
 //! to be a driver's ([`effective_access`]). A skipped or refused poll
 //! returns [`OperationUnavailable`], which callers log at debug level; the
@@ -56,6 +63,17 @@ pub mod operations {
     /// driver's.
     pub const ACCOUNT_ROLE: &str = "account_role";
 
+    /// Every poll that goes through [`super::gated`], so a refusal of any of
+    /// them can be forgotten at once. Not [`ACCOUNT_ROLE`], which is only noted.
+    pub const POLLS: &[&str] = &[
+        VEHICLE_STATE,
+        VEHICLE_ENRICHMENT,
+        WALLBOXES,
+        CHARGE_HISTORY,
+        LIVE_SESSION_HISTORY,
+        CHARGING_SCHEDULE,
+    ];
+
     /// The reads Rivian answers with a plain GraphQL error (code
     /// `INTERNAL_SERVER_ERROR`, "User is unauthenticated") for an Authorized
     /// Driver account (#168). On a driver account any GraphQL error from one of
@@ -73,14 +91,18 @@ pub mod operations {
 /// How long a refused poll is skipped before it is tried again on an account
 /// that is not known to be a driver's.
 pub const RECHECK_AFTER: Duration = Duration::hours(1);
-/// The same for an Authorized Driver account, which Rivian refuses for good.
+/// The same for a driver account's polls that Rivian is not known to refuse
+/// drivers (live-session history). The reads in
+/// [`operations::REFUSED_TO_DRIVERS`] are not retried on a timer at all.
 pub const DRIVER_RECHECK_AFTER: Duration = Duration::hours(24);
 
-fn recheck_after(access: Option<RivianAccess>) -> Duration {
-    if access == Some(RivianAccess::Driver) {
-        DRIVER_RECHECK_AFTER
-    } else {
-        RECHECK_AFTER
+/// How long a refused `operation` is skipped for an account taken to have
+/// `access`; `None` is until something clears the refusal.
+fn skip_window(access: Option<RivianAccess>, operation: &str) -> Option<Duration> {
+    match access {
+        Some(RivianAccess::Driver) if operations::REFUSED_TO_DRIVERS.contains(&operation) => None,
+        Some(RivianAccess::Driver) => Some(DRIVER_RECHECK_AFTER),
+        _ => Some(RECHECK_AFTER),
     }
 }
 
@@ -318,6 +340,34 @@ pub async fn record_allowed(pool: &PgPool, vehicle_id: Uuid, operation: &str) {
     clear_refused(pool, vehicle_id, operation).await;
 }
 
+/// Forget what Rivian refused the account, so every poll runs at its next
+/// turn. For when the account is no longer taken to be a driver's: the
+/// manager turned the declaration off. The role read's note stays, because it
+/// is about a different request and Settings uses it to offer the switch.
+pub async fn forget_refusals(pool: &PgPool, vehicle_id: Uuid) {
+    let polls: Vec<String> = operations::POLLS
+        .iter()
+        .map(|op| (*op).to_owned())
+        .collect();
+    let result = sqlx::query(
+        "UPDATE riviamigo.vehicle_runtime_state
+         SET rivian_unavailable_operations = rivian_unavailable_operations - $2::text[],
+             updated_at = now()
+         WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .bind(polls)
+    .execute(pool)
+    .await;
+    if let Err(error) = result {
+        tracing::warn!(
+            vehicle_id = %vehicle_id,
+            error = %error,
+            "rivian unavailable operations reset failed"
+        );
+    }
+}
+
 async fn clear_refused(pool: &PgPool, vehicle_id: Uuid, operation: &str) {
     let result = sqlx::query(
         "UPDATE riviamigo.vehicle_runtime_state
@@ -381,8 +431,15 @@ fn still_skipped(
     refused_at: Option<DateTime<Utc>>,
     now: DateTime<Utc>,
     access: Option<RivianAccess>,
+    operation: &str,
 ) -> bool {
-    refused_at.is_some_and(|at| now < at + recheck_after(access) && at <= now)
+    let Some(at) = refused_at else {
+        return false;
+    };
+    match skip_window(access, operation) {
+        None => true,
+        Some(window) => now < at + window && at <= now,
+    }
 }
 
 /// Run a background poll unless Rivian recently refused it for this
@@ -413,7 +470,7 @@ where
     };
     let now = Utc::now();
     let refused_at = stored_refusal.as_deref().and_then(parse_refused_at);
-    if still_skipped(refused_at, now, access) {
+    if still_skipped(refused_at, now, access, operation) {
         tracing::debug!(
             vehicle_id = %vehicle_id,
             operation,
@@ -446,7 +503,8 @@ where
                 operation,
                 access = access.map(RivianAccess::as_str),
                 error = %error,
-                retry_after_minutes = recheck_after(access).num_minutes(),
+                // Absent when the poll stays skipped until a refusal is cleared.
+                retry_after_minutes = skip_window(access, operation).map(|window| window.num_minutes()),
                 "rivian poll not available to this account"
             );
             Err(OperationUnavailable {
@@ -569,22 +627,72 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_poll_is_skipped_for_a_day_on_a_driver_account() {
+    fn the_reads_rivian_refuses_drivers_stay_skipped_on_a_driver_account() {
         let at = Utc::now();
         let driver = Some(RivianAccess::Driver);
-        assert!(!still_skipped(None, at, driver));
-        assert!(still_skipped(Some(at), at + Duration::hours(23), driver));
-        assert!(!still_skipped(Some(at), at + Duration::hours(24), driver));
+        for operation in operations::REFUSED_TO_DRIVERS {
+            assert!(!still_skipped(None, at, driver, operation));
+            // No timer ends the skip, however long ago it was refused.
+            for later in [Duration::hours(2), Duration::hours(24), Duration::days(400)] {
+                assert!(still_skipped(Some(at), at + later, driver, operation));
+            }
+        }
+    }
+
+    #[test]
+    fn a_driver_accounts_other_polls_are_tried_again_after_a_day() {
+        let at = Utc::now();
+        let driver = Some(RivianAccess::Driver);
+        let operation = operations::LIVE_SESSION_HISTORY;
+        assert!(!operations::REFUSED_TO_DRIVERS.contains(&operation));
+        assert!(!still_skipped(None, at, driver, operation));
+        assert!(still_skipped(
+            Some(at),
+            at + Duration::hours(23),
+            driver,
+            operation
+        ));
+        assert!(!still_skipped(
+            Some(at),
+            at + Duration::hours(24),
+            driver,
+            operation
+        ));
         // A refusal recorded in the future (a clock change) does not block.
-        assert!(!still_skipped(Some(at + Duration::hours(1)), at, driver));
+        assert!(!still_skipped(
+            Some(at + Duration::hours(1)),
+            at,
+            driver,
+            operation
+        ));
     }
 
     #[test]
     fn a_refused_poll_is_skipped_for_an_hour_on_other_accounts() {
         let at = Utc::now();
         for access in [None, Some(RivianAccess::Owner)] {
-            assert!(still_skipped(Some(at), at + Duration::minutes(59), access));
-            assert!(!still_skipped(Some(at), at + Duration::minutes(60), access));
+            for operation in operations::POLLS {
+                assert!(still_skipped(
+                    Some(at),
+                    at + Duration::minutes(59),
+                    access,
+                    operation
+                ));
+                assert!(!still_skipped(
+                    Some(at),
+                    at + Duration::minutes(60),
+                    access,
+                    operation
+                ));
+            }
         }
+    }
+
+    #[test]
+    fn every_poll_is_listed_so_a_refusal_can_be_forgotten() {
+        for operation in operations::REFUSED_TO_DRIVERS {
+            assert!(operations::POLLS.contains(operation));
+        }
+        assert!(!operations::POLLS.contains(&operations::ACCOUNT_ROLE));
     }
 }

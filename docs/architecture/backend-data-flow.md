@@ -115,8 +115,11 @@ Background reads (vehicle-state
 baseline, vehicle details, wallboxes, charge history including the first-start
 backfill and post-session syncs, live session history, charging schedule) run
 through `rivian_poll::account_access::gated`: a read Rivian refuses for the
-account is skipped for 24 hours on a driver account or one hour otherwise,
-then retried, and the refusal never counts as a sign-in failure. See
+account is skipped, and the refusal never counts as a sign-in failure. On a
+driver account the five reads Rivian refuses drivers stay skipped until the
+login is refreshed, the declaration is withdrawn, or Rivian reports an owner;
+any other refused read is retried after an hour (24 hours on a driver
+account). See
 [`../rivian-auth.md`](../rivian-auth.md#account-roles-and-refused-requests).
 
 ## Major Backend Areas

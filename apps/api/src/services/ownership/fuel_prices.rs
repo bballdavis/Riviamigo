@@ -29,8 +29,10 @@ const FUEL_PRICE_REFRESH_INTERVAL: Duration = Duration::hours(24);
 /// again so a failing provider is not retried on every page load.
 const FUEL_PRICE_RETRY_INTERVAL: Duration = Duration::hours(6);
 /// The refresh runs after the response is sent, so it can wait longer than a
-/// page would: EIA's API is often slow to answer the full monthly series.
-const FUEL_PRICE_FETCH_TIMEOUT: StdDuration = StdDuration::from_secs(45);
+/// page would: EIA's API is often slow to answer the full monthly series. Set
+/// on the request itself, because the shared outbound client stops every
+/// request at 20 s.
+pub(super) const FUEL_PRICE_FETCH_TIMEOUT: StdDuration = StdDuration::from_secs(45);
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct FuelPriceMonth {
@@ -54,13 +56,25 @@ pub struct FuelPrices {
     pub refresh_pending: bool,
 }
 
-/// Set while a background refresh runs in this process, so requests made
-/// meanwhile report it as pending instead of reading the previous attempt's
-/// error as this one's.
+/// Set while a background refresh runs in this process. Only the request that
+/// sets it may start a download, and requests made meanwhile report the
+/// refresh as pending instead of reading the previous attempt's error as this
+/// one's.
 static REFRESH_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
 /// Clears [`REFRESH_IN_FLIGHT`] when the refresh ends, even by a panic.
-struct InFlightGuard;
+pub(super) struct InFlightGuard;
+
+/// Takes this process's single refresh slot, or returns None while another
+/// refresh holds it. Until anything is stored, a recorded attempt never holds
+/// back the first download (see [`refresh_decision`]), so without the slot a
+/// page polling every few seconds would start a new download on each poll.
+pub(super) fn take_refresh_slot() -> Option<InFlightGuard> {
+    REFRESH_IN_FLIGHT
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .ok()
+        .map(|_| InFlightGuard)
+}
 
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
@@ -177,14 +191,24 @@ fn decrypt_api_key(age_key: &str, encrypted: Option<&[u8]>) -> Option<String> {
     }
 }
 
+/// The download request. Its own timeout replaces the outbound client's 20 s
+/// limit, which would otherwise end a slow EIA answer long before
+/// [`FUEL_PRICE_FETCH_TIMEOUT`].
+pub(super) fn fuel_price_request(
+    client: &reqwest::Client,
+    endpoint: Url,
+) -> reqwest::RequestBuilder {
+    client.get(endpoint).timeout(FUEL_PRICE_FETCH_TIMEOUT)
+}
+
 async fn fetch_fuel_prices(
     api_key: Option<&str>,
 ) -> Result<Vec<(NaiveDate, &'static str, f64)>, String> {
     let endpoint = fuel_price_endpoint(api_key, 5000).map_err(|error| error.to_string())?;
-    let response = outbound_client_for_url(&endpoint, &[])
+    let client = outbound_client_for_url(&endpoint, &[])
         .await
-        .map_err(|error| error.to_string())?
-        .get(endpoint)
+        .map_err(|error| error.to_string())?;
+    let response = fuel_price_request(&client, endpoint)
         .send()
         .await
         // The request URL carries the API key; never let it reach a log or
@@ -336,13 +360,25 @@ async fn start_fuel_price_refresh_if_stale(
         RefreshDecision::Refresh { previously_failed } => previously_failed,
     };
 
+    // One download at a time in this process: a request made while one runs
+    // serves the stored months and reports the refresh as pending.
+    let Some(slot) = take_refresh_slot() else {
+        return Ok(RefreshState::serving(previously_failed));
+    };
+
     // Concurrent page loads all see the same stale state. Only the request
     // that records the attempt starts a refresh; the others serve the stored
-    // months, exactly as if the attempt had just been made.
+    // months, exactly as if the attempt had just been made. A request that
+    // loses the claim gives the slot back before reporting, so it does not
+    // call the refresh it did not start pending.
     match claim_fuel_price_refresh(pool, connections::FUEL_PRICES, last_attempt_at).await {
         Ok(true) => {}
-        Ok(false) => return Ok(RefreshState::serving(previously_failed)),
+        Ok(false) => {
+            drop(slot);
+            return Ok(RefreshState::serving(previously_failed));
+        }
         Err(error) => {
+            drop(slot);
             // A refresh failure never fails the page; serve what is stored.
             tracing::warn!(
                 provider = connections::FUEL_PRICES,
@@ -354,9 +390,8 @@ async fn start_fuel_price_refresh_if_stale(
     }
     let api_key = decrypt_api_key(age_key, settings.api_key_encrypted.as_deref());
     let pool = pool.clone();
-    REFRESH_IN_FLIGHT.store(true, Ordering::Release);
     tokio::spawn(async move {
-        let _in_flight = InFlightGuard;
+        let _slot = slot;
         refresh_fuel_prices(&pool, api_key).await;
     });
     Ok(RefreshState {

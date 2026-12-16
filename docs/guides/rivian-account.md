@@ -41,9 +41,11 @@ vehicle list), and the **Charging** page shows a note at the top. Charging then 
 the sessions Riviamigo records while connected; to sync Rivian's full history,
 refresh the Rivian login with the owner's account.
 
-Riviamigo stops asking Rivian for these on a driver account and checks again
-once a day, so the app log shows `rivian poll not available to this account`
-at most once a day per request instead of a warning at every connection.
+Riviamigo stops asking Rivian for these on a driver account, so the app log
+shows `rivian poll not available to this account` once per request instead of a
+warning at every connection. It asks again only if you refresh the Rivian
+login, if you turn **Authorized Driver** off (see below), or if Rivian reports
+the account as the owner's.
 
 ### When Rivian doesn't report the role
 
@@ -51,7 +53,7 @@ Rivian refuses some driver accounts, such as a keyless one, even the request
 that lists the account's role. Riviamigo then can't tell a driver account from
 an owner's, so some refused reads (those Rivian answers with `Unexpected
 error occurred`) keep being logged as warnings at every connection, the rest
-are retried every hour instead of every day, and the
+are retried every hour instead of being left alone, and the
 **Charging** page asks **Is this an Authorized Driver account?** instead of
 showing the note. Riviamigo asks only when Rivian refuses this as you sign in,
 with a session that was just created; a refusal later on, in a session that has
@@ -63,7 +65,8 @@ bottom of the editor, and select **Save** (owners and managers of the vehicle
 can change it). The info icon beside the switch explains what it does. The
 vehicle's card then shows **Rivian account: Authorized Driver**, and from the
 next check Riviamigo handles the account like any other driver account, with no
-restart needed.
+restart needed. Turning the switch off again makes the reads Rivian had refused
+run again at their next turn.
 
 If the switch isn't there for a keyless driver account, refresh the Rivian login
 in **Settings > Vehicles** and look again. Riviamigo learns that Rivian won't

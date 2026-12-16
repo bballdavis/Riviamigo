@@ -293,6 +293,46 @@ fn stored_settings_skip_only_the_entries_this_build_cannot_read() {
 }
 
 #[test]
+fn fuel_price_download_sets_a_timeout_longer_than_the_outbound_client_limit() {
+    use super::fuel_prices::{fuel_price_endpoint, fuel_price_request, FUEL_PRICE_FETCH_TIMEOUT};
+    // The shared outbound client stops every request at 20 s; the download
+    // must carry its own, longer limit or a slow EIA answer fails at 20 s.
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .unwrap();
+    let request = fuel_price_request(&client, fuel_price_endpoint(None, 1).unwrap())
+        .build()
+        .unwrap();
+    assert_eq!(request.timeout(), Some(&FUEL_PRICE_FETCH_TIMEOUT));
+    assert!(FUEL_PRICE_FETCH_TIMEOUT > std::time::Duration::from_secs(20));
+}
+
+// One test owns every check of the process-wide refresh slot, so parallel test
+// threads never race on it.
+#[test]
+fn only_one_fuel_price_refresh_runs_at_a_time_and_its_end_frees_the_slot() {
+    use super::fuel_prices::take_refresh_slot;
+    let running = take_refresh_slot().expect("no refresh is running yet");
+    assert!(
+        take_refresh_slot().is_none(),
+        "a page poll during a download must not start another"
+    );
+    drop(running);
+
+    let next = take_refresh_slot().expect("the slot is free once the refresh ends");
+    drop(next);
+
+    let panicked = std::panic::catch_unwind(|| {
+        let _slot = take_refresh_slot().expect("the slot is free");
+        panic!("the refresh failed");
+    });
+    assert!(panicked.is_err());
+    let after_panic = take_refresh_slot().expect("a refresh that panics still frees the slot");
+    drop(after_panic);
+}
+
+#[test]
 fn fuel_price_refresh_decision_serves_fresh_or_recently_attempted_copies() {
     use super::fuel_prices::{refresh_decision, RefreshDecision};
     use chrono::{Duration, TimeZone, Utc};

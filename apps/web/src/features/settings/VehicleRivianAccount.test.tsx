@@ -65,6 +65,6 @@ describe('VehicleRivianAccountControl', () => {
     expect(tooltip).toHaveTextContent('Authorized Driver account');
     expect(tooltip).toHaveTextContent('Rivian didn’t say which role this account has.');
     expect(tooltip).toHaveTextContent('so the reads Rivian refuses drivers stop being reported as errors');
-    expect(tooltip).toHaveTextContent('charge history, home chargers and the charging schedule are checked once a day');
+    expect(tooltip).toHaveTextContent('Riviamigo stops asking Rivian for charge history, home chargers and the charging schedule');
   });
 });
