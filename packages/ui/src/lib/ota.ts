@@ -152,7 +152,15 @@ export function formatVersionWithHash(version: string, hash: string | null | und
   return short ? `${version} (${short})` : version;
 }
 
-const sameHash = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/**
+ * Same build. Parallax sends 8-character hashes; GraphQL may send another
+ * length, so compare on the shorter one's length.
+ */
+const sameHash = (a: string, b: string) => {
+  const [x, y] = [a.trim().toLowerCase(), b.trim().toLowerCase()];
+  const length = Math.min(x.length, y.length);
+  return length > 0 && x.slice(0, length) === y.slice(0, length);
+};
 
 /** A version Rivian sent, or null for an empty value or the `0.0.0` no-update sentinel. */
 export function cleanOtaVersion(version: string | null | undefined): string | null {
@@ -244,10 +252,26 @@ export function formatOtaPendingReasons(reasons: readonly string[] | null | unde
 }
 
 /** The result of the last install, or null when it says nothing (idle, or not reported). */
+/**
+ * The last install's result, only when it went wrong. Rivian reports
+ * "Install_Success" after every good install; the installed version already
+ * says that, so a success is not shown.
+ */
+const LAST_INSTALL_PROBLEMS: Record<string, OtaStage> = {
+  install_failed: {
+    label: 'Last update failed to install',
+    tone: 'danger',
+    action: 'Try again from the Software screen in the vehicle. If it fails again, contact Rivian Service.',
+  },
+  install_unable_to_start: {
+    label: "Last update couldn't start installing",
+    tone: 'warning',
+    action: 'Check what the vehicle is waiting for on its Software screen, then try again.',
+  },
+};
+
 export function readOtaLastInstall(raw: string | null | undefined): OtaStage | null {
-  const value = normalizeOtaValue(raw);
-  if (!value || value === 'idle' || value === 'none' || value === 'unknown') return null;
-  return readOtaStage(value);
+  return LAST_INSTALL_PROBLEMS[normalizeOtaValue(raw)] ?? null;
 }
 
 /**
@@ -326,6 +350,7 @@ type LatestOtaFields = Pick<
       | 'ota_install_type'
       | 'ota_current_version_git_hash'
       | 'ota_available_version_git_hash'
+      | 'ota_ts'
     >
   >;
 
@@ -357,9 +382,14 @@ export function resolveOtaState(
   latest: LatestOtaFields | null | undefined,
   parallax: VehicleHealthOtaState | null | undefined,
 ): ResolvedOtaState {
-  const latestAt = time(latest?.ts);
+  // `ota_ts` is when the vehicle last sent an OTA field; `ts` moves with every
+  // frame (battery, speed), so it only stands in when `ota_ts` is missing.
+  const latestAt = time(latest?.ota_ts ?? latest?.ts);
   const parallaxAt = time(parallax?.source_at);
-  const parallaxNewer = parallax != null && (latestAt === null || (parallaxAt !== null && parallaxAt > latestAt));
+  // While Parallax says an update is in flight, its live phase and progress win.
+  const parallaxNewer =
+    parallax != null &&
+    (parallax.update_in_progress || latestAt === null || (parallaxAt !== null && parallaxAt > latestAt));
 
   const pick = <T>(fromLatest: T | null | undefined, fromParallax: T | null | undefined): T | null => {
     const [first, second] = parallaxNewer ? [fromParallax, fromLatest] : [fromLatest, fromParallax];

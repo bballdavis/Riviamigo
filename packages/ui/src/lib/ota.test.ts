@@ -169,8 +169,48 @@ describe('OTA wording', () => {
     expect(formatOtaPendingReasons(['not_parked', 'unplugged'])).toBe('Waiting for: park the vehicle, plug in');
     expect(formatOtaPendingReasons(['mystery_reason'])).toBe('Waiting for: mystery reason');
     expect(formatOtaPendingReasons([])).toBeNull();
-    expect(readOtaLastInstall('install_unable_to_start')?.label).toBe("Install couldn't start");
+    expect(readOtaLastInstall('install_unable_to_start')?.label).toBe("Last update couldn't start installing");
     expect(readOtaLastInstall('idle')).toBeNull();
     expect(shortGitHash(' 0a1b2c3d4e ')).toBe('0a1b2c3');
+  });
+});
+
+describe('review fixes', () => {
+  it('reads the TitleCase stages Rivian actually sends over GraphQL', () => {
+    // Values seen in stored telemetry: Idle, Ready_To_Download, Downloading,
+    // Install_Countdown, Installing, Install_Success.
+    expect(readOtaStage('Ready_To_Download')?.label).toBe(readOtaStage('ready_to_download')?.label);
+    expect(otaStageProgress('Downloading', 42, null)).toEqual({ kind: 'download', percent: 42 });
+    expect(otaStageProgress('Installing', null, 70)).toEqual({ kind: 'install', percent: 70 });
+    expect(formatOtaStageWithProgress('Downloading', 42, null)).toContain('42%');
+  });
+
+  it('says nothing about a successful last install, and words a failure plainly', () => {
+    expect(readOtaLastInstall('Install_Success')).toBeNull();
+    expect(readOtaLastInstall('install_failed')?.label).toBe('Last update failed to install');
+    expect(readOtaLastInstall('Install_Unable_To_Start')?.label).toBe("Last update couldn't start installing");
+  });
+
+  it('compares hashes of different lengths on the shorter one', () => {
+    expect(resolveAvailableUpdate({ currentVersion: '2026.12.0', currentGitHash: '9f8e7d6c', availableVersion: '2026.12.0', availableGitHash: '9f8e7d6c5b4a' })).toBeNull();
+    expect(resolveAvailableUpdate({ currentVersion: '2026.12.0', currentGitHash: '9f8e7d6c', availableVersion: '2026.12.0', availableGitHash: '0a1b2c3d4e5f' })).not.toBeNull();
+  });
+
+  it('uses the OTA timestamp, not the newest frame of any kind', () => {
+    // A battery frame moved ts past the Parallax reading; the OTA fields are older.
+    const state = resolveOtaState(
+      latest({ ts: '2026-12-16T11:00:00Z', ota_ts: '2026-12-16T09:00:00Z', ota_status: 'Idle' }),
+      parallax({ source_at: '2026-12-16T10:05:00Z', status: 'downloading', download_progress: 42 }),
+    );
+    expect(state.status).toBe('downloading');
+  });
+
+  it('lets Parallax lead while it says an update is in flight', () => {
+    const state = resolveOtaState(
+      latest({ ts: '2026-12-16T11:00:00Z', ota_ts: '2026-12-16T11:00:00Z', ota_status: 'Downloading', ota_download_progress: 100 }),
+      parallax({ source_at: '2026-12-16T10:05:00Z', update_in_progress: true, status: 'installing', install_progress: 30 }),
+    );
+    expect(state.status).toBe('installing');
+    expect(state.installProgress).toBe(30);
   });
 });

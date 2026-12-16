@@ -799,6 +799,8 @@ export interface VehicleHealthLatest {
   ota_install_type?: string | null;
   /** Rivian otaInstallTime, raw. Its meaning is unverified; do not show it as a date. */
   ota_install_time?: number | null;
+  /** When the vehicle last sent any OTA field (other frames move `ts`). */
+  ota_ts?: string | null;
   ota_current_version_git_hash?: string | null;
   ota_available_version_git_hash?: string | null;
   is_online: boolean | null;
@@ -1690,6 +1692,8 @@ export interface RawTelemetrySample {
   ota_install_duration_min?: number | null;
   ota_install_type?: string | null;
   ota_install_time?: number | null;
+  /** When the vehicle last sent any OTA field (other frames move `ts`). */
+  ota_ts?: string | null;
   ota_current_version_git_hash?: string | null;
   ota_available_version_git_hash?: string | null;
   hv_thermal_event: string | null;

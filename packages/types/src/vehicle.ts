@@ -232,6 +232,8 @@ export interface VehicleStatus {
   ota_install_type?: string | null;
   /** Raw Rivian otaInstallTime. Its meaning is unverified; do not show it as a date. */
   ota_install_time?: number | null;
+  /** When the vehicle last sent any OTA field (other frames move `ts`). */
+  ota_ts?: string | null;
   ota_current_version_git_hash?: string | null;
   ota_available_version_git_hash?: string | null;
   wiper_fluid_low?: boolean | null;
