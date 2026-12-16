@@ -2708,11 +2708,11 @@ describe('Settings page', () => {
 
 describe('Settings ?edit= deep link (Vehicle Health tire target)', () => {
   it('opens that vehicle\'s editor and focuses the target tire pressure field', async () => {
-    Element.prototype.scrollIntoView = vi.fn();
     renderSettings({ edit: 'v1' });
     const field = await screen.findByLabelText('Target Tire Pressure');
     await waitFor(() => expect(field).toHaveFocus());
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+    // Ringed the way a Settings search jump rings its control.
+    expect(field.closest('label')).toHaveAttribute('data-settings-highlight');
   });
 
   it('opens nothing for a vehicle that is not in the list', async () => {
