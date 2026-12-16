@@ -187,11 +187,17 @@ also appears on an owner's account when two servers poll one Rivian login.
 A refused read (a denial, or on a driver account, reported or declared, any
 GraphQL error from one of the five reads above; live-session history must be denied outright) is stored
 in `vehicle_runtime_state.rivian_unavailable_operations` with its time, logged
-once at info level (`rivian poll not available to this account`), and skipped
-for 24 hours on a driver account or one hour otherwise, then tried again. A
-success clears it, and so does a successful manual backfill or schedule edit;
-refreshing the Rivian login clears them all. Requests someone asks for, such
-as charging-schedule edits, are never skipped.
+once at info level (`rivian poll not available to this account`), and skipped.
+On a driver account, reported or declared, the five reads Rivian refuses
+drivers stay skipped until something clears the refusal; no timer retries them.
+Clearing happens when the Rivian login is refreshed, when the manager turns the
+**Authorized Driver** switch off (and Rivian has not itself reported a driver),
+when a successful manual backfill or schedule edit shows Rivian answers, or when
+Rivian reports an owner, after which the account is not a driver's and the
+usual hour applies. Every other refused read, including live-session history on
+a driver account, is tried again after 24 hours on a driver account or one
+hour otherwise, and a success clears it. Requests someone asks for, such as
+charging-schedule edits, are never skipped.
 
 The roles request is never skipped, so it doubles as the worker's sign-in
 check. It runs at worker start and in place of each skipped periodic

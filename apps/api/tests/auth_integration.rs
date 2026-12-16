@@ -1821,6 +1821,101 @@ async fn vehicles_only_returns_current_users_vehicles() {
 }
 
 #[tokio::test]
+async fn withdrawing_the_driver_declaration_lets_the_refused_reads_run_again() {
+    let app = TestApp::new().await;
+    let email = "withdrawn-driver@example.com";
+    let token = register_and_login(&app, email).await;
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email = $1")
+        .bind(email)
+        .fetch_one(&app.pool)
+        .await
+        .expect("user id");
+    let vehicle_id = insert_vehicle(&app.pool, user_id, "withdrawn-driver", "Keyless").await;
+    sqlx::query(
+        "INSERT INTO riviamigo.vehicle_runtime_state (vehicle_id, rivian_unavailable_operations)
+         VALUES ($1, jsonb_build_object(
+             'account_role', now()::text,
+             'charge_history', now()::text,
+             'wallboxes', now()::text))",
+    )
+    .bind(vehicle_id)
+    .execute(&app.pool)
+    .await
+    .expect("seed runtime state");
+    let path = format!("/v1/vehicles/{vehicle_id}/rivian-access");
+    let refused_keys = || async {
+        let value: serde_json::Value = sqlx::query_scalar(
+            "SELECT rivian_unavailable_operations FROM riviamigo.vehicle_runtime_state
+             WHERE vehicle_id = $1",
+        )
+        .bind(vehicle_id)
+        .fetch_one(&app.pool)
+        .await
+        .expect("refusals");
+        let mut keys: Vec<String> = value.as_object().expect("object").keys().cloned().collect();
+        keys.sort();
+        keys
+    };
+
+    // Declaring keeps what Rivian already refused: those reads stay skipped.
+    let declared = app
+        .request(
+            Method::PUT,
+            &path,
+            Some(json!({ "driver_declared": true })),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(declared.status, StatusCode::OK);
+    assert_eq!(
+        refused_keys().await,
+        ["account_role", "charge_history", "wallboxes"]
+    );
+
+    // Withdrawing it forgets the refused reads, so they run at their next
+    // turn, but keeps the role note that lets Settings offer the switch.
+    let withdrawn = app
+        .request(
+            Method::PUT,
+            &path,
+            Some(json!({ "driver_declared": false })),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(withdrawn.status, StatusCode::OK);
+    assert!(withdrawn.body["rivian_access"].is_null());
+    assert_eq!(refused_keys().await, ["account_role"]);
+
+    // When Rivian itself reports a driver, withdrawing the declaration changes
+    // nothing: the account is still a driver's, so its refusals stand.
+    sqlx::query(
+        "UPDATE riviamigo.vehicle_runtime_state
+         SET rivian_access = 'driver',
+             rivian_unavailable_operations = rivian_unavailable_operations
+                 || jsonb_build_object('charge_history', now()::text)
+         WHERE vehicle_id = $1",
+    )
+    .bind(vehicle_id)
+    .execute(&app.pool)
+    .await
+    .expect("report driver");
+    let again = app
+        .request(
+            Method::PUT,
+            &path,
+            Some(json!({ "driver_declared": false })),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::OK);
+    assert_eq!(again.body["rivian_access"], "driver");
+    assert_eq!(refused_keys().await, ["account_role", "charge_history"]);
+}
+
+#[tokio::test]
 async fn a_vehicle_manager_can_declare_a_driver_account_rivian_will_not_name() {
     let app = TestApp::new().await;
     let email = "declared-driver@example.com";
