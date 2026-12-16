@@ -121,6 +121,9 @@ The lettering is outlined; no fonts, raster images, or external files are needed
 Classic retains its original raster-backed artwork. Custom brand-paint editing
 remains locked; new geometry alone does not add runtime paint-slot support.
 Review RAD artwork at favicon, sidebar, login, and high-resolution sizes.
+The favicon is also the source of the iOS home-screen icon, which is drawn from
+it (`apps/web/src/pwa/touchIcon.ts`, see `docs/frontend/pwa.md`). Keep favicon
+artwork a self-contained tile so the icon ends flush at the edges.
 The documentation site remains static Classic and account-independent.
 
 ## Typography

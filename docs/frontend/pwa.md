@@ -9,14 +9,15 @@ guide is [Install Riviamigo as an app](../guides/install-app.md).
 | Piece | Location | Role |
 | --- | --- | --- |
 | Web app manifest | `apps/web/public/manifest.webmanifest` | Name, colors, icons, shortcuts, `standalone` display. |
-| Icons | `apps/web/public/pwa/` | 192/512 `any` icons, 192/512 `maskable` icons, 180 px Apple touch icon. Rendered from `docs/assets/readme/logo-lockup-dark.png`. |
-| Head metadata | `apps/web/index.html` | Manifest link, Apple standalone tags, `viewport-fit=cover`, fallback `theme-color`. |
+| Icons | `apps/web/public/pwa/` | 192/512 `any` icons, 192/512 `maskable` icons, 180 px Apple touch icon (the static fallback for the home-screen icon below). Rendered from `docs/assets/readme/logo-lockup-dark.png`. |
+| Head metadata | `apps/web/index.html` | Manifest link, Apple standalone tags, the static touch-icon link (`data-rm-touch-icon`), `viewport-fit=cover`, fallback `theme-color`. |
 | Service worker source | `apps/web/sw/service-worker.ts` | Install, activate, and fetch handling. Type-checked with `apps/web/sw/tsconfig.json` (WebWorker lib). |
 | Routing rules | `apps/web/src/pwa/serviceWorkerRouting.ts` | Pure request classification and shell validation, shared by the worker and its unit tests. |
 | Build plugin | `apps/web/tooling/pwaServiceWorkerPlugin.ts` | Bundles the worker with esbuild and injects this build's precache manifest as `dist/sw.js`. Runs only for `vite build`. |
 | Registration and updates | `apps/web/src/pwa/serviceWorkerRegistration.ts` | Registers `/sw.js` in production, detects a waiting build, applies it on request. |
 | Install prompt | `apps/web/src/pwa/installPrompt.ts`, `apps/web/src/features/settings/InstallAppCard.tsx` | Captures `beforeinstallprompt`; Settings → Appearance offers install or platform instructions. |
 | Theme color | `apps/web/src/pwa/themeColor.ts` | Keeps `<meta name="theme-color">` equal to the active `--rm-bg-surface` token. |
+| Home-screen icon | `apps/web/src/pwa/touchIcon.ts` | Replaces the touch-icon link's `href` with an inline PNG drawn from the active theme's favicon. |
 | Offline session | `packages/hooks/src/serverReachability.ts`, `packages/hooks/src/useAuth.ts`, `apps/web/src/components/layout/AuthGuard.tsx` | Tells "signed out" apart from "server unreachable" and shows saved data read-only. |
 | Status banner | `apps/web/src/components/layout/AppStatusBanner.tsx` | Offline and update-ready notices above page content. |
 | Edge config | `compose/nginx/nginx.conf` | `no-cache` for `sw.js` and the manifest, manifest media type, `worker-src`/`manifest-src` CSP. |
@@ -163,6 +164,40 @@ normal loading state until the connection returns.
   while the hydrated account differs from the session's, so one account's
   data is never shown under another's session.
 
+## Home-screen icon
+
+iOS fetches `<link rel="apple-touch-icon">` itself, in system processes
+(`SafariViewService`, `NetworkingExtension`) that do not carry the page's
+cookies. Behind an identity-aware proxy the request is answered with a sign-in
+redirect, and the Add to Home Screen sheet shows a blank tile. iOS also accepts
+only PNG, never the favicon's SVG.
+
+`installTouchIconSync()` (started in `main.tsx`) draws the icon in the page
+instead, so there is nothing for iOS to fetch:
+
+- **Source:** `link[data-rm-favicon]`, the favicon the theme runtime applies, so
+  the icon follows the active palette (Classic or RAD). Light and dark modes
+  share one tile in the built-in themes, so they give the same icon.
+- **Drawing:** a 180 px canvas with the favicon scaled to fill it. Transparent
+  pixels are filled behind the artwork with the tile's own edge color, so a
+  rounded tile ends flush; artwork that is not a tile gets the `--rm-bg-surface`
+  token instead. The result is set as a `data:image/png` URL on
+  `link[data-rm-touch-icon]`. The CSP's `img-src` already allows `data:`.
+- **Fallback:** the static `/pwa/apple-touch-icon-180x180.png` named in
+  `index.html` stays until the first draw and comes back if a draw fails (the
+  favicon will not load, there is no canvas, or the browser refuses to export
+  it). `data-rm-static-href` remembers it.
+- **Redraws:** only when the favicon or surface color changes, watched with the
+  same observer approach as the theme color. A draw that a newer theme has
+  superseded is discarded.
+- **Snapshot:** iOS reads the icon once, when the app is added. Changing the
+  theme later does not repaint an icon already on the home screen.
+
+Favicon artwork must stay a self-contained tile, because the icon is drawn from
+it; see [branding](../branding.md). The manifest icons and the files under
+`/pwa/` are unchanged and still serve Android and desktop installs, so a gateway
+must still pass them.
+
 ## Mobile standalone layout
 
 `viewport-fit=cover` makes `env(safe-area-inset-*)` meaningful. The shared mobile
@@ -181,6 +216,7 @@ text over a light header.
   `apps/web/src/test/authGuard.test.tsx`.
 - `pnpm --filter @riviamigo/web build` prints the precache summary
   (`[pwa] sw.js <version>: <n> precached files`).
+- Home-screen icon: `apps/web/src/pwa/__tests__/touchIcon.test.ts`. Manually, put a proxy in front of the app that redirects `/pwa/*` to a sign-in page, open it in iOS Safari, and choose Add to Home Screen: the sheet should show the theme's icon, not a blank tile.
 - Manual: serve a production build (`vite preview`), check the Application panel
   for the manifest and an activated worker, then stop the API and reload to see
   the offline banner over saved data.
