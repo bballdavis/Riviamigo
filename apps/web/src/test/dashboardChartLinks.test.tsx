@@ -516,6 +516,7 @@ describe('linked card value tooltip', () => {
       <SensorChipCard
         title="Battery Health"
         icon="battery"
+        accentBorder={false}
         value={<Tooltip content="Estimated from charging sessions"><span>94%</span></Tooltip>}
         link={{ label: 'Show Battery Health chart in Battery Charts', onActivate }}
       />
@@ -532,7 +533,7 @@ describe('linked card value tooltip', () => {
   });
 
   it('leaves an unlinked card value as it was', () => {
-    render(<SensorChipCard title="Battery Health" icon="battery" value={<span>94%</span>} />);
+    render(<SensorChipCard title="Battery Health" icon="battery" accentBorder={false} value={<span>94%</span>} />);
     expect(screen.getByText('94%').closest('.pointer-events-auto')).toBeNull();
   });
 });
