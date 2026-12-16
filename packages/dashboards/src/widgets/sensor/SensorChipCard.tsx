@@ -186,7 +186,13 @@ export function SensorChipCard({
           />
         </div>
 
-        <div className="mt-1.5 flex items-baseline gap-1">
+        {/* On a linked chip the value takes the pointer back, so a tooltip on
+            it still shows on hover; a click on it opens the chart like the
+            rest of the chip. Keyboard users have the chip's own button. */}
+        <div
+          className={cn('mt-1.5 flex items-baseline gap-1', link && 'pointer-events-auto cursor-pointer')}
+          onClick={link?.onActivate}
+        >
           {value}
           {inlineSecondary ? (
             <span className="min-w-0 truncate font-mono text-sm tabular-nums text-fg-tertiary">{inlineSecondary}</span>

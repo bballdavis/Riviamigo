@@ -21,6 +21,8 @@ import {
 } from '../../../../packages/dashboards/src/editor/LinkedChartField';
 import { WidgetEditForm } from '../../../../packages/dashboards/src/editor/WidgetEditForm';
 import GridEditor from '../../../../packages/dashboards/src/GridEditor';
+import { SensorChipCard } from '../../../../packages/dashboards/src/widgets/sensor/SensorChipCard';
+import { Tooltip } from '@riviamigo/ui/primitives';
 
 const mocks = vi.hoisted(() => ({
   effectiveCalls: [] as Array<string | null>,
@@ -504,6 +506,34 @@ describe('linked card in view mode', () => {
   it('does not query a chart catalog for an unlinked card', () => {
     renderDashboard({}, [sensorCard()]);
     expect(mocks.effectiveCalls.filter(Boolean)).toEqual([]);
+  });
+});
+
+describe('linked card value tooltip', () => {
+  it('still shows the value tooltip on hover, and a click on the value opens the chart', () => {
+    const onActivate = vi.fn();
+    render(
+      <SensorChipCard
+        title="Battery Health"
+        icon="battery"
+        value={<Tooltip content="Estimated from charging sessions"><span>94%</span></Tooltip>}
+        link={{ label: 'Show Battery Health chart in Battery Charts', onActivate }}
+      />
+    );
+    const value = screen.getByText('94%');
+    // The value row takes the pointer back from the chip's full-size button.
+    expect(value.closest('.pointer-events-auto')).not.toBeNull();
+
+    fireEvent.mouseEnter(value);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Estimated from charging sessions');
+
+    fireEvent.click(value);
+    expect(onActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an unlinked card value as it was', () => {
+    render(<SensorChipCard title="Battery Health" icon="battery" value={<span>94%</span>} />);
+    expect(screen.getByText('94%').closest('.pointer-events-auto')).toBeNull();
   });
 });
 
