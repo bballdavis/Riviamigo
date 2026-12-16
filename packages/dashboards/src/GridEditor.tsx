@@ -304,6 +304,8 @@ export default function GridEditor({
               onChange={updateWidget}
               onClose={() => setEditingId(null)}
               onRemove={() => removeWidget(editingWidget.id)}
+              dashboardWidgets={widgets}
+              {...(ctx.dashboardSlug ? { dashboardSlug: ctx.dashboardSlug } : {})}
             />
           ) : null
         }

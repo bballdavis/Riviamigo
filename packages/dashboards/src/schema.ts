@@ -23,6 +23,17 @@ export const DashboardVisibilityRuleSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
+/**
+ * A card's `options.linkedChart`: the Charts section (`chart/catalog` widget)
+ * on the same dashboard and the chart slug it should show when the card is
+ * activated. Options stay loosely typed in `WidgetInstanceSchema`; readers
+ * validate this shape and treat anything else as no link.
+ */
+export const LinkedChartOptionSchema = z.object({
+  sectionWidgetId: z.guid(),
+  chartSlug: z.string().trim().min(1).max(200),
+});
+
 export const WidgetInstanceSchema = z.object({
   id: z.guid(),
   componentType: ComponentTypeSchema,
@@ -69,3 +80,4 @@ export type DashboardConfig = z.infer<typeof DashboardConfigSchema>;
 export type DashboardExport = Omit<DashboardConfig, 'id' | 'ownerId' | 'isDefault' | 'isLocked'>;
 
 export const SCHEMA_VERSION = 2 as const;
+export type LinkedChartOption = z.infer<typeof LinkedChartOptionSchema>;

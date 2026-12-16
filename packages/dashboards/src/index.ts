@@ -136,3 +136,13 @@ export {
   useDashboardMetric,
 } from './dashboardData';
 export type { DashboardDataRequirements, DashboardDataSnapshot } from './dashboardData';
+export {
+  DashboardChartLinkProvider,
+  ChartLinkResolver,
+  readLinkedChart,
+} from './widgets/chart/chartLinks';
+export {
+  isChartSectionWidget,
+  readChartSectionCatalog,
+  useChartSectionCharts,
+} from './widgets/chart/chartSectionCatalog';

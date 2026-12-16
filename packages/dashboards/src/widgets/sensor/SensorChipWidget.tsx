@@ -52,6 +52,7 @@ import {
   type SensorValueColor,
 } from './sensorDefinitions';
 import { SensorChipCard, SensorChipValue } from './SensorChipCard';
+import { ChartLinkResolver, type ResolvedChartLink } from '../chart/chartLinks';
 import {
   buildSourceValues,
   formatMetricValue,
@@ -287,7 +288,7 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
   const showSprite = options.showSprite && options.chartType !== 'none' && !activeTripSelectionStat;
   const spriteColor = metricColor;
 
-  return (
+  const renderCard = (chartLink: ResolvedChartLink | null) => (
     <SensorChipCard
       title={title}
       {...(options.labelSuffix ? { labelSuffix: options.labelSuffix } : {})}
@@ -348,8 +349,11 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
         ) : null
       }
       secondary={secondary || null}
+      {...(chartLink ? { link: { label: chartLink.label, onActivate: chartLink.activate } } : {})}
     />
   );
+
+  return <ChartLinkResolver instance={instance}>{renderCard}</ChartLinkResolver>;
 }
 
 function resolveSensorVisualColor(
