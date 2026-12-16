@@ -208,9 +208,17 @@ describe('review fixes', () => {
   it('lets Parallax lead while it says an update is in flight', () => {
     const state = resolveOtaState(
       latest({ ts: '2026-12-16T11:00:00Z', ota_ts: '2026-12-16T11:00:00Z', ota_status: 'Downloading', ota_download_progress: 100 }),
-      parallax({ source_at: '2026-12-16T10:05:00Z', update_in_progress: true, status: 'installing', install_progress: 30 }),
+      parallax({ source_at: '2026-12-16T10:55:00Z', update_in_progress: true, status: 'installing', install_progress: 30 }),
     );
     expect(state.status).toBe('installing');
     expect(state.installProgress).toBe(30);
+  });
+
+  it('stops letting a stale in-flight Parallax reading lead', () => {
+    const state = resolveOtaState(
+      latest({ ts: '2026-12-16T11:00:00Z', ota_ts: '2026-12-16T11:00:00Z', ota_status: 'Idle' }),
+      parallax({ source_at: '2026-12-16T10:05:00Z', update_in_progress: true, status: 'downloading', download_progress: 40 }),
+    );
+    expect(state.status).toBe('Idle');
   });
 });

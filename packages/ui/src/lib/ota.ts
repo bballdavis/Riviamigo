@@ -378,6 +378,9 @@ function readInstallReady(value: string | boolean | null | undefined): boolean |
  * newer source left out is unknown there, so the older source's value stands.
  * Facts only one source carries come from that source.
  */
+/** How much older than GraphQL an in-flight Parallax reading may be and still lead. */
+const PARALLAX_IN_FLIGHT_GRACE_MS = 10 * 60 * 1000;
+
 export function resolveOtaState(
   latest: LatestOtaFields | null | undefined,
   parallax: VehicleHealthOtaState | null | undefined,
@@ -386,10 +389,14 @@ export function resolveOtaState(
   // frame (battery, speed), so it only stands in when `ota_ts` is missing.
   const latestAt = time(latest?.ota_ts ?? latest?.ts);
   const parallaxAt = time(parallax?.source_at);
-  // While Parallax says an update is in flight, its live phase and progress win.
+  // While Parallax says an update is in flight, its live phase and progress
+  // win, unless its frame is stale (the collector stopped mid-update).
+  const parallaxLive =
+    parallax?.update_in_progress === true &&
+    parallaxAt !== null &&
+    (latestAt === null || latestAt - parallaxAt <= PARALLAX_IN_FLIGHT_GRACE_MS);
   const parallaxNewer =
-    parallax != null &&
-    (parallax.update_in_progress || latestAt === null || (parallaxAt !== null && parallaxAt > latestAt));
+    parallax != null && (parallaxLive || latestAt === null || (parallaxAt !== null && parallaxAt > latestAt));
 
   const pick = <T>(fromLatest: T | null | undefined, fromParallax: T | null | undefined): T | null => {
     const [first, second] = parallaxNewer ? [fromParallax, fromLatest] : [fromLatest, fromParallax];
