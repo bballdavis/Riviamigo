@@ -42,8 +42,17 @@ export function SoftwareCard({
         ) : (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-5">
             <div className="grid content-start gap-3">
-              <InstalledPanel summary={summary} />
-              <UpdatePanel summary={summary} releaseNotesUrl={releaseNotesUrl} />
+              {/* With nothing waiting, the badge says "Up to date"; an empty update
+                  block would only repeat it, so the installed block carries the
+                  last install result and the release notes instead. */}
+              {hasUpdate(summary) ? (
+                <>
+                  <InstalledPanel summary={summary} releaseNotesUrl={null} />
+                  <UpdatePanel summary={summary} releaseNotesUrl={releaseNotesUrl} />
+                </>
+              ) : (
+                <InstalledPanel summary={summary} releaseNotesUrl={releaseNotesUrl} showLastInstall />
+              )}
             </div>
             <SoftwareHistory items={summary.history} />
           </div>
@@ -51,6 +60,60 @@ export function SoftwareCard({
       </CardContent>
     </Card>
   );
+}
+
+/** An update is waiting or under way, so the card gets an update block. */
+function hasUpdate(summary: SoftwareSummary) {
+  return Boolean(summary.update || summary.pending || summary.progress);
+}
+
+const DETAIL_TONE: Record<HealthTileVariant, string> = {
+  success: 'text-status-positive',
+  danger: 'text-status-danger',
+  warning: 'text-status-warning',
+  info: 'text-status-info',
+  accent: 'text-accent',
+  default: 'text-fg-secondary',
+};
+
+/** One compact line of facts, wrapping on narrow screens. */
+function DetailLine({ details }: { details: Array<{ key: string; icon?: React.ReactNode; text: React.ReactNode; tone?: HealthTileVariant | undefined }> }) {
+  if (details.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-secondary" data-testid="software-details">
+      {details.map((detail) => (
+        <li
+          key={detail.key}
+          className={cn('inline-flex items-center gap-1 [&_svg]:h-3 [&_svg]:w-3 [&_svg]:shrink-0', detail.tone ? DETAIL_TONE[detail.tone] : undefined)}
+        >
+          {detail.icon ? <span aria-hidden className="inline-flex text-fg-tertiary">{detail.icon}</span> : null}
+          {detail.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ReleaseNotesLink({ href }: { href: string }) {
+  return (
+    <a
+      className="inline-flex items-center gap-1 font-medium text-accent underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+    >
+      Release notes
+      <ExternalLink aria-hidden className="h-3 w-3" />
+    </a>
+  );
+}
+
+function lastInstallDetail(summary: SoftwareSummary) {
+  if (!summary.lastInstall) return null;
+  const tone = summary.lastInstall.variant === 'default' || summary.lastInstall.variant === 'success'
+    ? undefined
+    : summary.lastInstall.variant;
+  return { key: 'last-install', icon: <Download />, text: `Last install: ${summary.lastInstall.label}`, tone };
 }
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
@@ -87,8 +150,21 @@ function HashChip({ hash }: { hash: string }) {
   );
 }
 
-function InstalledPanel({ summary }: { summary: SoftwareSummary }) {
+function InstalledPanel({
+  summary,
+  releaseNotesUrl,
+  showLastInstall = false,
+}: {
+  summary: SoftwareSummary;
+  releaseNotesUrl: string | null | undefined;
+  showLastInstall?: boolean;
+}) {
   const current = summary.history.find((item) => item.current);
+  const lastInstall = showLastInstall ? lastInstallDetail(summary) : null;
+  const footer = [
+    ...(lastInstall ? [lastInstall] : []),
+    ...(releaseNotesUrl ? [{ key: 'notes', text: <ReleaseNotesLink href={releaseNotesUrl} /> }] : []),
+  ];
   return (
     <section aria-label="Installed software" className="rounded-xl border border-accent/30 bg-accent-muted/40 p-3">
       <div className="flex items-start gap-3">
@@ -107,6 +183,11 @@ function InstalledPanel({ summary }: { summary: SoftwareSummary }) {
               {current?.duration ? <span className="text-fg-tertiary"> · {current.duration}</span> : null}
             </p>
           ) : null}
+          {footer.length > 0 ? (
+            <div className="mt-2">
+              <DetailLine details={footer} />
+            </div>
+          ) : null}
         </div>
       </div>
     </section>
@@ -121,18 +202,14 @@ function UpdatePanel({ summary, releaseNotesUrl }: { summary: SoftwareSummary; r
       : pending
         ? 'info'
         : 'success';
-  const details: Array<{ icon: React.ReactNode; label: string; value: string; tone?: HealthTileVariant | undefined }> = [];
-  if (summary.countdown) details.push({ icon: <Hourglass />, label: 'Starts in', value: summary.countdown, tone: 'info' });
-  if (summary.scheduledAt) details.push({ icon: <Clock3 />, label: 'Scheduled for', value: summary.scheduledAt });
-  if (summary.installDuration) details.push({ icon: <Hourglass />, label: 'Install takes', value: `About ${summary.installDuration}` });
-  if (summary.lastInstall) {
-    details.push({
-      icon: <Download />,
-      label: 'Last install',
-      value: summary.lastInstall.label,
-      tone: summary.lastInstall.variant === 'default' ? undefined : summary.lastInstall.variant,
-    });
-  }
+  // Under the bar, one compact line: when it starts, how long it takes, how the last one went.
+  const details: Array<{ key: string; icon?: React.ReactNode; text: React.ReactNode; tone?: HealthTileVariant | undefined }> = [];
+  if (summary.countdown) details.push({ key: 'countdown', icon: <Hourglass />, text: `Starts in ${summary.countdown}`, tone: 'info' });
+  if (summary.scheduledAt) details.push({ key: 'scheduled', icon: <Clock3 />, text: `Scheduled for ${summary.scheduledAt}` });
+  if (summary.installDuration) details.push({ key: 'duration', icon: <Hourglass />, text: `Install takes about ${summary.installDuration}` });
+  const lastInstall = lastInstallDetail(summary);
+  if (lastInstall) details.push(lastInstall);
+  if (releaseNotesUrl) details.push({ key: 'notes', text: <ReleaseNotesLink href={releaseNotesUrl} /> });
 
   return (
     <section
@@ -169,7 +246,7 @@ function UpdatePanel({ summary, releaseNotesUrl }: { summary: SoftwareSummary; r
             </p>
           ) : (
             <p className="mt-1 text-sm text-fg">
-              {pending && stage ? stage.label : 'Up to date. No update waiting.'}
+              {stage ? stage.label : 'Update waiting'}
             </p>
           )}
           {update?.sameVersionRebuild ? (
@@ -185,34 +262,7 @@ function UpdatePanel({ summary, releaseNotesUrl }: { summary: SoftwareSummary; r
         />
       ) : null}
 
-      {details.length > 0 ? (
-        <dl className="grid grid-cols-2 gap-2">
-          {details.map((detail) => (
-            <div key={detail.label} className="min-w-0 rounded-lg border border-border bg-bg-surface/60 px-2.5 py-1.5">
-              <dt className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wide text-fg-tertiary [&_svg]:h-3 [&_svg]:w-3">
-                <span aria-hidden className="inline-flex">{detail.icon}</span>
-                {detail.label}
-              </dt>
-              <dd
-                className={cn(
-                  'mt-0.5 break-words text-sm font-medium tabular-nums',
-                  detail.tone === 'success'
-                    ? 'text-status-positive'
-                    : detail.tone === 'danger'
-                      ? 'text-status-danger'
-                      : detail.tone === 'warning'
-                        ? 'text-status-warning'
-                        : detail.tone === 'info'
-                          ? 'text-status-info'
-                          : 'text-fg',
-                )}
-              >
-                {detail.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
+      <DetailLine details={details} />
 
       {summary.blockers ? (
         <p className="flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning/10 px-2.5 py-2 text-xs text-fg-secondary">
@@ -221,17 +271,6 @@ function UpdatePanel({ summary, releaseNotesUrl }: { summary: SoftwareSummary; r
         </p>
       ) : null}
 
-      {releaseNotesUrl ? (
-        <a
-          className="inline-flex min-h-8 items-center gap-1 justify-self-start text-xs font-medium text-accent underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          href={releaseNotesUrl}
-          target="_blank"
-          rel="noreferrer"
-        >
-          Release notes
-          <ExternalLink aria-hidden className="h-3 w-3" />
-        </a>
-      ) : null}
     </section>
   );
 }

@@ -165,8 +165,18 @@ describe('Software card', () => {
     expect(within(installed).getByText('9f8e7d6')).toBeInTheDocument();
     expect(within(installed).getByText(/Seen since/)).toBeInTheDocument();
     expect(screen.getByText('Up to date')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', 'https://example.com/notes');
+    expect(within(installed).getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', 'https://example.com/notes');
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    // Nothing waiting: no update block; the badge already says Up to date.
+    expect(screen.queryByTestId('software-update')).not.toBeInTheDocument();
+  });
+
+  it('puts the last install result in the installed block when nothing is waiting', () => {
+    const summary = buildSoftwareSummary(health({ latest: { ota_current_status: 'install_failed' } }), NOW);
+    render(<SoftwareCard summary={summary} releaseNotesUrl={null} isLoading={false} />);
+    const installed = screen.getByRole('region', { name: 'Installed software' });
+    expect(within(installed).getByText(/^Last install: /)).toHaveClass('text-status-danger');
+    expect(screen.queryByTestId('software-update')).not.toBeInTheDocument();
   });
 
   it('shows an update in progress with its percent, intent, schedule, and blockers', () => {
@@ -192,8 +202,10 @@ describe('Software card', () => {
     expect(within(update).getByText('Security update')).toBeInTheDocument();
     expect(within(update).getByRole('progressbar', { name: 'Downloading' })).toHaveAttribute('aria-valuenow', '42');
     expect(within(update).getByText('42%')).toBeInTheDocument();
-    expect(within(update).getByText('2:00 AM')).toBeInTheDocument();
-    expect(within(update).getByText('About 25 min')).toBeInTheDocument();
+    // One compact line under the bar, not a grid of chips.
+    const details = within(update).getByTestId('software-details');
+    expect(details).toHaveTextContent('Scheduled for 2:00 AM');
+    expect(details).toHaveTextContent('Install takes about 25 min');
     expect(within(update).getByText('Waiting for: park the vehicle')).toBeInTheDocument();
     expect(screen.getByText('Downloading 42%')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Release notes' })).not.toBeInTheDocument();
