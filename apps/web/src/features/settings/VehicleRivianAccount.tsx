@@ -1,19 +1,45 @@
 import type { Vehicle } from '@riviamigo/types';
-import { Switch } from '@riviamigo/ui/primitives';
-import { settingsTarget } from '@/features/settings/search/settingsTarget';
+import { Info } from 'lucide-react';
+import { Switch, Tooltip } from '@riviamigo/ui/primitives';
 
-/** What the details grid shows for the vehicle's Rivian account role. */
-export function rivianAccountLabel(vehicle: Vehicle): string {
-  const reported = vehicle.rivian_access_reported ?? null;
-  if (reported === 'owner') return 'Owner';
-  if (reported === 'driver') return 'Authorized Driver';
-  if (vehicle.rivian_driver_declared) return 'Authorized Driver (set here)';
-  return 'Role not reported by Rivian';
+/** The vehicle collects through an Authorized Driver account, reported by Rivian or declared here. */
+export function isAuthorizedDriverAccount(vehicle: Vehicle): boolean {
+  return vehicle.rivian_access === 'driver';
+}
+
+/**
+ * Whether the vehicle editor should offer the Authorized Driver switch: only
+ * while Rivian has not named the account's role, and either refused to (so the
+ * reads it refuses drivers keep failing) or a declaration is already set and
+ * can be withdrawn. Once Rivian reports a role its answer wins, so there is
+ * nothing left to declare.
+ */
+export function rivianDriverControlNeeded(vehicle: Vehicle): boolean {
+  if (vehicle.is_demo ?? vehicle.rivian_vehicle_id?.startsWith('demo-') ?? false) return false;
+  if ((vehicle.rivian_access_reported ?? null) !== null) return false;
+  return vehicle.rivian_driver_declared === true || vehicle.rivian_access_refused === true;
+}
+
+/** The explanation behind the info icon: what the switch is for and what it changes. */
+function RivianDriverHelp() {
+  return (
+    <>
+      <span className="block text-sm font-bold text-fg">Authorized Driver account</span>
+      <span className="mt-1.5 block leading-snug text-fg-secondary">
+        Rivian didn’t say which role this account has. Turn this on if Riviamigo signs in with an Authorized Driver
+        account (invited by the owner), so the reads Rivian refuses drivers stop being reported as errors.
+      </span>
+      <span className="mt-2 block border-t border-border pt-2 leading-snug text-fg-secondary">
+        While it’s on, charge history, home chargers and the charging schedule are checked once a day instead of
+        reported as errors, and Charging explains what Rivian doesn’t share.
+      </span>
+    </>
+  );
 }
 
 interface VehicleRivianAccountControlProps {
-  vehicle: Vehicle;
-  pending: boolean;
+  vehicleId: string;
+  checked: boolean;
   onChange: (driverDeclared: boolean) => void;
 }
 
@@ -21,50 +47,33 @@ interface VehicleRivianAccountControlProps {
  * Lets a vehicle's owner or manager say the Rivian account Riviamigo signs in
  * with is an Authorized Driver's. Rivian refuses even the role read to a
  * keyless driver account, so without this the reads it refuses drivers keep
- * being reported as failures. Hidden once Rivian reports the role itself,
- * unless a declaration it overrides is still set and can be withdrawn.
+ * being reported as failures. A staged field of the vehicle editor, so the page's
+ * Save bar applies it with the other edits; the caller decides when it is needed
+ * ({@link rivianDriverControlNeeded}).
  */
-export function VehicleRivianAccountControl({ vehicle, pending, onChange }: VehicleRivianAccountControlProps) {
-  const reported = vehicle.rivian_access_reported ?? null;
-  const declared = vehicle.rivian_driver_declared === true;
-  if (reported !== null && !declared) return null;
-
-  const switchId = `rivian-driver-declared-${vehicle.id}`;
-  const help = reported === 'owner'
-    ? 'Rivian lists this account as the owner, so this setting is ignored.'
-    : reported === 'driver'
-      ? 'Rivian lists this account as an Authorized Driver too, so this setting is no longer needed.'
-      : declared
-        ? 'Charge history, home chargers and the charging schedule are checked once a day instead of reported as errors, and Charging explains what Rivian doesn’t share.'
-        : vehicle.rivian_access_refused
-          ? 'Rivian didn’t say which role this account has. Turn this on if Riviamigo signs in with an Authorized Driver account, so the reads Rivian refuses drivers stop being reported as errors.'
-          : 'Turn this on if Riviamigo signs in with an Authorized Driver account (invited by the owner) and Rivian hasn’t reported its role.';
-
+export function VehicleRivianAccountControl({ vehicleId, checked, onChange }: VehicleRivianAccountControlProps) {
+  const switchId = `rivian-driver-declared-${vehicleId}`;
   return (
-    <div
-      {...settingsTarget('vehicles-rivian-driver-account', {
-        label: 'Authorized Driver account',
-        description: 'Say that Riviamigo signs in with an Authorized Driver Rivian account when Rivian does not report the role.',
-        keywords: ['driver account', 'authorized driver', 'keyless', 'rivian role', 'charge history missing', 'wallboxes', 'charging schedule', 'user is unauthenticated'],
-        fallback: 'vehicles-rivian-account',
-      })}
-      className="mt-2 flex max-w-[65ch] items-start gap-3"
-    >
+    // Not searchable on its own: the vehicle editor opens from the vehicles-edit entry, which "Authorized Driver account" shares.
+    <div data-settings-search="skip" className="flex items-center gap-2">
       <Switch
         id={switchId}
-        checked={declared}
-        disabled={pending}
-        aria-describedby={`${switchId}-help`}
-        aria-label={`Authorized Driver account for ${vehicle.display_name}`}
+        checked={checked}
+        aria-label="Authorized Driver"
         onChange={onChange}
-        className="mt-0.5"
       />
-      <div className="min-w-0 text-sm">
-        <label htmlFor={switchId} className="cursor-pointer font-medium text-fg">
-          Authorized Driver account
-        </label>
-        <p id={`${switchId}-help`} className="leading-5 text-fg-secondary">{help}</p>
-      </div>
+      <label htmlFor={switchId} className="cursor-pointer text-sm font-medium text-fg">
+        Authorized Driver
+      </label>
+      <Tooltip content={<RivianDriverHelp />} contentClassName="w-72 text-xs">
+        <button
+          type="button"
+          aria-label="About the Authorized Driver setting"
+          className="-m-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-fg-secondary transition-colors hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:min-h-8 sm:min-w-8"
+        >
+          <Info className="h-4 w-4" />
+        </button>
+      </Tooltip>
     </div>
   );
 }

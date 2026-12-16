@@ -178,7 +178,7 @@ describe('Charging dashboard page', () => {
       membership_role: 'viewer',
     }];
     render(<ChargingDashboardPage navKey="charging" slug="charging" title="Charging" />);
-    expect(screen.getByRole('note')).toHaveTextContent('owner or a manager can mark it');
+    expect(screen.getByRole('note')).toHaveTextContent('owner or a manager can turn on Authorized Driver');
     expect(screen.queryByRole('button', { name: 'Open vehicle settings' })).not.toBeInTheDocument();
   });
 

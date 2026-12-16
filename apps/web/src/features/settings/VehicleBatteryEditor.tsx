@@ -1,6 +1,6 @@
 import React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, invalidateVehicleCapacityData, queryKeys } from '@riviamigo/hooks';
+import { api, invalidateVehicleCapacityData, queryKeys, vehicleRivianAccessClient } from '@riviamigo/hooks';
 import { type Vehicle } from '@riviamigo/types';
 import { Button, SelectPicker } from '@riviamigo/ui/primitives';
 import { DEFAULT_TARGET_TIRE_PRESSURE_PSI } from '@riviamigo/ui/lib/vehicleTires';
@@ -10,6 +10,7 @@ import { X } from 'lucide-react';
 import { useSettingsDraft, useSettingsLeaveGuard } from './drafts/SettingsDraftProvider';
 import { useStagedValue } from './drafts/useStagedValue';
 import { saveFailure } from './drafts/saveFailure';
+import { VehicleRivianAccountControl, rivianDriverControlNeeded } from './VehicleRivianAccount';
 
 type BatteryGen = 'gen1' | 'gen2';
 
@@ -65,13 +66,15 @@ function batteryPresetFor(gen: BatteryGen, key: string) {
   return RIVIAN_BATTERY_PRESETS[gen].find((p) => p.key === key) || ALL_PRESETS.find((p) => p.key === key);
 }
 
-/** Battery and tire fields staged by the vehicle editor. */
+/** Fields staged by the vehicle editor: name, battery, tire pressure, and the Authorized Driver declaration. */
 interface VehicleBatteryForm {
   name: string;
   gen: BatteryGen;
   preset: string;
   customKwh: string;
   targetTirePressure: string;
+  /** Riviamigo signs in with an Authorized Driver account Rivian would not name. */
+  rivianDriverDeclared: boolean;
 }
 
 type VehicleBatteryErrors = Partial<Record<'name' | 'pack' | 'customKwh' | 'targetTirePressure', string>>;
@@ -95,6 +98,7 @@ function vehicleBatteryForm(vehicle: Vehicle): VehicleBatteryForm {
     name: vehicle.display_name ?? '',
     gen,
     targetTirePressure: String(pressureInUnit(vehicle.target_tire_pressure_psi ?? DEFAULT_TARGET_TIRE_PRESSURE_PSI)),
+    rivianDriverDeclared: vehicle.rivian_driver_declared === true,
   };
 
   if (isR2Model(vehicle.model)) {
@@ -118,9 +122,10 @@ function vehicleBatteryForm(vehicle: Vehicle): VehicleBatteryForm {
 
 
 /**
- * Battery capacity, pack, and target tire pressure for one vehicle. The edits are staged
- * in the page-level draft; Save on the page bar runs `save`. Mounted per open editor, so
- * closing it (or switching vehicles) unregisters its draft.
+ * Name, battery capacity, pack, and target tire pressure for one vehicle, plus the
+ * Authorized Driver switch while Rivian has not named the account's role. The edits are
+ * staged in the page-level draft; Save on the page bar runs `save`. Mounted per open
+ * editor, so closing it (or switching vehicles) unregisters its draft.
  */
 export function VehicleBatteryEditor({ vehicle, onDone }: { vehicle: Vehicle; onDone: () => void }) {
   const queryClient = useQueryClient();
@@ -151,6 +156,17 @@ export function VehicleBatteryEditor({ vehicle, onDone }: { vehicle: Vehicle; on
       queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.all, exact: true });
     },
   });
+
+  // Declared by a manager when Rivian refuses to name the account's role; the vehicle list
+  // refetch also refreshes the Charging page's question.
+  const updateVehicleRivianAccess = useMutation({
+    mutationFn: ({ vehicleId, driverDeclared }: { vehicleId: string; driverDeclared: boolean }) =>
+      vehicleRivianAccessClient.update(vehicleId, driverDeclared),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.all, exact: true });
+    },
+  });
+  const showRivianAccount = rivianDriverControlNeeded(vehicle);
 
   /** Any edit clears the previous inline errors so they never describe stale input. */
   function edit(patch: Partial<VehicleBatteryForm>) {
@@ -201,6 +217,13 @@ export function VehicleBatteryEditor({ vehicle, onDone }: { vehicle: Vehicle; on
         await updateVehicleName.mutateAsync({ vehicleId: vehicle.id, name });
       } catch (error) {
         throw saveFailure(error, 'Battery and tire pressure were saved, but the name could not be saved. Try again.');
+      }
+    }
+    if (showRivianAccount && snapshot.rivianDriverDeclared !== saved.rivianDriverDeclared) {
+      try {
+        await updateVehicleRivianAccess.mutateAsync({ vehicleId: vehicle.id, driverDeclared: snapshot.rivianDriverDeclared });
+      } catch (error) {
+        throw saveFailure(error, 'Your other changes were saved, but the Authorized Driver setting could not be saved. Try again.');
       }
     }
     commit(snapshot);
@@ -322,6 +345,13 @@ export function VehicleBatteryEditor({ vehicle, onDone }: { vehicle: Vehicle; on
           This value is used as the baseline for battery health % and degradation charts.
           Defaults can be overridden if your vehicle came with a different pack. Target tire pressure is the recommended cold PSI; confirm it against the driver-door placard.
         </p>
+        {showRivianAccount && (
+          <VehicleRivianAccountControl
+            vehicleId={vehicle.id}
+            checked={value.rivianDriverDeclared}
+            onChange={(next) => edit({ rivianDriverDeclared: next })}
+          />
+        )}
       </div>
     </div>
   );

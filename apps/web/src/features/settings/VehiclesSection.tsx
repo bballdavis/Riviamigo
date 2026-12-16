@@ -11,7 +11,7 @@ import { saveFailure } from './drafts/saveFailure';
 import { ThemeVehicleImage, formatMembershipRole, membershipBadgeVariant } from './vehicleSettingsDisplay';
 import { VehicleBatteryEditor } from './VehicleBatteryEditor';
 import { VehicleConfirmDialogs } from './VehicleConfirmDialogs';
-import { VehicleRivianAccountControl, rivianAccountLabel } from './VehicleRivianAccount';
+import { isAuthorizedDriverAccount } from './VehicleRivianAccount';
 import { VehicleSharingPanel } from './VehicleSharingPanel';
 import { settingsTarget } from '@/features/settings/search/settingsTarget';
 
@@ -87,15 +87,6 @@ export function VehiclesSection({
     mutationFn: ({ vehicleId, paused }: { vehicleId: string; paused: boolean }) =>
       api.updateVehicleCollection(vehicleId, paused),
     ...rowAction('Unable to change data collection for the vehicle.'),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.all, exact: true });
-    },
-  });
-
-  const updateVehicleRivianAccess = useMutation({
-    mutationFn: ({ vehicleId, driverDeclared }: { vehicleId: string; driverDeclared: boolean }) =>
-      api.updateVehicleRivianAccess(vehicleId, driverDeclared),
-    ...rowAction('Unable to change the Rivian account role for the vehicle.'),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.all, exact: true });
     },
@@ -358,27 +349,15 @@ export function VehiclesSection({
                           <span className="text-fg">
                             {expectedRenewalDate ? `${expectedRenewalDate} (estimated)` : 'Estimate unavailable'}
                           </span>
-                          <span
-                            {...settingsTarget('vehicles-rivian-account', {
-                              label: 'Rivian account role',
-                              description: 'Whether Riviamigo signs in with the owner’s Rivian account or an Authorized Driver account.',
-                              keywords: ['driver account', 'authorized driver', 'owner account', 'rivian role', 'keyless'],
-                            })}
-                            className="whitespace-nowrap text-fg-tertiary"
-                          >
-                            Rivian account
-                          </span>
-                          <span className="text-fg">{rivianAccountLabel(v)}</span>
+                          {isAuthorizedDriverAccount(v) && (
+                            <>
+                              <span className="whitespace-nowrap text-fg-tertiary">Rivian account</span>
+                              <span className="text-fg">Authorized Driver</span>
+                            </>
+                          )}
                         </>
                       )}
                     </div>
-                    {canManageVehicle && !isDemo && (
-                      <VehicleRivianAccountControl
-                        vehicle={v}
-                        pending={updateVehicleRivianAccess.isPending && updateVehicleRivianAccess.variables?.vehicleId === v.id}
-                        onChange={(driverDeclared) => updateVehicleRivianAccess.mutate({ vehicleId: v.id, driverDeclared })}
-                      />
-                    )}
                     {renewalNotice ? (
                       <p className="mt-2 max-w-[65ch] text-sm leading-5 text-status-warning">
                         {renewalNotice.message}
@@ -562,6 +541,12 @@ export function VehiclesSection({
                                 label: 'Target tire pressure',
                                 description: 'The pressure the tire widgets compare against.',
                                 keywords: ['tpms', 'psi', 'kpa', 'tires', 'tyre', 'inflation'],
+                              },
+                              {
+                                id: 'vehicles-rivian-driver-account',
+                                label: 'Authorized Driver account',
+                                description: 'In the vehicle editor, when Rivian does not report the account’s role: say Riviamigo signs in with an Authorized Driver account.',
+                                keywords: ['driver account', 'authorized driver', 'keyless', 'rivian role', 'charge history missing', 'wallboxes', 'charging schedule', 'user is unauthenticated'],
                               },
                             ],
                           })}

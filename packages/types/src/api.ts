@@ -1233,6 +1233,11 @@ export interface ConnectedRivianVehicle {
   model_year: number | null;
   /** The signed-in account's role on this vehicle, when Rivian said. */
   access?: RivianAccountAccess | null;
+  /**
+   * Rivian listed the vehicle but refused to name the account's role, as it
+   * does for a keyless Authorized Driver account. Never true alongside `access`.
+   */
+  access_refused?: boolean;
 }
 
 export interface ConnectResult {

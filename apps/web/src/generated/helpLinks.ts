@@ -25,6 +25,7 @@ export const HELP_LINKS = {
   'dashboard.edit': { path: '/using-riviamigo/edit-dashboards/', anchor: 'move-resize-and-remove-widgets' },
   connect: { path: '/getting-started/rivian-account/' },
   'connect.otp': { path: '/getting-started/rivian-account/' },
+  'connect.authorized-driver': { path: '/getting-started/rivian-account/', anchor: 'when-rivian-doesnt-report-the-role' },
   'charts.editor': { path: '/guides/chart-customization/', anchor: 'editor' },
   'themes.editor': { path: '/guides/themes/', anchor: 'create-a-custom-theme' },
   'settings.vehicles': { path: '/getting-started/rivian-account/' },

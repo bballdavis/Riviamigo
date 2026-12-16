@@ -26,9 +26,9 @@ const MESSAGES: Record<RivianDriverAccountNoticeProps['context'], string> = {
   charging:
     'Rivian doesn’t share charging history, home chargers or schedules with driver accounts. This page shows the sessions Riviamigo recorded; connect with the owner’s account to sync the rest.',
   'role-unknown':
-    'Rivian didn’t say which role this account has. If it’s an Authorized Driver account, Rivian won’t share charging history, home chargers or schedules; mark it in Settings so Riviamigo stops reporting those as errors.',
+    'Rivian didn’t say which role this account has. If it’s an Authorized Driver account, Rivian won’t share charging history, home chargers or schedules; edit the vehicle in Settings and turn on Authorized Driver so Riviamigo stops reporting those as errors.',
   'role-unknown-viewer':
-    'Rivian didn’t say which role this account has. If it’s an Authorized Driver account, Rivian won’t share charging history, home chargers or schedules; the vehicle’s owner or a manager can mark it in Settings.',
+    'Rivian didn’t say which role this account has. If it’s an Authorized Driver account, Rivian won’t share charging history, home chargers or schedules; the vehicle’s owner or a manager can turn on Authorized Driver when editing it in Settings.',
 };
 
 /**

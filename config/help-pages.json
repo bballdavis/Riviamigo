@@ -17,6 +17,7 @@
     { "id": "dashboard.edit", "where": "Any dashboard while edit mode is on" },
     { "id": "connect", "where": "Add a Rivian account (/connect)" },
     { "id": "connect.otp", "where": "Rivian one-time passcode step (/connect/otp)" },
+    { "id": "connect.authorized-driver", "where": "Toast after adding a vehicle whose account role Rivian would not name" },
     { "id": "charts.editor", "where": "Chart editor (/settings/charts/new and /settings/charts/$chartId)" },
     { "id": "themes.editor", "where": "Theme Studio (/settings/themes/$themeId)" },
     { "id": "settings.vehicles", "where": "Settings > Vehicles" },

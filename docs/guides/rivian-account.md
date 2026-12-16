@@ -5,6 +5,7 @@ slug: /getting-started/rivian-account/
 app_page:
   - connect
   - connect.otp
+  - connect.authorized-driver#when-rivian-doesnt-report-the-role
   - settings.vehicles
 ---
 
@@ -52,17 +53,20 @@ an owner's, so some refused reads (those Rivian answers with `Unexpected
 error occurred`) keep being logged as warnings at every connection, the rest
 are retried every hour instead of every day, and the
 **Charging** page asks **Is this an Authorized Driver account?** instead of
-showing the note. To fix it, open **Settings > Vehicles** and turn on
-**Authorized Driver account** for the vehicle (owners and managers of the
-vehicle can change it). The vehicle's **Rivian account** row then reads
-**Authorized Driver (set here)**, and from the next check Riviamigo handles
-the account like any other driver account, with no restart needed.
+showing the note. When you add a vehicle and Rivian won't name the role, a notification says so
+right away, with a **Read how and why** link to this section. To fix it, open **Settings > Vehicles**, select the pencil
+(**Edit vehicle**) on the vehicle's card, turn on **Authorized Driver** at the
+bottom of the editor, and select **Save** (owners and managers of the vehicle
+can change it). The info icon beside the switch explains what it does. The
+vehicle's card then shows **Rivian account: Authorized Driver**, and from the
+next check Riviamigo handles the account like any other driver account, with no
+restart needed.
 
-The switch only matters while Rivian hasn't reported a role. If Rivian later
-lists the account as the owner or a driver, its answer wins and the switch is
-ignored. Riviamigo turns the switch off by itself once Rivian lists the
-account as the owner, for example after you refresh the login with the
-owner's account.
+The switch appears only while Rivian hasn't reported a role and has refused to
+(or you have already turned it on). If Rivian later lists the account as the
+owner or a driver, its answer wins and the switch goes away. Riviamigo turns
+the setting off by itself once Rivian lists the account as the owner, for
+example after you refresh the login with the owner's account.
 
 ## Vehicle generation and battery capacity
 

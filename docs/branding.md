@@ -270,7 +270,7 @@ Common usage:
 
 - App-wide connection and update notices use `AppStatusBanner` at the top of the page content: a bordered surface card with a tinted icon tile (warning tone for offline or an expired gateway sign-in, accent tone for an available update), a one-line title, one sentence of consequence, and a single small action (**Retry now**, **Reload**). Gateway sign-in outranks offline, which outranks update; show one banner at a time. Do not use toasts for states that persist until the user acts or the connection returns.
 
-- A persistent fact about the selected vehicle's connection that limits a page, such as an Authorized Driver Rivian account, uses `RivianDriverAccountNotice`: the same bordered surface card and accent icon tile as `AppStatusBanner`, `role="note"`, a one-line title and one or two sentences of consequence, and at most one small secondary action when the fix lives elsewhere (the Charging page's **Is this an Authorized Driver account?** variant links to vehicle settings for owners and managers). Pages render it through `DashboardPageShell`'s `renderBeforeDashboard` so it sits at the top of the content; the connect completion screen shows the same card below its readiness message.
+- A persistent fact about the selected vehicle's connection that limits a page, such as an Authorized Driver Rivian account, uses `RivianDriverAccountNotice`: the same bordered surface card and accent icon tile as `AppStatusBanner`, `role="note"`, a one-line title and one or two sentences of consequence, and at most one small secondary action when the fix lives elsewhere (the Charging page's **Is this an Authorized Driver account?** variant links to vehicle settings for owners and managers). Pages render it through `DashboardPageShell`'s `renderBeforeDashboard` so it sits at the top of the content; the connect completion screen shows the same card below its readiness message. The fix it points to is the **Authorized Driver** switch at the bottom of the vehicle editor (Settings > Vehicles > Edit vehicle), a staged field saved with the page's Save bar: a short label, the explanation in a rich tooltip behind an info icon rather than in body text, and the control offered only while Rivian has not reported the account's role. The vehicle card carries one **Rivian account: Authorized Driver** line, and only for a driver account.
 
 - Use `<EmptyState>` and `<Skeleton>` from shared primitives when they fit.
 - Error states should use the established inline treatment rather than plain text.
@@ -329,6 +329,14 @@ expanded footer, collapsed sidebar, and mobile navigation share the label and
 glyph through `getVehicleOnlineStateLabel` and `VehicleOnlineStateIcon`.
 Telemetry-age warnings such as an old parked battery or range snapshot remain
 informational freshness details and do not imply that the feed is disconnected.
+
+A toast may carry one link to a guide (`action: { label, href }` on the toast
+payload, opened in a new tab) and a longer `durationMs` so there is time to
+read it and open the guide. Use it for a one-time pointer, such as the **Read
+how and why** link shown after adding a vehicle whose Rivian account role Rivian
+would not name; build the `href` from `helpUrl(pageId)` so `pnpm docs:links`
+keeps it valid. Anything that must stay visible until acted on is a banner or
+a notice, not a toast.
 
 Runtime feed failures also emit an error toast with a 15-minute per-vehicle,
 per-reason cooldown. Persistent failures may remind the user after the cooldown,
