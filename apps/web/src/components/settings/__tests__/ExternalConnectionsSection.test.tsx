@@ -229,6 +229,21 @@ describe('ExternalConnectionsSection', () => {
     await waitFor(() => expect(apiMocks.purgeExternalConnectionCache).toHaveBeenCalledWith('nominatim'));
   });
 
+  it('explains both Weather location options from the info button', async () => {
+    apiMocks.getExternalConnections.mockResolvedValue(response(true));
+    renderSection();
+
+    const info = await screen.findByRole('button', { name: 'About the Weather location setting' });
+    expect(info.tagName).toBe('BUTTON');
+    fireEvent.focus(info);
+
+    const tip = await screen.findByRole('tooltip');
+    expect(within(tip).getByText('Approximate (~1 km)')).toBeInTheDocument();
+    expect(within(tip).getByText('Exact (~1 m)')).toBeInTheDocument();
+    expect(tip).toHaveTextContent('including where drives start and end');
+    expect(tip).toHaveTextContent('every 15 minutes');
+  });
+
   it('does not refresh basemap config after a non-basemap save', async () => {
     const data = response(true);
     apiMocks.getExternalConnections.mockResolvedValue(data);
@@ -237,7 +252,7 @@ describe('ExternalConnectionsSection', () => {
     const invalidateQueries = vi.spyOn(client, 'invalidateQueries');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Weather location precision' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Exact route samples' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Exact (~1 m)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(apiMocks.updateExternalConnection).toHaveBeenCalledWith('open_meteo', expect.objectContaining({ weather_precision: 'exact' })));
@@ -457,7 +472,7 @@ describe('ExternalConnectionsSection', () => {
     renderSection();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Weather location precision' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Exact route samples' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Exact (~1 m)' }));
     expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();
     expect(apiMocks.updateExternalConnection).not.toHaveBeenCalled();
 
@@ -474,7 +489,7 @@ describe('ExternalConnectionsSection', () => {
     renderSection();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Weather location precision' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Exact route samples' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Exact (~1 m)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(apiMocks.updateExternalConnection).toHaveBeenCalledTimes(1));
 
@@ -530,7 +545,7 @@ describe('ExternalConnectionsSection', () => {
     renderSection();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Weather location precision' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Exact route samples' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Exact (~1 m)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     const alert = await screen.findByRole('alert');
@@ -546,7 +561,7 @@ describe('ExternalConnectionsSection', () => {
     renderSection();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Weather location precision' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Exact route samples' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Exact (~1 m)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     const alert = await screen.findByRole('alert');
@@ -574,7 +589,7 @@ describe('ExternalConnectionsSection', () => {
     renderSection();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Weather location precision' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Exact route samples' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Exact (~1 m)' }));
     fireEvent.click(within(screen.getByRole('navigation', { name: 'External connections' })).getByRole('button', { name: /OpenStreetMap Nominatim/ }));
 
     const dialog = await screen.findByRole('dialog');
