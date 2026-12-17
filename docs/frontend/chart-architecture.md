@@ -14,7 +14,7 @@ for the immutable oracle and release checks.
 - Bundled rows have `owner_id = NULL`, `is_default = true`, and a baseline revision.
 - After migrations, API startup advances bundled system rows with an older baseline revision in place. Their UUIDs and slugs remain stable; personal rows and account chart favorites are not part of the seed update.
 - A personal row with the same slug shadows the bundled row for that user, including when the personal row is disabled or unassigned.
-- Reset removes the personal same-slug row. Restore bundled updates the system row from the canonical seed.
+- Reset removes the personal same-slug row. Reset to app default updates the system row from the canonical seed.
 - Standalone personal charts use their own slug and can be deleted.
 
 The API resolves ownership before applying `is_enabled` and dashboard placement filters. This prevents a disabled personal override from leaking the system chart back into a dashboard.

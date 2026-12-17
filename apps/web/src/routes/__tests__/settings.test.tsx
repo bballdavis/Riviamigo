@@ -1239,11 +1239,13 @@ describe('Settings page', () => {
       locked: false,
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /^Restore bundled:/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Overview to app default' }));
     const restoreDialog = screen.getByRole('dialog');
-    expect(within(restoreDialog).getByRole('heading', { name: 'Restore "Overview" to the bundled default layout?' })).toBeInTheDocument();
+    expect(within(restoreDialog).getByRole('heading', { name: 'Reset Overview to the app default?' })).toBeInTheDocument();
+    expect(within(restoreDialog).getByText("This replaces any changes to this system dashboard with the app default. Your personal copies aren't changed.")).toBeInTheDocument();
+    expect(within(restoreDialog).getByRole('button', { name: 'Close confirmation' })).toBeInTheDocument();
     expect(dashboardMocks.restoreMutateAsync).not.toHaveBeenCalled();
-    fireEvent.click(within(restoreDialog).getByRole('button', { name: 'Restore bundled' }));
+    fireEvent.click(within(restoreDialog).getByRole('button', { name: 'Reset' }));
     expect(dashboardMocks.restoreMutateAsync).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
@@ -1329,13 +1331,13 @@ describe('Settings page', () => {
     renderSettings();
     clickSettingsSection('Dashboards');
 
-    fireEvent.click(screen.getByRole('button', { name: /^Restore bundled:/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Overview to app default' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(dashboardMocks.restoreMutateAsync).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /^Restore bundled:/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset Overview to app default' })).toBeInTheDocument();
   });
 
   it('navigates to /connect when Vehicle is clicked', () => {

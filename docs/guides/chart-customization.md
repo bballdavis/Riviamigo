@@ -55,7 +55,7 @@ When an old mileage record is detected, Riviamigo repairs only the known
 incomplete migration fingerprint, keeps its allowed placement/color
 customizations, restores dashboard timeframe inheritance, and marks the editor draft unsaved. Review and Save persists
 the repaired definition; Cancel leaves the stored record unchanged. Reset
-removes a same-slug personal override and restores the bundled baseline.
+removes a same-slug personal override and restores the app default.
 
 For maintainers, the compatibility matrix, deterministic visual-test rules,
 required commands, and add-a-chart checklist are in

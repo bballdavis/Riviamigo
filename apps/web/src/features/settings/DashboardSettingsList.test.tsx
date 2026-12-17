@@ -86,7 +86,7 @@ describe('dashboard row actions', () => {
 
     const row = screen.getByText('Overview').closest('div.grid') as HTMLElement;
     const buttons = within(row).getAllByRole('button');
-    // Open, Edit, Customize, Export, Unlock, Restore bundled.
+    // Open, Edit, Customize, Export, Unlock, Reset to app default.
     expect(buttons).toHaveLength(6);
     for (const button of buttons) {
       expect(button.textContent).toBe('');
@@ -142,5 +142,47 @@ describe('dashboard row actions', () => {
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip).toHaveTextContent('Remove this dashboard from your account.');
     expect(tooltip).toHaveTextContent('Asks you to confirm first.');
+  });
+
+  it('labels a system row "App default" and resets it with the shared popup and dialog', async () => {
+    const user = userEvent.setup();
+    const restore = idleMutation({ mutateAsync: vi.fn().mockResolvedValue(undefined) });
+    const system = dashboard({ id: 'sys', isDefault: true, ownerId: null });
+    render(
+      <DashboardSettingsList
+        title="Dashboards"
+        dashboards={[system]}
+        canManageDefaults
+        cloneDashboard={idleMutation() as never}
+        deleteDashboard={idleMutation() as never}
+        setDashboardLock={idleMutation() as never}
+        restoreDefaultDashboard={restore as never}
+        createDashboard={idleMutation() as never}
+        userBySlug={new Map()}
+        defaultBySlug={new Map([[system.slug, system]])}
+        onCustomize={vi.fn().mockResolvedValue(undefined)}
+        onDuplicate={vi.fn()}
+        onEdit={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('App default')).toBeInTheDocument();
+    expect(screen.queryByText('Default')).not.toBeInTheDocument();
+
+    const button = screen.getByRole('button', { name: 'Reset Overview to app default' });
+    await user.hover(button);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent('Reset to app default');
+    expect(tooltip).toHaveTextContent(
+      "Replace any changes to this system dashboard with the app default that ships with this version of Riviamigo. Your personal copies aren't changed.",
+    );
+    expect(tooltip).toHaveTextContent('Asks you to confirm first.');
+
+    await user.click(button);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Reset Overview to the app default?' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Close confirmation' })).toBeInTheDocument();
+    expect(restore.mutateAsync).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Reset' }));
+    expect(restore.mutateAsync).toHaveBeenCalledWith('sys');
   });
 });
