@@ -33,7 +33,7 @@ const titleCase = (value: string) =>
   value.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 const OTA_STAGES: Record<string, OtaStage> = {
-  idle: { label: 'No update in progress', tone: 'default' },
+  idle: { label: 'No update', tone: 'default' },
   ready_to_download: {
     label: 'Ready to download',
     tone: 'info',
