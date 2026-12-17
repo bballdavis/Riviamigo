@@ -225,6 +225,48 @@ struct SessionRow {
     live_soc_pct: Option<f64>,
     live_charger_state: Option<String>,
     live_charger_status: Option<String>,
+    // Rivian-reported energy (issue #234); see `charging_sql::ENERGY`.
+    delivered_kwh: Option<f64>,
+    into_battery_kwh: Option<f64>,
+    thermal_kwh: Option<f64>,
+    estimated_battery_kwh: Option<f64>,
+    energy_source: Option<String>,
+    #[sqlx(skip)]
+    vehicle_kwh: Option<f64>,
+    #[sqlx(skip)]
+    charge_efficiency_pct: Option<f64>,
+}
+
+impl SessionRow {
+    /// Fill the figures derived from the Rivian-reported split.
+    fn with_derived_energy(mut self) -> Self {
+        use crate::services::charge_energy::{efficiency_pct, vehicle_kwh};
+        self.vehicle_kwh = self
+            .delivered_kwh
+            .and_then(|delivered| vehicle_kwh(delivered, self.into_battery_kwh, self.thermal_kwh));
+        self.charge_efficiency_pct = efficiency_pct(self.delivered_kwh, self.into_battery_kwh);
+        self
+    }
+
+    /// An open session's Rivian-reported energy so far.
+    async fn with_open_session_energy(mut self, pool: &sqlx::PgPool) -> Self {
+        if self.ended_at.is_some() {
+            return self;
+        }
+        match crate::services::charge_energy::compute_session_energy(pool, self.id).await {
+            Ok(Some(energy)) => {
+                self.delivered_kwh = Some(energy.delivered_kwh);
+                self.into_battery_kwh = energy.into_battery_kwh;
+                self.thermal_kwh = energy.into_thermal_kwh;
+                self.energy_source = Some(energy.source.as_str().to_string());
+            }
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(session_id = %self.id, error = %error, "open charge session energy lookup failed");
+            }
+        }
+        self
+    }
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -331,6 +373,12 @@ struct SummaryAggRow {
     max_charge_limit_pct: Option<f64>,
     max_charge_rate_kw: Option<f64>,
     total_energy_used_kwh: Option<f64>,
+    total_delivered_kwh: Option<f64>,
+    delivered_session_count: i64,
+    total_into_battery_kwh: Option<f64>,
+    into_battery_session_count: i64,
+    efficiency_delivered_kwh: Option<f64>,
+    efficiency_into_battery_kwh: Option<f64>,
     total_cost_usd: Option<f64>,
     known_cost_session_count: i64,
     unknown_cost_session_count: i64,
@@ -975,7 +1023,7 @@ async fn list_sessions_response(
                 {}, cs.network_vendor, cs.range_added_km, cs.is_free_session, \
                 cs.is_rivian_network, cs.rivian_paid_total, cs.source, \
                 cs.rivian_charger_type, cs.currency_code, cs.rivian_city, cs.is_public, cs.charger_id, \
-                {} \
+                {}, {} \
          FROM riviamigo.charge_sessions cs \
          LEFT JOIN riviamigo.geofences g ON g.id = cs.geofence_id \
          LEFT JOIN riviamigo.addresses a ON a.id = cs.address_id \
@@ -983,7 +1031,7 @@ async fn list_sessions_response(
             WHERE cs.vehicle_id=$1 AND cs.started_at>=$2 AND cs.started_at<=$3 \
               AND ($6 IS NULL OR TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') = $6) \
             ORDER BY cs.started_at DESC, cs.id DESC LIMIT $4 OFFSET $5",
-        c::COST, c::LIST, c::LATEST,
+        c::COST, c::LIST, c::ENERGY, c::LATEST,
     )))
         .bind(vehicle_id)
         .bind(from)
@@ -992,7 +1040,10 @@ async fn list_sessions_response(
         .bind(offset)
         .bind(p.session_day_local.clone())
         .fetch_all(&mut *tx)
-        .await?;
+        .await?
+        .into_iter()
+        .map(SessionRow::with_derived_energy)
+        .collect::<Vec<_>>();
 
     let total: i64 = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM riviamigo.charge_sessions cs \
@@ -1203,7 +1254,7 @@ async fn get_session_response(
                 {}, cs.network_vendor, cs.range_added_km, cs.is_free_session, \
                 cs.is_rivian_network, cs.rivian_paid_total, cs.source, \
                 cs.rivian_charger_type, cs.currency_code, cs.rivian_city, cs.is_public, cs.charger_id, \
-                {} \
+                {}, {} \
          FROM riviamigo.charge_sessions cs \
          LEFT JOIN riviamigo.geofences g ON g.id = cs.geofence_id \
          LEFT JOIN riviamigo.addresses a ON a.id = cs.address_id \
@@ -1216,13 +1267,16 @@ async fn get_session_response(
          ) telem ON true \
          {} \
             WHERE cs.id=$1 AND cs.vehicle_id=$2",
-        c::COST, c::DETAIL, c::TELEM,
+        c::COST, c::DETAIL, c::ENERGY, c::TELEM,
     )))
         .bind(id)
         .bind(vehicle_id)
     .fetch_optional(&state.pool)
     .await?
-    .ok_or(AppError::NotFound)?;
+    .ok_or(AppError::NotFound)?
+    .with_open_session_energy(&state.pool)
+    .await
+    .with_derived_energy();
 
     let curve = load_curve(
         &state.pool,
@@ -1291,6 +1345,8 @@ async fn get_summary_response(
                 charge_limit,
                 cost_usd,
                 energy_used_wh,
+                delivered_energy_kwh,
+                energy_into_battery_kwh,
                 is_free_session,
                 range_added_km,
                 rivian_paid_total,
@@ -1321,7 +1377,13 @@ async fn get_summary_response(
             COUNT(derived_type) AS typed_session_count,
             MAX(charge_limit) AS max_charge_limit_pct,
             MAX(rate_kw) AS max_charge_rate_kw,
-            SUM(GREATEST(energy_kwh, COALESCE(energy_used_wh / 1000.0, 0))) AS total_energy_used_kwh,
+            SUM(COALESCE(delivered_energy_kwh, GREATEST(energy_kwh, COALESCE(energy_used_wh / 1000.0, 0)))) AS total_energy_used_kwh,
+            SUM(delivered_energy_kwh) AS total_delivered_kwh,
+            COUNT(delivered_energy_kwh) AS delivered_session_count,
+            SUM(energy_into_battery_kwh) AS total_into_battery_kwh,
+            COUNT(energy_into_battery_kwh) AS into_battery_session_count,
+            SUM(delivered_energy_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_delivered_kwh,
+            SUM(energy_into_battery_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_into_battery_kwh,
             SUM(cost_usd) AS total_cost_usd,
             COUNT(cost_usd) AS known_cost_session_count,
             COUNT(*) FILTER (WHERE cost_usd IS NULL) AS unknown_cost_session_count,
@@ -1436,11 +1498,12 @@ async fn get_summary_response(
             );
         }
     }
-    let charging_efficiency_pct = if total_energy_used_kwh > 0.0 {
-        Some(total_kwh / total_energy_used_kwh * 100.0)
-    } else {
-        None
-    };
+    // Only sessions where Rivian reported both what was delivered and what
+    // went into the battery; without any, there is no efficiency to show.
+    let charging_efficiency_pct = crate::services::charge_energy::efficiency_pct(
+        agg.efficiency_delivered_kwh,
+        agg.efficiency_into_battery_kwh,
+    );
 
     Ok(Json(serde_json::json!({
         "total_kwh":       total_kwh,
@@ -1458,6 +1521,10 @@ async fn get_summary_response(
         "charging_cycles": charging_cycles,
         "charging_efficiency_pct": charging_efficiency_pct,
         "total_energy_used_kwh": total_energy_used_kwh,
+        "total_delivered_kwh": agg.total_delivered_kwh,
+        "delivered_session_count": agg.delivered_session_count,
+        "total_into_battery_kwh": agg.total_into_battery_kwh,
+        "into_battery_session_count": agg.into_battery_session_count,
         "max_charge_limit_pct": agg.max_charge_limit_pct,
         "max_charge_rate_kw": agg.max_charge_rate_kw,
         "typed_session_count": agg.typed_session_count,

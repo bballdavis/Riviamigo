@@ -47,6 +47,10 @@ const metricMocks = vi.hoisted(() => ({
     charging_efficiency_pct: number | null;
     max_charge_rate_kw: number | null;
     max_charge_limit_pct: number | null;
+    total_delivered_kwh?: number | null;
+    delivered_session_count?: number;
+    total_into_battery_kwh?: number | null;
+    into_battery_session_count?: number;
   },
   efficiencySummary: {
     avg: 200,
@@ -871,6 +875,58 @@ describe('dashboard sensor chips', () => {
 
     expect(screen.getByText('69%')).toBeInTheDocument();
     expect(screen.getByText('Home 180.0 kWh / Away 80.0 kWh')).toBeInTheDocument();
+  });
+
+  it('shows Rivian delivered and into-battery totals, and no efficiency without both', () => {
+    const summaryWidgets = [
+      ['d9000009-0000-0000-0000-000000000021', 'charging_total_energy', 'Total Energy', 0],
+      ['d9000009-0000-0000-0000-000000000022', 'charging_total_delivered', 'Energy Delivered', 3],
+      ['d9000009-0000-0000-0000-000000000023', 'charging_total_into_battery', 'Into Battery', 6],
+      ['d9000009-0000-0000-0000-000000000024', 'charging_efficiency_summary', 'Charge Efficiency', 9],
+    ] as const;
+    const summaryConfig = {
+      ...config(false),
+      widgets: summaryWidgets.map(([id, definitionId, title, x]) => ({
+        id, componentType: 'sensor' as const, definitionId, title, options: {}, layout: { x, y: 0, w: 3, h: 2 },
+      })),
+    };
+    metricMocks.chargingSummary = {
+      session_count: 5,
+      total_energy_kwh: 120,
+      total_cost_usd: 20,
+      home_kwh: 120,
+      away_kwh: 0,
+      unknown_location_kwh: 0,
+      ac_kwh: 120,
+      dc_kwh: 0,
+      charging_cycles: 1,
+      charging_efficiency_pct: 90,
+      max_charge_rate_kw: 11,
+      max_charge_limit_pct: 80,
+      total_delivered_kwh: 90,
+      delivered_session_count: 4,
+      total_into_battery_kwh: 81,
+      into_battery_session_count: 4,
+    };
+    const view = render(<DashboardRenderer config={summaryConfig} ctx={defaultCtx} />);
+    expect(screen.getByText('Rivian delivered 90.0 kWh')).toBeInTheDocument();
+    expect(screen.getAllByText('4 sessions reported by Rivian')).toHaveLength(2);
+    expect(screen.getByText('Into battery 81.0 kWh')).toBeInTheDocument();
+    expect(screen.getByText(/^90(\.0)? ?%$/)).toBeInTheDocument();
+    view.unmount();
+
+    // Only state-of-charge estimates: no delivered figure, no efficiency.
+    metricMocks.chargingSummary = {
+      ...metricMocks.chargingSummary,
+      charging_efficiency_pct: null,
+      total_delivered_kwh: null,
+      delivered_session_count: 0,
+      total_into_battery_kwh: null,
+      into_battery_session_count: 0,
+    };
+    render(<DashboardRenderer config={summaryConfig} ctx={defaultCtx} />);
+    expect(screen.queryByText(/Rivian delivered/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\d+(\.\d+)? ?%$/)).not.toBeInTheDocument();
   });
 
   it('renders a shared unavailable chip for never-seen vehicle status fields', () => {

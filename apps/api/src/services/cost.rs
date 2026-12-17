@@ -34,6 +34,7 @@ struct ChargeSessionCostRow {
     kwh_added: Option<f64>,
     energy_added_wh: Option<f64>,
     energy_used_wh: Option<f64>,
+    delivered_energy_kwh: Option<f64>,
     rivian_paid_total: Option<f64>,
     is_rivian_network: Option<bool>,
     is_home: Option<bool>,
@@ -391,7 +392,7 @@ pub async fn recompute_charge_session_cost(
 ) -> Result<Option<ChargeCostComputation>> {
     let session = sqlx::query_as::<_, ChargeSessionCostRow>(
         r#"SELECT cs.id, cs.vehicle_id, cs.geofence_id, cs.cost_profile_id, cs.started_at, cs.ended_at,
-                  duration_minutes, kwh_added, energy_added_wh, energy_used_wh,
+                  duration_minutes, kwh_added, energy_added_wh, energy_used_wh, delivered_energy_kwh,
                   rivian_paid_total, is_rivian_network, is_home, is_free_session,
                   COALESCE(pref.cost_mode, 'automatic') AS network_cost_mode,
                   cs.cost_override_mode, cs.cost_override_usd, cs.currency_code
@@ -461,10 +462,14 @@ pub async fn recompute_charge_session_cost(
         cost_override_mode: session.cost_override_mode,
         cost_override_usd: session.cost_override_usd,
         rivian_paid_total: session.rivian_paid_total,
-        energy_added_kwh: session
-            .energy_added_wh
-            .map(|wh| wh / 1000.0)
-            .or(session.kwh_added),
+        // Priced on what Rivian reports was delivered, the energy a meter
+        // bills; otherwise on the state-of-charge estimate.
+        energy_added_kwh: session.delivered_energy_kwh.or_else(|| {
+            session
+                .energy_added_wh
+                .map(|wh| wh / 1000.0)
+                .or(session.kwh_added)
+        }),
         energy_used_kwh: session.energy_used_wh.map(|wh| wh / 1000.0),
         duration_minutes,
         started_at: session.started_at,

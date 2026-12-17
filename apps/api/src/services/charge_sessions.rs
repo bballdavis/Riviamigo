@@ -632,6 +632,8 @@ pub async fn reconcile_completed_session_summary(
             upsert_external_aliases(pool, session_id, &aliases, payload_ref).await?;
             finalize_charge_session_aliases(pool, session_id).await?;
         }
+        // The history record's total can be the session's delivered energy.
+        super::charge_energy::settle_and_reprice(pool, session_id).await;
     }
 
     Ok(session_id)

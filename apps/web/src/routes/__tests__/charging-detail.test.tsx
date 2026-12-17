@@ -22,6 +22,7 @@ const mockSession = vi.hoisted(() => ({
   live_power_kw: null as number | null,
   live_charge_rate_kph: null as number | null,
   live_charger_state: null as string | null,
+  rivian_energy: true,
 }));
 const correctionMutation = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -84,6 +85,17 @@ vi.mock('@riviamigo/hooks', () => ({
       live_power_kw: mockSession.live_power_kw,
       live_charge_rate_kph: mockSession.live_charge_rate_kph,
       live_charger_state: mockSession.live_charger_state,
+      ...(mockSession.rivian_energy
+        ? {
+          delivered_kwh: 30,
+          into_battery_kwh: 27.1,
+          thermal_kwh: 1.2,
+          vehicle_kwh: 1.7,
+          estimated_battery_kwh: 28.5,
+          energy_source: 'parallax',
+          charge_efficiency_pct: 90.3,
+        }
+        : { estimated_battery_kwh: 28.5, energy_source: 'soc_estimate', charge_efficiency_pct: null }),
     },
   }),
 }));
@@ -132,6 +144,7 @@ describe('ChargeSessionContent', () => {
     mockSession.live_power_kw = null;
     mockSession.live_charge_rate_kph = null;
     mockSession.live_charger_state = null;
+    mockSession.rivian_energy = true;
     correctionMutation.role = 'owner';
     correctionMutation.mutate.mockClear();
   });
@@ -140,8 +153,16 @@ describe('ChargeSessionContent', () => {
     render(<ChargeSessionContent />);
 
     expect(screen.getAllByText('Home Charger').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Energy Added')).toBeInTheDocument();
-    expect(screen.getByText('28.5 kWh')).toBeInTheDocument();
+    expect(screen.getByTestId('sensor-chip-delivered')).toHaveTextContent('30 kWh');
+    expect(screen.getByTestId('sensor-chip-into-battery')).toHaveTextContent('27.1 kWh');
+    expect(screen.getByTestId('sensor-chip-into-battery')).toHaveTextContent('Charge efficiency 90.3%');
+    const breakdown = screen.getByRole('list', { name: 'Energy breakdown' });
+    expect(breakdown).toHaveTextContent('Battery');
+    expect(breakdown).toHaveTextContent('Heating');
+    expect(breakdown).toHaveTextContent('1.2 kWh');
+    expect(breakdown).toHaveTextContent('Vehicle');
+    expect(breakdown).toHaveTextContent('1.7 kWh');
+    expect(screen.getByText('30 kWh delivered · Rivian charge breakdown')).toBeInTheDocument();
     expect(screen.getByText('SoC')).toBeInTheDocument();
     expect(screen.getByTestId('sensor-chip-soc')).toHaveTextContent('20% to 80%');
     expect(screen.getByTestId('sensor-chip-soc').querySelector('svg')).not.toBeNull();
@@ -171,6 +192,17 @@ describe('ChargeSessionContent', () => {
     expect(screen.getByRole('button', { name: 'Edit charging session' })).toBeInTheDocument();
   });
 
+  it('labels the battery-level estimate and shows no breakdown without Rivian figures', () => {
+    mockSession.rivian_energy = false;
+    render(<ChargeSessionContent />);
+
+    expect(screen.getByTestId('sensor-chip-delivered')).toHaveTextContent('-');
+    expect(screen.getByTestId('sensor-chip-into-battery')).toHaveTextContent('≈ 28.5 kWh');
+    expect(screen.getByTestId('sensor-chip-into-battery')).toHaveTextContent('Estimated from battery level');
+    expect(screen.getByTestId('sensor-chip-into-battery')).not.toHaveTextContent('efficiency');
+    expect(screen.queryByRole('list', { name: 'Energy breakdown' })).not.toBeInTheDocument();
+  });
+
   it('renders live values and pending semantics for an in-progress session', () => {
     mockSession.active = true;
     mockSession.cost_usd = null;
@@ -181,14 +213,15 @@ describe('ChargeSessionContent', () => {
     mockSession.live_power_kw = 11.2;
     mockSession.live_charge_rate_kph = 48;
     mockSession.live_charger_state = 'charging';
+    mockSession.rivian_energy = false;
 
     render(<ChargeSessionContent />);
 
-    expect(screen.getByText('12.4 kWh')).toBeInTheDocument();
+    expect(screen.getByTestId('sensor-chip-delivered')).toHaveTextContent('12.4 kWh');
     expect(screen.getByTestId('sensor-chip-soc')).toHaveTextContent('20% to 57%');
     expect(screen.getByTestId('sensor-chip-soc')).toHaveTextContent('Live');
     expect(screen.getByText('30 min')).toBeInTheDocument();
-    expect(screen.getByText('Pending')).toBeInTheDocument();
+    expect(screen.getByTestId('sensor-chip-cost')).toHaveTextContent('Pending');
     expect(screen.getByText('11.2 kW')).toBeInTheDocument();
     // The API reports km/h; the chip shows it in the user's speed unit (48 km/h is 30 mph under imperial).
     expect(screen.getByText('30 mph')).toBeInTheDocument();

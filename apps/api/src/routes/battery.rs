@@ -329,7 +329,9 @@ async fn get_health(
     let charges = sqlx::query!(
         "SELECT COUNT(*) AS charge_count,
                 SUM(COALESCE(kwh_added, energy_added_wh / 1000.0)) AS total_added_kwh,
-                SUM(GREATEST(COALESCE(kwh_added, energy_added_wh / 1000.0), COALESCE(energy_used_wh / 1000.0, 0))) AS total_used_kwh
+                SUM(COALESCE(delivered_energy_kwh, GREATEST(COALESCE(kwh_added, energy_added_wh / 1000.0), COALESCE(energy_used_wh / 1000.0, 0)))) AS total_used_kwh,
+                SUM(delivered_energy_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_delivered_kwh,
+                SUM(energy_into_battery_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_into_battery_kwh
          FROM riviamigo.charge_sessions
          WHERE vehicle_id=$1 AND COALESCE(kwh_added, energy_added_wh / 1000.0) > 0.01",
         vid
@@ -349,10 +351,12 @@ async fn get_health(
         (Some(added), Some(new)) if new > 0.0 => Some((added / new).floor()),
         _ => None,
     };
-    let charging_efficiency_pct = match (total_added, total_used) {
-        (Some(added), Some(used)) if used > 0.0 => Some(added / used * 100.0),
-        _ => None,
-    };
+    // Energy into the battery over energy delivered, from sessions where
+    // Rivian reported both; never inferred from the state-of-charge estimate.
+    let charging_efficiency_pct = crate::services::charge_energy::efficiency_pct(
+        charges.efficiency_delivered_kwh,
+        charges.efficiency_into_battery_kwh,
+    );
 
     Ok(Json(serde_json::json!({
         "usable_now_kwh": usable_now_kwh,

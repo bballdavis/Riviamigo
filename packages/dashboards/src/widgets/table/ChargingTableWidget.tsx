@@ -5,6 +5,7 @@ import { DataTable, chargingColumns, type ChargeSessionRow } from '@riviamigo/ui
 import { Badge, SelectPicker } from '@riviamigo/ui/primitives';
 import { useTableFit } from '@riviamigo/ui/hooks';
 import { formatDistanceKm, formatKwh, formatDuration, formatCurrency, formatPercent } from '@riviamigo/ui/lib/utils';
+import { batteryEnergy, deliveredEnergy } from '@riviamigo/ui/lib/chargeEnergy';
 import { format, parseISO } from 'date-fns';
 import { registerWidget } from '../../registry';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
@@ -14,8 +15,8 @@ const CHARGER_VARIANT: Record<string, 'accent' | 'info' | 'success' | 'warning'>
   dcfc: 'warning', dc: 'warning', ac: 'success', ac_l2: 'success',
 };
 
-// The charging table's columns need about 50rem before it scrolls sideways.
-const CHARGING_TABLE_MIN_WIDTH_REM = 52;
+// The charging table's columns need about 57rem before it scrolls sideways.
+const CHARGING_TABLE_MIN_WIDTH_REM = 59;
 
 function normalizeAcDcType(chargerType: string | null | undefined): 'ac' | 'dc' | null {
   if (!chargerType) return null;
@@ -52,7 +53,8 @@ function formatSessionDay(session: ChargeSessionRow): string {
 function ChargeSessionCard({ session, onClick }: { session: ChargeSessionRow; onClick: () => void }) {
   const type = deriveAcDcType(session);
   const active = session.ended_at == null;
-  const energy = active ? session.live_total_charged_kwh ?? session.energy_added_kwh : session.energy_added_kwh;
+  const delivered = deliveredEnergy(session);
+  const battery = batteryEnergy(session);
   const duration = active && session.live_time_elapsed_seconds != null ? session.live_time_elapsed_seconds / 60 : session.duration_min;
   const power = active ? session.live_power_kw ?? session.peak_power_kw : session.peak_power_kw;
   const socEnd = active ? session.live_soc_pct ?? session.soc_end : session.soc_end;
@@ -86,8 +88,16 @@ function ChargeSessionCard({ session, onClick }: { session: ChargeSessionRow; on
         <p className="mb-1 truncate text-xs text-fg-secondary">{session.location_name}</p>
       )}
       <div className="flex items-center gap-2 text-xs text-fg-secondary flex-wrap">
-        {energy != null && (
-          <span className="font-mono font-medium text-fg text-xs">{formatKwh(energy)}{active && session.live_total_charged_kwh != null ? ' · Live' : ''}</span>
+        {delivered.kwh != null && (
+          <span className="font-mono font-medium text-fg text-xs">{formatKwh(delivered.kwh)} delivered{delivered.live ? ' · Live' : ''}</span>
+        )}
+        {battery.kwh != null && (
+          <>
+            {delivered.kwh != null && <span className="text-fg-tertiary">·</span>}
+            <span className={`font-mono text-xs ${delivered.kwh != null ? '' : 'font-medium text-fg'}`}>
+              {formatKwh(battery.kwh)} {battery.estimated ? 'battery est.' : 'battery'}
+            </span>
+          </>
         )}
         {duration != null && (
           <>

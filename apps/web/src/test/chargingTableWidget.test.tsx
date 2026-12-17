@@ -66,6 +66,29 @@ describe('ChargingTableWidget', () => {
     expect(getWidget('custom', 'charging.sessions.table')?.growsToFit).toBe(true);
   });
 
+  it('shows delivered and into-battery energy separately, marking an estimate', () => {
+    const [first, second] = [sessions[0]!, sessions[1]!];
+    sessions[0] = {
+      ...sessions[0]!, energy_added_kwh: 9, delivered_kwh: 9, into_battery_kwh: 8.1,
+      estimated_battery_kwh: 7.9, energy_source: 'parallax',
+    };
+    sessions[1] = {
+      ...sessions[1]!, energy_added_kwh: 7.9, delivered_kwh: null, into_battery_kwh: null,
+      estimated_battery_kwh: 7.9, energy_source: 'soc_estimate',
+    };
+    render(<ChargingTableWidget instance={{} as never} ctx={{ vehicleId: 'vehicle-1', from: null, to: null }} />);
+    const table = screen.getByRole('table');
+    expect(within(table).getByRole('columnheader', { name: /Delivered/ })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: /Into Battery/ })).toBeInTheDocument();
+    const [, rivianRow, estimateRow] = within(table).getAllByRole('row');
+    expect(rivianRow).toHaveTextContent('9.0 kWh');
+    expect(rivianRow).toHaveTextContent('8.1 kWh');
+    expect(rivianRow).not.toHaveTextContent('est.');
+    expect(estimateRow).toHaveTextContent('7.9 kWh est.');
+    sessions[0] = first;
+    sessions[1] = second;
+  });
+
   it('uses live fallbacks and pending cost for an active desktop row', () => {
     sessions[0] = {
       ...sessions[0]!, ended_at: null, energy_added_kwh: null, duration_min: null, soc_end: null,
@@ -86,7 +109,7 @@ describe('ChargingTableWidget', () => {
     vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList);
     sessions[0] = { ...sessions[0]!, ended_at: null, energy_added_kwh: null, duration_min: null, live_total_charged_kwh: 8.2, live_time_elapsed_seconds: 600, live_power_kw: 6.1, live_soc_pct: 35, soc_end: null, cost_usd: null };
     render(<ChargingTableWidget instance={{} as never} ctx={{ vehicleId: 'vehicle-1', from: null, to: null }} />);
-    expect(screen.getByText('8.2 kWh · Live')).toBeInTheDocument();
+    expect(screen.getByText('8.2 kWh delivered · Live')).toBeInTheDocument();
     expect(screen.getByText('10m · Live')).toBeInTheDocument();
     expect(screen.getByText('Power 6.1 kW')).toBeInTheDocument();
   });

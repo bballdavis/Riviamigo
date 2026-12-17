@@ -3,8 +3,9 @@ import { createColumnHelper } from '@tanstack/react-table';
 import { Badge } from '../primitives/Badge';
 import { formatKwh, formatDuration, formatCurrency, formatPercent } from '../lib/utils';
 import { formatAppCalendarDate, formatAppDate, formatAppTime } from '../lib/dateTime';
+import { batteryEnergy, deliveredEnergy, type ChargeEnergyFields } from '../lib/chargeEnergy';
 
-export interface ChargeSessionRow {
+export interface ChargeSessionRow extends ChargeEnergyFields {
   id: string;
   started_at: string;
   ended_at?: string | null;
@@ -148,13 +149,27 @@ export const chargingColumns = [
     },
   }),
   col.accessor('energy_added_kwh', {
-    header: 'Energy Added',
+    id: 'delivered_kwh',
+    header: 'Delivered',
     cell: (info) => {
-      const row = info.row.original;
-      const v = row.ended_at == null ? row.live_total_charged_kwh ?? info.getValue() : info.getValue();
-      return v !== null ? (
-        <span className="font-mono">{formatKwh(v)}{row.ended_at == null && row.live_total_charged_kwh != null ? ' · Live' : ''}</span>
+      const delivered = deliveredEnergy(info.row.original);
+      return delivered.kwh !== null ? (
+        <span className="font-mono">{formatKwh(delivered.kwh)}{delivered.live ? ' · Live' : ''}</span>
       ) : <span className="text-fg-tertiary">—</span>;
+    },
+  }),
+  col.accessor('into_battery_kwh', {
+    header: 'Into Battery',
+    enableSorting: false,
+    cell: (info) => {
+      const battery = batteryEnergy(info.row.original);
+      if (battery.kwh === null) return <span className="text-fg-tertiary">—</span>;
+      return (
+        <span className="font-mono" title={battery.estimated ? 'Estimated from the battery level change' : undefined}>
+          {formatKwh(battery.kwh)}
+          {battery.estimated ? <span className="text-fg-tertiary"> est.</span> : null}
+        </span>
+      );
     },
   }),
   col.accessor('soc_start', {

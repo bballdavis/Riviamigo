@@ -33,3 +33,15 @@ pub(super) const TELEM: &str = r#"
                AND t.ts BETWEEN cs.started_at AND COALESCE(cs.ended_at, now())
              ORDER BY t.ts DESC LIMIT 1
          ) latest ON true"#;
+
+/// Rivian-reported energy (migration 0057), the state-of-charge estimate, and
+/// where `kwh_added` came from: the settled Rivian source, the live total, a
+/// charging-history import, or the state-of-charge estimate.
+pub(super) const ENERGY: &str = r#"
+                cs.delivered_energy_kwh AS delivered_kwh, cs.energy_into_battery_kwh AS into_battery_kwh,
+                cs.energy_into_thermal_kwh AS thermal_kwh, cs.energy_added_wh / 1000.0 AS estimated_battery_kwh,
+                CASE WHEN cs.delivered_energy_source IS NOT NULL THEN cs.delivered_energy_source
+                     WHEN cs.live_total_charged_kwh IS NOT NULL THEN 'rivian_live'
+                     WHEN cs.source = 'rivian_api' AND cs.kwh_added IS NOT NULL THEN 'rivian_history'
+                     WHEN cs.energy_added_wh IS NOT NULL THEN 'soc_estimate'
+                END AS energy_source"#;
