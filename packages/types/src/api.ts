@@ -757,6 +757,8 @@ export interface VehicleHealthSoftwareEntry {
   version: string;
   installed_at: string;
   observed_until: string | null;
+  /** Build hash of this version, when Rivian sent one. A re-shipped build opens a new entry. */
+  git_hash?: string | null;
 }
 
 export interface VehicleHealthVehicle {
@@ -784,6 +786,21 @@ export interface VehicleHealthLatest {
   ota_available_version: string | null;
   ota_status: string | null;
   ota_current_status: string | null;
+  /** When a frame last carried any OTA value; `ts` moves with every frame. */
+  ota_ts?: string | null;
+  /** Rivian otaDownloadProgress, 0-100. */
+  ota_download_progress?: number | null;
+  /** Rivian otaInstallProgress, 0-100. */
+  ota_install_progress?: number | null;
+  /** Rivian otaInstallReady, such as "ota_available" or "ota_not_available". */
+  ota_install_ready?: string | null;
+  /** Rivian otaInstallDuration, minutes. */
+  ota_install_duration_min?: number | null;
+  ota_install_type?: string | null;
+  /** Rivian otaInstallTime, raw. Its meaning is unverified; do not show it as a date. */
+  ota_install_time?: number | null;
+  ota_current_version_git_hash?: string | null;
+  ota_available_version_git_hash?: string | null;
   is_online: boolean | null;
 }
 
@@ -872,7 +889,35 @@ export interface VehicleHealth {
       cold_limited_soc_pct: number | null;
       cold_range_impact_km: number | null;
     } | null;
+    /** OTA deployment state from the Parallax `ota.deployment.state` topic. */
+    ota?: VehicleHealthOtaState | null;
   };
+}
+
+/** One Parallax `ota.deployment.state` frame. Every field may be missing for a vehicle or account. */
+export interface VehicleHealthOtaState {
+  source_at: string;
+  /** idle, ready_to_download, downloading, preparing, ready_to_install, scheduled_to_install, install_countdown, awaiting_install, installing, install_success, fault, connection_lost, download_failed, install_failed */
+  status: string | null;
+  update_in_progress: boolean;
+  download_progress: number | null;
+  install_progress: number | null;
+  /** Seconds left; counts down during install_countdown. */
+  time_remaining_s: number | null;
+  install_duration_min: number | null;
+  /** Minutes after the vehicle's local midnight. */
+  install_time_of_day_min: number | null;
+  install_ready: boolean | null;
+  /** install_success, install_failed, install_unable_to_start */
+  last_install_result: string | null;
+  /** performance_upgrade, bug_fix, security_update, feature_addition */
+  deployment_intent: string | null;
+  /** active_mode, fast_charging, hv_batt_low, lv_batt, lv_temp_low, not_parked, other, transport, unplugged, camp_mode */
+  pending_reasons: string[];
+  current_version: string | null;
+  current_git_hash: string | null;
+  available_version: string | null;
+  available_git_hash: string | null;
 }
 
 export interface TouPeriod {
@@ -1639,6 +1684,16 @@ export interface RawTelemetrySample {
   ota_available_version: string | null;
   ota_status: string | null;
   ota_current_status: string | null;
+  ota_download_progress?: number | null;
+  ota_install_progress?: number | null;
+  ota_install_ready?: string | null;
+  ota_install_duration_min?: number | null;
+  ota_install_type?: string | null;
+  ota_install_time?: number | null;
+  /** When the vehicle last sent any OTA field (other frames move `ts`). */
+  ota_ts?: string | null;
+  ota_current_version_git_hash?: string | null;
+  ota_available_version_git_hash?: string | null;
   hv_thermal_event: string | null;
   twelve_volt_health: string | null;
   is_online: boolean | null;

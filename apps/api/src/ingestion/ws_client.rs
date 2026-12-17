@@ -273,6 +273,31 @@ const VEHICLE_STATE_FIELDS: &[VehicleStateField] = &[
     VehicleStateField::optional("otaCurrentVersion", "otaCurrentVersion { timeStamp value }"),
     VehicleStateField::optional("otaStatus", "otaStatus { timeStamp value }"),
     VehicleStateField::optional("otaCurrentStatus", "otaCurrentStatus { timeStamp value }"),
+    // OTA progress and build identity (issue #230). Optional: a schema that
+    // rejects one drops only that field.
+    VehicleStateField::optional(
+        "otaDownloadProgress",
+        "otaDownloadProgress { timeStamp value }",
+    ),
+    VehicleStateField::optional(
+        "otaInstallProgress",
+        "otaInstallProgress { timeStamp value }",
+    ),
+    VehicleStateField::optional("otaInstallReady", "otaInstallReady { timeStamp value }"),
+    VehicleStateField::optional(
+        "otaInstallDuration",
+        "otaInstallDuration { timeStamp value }",
+    ),
+    VehicleStateField::optional("otaInstallType", "otaInstallType { timeStamp value }"),
+    VehicleStateField::optional("otaInstallTime", "otaInstallTime { timeStamp value }"),
+    VehicleStateField::optional(
+        "otaCurrentVersionGitHash",
+        "otaCurrentVersionGitHash { timeStamp value }",
+    ),
+    VehicleStateField::optional(
+        "otaAvailableVersionGitHash",
+        "otaAvailableVersionGitHash { timeStamp value }",
+    ),
     VehicleStateField::optional(
         "cabinClimateInteriorTemperature",
         "cabinClimateInteriorTemperature { timeStamp value }",
@@ -1279,6 +1304,14 @@ fn event_has_meaningful_payload(event: &TelemetryEvent) -> bool {
         || event.ota_available_version.is_some()
         || event.ota_status.is_some()
         || event.ota_current_status.is_some()
+        || event.ota_download_progress.is_some()
+        || event.ota_install_progress.is_some()
+        || event.ota_install_ready.is_some()
+        || event.ota_install_duration_min.is_some()
+        || event.ota_install_type.is_some()
+        || event.ota_install_time.is_some()
+        || event.ota_current_version_git_hash.is_some()
+        || event.ota_available_version_git_hash.is_some()
         || event.hv_thermal_event.is_some()
         || event.twelve_volt_health.is_some()
         || event.charge_port_open.is_some()
@@ -1596,6 +1629,67 @@ mod tests {
         assert!(!health.record_rejection(&vehicle_id, &rejected));
         assert_eq!(health.disabled_count(), baseline_disabled);
         assert!(!health.build_query().contains("vehiclePowerOutput"));
+    }
+
+    const OTA_PROGRESS_FIELDS: [&str; 8] = [
+        "otaDownloadProgress",
+        "otaInstallProgress",
+        "otaInstallReady",
+        "otaInstallDuration",
+        "otaInstallType",
+        "otaInstallTime",
+        "otaCurrentVersionGitHash",
+        "otaAvailableVersionGitHash",
+    ];
+
+    #[test]
+    fn ota_progress_fields_are_requested_and_optional() {
+        let query = VehicleStateSubscriptionHealth::default().build_query();
+        for name in OTA_PROGRESS_FIELDS {
+            assert!(
+                query.contains(&format!("{name} {{ timeStamp value }}")),
+                "{name} is not requested"
+            );
+            let field = vehicle_state_field(name).expect("registered field");
+            assert!(field.critical_reason.is_none(), "{name} must be optional");
+        }
+    }
+
+    #[test]
+    fn a_rejected_ota_progress_field_is_dropped_and_the_rest_kept() {
+        let vehicle_id = Uuid::new_v4();
+        let mut health = VehicleStateSubscriptionHealth::default();
+        let rejected = vec!["otaInstallTime".to_string()];
+
+        // The first rejection only counts; the second drops the field.
+        assert!(!health.record_rejection(&vehicle_id, &rejected));
+        assert!(health
+            .build_query()
+            .contains("otaInstallTime { timeStamp value }"));
+        assert!(health.record_rejection(&vehicle_id, &rejected));
+
+        let query = health.build_query();
+        assert!(!query.contains("otaInstallTime"));
+        for name in OTA_PROGRESS_FIELDS
+            .iter()
+            .filter(|name| **name != "otaInstallTime")
+        {
+            assert!(query.contains(&format!("{name} {{ timeStamp value }}")));
+        }
+        assert!(query.contains("batteryLevel { timeStamp value }"));
+    }
+
+    #[test]
+    fn ota_progress_alone_is_telemetry() {
+        let msg = json!({
+            "type": "next",
+            "payload": { "data": { "vehicleState": {
+                "otaDownloadProgress": { "timeStamp": "2026-05-04T12:00:00Z", "value": 42 }
+            }}}
+        })
+        .to_string();
+        let inbound = classify_text_message(&msg, Uuid::new_v4()).unwrap();
+        assert_eq!(inbound.kind, WsInboundKind::Telemetry);
     }
 
     #[test]

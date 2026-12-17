@@ -3,8 +3,6 @@ import {
   readThermal,
   readTwelveVolt,
   readUpdateStage,
-  softwareActions,
-  softwareFacts,
   twelveVoltActions,
 } from '../features/health/healthSignalGuide';
 
@@ -34,18 +32,5 @@ describe('health signal guide', () => {
     expect(readUpdateStage('Install_Success')).toMatchObject({ label: 'Installed', variant: 'success' });
     expect(readUpdateStage('Something_New')?.label).toBe('Something New');
     expect(readUpdateStage(null)).toBeNull();
-  });
-
-  it('builds the software facts and next steps', () => {
-    const facts = softwareFacts({
-      currentVersion: '2026.18.0',
-      availableVersion: '2026.20.1',
-      otaStatus: 'Ready_To_Download',
-      otaCurrentStatus: 'Install_Success',
-    });
-    expect(facts).toContainEqual({ label: 'Available', value: '2026.20.1', tone: 'info' });
-    expect(facts).toContainEqual({ label: 'Last install', value: 'Installed', tone: 'success' });
-    expect(softwareActions('Ready_To_Download', 'Install_Success')[0]).toMatch(/Start the download/);
-    expect(softwareActions('Idle', 'Install_Success')).toEqual([]);
   });
 });

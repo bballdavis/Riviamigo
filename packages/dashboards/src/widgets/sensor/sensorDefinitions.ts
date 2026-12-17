@@ -142,6 +142,8 @@ export const SENSOR_DEFINITIONS: SensorDefinition[] = [
   { id: 'twelve_volt_health', title: '12V Health', dataSource: 'vehicleStatus', valuePath: 'twelve_volt_health', icon: 'lucide:battery-low', chartType: 'none', valueMode: 'latest', valueColor: 'default' },
   { id: 'ota_current_version', title: 'Current SW', dataSource: 'vehicleStatus', valuePath: 'ota_current_version', icon: 'lucide:cpu', chartType: 'none', valueMode: 'latest', valueColor: 'default' },
   { id: 'ota_available_version', title: 'Available Update', dataSource: 'vehicleStatus', valuePath: 'ota_available_version', icon: 'lucide:download', chartType: 'none', valueMode: 'latest', valueColor: 'default' },
+  { id: 'ota_status', title: 'OTA Status', dataSource: 'vehicleStatus', valuePath: 'ota_status', icon: 'lucide:refresh-cw', chartType: 'none', valueMode: 'latest', valueColor: 'default', helpText: 'The stage of any over-the-air software update, in plain words, with the percent while it downloads or installs.' },
+  { id: 'ota_progress', title: 'OTA Progress', dataSource: 'vehicleStatus', valuePath: 'ota_download_progress', unit: '%', icon: 'lucide:loader', chartType: 'none', valueMode: 'latest', valueColor: 'default', helpText: 'Download percent while an update downloads, install percent while it installs. Empty otherwise.' },
 
   // ── Extended vehicle state sensors (all dataSource: 'vehicleStatus') ──────
   { id: 'charge_port_open', title: 'Charge Port', dataSource: 'vehicleStatus', valuePath: 'charge_port_open', icon: 'lucide:plug', chartType: 'none', valueMode: 'latest', valueColor: 'default' },

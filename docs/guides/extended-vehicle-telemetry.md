@@ -1,6 +1,6 @@
 ---
 title: Extended Vehicle Telemetry
-description: Enable Rivian-reported connectivity, efficiency, mass, and parked-energy readings.
+description: Enable Rivian-reported connectivity, efficiency, mass, parked-energy, and software update readings.
 ---
 
 # Extended Vehicle Telemetry
@@ -263,6 +263,36 @@ does not retain power-source provenance. It treats power-only rows as
 change-only frames and richer power rows as periodic telemetry. A legacy
 power-only row is indistinguishable, so this remains a replay limitation;
 live fusion uses the actual sample source.
+
+## Software updates
+
+The same subscription carries the vehicle's software update state. Riviamigo
+stores it and shows the newest reading on Health. Each reading has:
+
+- the update phase, such as downloading, ready to install, scheduled, or
+  installing
+- download and install progress, from 0 to 100
+- the seconds remaining in an install countdown
+- the expected install time in minutes, and the scheduled time of day
+- whether the update is ready to install, and why it cannot install yet, for
+  example because the vehicle is not parked or not plugged in
+- the result of the last install
+- Rivian's reason for the update (a bug fix, a security update, a performance
+  upgrade, or new features)
+- the installed and offered versions, each with its build's git hash
+
+An update counts as in progress only while Rivian attaches a deployment to it.
+The main Rivian feed also reports download and install progress, readiness,
+and both git hashes. Those values appear in vehicle status and in Settings >
+Raw data. Rivian can ship a build again under the same version number. When
+the git hash of the installed build changes, the software history starts a
+new entry for the same version. Riviamigo records the hash only from an update that
+also carries the version number. Rivian often leaves unchanged values out, so
+such an entry can start a little later than the install, usually at the next
+reconnect.
+
+Rivian may send none of these values to a vehicle or an account type. Missing
+values are hidden, not shown as zero.
 
 ## Investigate missing readings
 

@@ -733,11 +733,11 @@ async fn seed_software_history(
 ) -> Result<(), AppError> {
     sqlx::query(
         r#"INSERT INTO riviamigo.software_versions
-             (vehicle_id, version, installed_at, observed_until)
+             (vehicle_id, version, git_hash, installed_at, observed_until)
            VALUES
-             ($1, '2026.10.0', $2 - interval '120 days', $2 - interval '45 days'),
-             ($1, '2026.14.0', $2 - interval '45 days', $2 - interval '14 days'),
-             ($1, '2026.18.0', $2 - interval '14 days', NULL)"#,
+             ($1, '2026.10.0', '3f9c2a71', $2 - interval '120 days', $2 - interval '45 days'),
+             ($1, '2026.14.0', '8b04e6d2', $2 - interval '45 days', $2 - interval '14 days'),
+             ($1, '2026.18.0', 'c71d5e09', $2 - interval '14 days', NULL)"#,
     )
     .bind(vehicle_id)
     .bind(anchor)
@@ -775,7 +775,8 @@ async fn seed_latest_status(
               side_bin_left_locked, side_bin_right_locked, side_bin_left_closed,
               side_bin_right_closed, window_fl_closed, window_fr_closed, window_rl_closed,
               window_rr_closed, gear_guard_locked, gear_guard_video_status,
-              wiper_fluid_low, brake_fluid_low, alarm_active, service_mode, updated_at)
+              wiper_fluid_low, brake_fluid_low, alarm_active, service_mode,
+              ota_current_version_git_hash, updated_at)
            VALUES
              ($1,$2,68,$3,$4,85,'ready','Connected',$2,'chrgr_sts_connected_no_chrg',NULL,
               'all_purpose','park',18,0,22.1,21.0,118,15062,
@@ -789,7 +790,7 @@ async fn seed_latest_status(
               CASE WHEN $6::bool THEN TRUE END, CASE WHEN $6::bool THEN TRUE END,
               CASE WHEN $6::bool THEN TRUE END, CASE WHEN $6::bool THEN TRUE END,
               CASE WHEN $6::bool THEN TRUE END, CASE WHEN $6::bool THEN TRUE END,
-              TRUE,TRUE,TRUE,TRUE,TRUE,'idle',FALSE,FALSE,FALSE,FALSE,$2)
+              TRUE,TRUE,TRUE,TRUE,TRUE,'idle',FALSE,FALSE,FALSE,FALSE,'c71d5e09',$2)
            ON CONFLICT (vehicle_id) DO UPDATE SET
              facing_reversed=NULL,
              facing_epoch=riviamigo.vehicle_latest_status.facing_epoch + 1,
@@ -825,6 +826,7 @@ async fn seed_latest_status(
              closure_tailgate_closed=EXCLUDED.closure_tailgate_closed,
              ota_current_version=EXCLUDED.ota_current_version, ota_status=EXCLUDED.ota_status,
              ota_current_status=EXCLUDED.ota_current_status,
+             ota_current_version_git_hash=EXCLUDED.ota_current_version_git_hash,
              hv_thermal_event=EXCLUDED.hv_thermal_event, twelve_volt_health=EXCLUDED.twelve_volt_health,
              charge_port_open=EXCLUDED.charge_port_open,
              charger_derate_active=EXCLUDED.charger_derate_active,

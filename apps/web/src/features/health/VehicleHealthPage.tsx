@@ -79,7 +79,9 @@ import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
 import { diagnosticInfo, summarizeDiagnostics, type DiagnosticRowSummary, type DiagnosticState } from './healthDiagnostics';
 import { HEALTH_INFO_WIDTH, HealthInfoCard, type HealthInfo } from './HealthInfoCard';
-import { readThermal, readTwelveVolt, SOFTWARE_MEANING, softwareActions, softwareFacts } from './healthSignalGuide';
+import { readThermal, readTwelveVolt, SOFTWARE_MEANING } from './healthSignalGuide';
+import { SoftwareCard } from './SoftwareCard';
+import { buildSoftwareSummary, softwareActions, softwareFacts } from './softwareSummary';
 import { ReasonBadge, TireTargetNote } from './HealthReasonParts';
 import { HealthStatusTile } from './HealthStatusTile';
 import {
@@ -189,15 +191,7 @@ export function VehicleHealthContent() {
     ),
     tires: tireExplanation,
   };
-  const softwareHistory = dedupeSoftwareHistory(data?.software_history ?? []);
-  const currentSoftwareEntry =
-    softwareHistory.find((entry) => !entry.observed_until) ?? softwareHistory[0];
-  const currentSoftwareVersion =
-    data?.current_software_version ?? currentSoftwareEntry?.version ?? 'Unknown';
-  const updateVersion = sanitizeUpdateVersion(
-    data?.latest?.ota_available_version ?? null,
-    currentSoftwareVersion
-  );
+  const software = buildSoftwareSummary(data);
   const resolvedHealthArtwork = resolveVehicleArtwork(
     images ?? activeVehicle?.images,
     data?.vehicle?.model ?? activeVehicle?.model,
@@ -473,32 +467,31 @@ export function VehicleHealthContent() {
               <StatusPanel
                 icon={<Cpu className="h-4 w-4" />}
                 title="Software"
-                value={currentSoftwareVersion}
+                value={software.currentVersion}
                 extra={
-                  updateVersion ? (
-                    <Badge variant="info" size="sm" className="shrink-0">
-                      {`${updateVersion} available`}
+                  software.state.label !== 'Up to date' ? (
+                    <Badge variant={software.state.variant} size="sm" className="shrink-0">
+                      {software.state.label === 'Update available' && software.update
+                        ? `${software.update.label} available`
+                        : software.state.label}
                     </Badge>
                   ) : null
                 }
                 link={data?.ota_release_notes_url ? { href: data.ota_release_notes_url, label: 'Release notes' } : null}
-                variant={updateVersion ? 'info' : 'success'}
+                variant={software.update ? 'info' : 'success'}
                 isLoading={isLoading}
                 info={{
                   title: 'Software',
                   icon: <Cpu />,
-                  state: updateVersion
-                    ? { label: 'Update available', variant: 'info' }
-                    : { label: 'Up to date', variant: 'success' },
+                  state: software.state,
                   meaning: SOFTWARE_MEANING,
-                  facts: softwareFacts({
-                    currentVersion: currentSoftwareVersion,
-                    availableVersion: updateVersion,
-                    otaStatus: data?.latest?.ota_status,
-                    otaCurrentStatus: data?.latest?.ota_current_status,
-                  }),
-                  actions: softwareActions(data?.latest?.ota_status, data?.latest?.ota_current_status),
-                  updated: formatUpdated(data?.latest?.ts),
+                  facts: softwareFacts(software),
+                  progress: software.progress
+                    ? { label: software.progress.kind === 'download' ? 'Downloading' : 'Installing', percent: software.progress.percent }
+                    : null,
+                  reasons: software.blockers ? [software.blockers] : [],
+                  actions: softwareActions(software),
+                  updated: formatUpdated(latestOtaAt(data)),
                 }}
               />
             </section>
@@ -600,79 +593,7 @@ export function VehicleHealthContent() {
               </Card>
             </section>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Software History</CardTitle>
-                <Badge variant="info" className="max-w-full truncate font-mono">
-                  {currentSoftwareVersion}
-                </Badge>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {softwareHistory.length === 0 ? (
-                  <EmptyPanel text="No software version history yet." />
-                ) : (
-                  <>
-                    {currentSoftwareEntry ? (
-                      <div className="rounded-xl border border-accent/30 bg-accent-muted/40 px-3 py-2">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-fg-tertiary">
-                          Current version
-                        </p>
-                        <p className="mt-1 font-mono text-sm text-fg">
-                          {currentSoftwareEntry.version}
-                        </p>
-                        <p className="mt-1 text-xs text-fg-secondary">
-                          Observed since {formatDateTime(currentSoftwareEntry.installed_at)}
-                        </p>
-                        {data?.ota_release_notes_url ? (
-                          <a
-                            className="mt-2 inline-flex text-xs text-accent underline-offset-2 hover:underline"
-                            href={data.ota_release_notes_url}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            Changelog
-                          </a>
-                        ) : null}
-                      </div>
-                    ) : null}
-
-                    <details className="group rounded-xl border border-border bg-bg-elevated/45 p-3">
-                      <summary className="cursor-pointer list-none text-xs font-semibold uppercase tracking-wider text-fg-tertiary">
-                        <span className="inline-flex items-center gap-2">
-                          Full history ({softwareHistory.length} entries)
-                          <span className="transition-transform group-open:rotate-180">▾</span>
-                        </span>
-                      </summary>
-                      <div className="relative mt-3 space-y-3 before:absolute before:left-[0.42rem] before:top-2 before:h-[calc(100%-1rem)] before:w-px before:bg-border">
-                        {softwareHistory.map((entry, index) => (
-                          <div
-                            key={`${entry.version}-${entry.installed_at}-${entry.observed_until ?? 'open'}`}
-                            className="relative grid gap-1 pl-6 sm:grid-cols-[minmax(10rem,0.7fr)_minmax(0,1fr)]"
-                          >
-                            <span
-                              className={`absolute left-0 top-1.5 h-3 w-3 rounded-full border ${index === 0 ? 'border-accent bg-accent' : 'border-border-strong bg-bg-elevated'}`}
-                            />
-                            <div>
-                              <p className="font-mono text-sm text-fg">{entry.version}</p>
-                              <p className="mt-0.5 text-xs text-fg-tertiary">
-                                {entry.observed_until ? 'Previous software' : 'Current software'}
-                              </p>
-                            </div>
-                            <p className="text-sm text-fg-secondary">
-                              Observed {formatDateTime(entry.installed_at)}
-                              <span className="text-fg-tertiary"> to </span>
-                              {entry.observed_until
-                                ? formatDateTime(entry.observed_until)
-                                : 'Current'}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    </details>
-                  </>
-                )}
-              </CardContent>
-            </Card>
+            <SoftwareCard summary={software} releaseNotesUrl={data?.ota_release_notes_url} isLoading={isLoading} />
 
           </>
         )}
@@ -1393,40 +1314,11 @@ function asOpenClosed(value: boolean | null) {
   return value ? 'Closed' : 'Open';
 }
 
-function sanitizeUpdateVersion(version: string | null, currentVersion: string) {
-  if (!version) return null;
-  const normalized = version.trim();
-  if (!normalized) return null;
-  if (/^0+(\.0+)*$/.test(normalized)) return null;
-  if (normalized === currentVersion) return null;
-  return normalized;
-}
-
-function dedupeSoftwareHistory(entries: import('@riviamigo/types').VehicleHealthSoftwareEntry[]) {
-  const sorted = entries
-    .slice()
-    .sort((a, b) => new Date(b.installed_at).getTime() - new Date(a.installed_at).getTime());
-  if (sorted.length <= 1) return sorted;
-  const deduped: typeof sorted = [];
-  for (const entry of sorted) {
-    const last = deduped[deduped.length - 1];
-    if (!last || last.version !== entry.version) {
-      deduped.push(entry);
-      continue;
-    }
-    deduped[deduped.length - 1] = {
-      ...last,
-      installed_at:
-        new Date(entry.installed_at).getTime() < new Date(last.installed_at).getTime()
-          ? entry.installed_at
-          : last.installed_at,
-      observed_until:
-        last.observed_until === null || entry.observed_until === null
-          ? null
-          : new Date(last.observed_until).getTime() > new Date(entry.observed_until).getTime()
-            ? last.observed_until
-            : entry.observed_until,
-    };
-  }
-  return deduped;
+/** The newer of the two OTA readings' times: the vehicle state, or the Parallax OTA frame. */
+function latestOtaAt(data: VehicleHealth | undefined) {
+  const candidates = [data?.latest?.ts, data?.extended_telemetry?.ota?.source_at].filter(
+    (value): value is string => Boolean(value) && Number.isFinite(new Date(value!).getTime())
+  );
+  if (candidates.length === 0) return null;
+  return candidates.reduce((newest, value) => (new Date(value).getTime() > new Date(newest).getTime() ? value : newest));
 }

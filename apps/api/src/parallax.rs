@@ -36,6 +36,7 @@ use crate::services::ingestion_capture::{self, Kind as CaptureKind};
 use crate::services::live_navigation;
 
 mod navigation;
+mod ota;
 
 const WS_URL: &str = "wss://api.rivian.com/gql-consumer-subscriptions/graphql";
 const SUBSCRIPTION_ID: &str = "riviamigo-parallax-collector";
@@ -72,6 +73,9 @@ const VEHICLE_STATE_TOPICS: &[&str] = &[
     // The planned route and stops, for the live map only: held in memory for
     // the live socket and never stored. See `navigation`.
     "navigation.navigation_service.trip_info",
+    // OTA phase, download/install progress, schedule, and install blockers
+    // for the firmware deployment. See `ota`.
+    ota::DEPLOYMENT_STATE_TOPIC,
 ];
 
 /// The subscription allowlist is also the decoder/persistence boundary.
@@ -3090,6 +3094,16 @@ async fn persist_allowlisted_envelope(
             .bind(SCHEMA_VERSION)
             .execute(pool)
             .await?;
+        }
+        ota::DEPLOYMENT_STATE_TOPIC => {
+            let Some(sample) = ota::decode_deployment_state(payload, &mut report.notes)? else {
+                record_empty_frame(pool, vehicle_id).await?;
+                return Ok(EnvelopeOutcome::Empty);
+            };
+            if capturing {
+                report.decoded = Some(json!(sample));
+            }
+            ota::insert_sample(pool, vehicle_id, source_at, received_at, &hash, &sample).await?;
         }
         "dynamics.vehicle.drive_mode" => {
             // Retained in the allowlist for continued schema observation. No

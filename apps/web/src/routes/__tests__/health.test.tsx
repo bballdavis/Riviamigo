@@ -530,7 +530,8 @@ describe('/vehicle-health page cleanup', () => {
     render(<HealthContent />);
     const image = screen.getByAltText('Vehicle three-quarter view');
     expect(image).toHaveAttribute('src', 'https://example.com/three-quarter.png');
-    expect(screen.getByRole('link', { name: 'Release notes' })).toBeInTheDocument();
+    // One link on the Software panel, one in the Software card's update block.
+    expect(screen.getAllByRole('link', { name: 'Release notes' })).toHaveLength(2);
     expect(screen.queryByText(/Update .* available/)).not.toBeInTheDocument();
   });
 
@@ -583,6 +584,23 @@ describe('/vehicle-health page cleanup', () => {
     });
     render(<HealthContent />);
     expect(screen.getByText('2026.11.0 available')).toBeInTheDocument();
+  });
+
+  it('shows an update in progress with its percent on the Software panel and card', () => {
+    mockUseVehicleHealth.mockReturnValueOnce({
+      data: {
+        ...healthDataBase,
+        latest: { ...healthDataBase.latest, ota_available_version: '2026.11.0', ota_status: 'Downloading', ota_download_progress: 42 },
+      },
+      isLoading: false,
+    });
+    render(<HealthContent />);
+    // The panel badge and the card headline.
+    expect(screen.getAllByText('Downloading 42%')).toHaveLength(2);
+    expect(within(screen.getByTestId('software-update')).getByRole('progressbar', { name: 'Downloading' })).toHaveAttribute(
+      'aria-valuenow',
+      '42'
+    );
   });
 
   it('uses the active session vehicle when health is pointed at a demo truck', () => {
@@ -778,7 +796,9 @@ describe('/vehicle-health page cleanup', () => {
     render(<HealthContent />);
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
     expect(screen.getAllByText(/Last updated/).length).toBeGreaterThan(0);
-    expect(screen.getByText('Full history (1 entries)')).toBeInTheDocument();
+    // The two periods of 2026.10.2 (no hashes) merge into one build.
+    expect(within(screen.getByTestId('software-history')).getAllByTestId('software-history-entry')).toHaveLength(1);
+    expect(within(screen.getByTestId('software-history')).getByText('1 build')).toBeInTheDocument();
   });
 
   it('renders compact telemetry with tooltip-only diagnostics and unit controls', () => {
@@ -891,7 +911,7 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.queryByText('Legacy chargingSession')).not.toBeInTheDocument();
     expect(screen.queryByText(/telemetry proven restart split/)).not.toBeInTheDocument();
 
-    const softwareHistory = screen.getByText('Software History');
+    const softwareHistory = screen.getByTestId('software-card');
     const telemetrySummary = screen.getByTestId('vehicle-telemetry-summary');
     const signalFreshness = screen.getByText('Signal Freshness');
     const toggle = screen.getByRole('button', { name: /Toggle efficiency units/ });

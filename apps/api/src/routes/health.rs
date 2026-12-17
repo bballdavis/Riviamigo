@@ -66,6 +66,7 @@ struct ExtendedTelemetry {
     efficiency: Option<EfficiencyHealth>,
     mass: Option<MassHealth>,
     cold_weather: Option<ColdWeatherHealth>,
+    ota: Option<OtaHealth>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -179,6 +180,17 @@ struct LatestHealthTelemetry {
     ota_available_version: Option<String>,
     ota_status: Option<String>,
     ota_current_status: Option<String>,
+    /// When a frame last carried any OTA value.
+    ota_ts: Option<DateTime<Utc>>,
+    ota_download_progress: Option<i32>,
+    ota_install_progress: Option<i32>,
+    ota_install_ready: Option<String>,
+    ota_install_duration_min: Option<i32>,
+    ota_install_type: Option<String>,
+    /// Raw `otaInstallTime`; its meaning is not established.
+    ota_install_time: Option<i64>,
+    ota_current_version_git_hash: Option<String>,
+    ota_available_version_git_hash: Option<String>,
     is_online: Option<bool>,
 }
 
@@ -205,13 +217,6 @@ struct Closures {
     door_front_right_closed: Option<bool>,
     door_rear_left_closed: Option<bool>,
     door_rear_right_closed: Option<bool>,
-}
-
-#[derive(Serialize, sqlx::FromRow)]
-struct SoftwareEntry {
-    version: Option<String>,
-    installed_at: DateTime<Utc>,
-    observed_until: Option<DateTime<Utc>>,
 }
 
 async fn health(
@@ -261,7 +266,7 @@ async fn fetch_extended_telemetry(
     pool: &sqlx::PgPool,
     vid: Uuid,
 ) -> Result<ExtendedTelemetry, AppError> {
-    let (collector, parallax, legacy, repair, network, efficiency, mass, cold_weather) = tokio::try_join!(
+    let (collector, parallax, legacy, repair, network, efficiency, mass, cold_weather, ota) = tokio::try_join!(
         sqlx::query_as::<_, CollectorHealth>(
             // updated_at is the collector heartbeat; two minutes allows for
             // transient scheduling delays while making stale connected rows false.
@@ -327,6 +332,7 @@ async fn fetch_extended_telemetry(
         )
         .bind(vid)
         .fetch_optional(pool),
+        ota::fetch_latest_ota(pool, vid),
     )?;
     Ok(ExtendedTelemetry {
         collector,
@@ -346,6 +352,7 @@ async fn fetch_extended_telemetry(
         efficiency,
         mass,
         cold_weather,
+        ota,
     })
 }
 
@@ -388,6 +395,9 @@ async fn fetch_latest(
     let row = sqlx::query_as::<_, LatestHealthTelemetry>(
         r#"SELECT COALESCE(ls.ts, ls.updated_at) AS ts, ls.twelve_volt_health, ls.hv_thermal_event, ls.ota_current_version,
                   ls.ota_available_version, ls.ota_status, ls.ota_current_status,
+                  ls.ota_ts, ls.ota_download_progress, ls.ota_install_progress, ls.ota_install_ready,
+                  ls.ota_install_duration_min, ls.ota_install_type, ls.ota_install_time,
+                  ls.ota_current_version_git_hash, ls.ota_available_version_git_hash,
                   rs.is_online
            FROM riviamigo.vehicle_latest_status ls
            LEFT JOIN riviamigo.vehicle_runtime_state rs ON rs.vehicle_id = ls.vehicle_id
@@ -456,21 +466,6 @@ async fn fetch_closures(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<Closure
     Ok(row)
 }
 
-async fn fetch_sw_history(pool: &sqlx::PgPool, vid: Uuid) -> Result<Vec<SoftwareEntry>, AppError> {
-    let rows = sqlx::query_as::<_, SoftwareEntry>(
-        r#"SELECT version, installed_at, observed_until
-           FROM riviamigo.software_versions
-           WHERE vehicle_id = $1
-           ORDER BY installed_at DESC
-           LIMIT 20"#,
-    )
-    .bind(vid)
-    .fetch_all(pool)
-    .await
-    .map_err(AppError::from)?;
-    Ok(rows)
-}
-
 /// Readings that report an actual high-voltage thermal event. Rivian sends
 /// `off`, `none`, or `undefined` while nothing is happening; those are not events.
 async fn fetch_thermal_count(pool: &sqlx::PgPool, vid: Uuid) -> Result<i64, AppError> {
@@ -488,6 +483,10 @@ async fn fetch_thermal_count(pool: &sqlx::PgPool, vid: Uuid) -> Result<i64, AppE
     .map_err(AppError::from)?;
     Ok(count)
 }
+
+mod ota;
+
+use ota::{fetch_sw_history, OtaHealth, SoftwareEntry};
 
 #[cfg(test)]
 mod tests;
