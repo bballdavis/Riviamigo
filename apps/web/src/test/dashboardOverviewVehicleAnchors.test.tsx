@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const overviewMocks = vi.hoisted(() => ({
   model: 'R1T' as 'R1T' | 'R1S' | 'R2',
-  chargerState: 'Disconnected' as 'Disconnected' | 'Connected' | 'Charging' | 'Done',
+  chargerState: 'Disconnected' as 'Disconnected' | 'Standby' | 'Connected' | 'Charging' | 'Done',
   batteryLevel: 64,
   hasApiArtwork: true,
   isDemo: false,
@@ -230,7 +230,8 @@ describe('overview vehicle anchors', () => {
   });
 
   it.each([
-    ['Disconnected', 'disconnected', 'Standby', 'text-fg-tertiary'],
+    ['Disconnected', 'disconnected', 'Unplugged', 'text-fg-tertiary'],
+    ['Standby', 'standby', 'Standby', 'color-mix'],
     ['Connected', 'connected', 'Connected', 'color-mix'],
     ['Done', 'complete', 'Complete', 'color-mix'],
     ['Charging', 'charging', 'Charging', 'text-status-positive'],
@@ -270,9 +271,9 @@ describe('overview vehicle anchors', () => {
     // inline icon sits on the baseline and rides above it.
     expect(status).toHaveClass('flex', 'items-center', 'justify-between');
     const [text, icon] = Array.from(status.children);
-    expect(text).toHaveTextContent('Standby');
+    expect(text).toHaveTextContent('Unplugged');
     expect(icon?.tagName.toLowerCase()).toBe('svg');
-    // Standby takes the same grey as the "Range" and "Limit" labels.
+    // Unplugged takes the same grey as the "Range" and "Limit" labels.
     expect(screen.getByText('Range')).toHaveClass('text-fg-tertiary');
     expect(status).toHaveClass('text-fg-tertiary');
   });

@@ -47,8 +47,8 @@ Select a tile to jump to the card with its details: **Collector** to Signal
 Freshness, **12V** to 12V Battery, **Thermal** to HV Thermal Activity, and
 **Tires** to Tire Pressure. The page glides there, or jumps if your device is
 set to reduce motion, and keyboard focus moves to the card. On a touch screen
-the first tap shows the explanation and a second tap on the same tile goes to
-the card.
+the first tap shows the explanation, which ends with "Tap again to open…", and
+a second tap on the same tile goes to the card.
 
 On the right are three compact panels:
 
@@ -156,9 +156,12 @@ Some rows read differently by model:
 
 - **Tire Pressure** shows the four tires with their pressure, a badge for the
   overall state, and when the reading was updated. A tire with a faulty sensor
-  shows **Invalid Sensor** and no pressure. The card states the target pressure,
-  which comes from your vehicle's settings (**Settings > Vehicles**), and lists
-  each tire that is off it, such as "Front Left: 43 psi, 5 psi below target". A
+  shows **Invalid Sensor** and no pressure. A full-width chip at the top shows
+  the target pressure, which comes from your vehicle's settings. If you own or
+  manage the vehicle, its **Change** button opens the vehicle in **Settings >
+  Vehicles** with the **Target Tire Pressure** field selected; otherwise the
+  chip names **Settings > Vehicles**. Under the chip, the card lists each tire
+  that is off target, such as "Front Left: 43 psi, 5 psi below target". A
   tire 3 psi or more below the target makes the badge **Check**. Hover, focus,
   or tap a **Check** badge to see the reason.
 - **Doors & Gates** lists each closure your model has: frunk, liftgate or

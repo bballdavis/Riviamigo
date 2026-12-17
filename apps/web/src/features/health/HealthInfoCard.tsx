@@ -25,7 +25,7 @@ export type HealthInfo = {
   notes?: string[] | undefined;
   /** "Updated 4 min ago", or null when nothing has been reported. */
   updated?: string | null;
-  /** Where selecting the item leads, such as "Select to open Tire Pressure". */
+  /** A prompt shown after a first tap on touch, such as "Tap again to open Tire Pressure". */
   hint?: string | null;
 };
 
