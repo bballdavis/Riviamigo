@@ -8,15 +8,10 @@ import { FaChargingStation } from 'react-icons/fa6';
 import { BiTrip } from 'react-icons/bi';
 import { cn } from '../lib/utils';
 import { useThemeRuntime } from '../lib/themeRuntime';
+import { CollapsedFlyoutItem } from './SidebarFlyout';
+import type { NavItem } from './sidebarTypes';
 
-export interface NavItem {
-  key: string;
-  label: string;
-  href: string;
-  icon: React.ReactNode;
-  children?: NavItem[];
-  pinToBottom?: boolean;
-}
+export type { NavItem };
 
 const NAV_ICON_CLASS = 'h-[1.125rem] w-[1.125rem]';
 
@@ -126,6 +121,32 @@ export function Sidebar({
   function renderItem(item: NavItem, mobile = false) {
     const isActive = isItemActive(item);
     const activeChildKey = (item.children ?? []).find((child) => child.key === activeKey)?.key;
+    const hasChildren = Boolean(item.children && item.children.length > 0);
+    const collapsedItemClass = cn(
+      'w-full flex items-center gap-3 rounded-lg font-medium',
+      'transition-all duration-150',
+      'justify-center w-10 mx-auto px-3 py-2 text-sm',
+      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+      isActive
+        ? 'bg-accent-muted text-accent'
+        : 'text-fg-secondary hover:text-fg hover:bg-bg-elevated'
+    );
+
+    // Collapsed rail: an item with children opens a flyout instead of a tooltip.
+    if (!mobile && collapsed && hasChildren) {
+      return (
+        <div key={item.key} className="w-full flex justify-center">
+          <CollapsedFlyoutItem
+            item={item}
+            isActive={isActive}
+            activeKey={activeKey}
+            onNavigate={onNavigate}
+            itemClassName={collapsedItemClass}
+          />
+        </div>
+      );
+    }
+
     return (
       <div key={item.key} className={cn('w-full', !mobile && collapsed && 'flex justify-center')}>
         <button
@@ -159,7 +180,9 @@ export function Sidebar({
           )}
         </button>
 
-        {(mobile || !collapsed) && item.children && item.children.length > 0 && (
+        {/* Children list inline only while their section is open; the collapsed
+            flyout offers them from any page. */}
+        {(mobile || !collapsed) && hasChildren && isActive && item.children && (
           <div className={cn(
             'mt-1 mb-1 border-l border-border',
             mobile ? 'ml-7 pl-3' : 'ml-5 mr-2 pl-2',

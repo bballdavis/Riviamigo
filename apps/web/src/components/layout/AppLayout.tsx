@@ -145,7 +145,6 @@ export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
     ) : (
       <TbCarSuv className="h-[1.125rem] w-[1.125rem]" />
     );
-    const inBatterySection = activeKey === 'battery' || activeKey.startsWith('battery.');
     return DEFAULT_NAV_ITEMS.filter((item) => item.key !== 'ownership' || ownershipEnabled).map((item) => {
       if (item.key === 'dashboard') {
         return {
@@ -153,7 +152,7 @@ export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
           icon: overviewIcon,
         };
       }
-      if (item.key !== 'battery' || !inBatterySection) return item;
+      if (item.key !== 'battery') return item;
       return {
         ...item,
         children: [
@@ -178,7 +177,7 @@ export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
           ]
         : []
     );
-  }, [activeKey, vehicles, canAccessUsers, ownershipEnabled]);
+  }, [vehicles, canAccessUsers, ownershipEnabled]);
 
   async function handleLogout() {
     await logout();
