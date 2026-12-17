@@ -11,9 +11,12 @@ app_page: battery.phantom-drain
 Phantom drain is the charge your Rivian loses while it sits parked. The
 Phantom Drain page shows how much it lost, when, and how fast.
 
-Open **Battery** in the sidebar. **Phantom Drain** appears under it, at
-`/battery/phantom-drain`. It is the only page nested under another page. The
-sidebar shows the entry only while you are on Battery or Phantom Drain.
+Open **Battery** in the sidebar, then choose **Phantom Drain** from the button
+at the top right of the Battery page. It is at `/battery/phantom-drain`, the
+only page nested under another page. With the sidebar expanded, the entry
+appears under **Battery** while you are on Battery or Phantom Drain. With the
+sidebar collapsed to icons, hover over or Tab to the Battery icon and a small
+menu lists **Battery** and **Phantom Drain** from any page.
 
 The date range picker at the top sets the period. With more than one vehicle,
 a vehicle picker sits beside it.
