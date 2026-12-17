@@ -281,5 +281,5 @@ To change a chart's series, colors, or axes, use **Settings > Charts**. See
 ## Start over
 
 To return a dashboard to how it shipped, use **Reset to default** on your
-personal copy, or **Restore bundled** on a system default if you are an
+personal copy, or **Reset to app default** on a system default if you are an
 administrator. See [Manage dashboards](./dashboard-customization.md#reset-delete-and-restore).
