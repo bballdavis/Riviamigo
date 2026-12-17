@@ -15,7 +15,7 @@ Open **Battery** in the sidebar, then choose **Phantom Drain** from the button
 at the top right of the Battery page. It is at `/battery/phantom-drain`, the
 only page nested under another page. With the sidebar expanded, the entry
 appears under **Battery** while you are on Battery or Phantom Drain. With the
-sidebar collapsed to icons, hover, click, or Tab to the Battery icon and a small
+sidebar collapsed to icons, hover over or Tab to the Battery icon and a small
 menu lists **Battery** and **Phantom Drain** from any page.
 
 The date range picker at the top sets the period. With more than one vehicle,

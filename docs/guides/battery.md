@@ -31,7 +31,7 @@ the chip shows its trend in **Battery Charts**. See [Link a card to a chart](./d
 **Phantom Drain** is a separate page with its own guide: [Phantom Drain](./phantom-drain.md).
 Open it from the **Phantom Drain** button at the top right of the Battery page,
 or from the sidebar. With the sidebar expanded, it appears under **Battery**
-while you are on Battery. With the sidebar collapsed to icons, hover, click, or
+while you are on Battery. With the sidebar collapsed to icons, hover over or
 Tab to the Battery icon to open a small menu that lists **Battery** and
 **Phantom Drain**; Esc closes it.
 

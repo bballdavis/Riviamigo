@@ -194,9 +194,9 @@ describe('AppLayout sidebar collapse', () => {
     fireEvent.click(screen.getByLabelText('Collapse sidebar'));
     expect(main).toHaveClass('lg:pl-[72px]');
 
-    fireEvent.click(screen.getByTitle('Charging'));
+    fireEvent.click(screen.getByRole('button', { name: 'Battery' }));
 
-    expect(navigate).toHaveBeenCalledWith({ to: '/charging' });
+    expect(navigate).toHaveBeenCalledWith({ to: '/battery' });
     expect(main).toHaveClass('lg:pl-[72px]');
     expect(localStorage.getItem('rm-sidebar-collapsed')).toBe('true');
   });
@@ -480,7 +480,7 @@ describe('AppLayout sidebar collapse', () => {
       expect(navigate).toHaveBeenCalledWith({ to: '/battery' });
     });
 
-    it('opens on keyboard focus and on click', () => {
+    it('opens on keyboard focus, and a click on the icon still navigates to Battery', () => {
       renderCollapsed();
       act(() => batteryTrigger().focus());
       expect(screen.getByRole('group', { name: 'Battery pages' })).toBeInTheDocument();
@@ -488,8 +488,8 @@ describe('AppLayout sidebar collapse', () => {
       expect(screen.queryByRole('group', { name: 'Battery pages' })).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: 'Battery' }));
-      expect(screen.getByRole('group', { name: 'Battery pages' })).toBeInTheDocument();
-      expect(navigate).not.toHaveBeenCalled();
+      expect(navigate).toHaveBeenCalledWith({ to: '/battery' });
+      expect(screen.queryByRole('group', { name: 'Battery pages' })).not.toBeInTheDocument();
     });
 
     it('closes on Escape and returns focus to the icon without reopening', () => {
@@ -509,6 +509,9 @@ describe('AppLayout sidebar collapse', () => {
       renderCollapsed();
       act(() => batteryTrigger().focus());
       const trigger = screen.getByRole('button', { name: 'Battery', expanded: true });
+      fireEvent.keyDown(trigger, { key: 'ArrowRight' });
+      expect(within(screen.getByRole('group', { name: 'Battery pages' })).getByRole('button', { name: 'Battery' })).toHaveFocus();
+      act(() => trigger.focus());
       fireEvent.keyDown(trigger, { key: 'ArrowDown' });
       const flyout = within(screen.getByRole('group', { name: 'Battery pages' }));
       expect(flyout.getByRole('button', { name: 'Battery' })).toHaveFocus();

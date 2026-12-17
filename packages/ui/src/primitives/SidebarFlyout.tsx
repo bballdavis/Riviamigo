@@ -14,15 +14,14 @@ interface CollapsedFlyoutItemProps {
 }
 
 /**
- * A collapsed-rail nav item that has children. Hover, click, or keyboard focus
+ * A collapsed-rail nav item that has children. Hover or keyboard focus
  * opens a flyout to the right of the rail listing the parent and its children
- * by name. The flyout is `position: fixed` and rendered next to its trigger (no
+ * by name; clicking the icon itself still navigates to the parent. The flyout is `position: fixed` and rendered next to its trigger (no
  * portal) so the rail's scroll container does not clip it and Tab order flows
  * from the icon into the flyout.
  */
 export function CollapsedFlyoutItem({ item, isActive, activeKey, onNavigate, itemClassName }: CollapsedFlyoutItemProps) {
   const [open, setOpen] = React.useState(false);
-  const [pinned, setPinned] = React.useState(false);
   const [position, setPosition] = React.useState<{ top: number; left: number } | null>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
@@ -42,7 +41,6 @@ export function CollapsedFlyoutItem({ item, isActive, activeKey, onNavigate, ite
   const close = React.useCallback(() => {
     clearCloseTimer();
     setOpen(false);
-    setPinned(false);
   }, [clearCloseTimer]);
 
   const openFlyout = React.useCallback(() => {
@@ -93,16 +91,6 @@ export function CollapsedFlyoutItem({ item, isActive, activeKey, onNavigate, ite
     return () => document.removeEventListener('keydown', handleEscape);
   }, [closeAndFocusTrigger, open]);
 
-  // A flyout opened by click stays until the user dismisses it.
-  React.useEffect(() => {
-    if (!open || !pinned) return;
-    const handlePointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) close();
-    };
-    document.addEventListener('pointerdown', handlePointerDown);
-    return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, [close, open, pinned]);
-
   const focusEntry = (index: number) => {
     const buttons = flyoutRef.current?.querySelectorAll<HTMLButtonElement>('button');
     buttons?.[(index + (buttons?.length ?? 0)) % (buttons?.length || 1)]?.focus();
@@ -127,7 +115,7 @@ export function CollapsedFlyoutItem({ item, isActive, activeKey, onNavigate, ite
       ref={rootRef}
       className="flex w-full justify-center"
       onMouseEnter={openFlyout}
-      onMouseLeave={() => { if (!pinned) scheduleClose(); }}
+      onMouseLeave={scheduleClose}
       onFocus={() => { if (!suppressFocusOpenRef.current) openFlyout(); }}
       onBlur={(event) => {
         if (!rootRef.current?.contains(event.relatedTarget as Node | null)) close();
@@ -138,8 +126,8 @@ export function CollapsedFlyoutItem({ item, isActive, activeKey, onNavigate, ite
         ref={triggerRef}
         type="button"
         onClick={() => {
-          openFlyout();
-          setPinned(true);
+          close();
+          onNavigate(item.href);
         }}
         aria-label={item.label}
         aria-haspopup="true"
