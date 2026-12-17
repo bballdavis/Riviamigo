@@ -203,7 +203,13 @@ function DashboardEditButtonPreference({
   );
 }
 
-type SettingsContentProps = { initialSection?: SettingsSection; oidcFeedback?: string; oidcFeedbackKind?: 'success' | 'error' };
+type SettingsContentProps = {
+  initialSection?: SettingsSection;
+  /** From `?edit=`: the vehicle whose editor opens in Settings > Vehicles. */
+  initialEditVehicleId?: string;
+  oidcFeedback?: string;
+  oidcFeedbackKind?: 'success' | 'error';
+};
 
 export function SettingsContent(props: SettingsContentProps = {}) {
   return (
@@ -213,7 +219,7 @@ export function SettingsContent(props: SettingsContentProps = {}) {
   );
 }
 
-function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }: SettingsContentProps) {
+function SettingsContentInner({ initialSection, initialEditVehicleId, oidcFeedback, oidcFeedbackKind }: SettingsContentProps) {
   const requestLeave = useSettingsLeaveGuard();
   const { accessToken, clearSession, logout, defaultVehicleId } = useAuth();
   const authReady = useAuthReady();
@@ -605,6 +611,7 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
                 canCreateDemoVehicle={canCreateDemoVehicle}
                 latestInviteToken={latestInviteToken}
                 onLatestInviteTokenChange={setLatestInviteToken}
+                {...(initialEditVehicleId ? { initialEditVehicleId } : {})}
               />
             )}
             {activeSection === 'dashboards' && (

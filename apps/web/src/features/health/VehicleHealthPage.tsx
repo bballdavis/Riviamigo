@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { formatAppDate, formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { GiWeight } from 'react-icons/gi';
 import {
   MdSignalWifiStatusbar1Bar,
@@ -110,6 +111,12 @@ export function VehicleHealthContent() {
   } = useResolvedVehicleSelection();
   const hasVehicleChoices = availableVehicles.length > 1;
   const activeVehicle = availableVehicles.find((vehicle) => vehicle.id === effectiveVehicleId);
+  const navigate = useNavigate();
+  // Owners and managers can change the target; the button opens that vehicle's editor in Settings.
+  const canEditVehicle = activeVehicle?.membership_role === 'owner' || activeVehicle?.membership_role === 'manager';
+  const openTireTargetSettings = activeVehicle && canEditVehicle
+    ? () => void navigate({ to: '/settings', search: { edit: activeVehicle.id } })
+    : undefined;
   const { data, isLoading } = useVehicleHealth(effectiveVehicleId);
   const { data: status } = useCurrentVehicleStatus(effectiveVehicleId);
   const { data: images } = useQuery({
@@ -542,7 +549,7 @@ export function VehicleHealthContent() {
                     <EmptyPanel text="No tire telemetry found yet." />
                   ) : (
                     <>
-                    <TireTargetNote explanation={tireExplanation} />
+                    <TireTargetNote explanation={tireExplanation} onChangeTarget={openTireTargetSettings} />
                     <div className="grid grid-cols-2 gap-3">
                       {tireWheels.map((wheel) => (
                         <TireGauge

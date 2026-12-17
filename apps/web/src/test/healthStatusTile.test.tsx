@@ -44,7 +44,9 @@ describe('HealthStatusTile', () => {
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip).toHaveTextContent('Tire pressure compared with your 48 psi target.');
     expect(tooltip).toHaveTextContent('All four tires are below the 48 psi target (43 psi).');
-    expect(tooltip).toHaveTextContent('Select to open Tire Pressure');
+    // No resting "Select to open" footer: it read as a link the popup closed before reaching (#227).
+    expect(tooltip).not.toHaveTextContent('Select to open');
+    expect(tooltip).not.toHaveTextContent('Tap again');
     fireEvent.mouseLeave(tile);
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     fireEvent.focus(tile);

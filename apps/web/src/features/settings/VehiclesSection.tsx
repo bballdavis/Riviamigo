@@ -24,6 +24,8 @@ export interface VehiclesSectionProps {
   /** Held by the page so the token survives switching sections, as before. */
   latestInviteToken: string | null;
   onLatestInviteTokenChange: (token: string | null) => void;
+  /** Opens this vehicle's editor once the list has loaded, if the user may edit it (`?edit=`). */
+  initialEditVehicleId?: string;
 }
 
 /** Vehicle list with defaults, artwork, collection pause, Rivian account role, editing, sharing, and deletion. */
@@ -35,6 +37,7 @@ export function VehiclesSection({
   canCreateDemoVehicle,
   latestInviteToken,
   onLatestInviteTokenChange,
+  initialEditVehicleId,
 }: VehiclesSectionProps) {
   const requestLeave = useSettingsLeaveGuard();
   const { setDefaultVehicleId, setActiveVehicleId } = useAuth();
@@ -42,6 +45,17 @@ export function VehiclesSection({
   const queryClient = useQueryClient();
   const [editingBatteryVehicleId, setEditingBatteryVehicleId] = React.useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = React.useState<string | null>(null);
+  // `?edit=` opens one vehicle's editor, once, and puts its tire pressure field in view.
+  const [revealTirePressureFor, setRevealTirePressureFor] = React.useState<string | null>(null);
+  const appliedInitialEdit = React.useRef(false);
+  React.useEffect(() => {
+    if (!initialEditVehicleId || appliedInitialEdit.current || !vehicles) return;
+    appliedInitialEdit.current = true;
+    const role = vehicles.find((vehicle) => vehicle.id === initialEditVehicleId)?.membership_role;
+    if (role !== 'owner' && role !== 'manager') return;
+    setEditingBatteryVehicleId(initialEditVehicleId);
+    setRevealTirePressureFor(initialEditVehicleId);
+  }, [initialEditVehicleId, vehicles]);
   const [deleteConfirmText, setDeleteConfirmText] = React.useState('');
   const [demoRefreshConfirmId, setDemoRefreshConfirmId] = React.useState<string | null>(null);
   const closeDelete = () => { setDeleteConfirmId(null); setDeleteConfirmText(''); };
@@ -585,6 +599,7 @@ export function VehiclesSection({
                   <VehicleBatteryEditor
                     key={v.id}
                     vehicle={v}
+                    revealTirePressure={revealTirePressureFor === v.id}
                     onDone={() => setEditingBatteryVehicleId((current) => (current === v.id ? null : current))}
                   />
                 )}

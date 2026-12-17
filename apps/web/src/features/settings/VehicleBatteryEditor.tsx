@@ -10,6 +10,7 @@ import { X } from 'lucide-react';
 import { useSettingsDraft, useSettingsLeaveGuard } from './drafts/SettingsDraftProvider';
 import { useStagedValue } from './drafts/useStagedValue';
 import { saveFailure } from './drafts/saveFailure';
+import { revealElement } from './search/settingsSearchJump';
 import { VehicleRivianAccountControl, rivianDriverControlNeeded } from './VehicleRivianAccount';
 
 type BatteryGen = 'gen1' | 'gen2';
@@ -127,7 +128,20 @@ function vehicleBatteryForm(vehicle: Vehicle): VehicleBatteryForm {
  * staged in the page-level draft; Save on the page bar runs `save`. Mounted per open
  * editor, so closing it (or switching vehicles) unregisters its draft.
  */
-export function VehicleBatteryEditor({ vehicle, onDone }: { vehicle: Vehicle; onDone: () => void }) {
+export function VehicleBatteryEditor({
+  vehicle,
+  onDone,
+  revealTirePressure = false,
+}: {
+  vehicle: Vehicle;
+  onDone: () => void;
+  /** Scroll to the tire pressure field, focus it and ring it once (from the Health page's Change button). */
+  revealTirePressure?: boolean;
+}) {
+  const tirePressureRef = React.useRef<HTMLLabelElement | null>(null);
+  React.useEffect(() => {
+    if (revealTirePressure && tirePressureRef.current) revealElement(tirePressureRef.current, { ring: true });
+  }, [revealTirePressure]);
   const queryClient = useQueryClient();
   const requestLeave = useSettingsLeaveGuard();
   // The tire pressure field shows the user's pressure unit; re-derive the saved form when it changes.
@@ -318,7 +332,7 @@ export function VehicleBatteryEditor({ vehicle, onDone }: { vehicle: Vehicle; on
             </label>
           )}
           <div className="flex items-end gap-2">
-            <label className="grid gap-1">
+            <label ref={tirePressureRef} className="grid gap-1">
               <span className="text-xs text-fg-tertiary">Target Tire Pressure</span>
               <input
                 type="number"
