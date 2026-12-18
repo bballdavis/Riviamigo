@@ -643,7 +643,7 @@ vi.mock('lucide-react', () => ({
 
 import { SettingsContent } from '../settings';
 
-type SettingsSearch = { section?: string };
+type SettingsSearch = { section?: string; edit?: string };
 type InitialSection = NonNullable<NonNullable<Parameters<typeof SettingsContent>[0]>['initialSection']>;
 
 /** Sets the Settings route search from outside the page, as a sidebar link or back/forward would. */
@@ -665,7 +665,12 @@ function SettingsRouteHarness({ initialSearch }: { initialSearch: SettingsSearch
       applyRouteSearch = null;
     };
   }, []);
-  return <SettingsContent {...(search.section ? { initialSection: search.section as InitialSection } : {})} />;
+  return (
+    <SettingsContent
+      {...(search.section ? { initialSection: search.section as InitialSection } : {})}
+      {...(search.edit ? { initialEditVehicleId: search.edit } : {})}
+    />
+  );
 }
 
 function renderSettings(initialSearch: SettingsSearch = {}) {
@@ -1234,11 +1239,13 @@ describe('Settings page', () => {
       locked: false,
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /^Restore bundled:/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Overview to app default' }));
     const restoreDialog = screen.getByRole('dialog');
-    expect(within(restoreDialog).getByRole('heading', { name: 'Restore "Overview" to the bundled default layout?' })).toBeInTheDocument();
+    expect(within(restoreDialog).getByRole('heading', { name: 'Reset Overview to the app default?' })).toBeInTheDocument();
+    expect(within(restoreDialog).getByText("This replaces any changes to this system dashboard with the app default. Your personal copies aren't changed.")).toBeInTheDocument();
+    expect(within(restoreDialog).getByRole('button', { name: 'Close confirmation' })).toBeInTheDocument();
     expect(dashboardMocks.restoreMutateAsync).not.toHaveBeenCalled();
-    fireEvent.click(within(restoreDialog).getByRole('button', { name: 'Restore bundled' }));
+    fireEvent.click(within(restoreDialog).getByRole('button', { name: 'Reset' }));
     expect(dashboardMocks.restoreMutateAsync).toHaveBeenCalledWith('00000000-0000-0000-0000-000000000001');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
@@ -1324,13 +1331,13 @@ describe('Settings page', () => {
     renderSettings();
     clickSettingsSection('Dashboards');
 
-    fireEvent.click(screen.getByRole('button', { name: /^Restore bundled:/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset Overview to app default' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(dashboardMocks.restoreMutateAsync).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: /^Restore bundled:/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset Overview to app default' })).toBeInTheDocument();
   });
 
   it('navigates to /connect when Vehicle is clicked', () => {
@@ -2698,5 +2705,21 @@ describe('Settings page', () => {
       fireEvent.change(searchBox(), { target: { value: 'issuer url' } });
       expect(results()).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('Settings ?edit= deep link (Vehicle Health tire target)', () => {
+  it('opens that vehicle\'s editor and focuses the target tire pressure field', async () => {
+    renderSettings({ edit: 'v1' });
+    const field = await screen.findByLabelText('Target Tire Pressure');
+    await waitFor(() => expect(field).toHaveFocus());
+    // Ringed the way a Settings search jump rings its control.
+    expect(field.closest('label')).toHaveAttribute('data-settings-highlight');
+  });
+
+  it('opens nothing for a vehicle that is not in the list', async () => {
+    renderSettings({ edit: '00000000-0000-4000-8000-000000000000' });
+    await screen.findByLabelText('Edit Adventure Truck');
+    expect(screen.queryByLabelText('Target Tire Pressure')).not.toBeInTheDocument();
   });
 });

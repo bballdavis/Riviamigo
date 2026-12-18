@@ -34,6 +34,8 @@ use crate::{
     },
 };
 
+#[cfg(test)]
+mod charge_close_tests;
 mod gnss_gate;
 mod state_decisions;
 
@@ -462,6 +464,36 @@ pub async fn run_vehicle_worker(
                     }
                 }
             }
+            // Then sessions recorded before Rivian's delivered energy was
+            // kept get it from the stored breakdown readings and history
+            // records, once each, in the same small batches.
+            for _ in 0..20 {
+                match crate::services::charge_energy::settle_unsettled_sessions(
+                    &pool2,
+                    Some(vehicle_id),
+                    50,
+                )
+                .await
+                {
+                    Ok(summary) => {
+                        if summary.updated > 0 {
+                            tracing::info!(
+                                vehicle_id=%vehicle_id,
+                                checked = summary.checked,
+                                updated = summary.updated,
+                                "historical charge sessions given Rivian-reported energy"
+                            );
+                        }
+                        if summary.checked < 50 || summary.failed == summary.checked {
+                            break;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(vehicle_id=%vehicle_id, error=%error, "historical charge-session energy settle failed");
+                        break;
+                    }
+                }
+            }
         });
     }
 
@@ -591,9 +623,10 @@ pub async fn run_vehicle_worker(
             }
         }
     };
-    // Software version tracking
-    let mut last_software_version: Option<String> = None;
-    let mut sw_version_start: Option<chrono::DateTime<Utc>> = None;
+    // Software version tracking: the open history entry as last recorded.
+    // `None` until the first version is seen, so the first one is always
+    // reconciled with the database.
+    let mut open_software: Option<OpenSoftwareVersion> = None;
     // OTA available version tracking (triggers release notes fetch on change).
     let mut last_ota_available_version: Option<String> = None;
     let mut persistence_gate = TelemetryPersistenceGate::new(vehicle_id);
@@ -1110,18 +1143,28 @@ pub async fn run_vehicle_worker(
         }
 
         // ── Software version tracking ────────────────────────────────────────
-        if let Some(ver) = &event.ota_current_version {
-            if Some(ver) != last_software_version.as_ref() {
-                // Close previous version record
-                if let (Some(prev_ver), Some(_started)) =
-                    (last_software_version.take(), sw_version_start.take())
-                {
-                    close_software_version(&pool, vehicle_id, &prev_ver, event.ts).await;
+        let reported_version = event.ota_current_version.as_deref();
+        let reported_hash = event.ota_current_version_git_hash.as_deref();
+        if reported_version.is_some() {
+            let needs_write = match &open_software {
+                None => true,
+                Some(open) => {
+                    software_version_action(Some(open), reported_version, reported_hash)
+                        != SoftwareVersionAction::Keep
                 }
-                // Open new version record
-                open_software_version(&pool, vehicle_id, ver, event.ts).await;
-                sw_version_start = Some(event.ts);
-                last_software_version = Some(ver.clone());
+            };
+            if needs_write {
+                if let Some(open) = record_software_version(
+                    &pool,
+                    vehicle_id,
+                    reported_version,
+                    reported_hash,
+                    event.ts,
+                )
+                .await
+                {
+                    open_software = Some(open);
+                }
             }
         }
 
@@ -1774,6 +1817,14 @@ fn patch_event(target: &mut TelemetryEvent, source: &TelemetryEvent) {
     patch_opt!(target, source, ota_available_version);
     patch_opt!(target, source, ota_status);
     patch_opt!(target, source, ota_current_status);
+    patch_opt!(target, source, ota_download_progress);
+    patch_opt!(target, source, ota_install_progress);
+    patch_opt!(target, source, ota_install_ready);
+    patch_opt!(target, source, ota_install_duration_min);
+    patch_opt!(target, source, ota_install_type);
+    patch_opt!(target, source, ota_install_time);
+    patch_opt!(target, source, ota_current_version_git_hash);
+    patch_opt!(target, source, ota_available_version_git_hash);
     patch_opt!(target, source, hv_thermal_event);
     patch_opt!(target, source, twelve_volt_health);
     patch_opt!(target, source, is_online);
@@ -1870,6 +1921,14 @@ fn event_is_duplicate_patch(event: &TelemetryEvent, state: &TelemetryEvent) -> b
         && duplicate_field!(event, state, ota_available_version)
         && duplicate_field!(event, state, ota_status)
         && duplicate_field!(event, state, ota_current_status)
+        && duplicate_field!(event, state, ota_download_progress)
+        && duplicate_field!(event, state, ota_install_progress)
+        && duplicate_field!(event, state, ota_install_ready)
+        && duplicate_field!(event, state, ota_install_duration_min)
+        && duplicate_field!(event, state, ota_install_type)
+        && duplicate_field!(event, state, ota_install_time)
+        && duplicate_field!(event, state, ota_current_version_git_hash)
+        && duplicate_field!(event, state, ota_available_version_git_hash)
         && duplicate_field!(event, state, hv_thermal_event)
         && duplicate_field!(event, state, twelve_volt_health)
         && duplicate_field!(event, state, is_online)
@@ -2004,6 +2063,29 @@ fn software_change(event: &TelemetryEvent, prev: &TelemetryEvent) -> bool {
         || changed_string(
             event.ota_current_status.as_deref(),
             prev.ota_current_status.as_deref(),
+        )
+        || changed_i32(event.ota_download_progress, prev.ota_download_progress)
+        || changed_i32(event.ota_install_progress, prev.ota_install_progress)
+        || changed_string(
+            event.ota_install_ready.as_deref(),
+            prev.ota_install_ready.as_deref(),
+        )
+        || changed_i32(
+            event.ota_install_duration_min,
+            prev.ota_install_duration_min,
+        )
+        || changed_string(
+            event.ota_install_type.as_deref(),
+            prev.ota_install_type.as_deref(),
+        )
+        || changed_enum(&event.ota_install_time, &prev.ota_install_time)
+        || changed_string(
+            event.ota_current_version_git_hash.as_deref(),
+            prev.ota_current_version_git_hash.as_deref(),
+        )
+        || changed_string(
+            event.ota_available_version_git_hash.as_deref(),
+            prev.ota_available_version_git_hash.as_deref(),
         )
 }
 
@@ -2536,12 +2618,15 @@ pub(crate) const WRITE_TELEMETRY_SQL: &str = r#"INSERT INTO timeseries.telemetry
             window_fl_closed, window_fr_closed, window_rl_closed, window_rr_closed,
             gear_guard_locked, gear_guard_video_status,
             wiper_fluid_low, brake_fluid_low, alarm_active, service_mode,
-            window_rear_closed)
+            window_rear_closed,
+            ota_download_progress, ota_install_progress, ota_install_ready,
+            ota_install_duration_min, ota_install_type, ota_install_time,
+            ota_current_version_git_hash, ota_available_version_git_hash)
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
                     $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,
                     $41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53,$54,$55,$56,$57,$58,$59,$60,
                     $61,$62,$63,$64,$65,$66,$67,$68,$69,$70,$71,$72,$73,$74,$75,$76,$77,$78,$79,$80,
-                    $81,$82,$83,$84,$85,$86,$87,$88,$89,$90)
+                    $81,$82,$83,$84,$85,$86,$87,$88,$89,$90,$91,$92,$93,$94,$95,$96,$97,$98)
             ON CONFLICT (vehicle_id, ts) DO UPDATE
             SET
               -- A row native collection touches becomes native, so history import
@@ -2606,6 +2691,14 @@ pub(crate) const WRITE_TELEMETRY_SQL: &str = r#"INSERT INTO timeseries.telemetry
               ota_available_version       = COALESCE(EXCLUDED.ota_available_version, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_available_version END),
               ota_status                  = COALESCE(EXCLUDED.ota_status, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_status END),
               ota_current_status          = COALESCE(EXCLUDED.ota_current_status, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_current_status END),
+              ota_download_progress       = COALESCE(EXCLUDED.ota_download_progress, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_download_progress END),
+              ota_install_progress        = COALESCE(EXCLUDED.ota_install_progress, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_install_progress END),
+              ota_install_ready           = COALESCE(EXCLUDED.ota_install_ready, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_install_ready END),
+              ota_install_duration_min    = COALESCE(EXCLUDED.ota_install_duration_min, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_install_duration_min END),
+              ota_install_type            = COALESCE(EXCLUDED.ota_install_type, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_install_type END),
+              ota_install_time            = COALESCE(EXCLUDED.ota_install_time, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_install_time END),
+              ota_current_version_git_hash = COALESCE(EXCLUDED.ota_current_version_git_hash, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_current_version_git_hash END),
+              ota_available_version_git_hash = COALESCE(EXCLUDED.ota_available_version_git_hash, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.ota_available_version_git_hash END),
               hv_thermal_event            = COALESCE(EXCLUDED.hv_thermal_event, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.hv_thermal_event END),
               twelve_volt_health          = COALESCE(EXCLUDED.twelve_volt_health, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.twelve_volt_health END),
               trip_id                     = COALESCE(EXCLUDED.trip_id, CASE WHEN timeseries.telemetry.import_id IS NULL THEN timeseries.telemetry.trip_id END),
@@ -2750,6 +2843,14 @@ pub async fn write_telemetry(
         .bind(e.alarm_active)
         .bind(e.service_mode)
         .bind(e.window_rear_closed)
+        .bind(e.ota_download_progress)
+        .bind(e.ota_install_progress)
+        .bind(&e.ota_install_ready)
+        .bind(e.ota_install_duration_min)
+        .bind(&e.ota_install_type)
+        .bind(e.ota_install_time)
+        .bind(&e.ota_current_version_git_hash)
+        .bind(&e.ota_available_version_git_hash)
         .execute(pool)
         .await?;
     Ok(())
@@ -2782,7 +2883,10 @@ async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Resu
              side_bin_left_closed, side_bin_right_closed,
              window_fl_closed, window_fr_closed, window_rl_closed, window_rr_closed,
              gear_guard_locked, gear_guard_video_status, wiper_fluid_low, brake_fluid_low,
-             alarm_active, service_mode, window_rear_closed, updated_at
+             alarm_active, service_mode, window_rear_closed,
+             ota_download_progress, ota_install_progress, ota_install_ready,
+             ota_install_duration_min, ota_install_type, ota_install_time,
+             ota_current_version_git_hash, ota_available_version_git_hash, ota_ts, updated_at
             ) VALUES (
               $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
               $11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
@@ -2793,7 +2897,8 @@ async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Resu
               $61,$62,$63,$64,$65,$66,$67,$68,$69,$70,
               $71,$72,$73,$74,$75,$76,$77,$78,$79,$80,
               $81,$82,$83,$84,$85,$86,$87,$88,$89,$90,
-              $91,$92,$93,$94,now()
+              $91,$92,$93,$94,$95,$96,$97,$98,$99,$100,
+              $101,$102,$103,now()
             )
            ON CONFLICT (vehicle_id) DO UPDATE SET
              ts = GREATEST(EXCLUDED.ts, riviamigo.vehicle_latest_status.ts),
@@ -2961,6 +3066,15 @@ async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Resu
              ota_available_version = COALESCE(EXCLUDED.ota_available_version, riviamigo.vehicle_latest_status.ota_available_version),
              ota_status = COALESCE(EXCLUDED.ota_status, riviamigo.vehicle_latest_status.ota_status),
              ota_current_status = COALESCE(EXCLUDED.ota_current_status, riviamigo.vehicle_latest_status.ota_current_status),
+             ota_download_progress = COALESCE(EXCLUDED.ota_download_progress, riviamigo.vehicle_latest_status.ota_download_progress),
+             ota_install_progress = COALESCE(EXCLUDED.ota_install_progress, riviamigo.vehicle_latest_status.ota_install_progress),
+             ota_install_ready = COALESCE(EXCLUDED.ota_install_ready, riviamigo.vehicle_latest_status.ota_install_ready),
+             ota_install_duration_min = COALESCE(EXCLUDED.ota_install_duration_min, riviamigo.vehicle_latest_status.ota_install_duration_min),
+             ota_install_type = COALESCE(EXCLUDED.ota_install_type, riviamigo.vehicle_latest_status.ota_install_type),
+             ota_install_time = COALESCE(EXCLUDED.ota_install_time, riviamigo.vehicle_latest_status.ota_install_time),
+             ota_current_version_git_hash = COALESCE(EXCLUDED.ota_current_version_git_hash, riviamigo.vehicle_latest_status.ota_current_version_git_hash),
+             ota_available_version_git_hash = COALESCE(EXCLUDED.ota_available_version_git_hash, riviamigo.vehicle_latest_status.ota_available_version_git_hash),
+             ota_ts = GREATEST(EXCLUDED.ota_ts, riviamigo.vehicle_latest_status.ota_ts),
              hv_thermal_event = COALESCE(EXCLUDED.hv_thermal_event, riviamigo.vehicle_latest_status.hv_thermal_event),
              twelve_volt_health = COALESCE(EXCLUDED.twelve_volt_health, riviamigo.vehicle_latest_status.twelve_volt_health),
              charge_port_open = COALESCE(EXCLUDED.charge_port_open, riviamigo.vehicle_latest_status.charge_port_open),
@@ -3090,10 +3204,36 @@ async fn upsert_latest_status(pool: &PgPool, e: &TelemetryEvent) -> anyhow::Resu
     .bind(e.alarm_active)
     .bind(e.service_mode)
     .bind(e.window_rear_closed)
+    .bind(e.ota_download_progress)
+    .bind(e.ota_install_progress)
+    .bind(&e.ota_install_ready)
+    .bind(e.ota_install_duration_min)
+    .bind(&e.ota_install_type)
+    .bind(e.ota_install_time)
+    .bind(&e.ota_current_version_git_hash)
+    .bind(&e.ota_available_version_git_hash)
+    .bind(carries_ota(e).then_some(e.ts))
     .execute(pool)
     .await?;
 
     Ok(())
+}
+
+/// Whether the frame reports any OTA value. Its time becomes the latest
+/// status `ota_ts`, which, unlike `ts`, does not move with other readings.
+fn carries_ota(e: &TelemetryEvent) -> bool {
+    e.ota_current_version.is_some()
+        || e.ota_available_version.is_some()
+        || e.ota_status.is_some()
+        || e.ota_current_status.is_some()
+        || e.ota_download_progress.is_some()
+        || e.ota_install_progress.is_some()
+        || e.ota_install_ready.is_some()
+        || e.ota_install_duration_min.is_some()
+        || e.ota_install_type.is_some()
+        || e.ota_install_time.is_some()
+        || e.ota_current_version_git_hash.is_some()
+        || e.ota_available_version_git_hash.is_some()
 }
 
 /// Build a sparse JSON snapshot for the frontend WebSocket clients.
@@ -3198,6 +3338,20 @@ fn build_snapshot(e: &TelemetryEvent, motion: Option<&ClosureMotionMap>) -> Stri
     set_opt!("ota_current_status", e.ota_current_status.as_deref());
     set_opt!("ota_available_version", e.ota_available_version.as_deref());
     set_opt!("ota_current_version", e.ota_current_version.as_deref());
+    set_opt!("ota_download_progress", e.ota_download_progress);
+    set_opt!("ota_install_progress", e.ota_install_progress);
+    set_opt!("ota_install_ready", e.ota_install_ready.as_deref());
+    set_opt!("ota_install_duration_min", e.ota_install_duration_min);
+    set_opt!("ota_install_type", e.ota_install_type.as_deref());
+    set_opt!("ota_install_time", e.ota_install_time);
+    set_opt!(
+        "ota_current_version_git_hash",
+        e.ota_current_version_git_hash.as_deref()
+    );
+    set_opt!(
+        "ota_available_version_git_hash",
+        e.ota_available_version_git_hash.as_deref()
+    );
     set_opt!("hv_thermal_event", e.hv_thermal_event.as_deref());
     set_opt!("twelve_volt_health", e.twelve_volt_health.as_deref());
     // Derived convenience field for the frontend software-update display.
@@ -3645,7 +3799,14 @@ async fn persist_charge_session(
                   soc_end = EXCLUDED.soc_end,
                   charge_limit = COALESCE(EXCLUDED.charge_limit, charge_sessions.charge_limit),
                   duration_minutes = EXCLUDED.duration_minutes,
-                  kwh_added = COALESCE(EXCLUDED.kwh_added, charge_sessions.kwh_added),
+                  -- A Rivian figure (settled delivered energy or the live
+                  -- total) is never replaced by the state-of-charge estimate.
+                  kwh_added = CASE
+                      WHEN charge_sessions.delivered_energy_source IS NOT NULL
+                        OR charge_sessions.live_total_charged_kwh IS NOT NULL
+                      THEN COALESCE(charge_sessions.kwh_added, EXCLUDED.kwh_added)
+                      ELSE COALESCE(EXCLUDED.kwh_added, charge_sessions.kwh_added)
+                  END,
                   max_charge_rate_kw = COALESCE(EXCLUDED.max_charge_rate_kw, charge_sessions.max_charge_rate_kw),
                   energy_added_wh = COALESCE(EXCLUDED.energy_added_wh, charge_sessions.energy_added_wh),
                   energy_used_wh = COALESCE(EXCLUDED.energy_used_wh, charge_sessions.energy_used_wh),
@@ -3707,6 +3868,14 @@ async fn persist_charge_session(
     // The detector's window runs from the first to the last charging status;
     // trim it to when power actually flowed, then price it.
     crate::services::charge_window::trim_and_price_session(pool, session.session_id).await?;
+    // Rivian's final breakdown reading can arrive after the session closes;
+    // read the session's energy again once it has had time to.
+    let late_pool = pool.clone();
+    let session_id = session.session_id;
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(20 * 60)).await;
+        crate::services::charge_energy::settle_and_reprice(&late_pool, session_id).await;
+    });
     Ok(())
 }
 
@@ -3974,7 +4143,10 @@ fn infer_vehicle_state_values(
     if matches!(charger_state, Some(ChargerState::Charging)) {
         return VehicleState::Charging;
     }
-    if ota_status == Some("installing") || ota_current_status == Some("installing") {
+    // Rivian sends TitleCase statuses ("Installing"); compare without case.
+    let installing =
+        |status: Option<&str>| status.is_some_and(|s| s.eq_ignore_ascii_case("installing"));
+    if installing(ota_status) || installing(ota_current_status) {
         return VehicleState::Updating;
     }
     match power_state {
@@ -4154,91 +4326,151 @@ async fn reconcile_state_period_tail(
     transition_state_period(pool, vehicle_id, cached, state, latest.ts).await
 }
 
-async fn open_software_version(
+/// The open software history entry: the version installed now and, when
+/// Rivian reported it, the build's git hash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenSoftwareVersion {
+    pub version: String,
+    pub git_hash: Option<String>,
+}
+
+/// What a reported version and git hash do to the software history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SoftwareVersionAction {
+    /// Nothing new.
+    Keep,
+    /// The open entry's hash was unknown; record it on that entry.
+    FillHash(String),
+    /// Close the open entry, if any, and open this one.
+    Open(OpenSoftwareVersion),
+}
+
+/// A new entry opens when the version changes, or when the version is the
+/// same but both the open entry's hash and the reported hash are known and
+/// differ (a re-shipped build). A known hash for an open entry without one
+/// fills it in.
+///
+/// A hash counts only beside a version in the same frame. Rivian sends a null
+/// for every unchanged field, so a hash alone cannot say which version it
+/// belongs to: it may be a new build arriving ahead of its version. Every
+/// (re)subscribe sends a full snapshot, which records the hash with its
+/// version.
+pub fn software_version_action(
+    open: Option<&OpenSoftwareVersion>,
+    reported_version: Option<&str>,
+    reported_hash: Option<&str>,
+) -> SoftwareVersionAction {
+    let Some(version) = reported_version else {
+        return SoftwareVersionAction::Keep;
+    };
+    let opened = || {
+        SoftwareVersionAction::Open(OpenSoftwareVersion {
+            version: version.to_string(),
+            git_hash: reported_hash.map(str::to_string),
+        })
+    };
+    let Some(open) = open.filter(|open| open.version == version) else {
+        return opened();
+    };
+    match (open.git_hash.as_deref(), reported_hash) {
+        (None, Some(hash)) => SoftwareVersionAction::FillHash(hash.to_string()),
+        (Some(known), Some(hash)) if known != hash => opened(),
+        _ => SoftwareVersionAction::Keep,
+    }
+}
+
+/// Apply a reported version and git hash to the vehicle's software history
+/// and return the open entry afterwards. The open entry is read and changed
+/// in one transaction so two writers cannot both open one. Returns `None`
+/// after a database error, which is logged.
+pub(crate) async fn record_software_version(
     pool: &PgPool,
     vehicle_id: Uuid,
-    version: &str,
-    installed_at: chrono::DateTime<Utc>,
-) {
-    let current_open = match sqlx::query_scalar::<_, Option<String>>(
-        r#"SELECT version
-           FROM riviamigo.software_versions
-           WHERE vehicle_id = $1 AND observed_until IS NULL
-           ORDER BY installed_at DESC
-           LIMIT 1"#,
-    )
-    .bind(vehicle_id)
-    .fetch_optional(pool)
-    .await
-    {
-        Ok(current_open) => current_open,
+    reported_version: Option<&str>,
+    reported_hash: Option<&str>,
+    at: chrono::DateTime<Utc>,
+) -> Option<OpenSoftwareVersion> {
+    match apply_software_version(pool, vehicle_id, reported_version, reported_hash, at).await {
+        Ok(open) => open,
         Err(error) => {
-            tracing::warn!(
+            tracing::error!(
                 vehicle_id=%vehicle_id,
                 error=%error,
-                "software version lookup failed; the previous version is not closed"
+                "software version history update failed"
             );
             None
-        }
-    };
-
-    if current_open.as_ref().and_then(|v| v.as_deref()) == Some(version) {
-        return;
-    }
-
-    if current_open.is_some() {
-        if let Err(error) = sqlx::query(
-            r#"UPDATE riviamigo.software_versions
-               SET observed_until = $1
-               WHERE vehicle_id = $2 AND observed_until IS NULL"#,
-        )
-        .bind(installed_at)
-        .bind(vehicle_id)
-        .execute(pool)
-        .await
-        {
-            tracing::error!(vehicle_id=%vehicle_id, error=%error, "software version history close failed");
-        }
-    }
-
-    match sqlx::query(
-        r#"INSERT INTO riviamigo.software_versions (vehicle_id, version, installed_at)
-           VALUES ($1, $2, $3)"#,
-    )
-    .bind(vehicle_id)
-    .bind(version)
-    .bind(installed_at)
-    .execute(pool)
-    .await
-    {
-        Ok(_) => {
-            tracing::debug!(vehicle_id=%vehicle_id, version=%version, "software version recorded");
-        }
-        Err(error) => {
-            tracing::error!(vehicle_id=%vehicle_id, error=%error, "software version history insert failed");
         }
     }
 }
 
-async fn close_software_version(
+async fn apply_software_version(
     pool: &PgPool,
     vehicle_id: Uuid,
-    version: &str,
-    observed_until: chrono::DateTime<Utc>,
-) {
-    if let Err(error) = sqlx::query(
-        r#"UPDATE riviamigo.software_versions
-           SET observed_until = $1
-           WHERE vehicle_id = $2 AND version = $3 AND observed_until IS NULL"#,
+    reported_version: Option<&str>,
+    reported_hash: Option<&str>,
+    at: chrono::DateTime<Utc>,
+) -> anyhow::Result<Option<OpenSoftwareVersion>> {
+    let mut tx = pool.begin().await?;
+    let open = sqlx::query_as::<_, (String, Option<String>)>(
+        r#"SELECT version, git_hash
+           FROM riviamigo.software_versions
+           WHERE vehicle_id = $1 AND observed_until IS NULL
+           ORDER BY installed_at DESC
+           LIMIT 1
+           FOR UPDATE"#,
     )
-    .bind(observed_until)
     .bind(vehicle_id)
-    .bind(version)
-    .execute(pool)
-    .await
-    {
-        tracing::error!(vehicle_id=%vehicle_id, error=%error, "software version history close failed");
-    }
+    .fetch_optional(&mut *tx)
+    .await?
+    .map(|(version, git_hash)| OpenSoftwareVersion { version, git_hash });
+
+    let result = match software_version_action(open.as_ref(), reported_version, reported_hash) {
+        SoftwareVersionAction::Keep => open,
+        SoftwareVersionAction::FillHash(hash) => {
+            sqlx::query(
+                r#"UPDATE riviamigo.software_versions
+                   SET git_hash = $2
+                   WHERE vehicle_id = $1 AND observed_until IS NULL"#,
+            )
+            .bind(vehicle_id)
+            .bind(&hash)
+            .execute(&mut *tx)
+            .await?;
+            tracing::debug!(vehicle_id=%vehicle_id, "software version git hash recorded");
+            open.map(|open| OpenSoftwareVersion {
+                git_hash: Some(hash),
+                ..open
+            })
+        }
+        SoftwareVersionAction::Open(next) => {
+            if open.is_some() {
+                sqlx::query(
+                    r#"UPDATE riviamigo.software_versions
+                       SET observed_until = $1
+                       WHERE vehicle_id = $2 AND observed_until IS NULL"#,
+                )
+                .bind(at)
+                .bind(vehicle_id)
+                .execute(&mut *tx)
+                .await?;
+            }
+            sqlx::query(
+                r#"INSERT INTO riviamigo.software_versions
+                   (vehicle_id, version, git_hash, installed_at)
+                   VALUES ($1, $2, $3, $4)"#,
+            )
+            .bind(vehicle_id)
+            .bind(&next.version)
+            .bind(&next.git_hash)
+            .bind(at)
+            .execute(&mut *tx)
+            .await?;
+            tracing::debug!(vehicle_id=%vehicle_id, version=%next.version, "software version recorded");
+            Some(next)
+        }
+    };
+    tx.commit().await?;
+    Ok(result)
 }
 
 async fn upsert_health(
@@ -4593,6 +4825,32 @@ mod stewardship_tests {
         assert_eq!(
             infer_vehicle_state_values(Some(&PowerState::Ready), None, None, None, Some(false)),
             VehicleState::Offline
+        );
+    }
+
+    #[test]
+    fn an_installing_status_means_updating_in_any_case() {
+        for status in ["Installing", "installing", "INSTALLING"] {
+            assert_eq!(
+                infer_vehicle_state_values(
+                    Some(&PowerState::Ready),
+                    None,
+                    Some(status),
+                    None,
+                    Some(true)
+                ),
+                VehicleState::Updating
+            );
+        }
+        assert_eq!(
+            infer_vehicle_state_values(
+                Some(&PowerState::Ready),
+                None,
+                Some("Downloading"),
+                None,
+                Some(true)
+            ),
+            VehicleState::Ready
         );
     }
 }
@@ -5066,5 +5324,323 @@ mod redis_reconnect_tests {
             recovered,
             "ConnectionManager did not reconnect after the server dropped it"
         );
+    }
+}
+
+#[cfg(test)]
+mod software_version_tests {
+    use super::{
+        record_software_version, software_version_action, upsert_latest_status, write_telemetry,
+        OpenSoftwareVersion, SoftwareVersionAction,
+    };
+    use crate::models::telemetry::TelemetryEvent;
+    use chrono::{DateTime, Duration, TimeZone, Utc};
+    use sqlx::{postgres::PgPoolOptions, PgPool};
+    use uuid::Uuid;
+
+    fn open(version: &str, hash: Option<&str>) -> OpenSoftwareVersion {
+        OpenSoftwareVersion {
+            version: version.into(),
+            git_hash: hash.map(str::to_string),
+        }
+    }
+
+    fn opened(version: &str, hash: Option<&str>) -> SoftwareVersionAction {
+        SoftwareVersionAction::Open(open(version, hash))
+    }
+
+    #[test]
+    fn a_first_version_opens_an_entry() {
+        assert_eq!(
+            software_version_action(None, Some("2026.36.1"), Some("0a1b2c3d")),
+            opened("2026.36.1", Some("0a1b2c3d"))
+        );
+        assert_eq!(
+            software_version_action(None, Some("2026.36.1"), None),
+            opened("2026.36.1", None)
+        );
+    }
+
+    #[test]
+    fn a_hash_without_any_version_is_ignored() {
+        assert_eq!(
+            software_version_action(None, None, Some("0a1b2c3d")),
+            SoftwareVersionAction::Keep
+        );
+    }
+
+    #[test]
+    fn a_version_change_opens_an_entry() {
+        let current = open("2026.36.1", Some("0a1b2c3d"));
+        assert_eq!(
+            software_version_action(Some(&current), Some("2026.40.0"), None),
+            opened("2026.40.0", None)
+        );
+        assert_eq!(
+            software_version_action(Some(&current), Some("2026.40.0"), Some("9f8e7d6c")),
+            opened("2026.40.0", Some("9f8e7d6c"))
+        );
+    }
+
+    #[test]
+    fn the_same_version_with_a_different_known_hash_opens_an_entry() {
+        let current = open("2026.36.1", Some("0a1b2c3d"));
+        assert_eq!(
+            software_version_action(Some(&current), Some("2026.36.1"), Some("9f8e7d6c")),
+            opened("2026.36.1", Some("9f8e7d6c"))
+        );
+    }
+
+    #[test]
+    fn a_known_hash_fills_in_an_unknown_one() {
+        let current = open("2026.36.1", None);
+        assert_eq!(
+            software_version_action(Some(&current), Some("2026.36.1"), Some("0a1b2c3d")),
+            SoftwareVersionAction::FillHash("0a1b2c3d".into())
+        );
+    }
+
+    #[test]
+    fn a_hash_without_a_version_in_the_same_frame_changes_nothing() {
+        for current in [open("2026.36.1", None), open("2026.36.1", Some("0a1b2c3d"))] {
+            assert_eq!(
+                software_version_action(Some(&current), None, Some("9f8e7d6c")),
+                SoftwareVersionAction::Keep
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_version_and_hash_or_a_missing_hash_changes_nothing() {
+        let current = open("2026.36.1", Some("0a1b2c3d"));
+        for (version, hash) in [
+            (Some("2026.36.1"), Some("0a1b2c3d")),
+            (Some("2026.36.1"), None),
+            (None, Some("0a1b2c3d")),
+            (None, None),
+        ] {
+            assert_eq!(
+                software_version_action(Some(&current), version, hash),
+                SoftwareVersionAction::Keep
+            );
+        }
+    }
+
+    async fn migrated_pool(prefix: &str) -> (crate::db::test_database::TestDatabase, PgPool) {
+        let database = crate::db::test_database::TestDatabase::create(prefix).await;
+        let pool = PgPoolOptions::new()
+            .max_connections(2)
+            .connect(database.url())
+            .await
+            .expect("connect");
+        crate::db::migrations::run_current_migrations(&pool)
+            .await
+            .expect("migrate");
+        (database, pool)
+    }
+
+    async fn seed_vehicle(pool: &PgPool) -> Uuid {
+        let user_id: Uuid = sqlx::query_scalar(
+            "INSERT INTO riviamigo.users (email, password_hash) VALUES ($1, 'test-only') RETURNING id",
+        )
+        .bind(format!("sw-test-{}@example.test", Uuid::new_v4()))
+        .fetch_one(pool)
+        .await
+        .expect("seed user");
+        sqlx::query_scalar(
+            "INSERT INTO riviamigo.vehicles (user_id, rivian_vehicle_id, model, name)
+             VALUES ($1, $2, 'R1T', 'Test truck') RETURNING id",
+        )
+        .bind(user_id)
+        .bind(Uuid::new_v4().to_string())
+        .fetch_one(pool)
+        .await
+        .expect("seed vehicle")
+    }
+
+    async fn history(
+        pool: &PgPool,
+        vehicle_id: Uuid,
+    ) -> Vec<(String, Option<String>, Option<DateTime<Utc>>)> {
+        sqlx::query_as(
+            "SELECT version, git_hash, observed_until FROM riviamigo.software_versions
+             WHERE vehicle_id = $1 ORDER BY installed_at, id",
+        )
+        .bind(vehicle_id)
+        .fetch_all(pool)
+        .await
+        .expect("read history")
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+    async fn software_history_follows_versions_and_git_hashes() {
+        let (_database, pool) = migrated_pool("riviamigo_software_version_test").await;
+        let vehicle_id = seed_vehicle(&pool).await;
+        let t0 = Utc.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap();
+        let at = |minutes: i64| t0 + Duration::minutes(minutes);
+
+        // A version without a hash, then a hash alone (ignored), then both:
+        // the hash is filled in, no new entry.
+        let open = record_software_version(&pool, vehicle_id, Some("2026.36.1"), None, at(0)).await;
+        assert_eq!(open.unwrap().git_hash, None);
+        let open = record_software_version(&pool, vehicle_id, None, Some("0a1b2c3d"), at(1)).await;
+        assert_eq!(open.unwrap().git_hash, None);
+        let open = record_software_version(
+            &pool,
+            vehicle_id,
+            Some("2026.36.1"),
+            Some("0a1b2c3d"),
+            at(1),
+        )
+        .await;
+        assert_eq!(open.unwrap().git_hash.as_deref(), Some("0a1b2c3d"));
+        assert_eq!(
+            history(&pool, vehicle_id).await,
+            vec![("2026.36.1".into(), Some("0a1b2c3d".into()), None)]
+        );
+
+        // The same version and hash: nothing changes.
+        record_software_version(
+            &pool,
+            vehicle_id,
+            Some("2026.36.1"),
+            Some("0a1b2c3d"),
+            at(2),
+        )
+        .await;
+        assert_eq!(history(&pool, vehicle_id).await.len(), 1);
+
+        // The same version, a different known hash: a re-shipped build.
+        record_software_version(
+            &pool,
+            vehicle_id,
+            Some("2026.36.1"),
+            Some("9f8e7d6c"),
+            at(3),
+        )
+        .await;
+        // A new build's hash arriving ahead of its version does not land on
+        // the old version; the new version then opens with its hash.
+        record_software_version(&pool, vehicle_id, None, Some("11112222"), at(4)).await;
+        assert_eq!(history(&pool, vehicle_id).await.len(), 2);
+        let open = record_software_version(
+            &pool,
+            vehicle_id,
+            Some("2026.40.0"),
+            Some("11112222"),
+            at(5),
+        )
+        .await;
+        assert_eq!(
+            open,
+            Some(OpenSoftwareVersion {
+                version: "2026.40.0".into(),
+                git_hash: Some("11112222".into()),
+            })
+        );
+        assert_eq!(
+            history(&pool, vehicle_id).await,
+            vec![
+                ("2026.36.1".into(), Some("0a1b2c3d".into()), Some(at(3))),
+                ("2026.36.1".into(), Some("9f8e7d6c".into()), Some(at(5))),
+                ("2026.40.0".into(), Some("11112222".into()), None),
+            ]
+        );
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+    async fn ota_progress_fields_are_stored_and_kept_until_replaced() {
+        let (_database, pool) = migrated_pool("riviamigo_ota_progress_test").await;
+        let vehicle_id = seed_vehicle(&pool).await;
+        let t0 = Utc.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap();
+
+        let first = TelemetryEvent {
+            ota_current_version: Some("2026.36.1".into()),
+            ota_download_progress: Some(42),
+            ota_install_progress: Some(0),
+            ota_install_ready: Some("ota_not_available".into()),
+            ota_install_duration_min: Some(50),
+            ota_install_type: Some("standard".into()),
+            ota_install_time: Some(1_790_977_560),
+            ota_current_version_git_hash: Some("0a1b2c3d".into()),
+            ota_available_version_git_hash: Some("9f8e7d6c".into()),
+            ..TelemetryEvent::empty(vehicle_id, t0)
+        };
+        write_telemetry(&pool, &first, None, None).await.unwrap();
+        upsert_latest_status(&pool, &first).await.unwrap();
+        // A later frame with only the download progress.
+        let second = TelemetryEvent {
+            ota_download_progress: Some(80),
+            ..TelemetryEvent::empty(vehicle_id, t0 + Duration::minutes(1))
+        };
+        write_telemetry(&pool, &second, None, None).await.unwrap();
+        upsert_latest_status(&pool, &second).await.unwrap();
+        // A later frame without OTA values does not move ota_ts.
+        let third = TelemetryEvent {
+            battery_level: Some(70.0),
+            ..TelemetryEvent::empty(vehicle_id, t0 + Duration::minutes(2))
+        };
+        upsert_latest_status(&pool, &third).await.unwrap();
+        let ota_ts: Option<DateTime<Utc>> = sqlx::query_scalar(
+            "SELECT ota_ts FROM riviamigo.vehicle_latest_status WHERE vehicle_id = $1",
+        )
+        .bind(vehicle_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(ota_ts, Some(t0 + Duration::minutes(1)));
+
+        let stored: (Option<i32>, Option<i64>, Option<String>) = sqlx::query_as(
+            "SELECT ota_download_progress, ota_install_time, ota_available_version_git_hash
+             FROM timeseries.telemetry WHERE vehicle_id = $1 AND ts = $2",
+        )
+        .bind(vehicle_id)
+        .bind(t0)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            stored,
+            (Some(42), Some(1_790_977_560), Some("9f8e7d6c".into()))
+        );
+
+        #[derive(Debug, PartialEq, sqlx::FromRow)]
+        struct LatestOta {
+            ota_download_progress: Option<i32>,
+            ota_install_progress: Option<i32>,
+            ota_install_ready: Option<String>,
+            ota_install_duration_min: Option<i32>,
+            ota_install_type: Option<String>,
+            ota_install_time: Option<i64>,
+            ota_current_version_git_hash: Option<String>,
+            ota_available_version_git_hash: Option<String>,
+        }
+        let latest: LatestOta = sqlx::query_as(
+            "SELECT ota_download_progress, ota_install_progress, ota_install_ready,
+                    ota_install_duration_min, ota_install_type, ota_install_time,
+                    ota_current_version_git_hash, ota_available_version_git_hash
+             FROM riviamigo.vehicle_latest_status WHERE vehicle_id = $1",
+        )
+        .bind(vehicle_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            latest,
+            LatestOta {
+                ota_download_progress: Some(80),
+                ota_install_progress: Some(0),
+                ota_install_ready: Some("ota_not_available".into()),
+                ota_install_duration_min: Some(50),
+                ota_install_type: Some("standard".into()),
+                ota_install_time: Some(1_790_977_560),
+                ota_current_version_git_hash: Some("0a1b2c3d".into()),
+                ota_available_version_git_hash: Some("9f8e7d6c".into()),
+            }
+        );
+        pool.close().await;
     }
 }

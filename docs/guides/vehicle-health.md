@@ -1,6 +1,6 @@
 ---
 title: Vehicle Health
-description: Read the Health page, which shows collector status, 12V and thermal readings, diagnostics, tires, doors, and software history.
+description: Read the Health page, which shows collector status, 12V and thermal readings, diagnostics, tires, doors, software updates, and software history.
 slug: /using-riviamigo/vehicle-health/
 sidebar_label: Vehicle Health
 app_page: health
@@ -47,16 +47,26 @@ Select a tile to jump to the card with its details: **Collector** to Signal
 Freshness, **12V** to 12V Battery, **Thermal** to HV Thermal Activity, and
 **Tires** to Tire Pressure. The page glides there, or jumps if your device is
 set to reduce motion, and keyboard focus moves to the card. On a touch screen
-the first tap shows the explanation and a second tap on the same tile goes to
-the card.
+the first tap shows the explanation, which ends with "Tap again to open…", and
+a second tap on the same tile goes to the card.
 
-On the right are two compact panels:
+On the right are three compact panels:
 
-- **Connectivity** shows Wi-Fi signal, throughput, and Wi-Fi status, plus
-  **Est. Efficiency**, **Vehicle mass**, and **Cold-weather impact** when Rivian
-  reports them. Rivian estimates these values. They need the extended
-  telemetry collector. See
+- **Connectivity** shows Wi-Fi signal, throughput, and Wi-Fi status. It needs
+  the extended telemetry collector. See
   [Extended Vehicle Telemetry](./extended-vehicle-telemetry.md).
+- **Rivian estimates** appears when Rivian reports any of them: **Est.
+  Efficiency**, **Vehicle mass**, and **Cold-weather impact**. These are
+  Rivian's own estimates, from the same extended telemetry collector.
+  **Est. Efficiency** is Rivian's *learned* efficiency. Under it,
+  **Rivian reference** is a separate reference efficiency figure from Rivian,
+  and it can be present even when the learned value is missing. When Rivian
+  hasn't sent a learned efficiency, the line reads **Not reported yet**
+  instead of a dash, and the hover says so and gives the reference. If
+  Rivian's newest updates don't include a learned efficiency but an earlier
+  one did, the line shows that last learned value with **Last sent** and its
+  date under it, and the reference moves to the hover. Efficiency follows
+  your efficiency display setting.
 - **Signal Freshness** shows **Live**, **Recent**, **Stale**, or **Old**, the
   last vehicle event, when the page's data was generated, and the extended
   telemetry **Acquisition** state. The info icon beside Acquisition explains
@@ -79,11 +89,23 @@ the info mark beside a title for what its value means and what to do.
   readings in the last 30 days that reported an actual event. Readings of
   `off`, `none`, or `undefined` are not counted.
 - **Software**: the installed version, and a second badge when an update is
-  available. The card shows the available version, the over-the-air update
-  stage in plain words (such as **Ready to download**, **Download paused, no
-  connection**, or **Scheduled to install**), the result of the last install,
-  and what to do next. **Release notes** links to Rivian's notes when they are
-  known.
+  available or under way, such as **2026.12.0 available** or **Downloading
+  42%**. The card shows the installed and available versions, the
+  over-the-air update stage in plain words (such as **Ready to download**,
+  **Downloading · 42%**, **Download paused, no connection**, or **Scheduled to
+  install**) with a progress bar while it downloads or installs, the update
+  type (such as **Bug fix** or **Security update**), when it is scheduled to
+  install, how long the install is expected to take, the time left before an
+  install starts, what the install is waiting for (such as "Waiting for: park
+  the vehicle, plug in"), whether the last update failed to install, and
+  what to do next.
+  A row is left out when Rivian has not reported it for your vehicle.
+  **Release notes** links to Rivian's notes when they are known.
+
+  When Rivian re-ships a fix under the same version number, the new build
+  shows as available with its short build hash, such as **2026.12.0
+  (0a1b2c3)**. That needs Rivian to send a build hash for both the installed
+  and the available build.
 
 ## Diagnostics
 
@@ -134,20 +156,43 @@ Some rows read differently by model:
 
 - **Tire Pressure** shows the four tires with their pressure, a badge for the
   overall state, and when the reading was updated. A tire with a faulty sensor
-  shows **Invalid Sensor** and no pressure. The card states the target pressure,
-  which comes from your vehicle's settings (**Settings > Vehicles**), and lists
-  each tire that is off it, such as "Front Left: 43 psi, 5 psi below target". A
+  shows **Invalid Sensor** and no pressure. A full-width chip at the top shows
+  the target pressure, which comes from your vehicle's settings. If you own or
+  manage the vehicle, its **Change** button opens the vehicle in **Settings >
+  Vehicles** with the **Target Tire Pressure** field selected; otherwise the
+  chip names **Settings > Vehicles**. Under the chip, the card lists each tire
+  that is off target, such as "Front Left: 43 psi, 5 psi below target". A
   tire 3 psi or more below the target makes the badge **Check**. Hover, focus,
   or tap a **Check** badge to see the reason.
 - **Doors & Gates** lists each closure your model has: frunk, liftgate or
   tailgate, and the four doors. The badge reads **Secured** or the number
   open. A closure that is moving shows **Opening...** or **Closing...**.
 
-## Software History
+## Software
 
-The card shows the current version and a link to the changelog when one is
-available. **Full history** opens every version Riviamigo has seen, with the
-dates it observed each one.
+The Software card at the bottom of the page brings the software details
+together. Its badge reads **Up to date**, **Update available**, or the stage
+of an update that is under way, such as **Downloading 42%** or **Scheduled**.
+
+- **Installed** shows the version running on the vehicle, its short build hash
+  when Rivian sends one, and when Riviamigo first saw it. With nothing waiting,
+  it also carries the release notes link and, only if the last update failed
+  or couldn't start installing, a line saying so. A successful install is not
+  called out: the installed version already says it.
+- **Update** appears only while an update is available or under way. It shows
+  the available version with its build hash and update type, a progress bar
+  while it downloads or installs, and one line of details under it: the
+  scheduled install time (only when the install is scheduled), the expected
+  install time, the time left before an install starts, a failed last update,
+  and the release notes link. What the install is waiting for sits below that
+  line. Details Rivian has not reported are left out.
+- **History** lists every build Riviamigo has seen, newest first: its version,
+  its short build hash when known, the dates it was seen, and for how long.
+  The current build is marked **Current**. A build re-shipped under the same
+  version number gets its own entry. After four builds, **Show all** opens the
+  rest.
+
+The scheduled install time is the vehicle's own clock time.
 
 ## Editing this page
 

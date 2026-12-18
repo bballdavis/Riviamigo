@@ -223,6 +223,17 @@ export interface VehicleStatus {
   ota_available_version?: string | null;
   ota_status?: string | null;
   ota_current_status?: string | null;
+  /** When a frame last carried any OTA value; `ts` moves with every frame. */
+  ota_ts?: string | null;
+  ota_download_progress?: number | null;
+  ota_install_progress?: number | null;
+  ota_install_ready?: string | null;
+  ota_install_duration_min?: number | null;
+  ota_install_type?: string | null;
+  /** Raw Rivian otaInstallTime. Its meaning is unverified; do not show it as a date. */
+  ota_install_time?: number | null;
+  ota_current_version_git_hash?: string | null;
+  ota_available_version_git_hash?: string | null;
   wiper_fluid_low?: boolean | null;
   brake_fluid_low?: boolean | null;
   alarm_active?: boolean | null;

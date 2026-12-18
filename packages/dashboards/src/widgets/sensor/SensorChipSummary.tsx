@@ -28,7 +28,7 @@ export interface SensorChipSummaryProps {
    */
   definitionId?: string;
   icon?: SensorIconKey;
-  secondary?: string | undefined;
+  secondary?: React.ReactNode;
   labelSuffix?: string;
   subtitle?: string;
   accentBorder?: boolean;

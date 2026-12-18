@@ -117,6 +117,7 @@ import {
   normalizeTrip,
   tripPowerSource,
 } from './normalizers';
+import { chargingEnergyTotals, type RawChargingSummary } from './chargingSessionFields';
 import { withSessionLock } from './sessionLock';
 import { hasPendingLogout, settlePendingLogout } from '../pendingLogout';
 import { probeServerAt } from './probe';
@@ -1781,38 +1782,7 @@ export class AuthenticatedTransport {
     to: string | null,
     lifetime = false
   ) {
-    const summary = await this.request<{
-      total_energy_kwh?: number;
-      total_kwh?: number;
-      total_cost_usd?: number;
-      session_count?: number;
-      home_kwh?: number;
-      away_kwh?: number;
-      unknown_location_kwh?: number;
-      ac_kwh?: number;
-      ac_l2_kwh?: number;
-      dc_kwh?: number;
-      by_type?: { ac_kwh?: number; ac_l2_kwh?: number; dc_kwh?: number };
-      charging_cycles?: number | null;
-      charging_efficiency_pct?: number | null;
-      total_energy_used_kwh?: number | null;
-      max_charge_limit_pct?: number | null;
-      max_charge_rate_kw?: number | null;
-      typed_session_count?: number;
-      known_cost_session_count?: number;
-      unknown_cost_session_count?: number;
-      free_session_count?: number;
-      total_range_added_km?: number | null;
-      rivian_paid_total_usd?: number | null;
-      network_breakdown?: Array<{
-        network_vendor: string | null;
-        session_count: number;
-        energy_kwh: number | null;
-        cost_usd: number | null;
-        free_sessions: number;
-      }>;
-      weekly?: Array<{ week_start: string; kwh?: number; energy_kwh?: number; sessions: number }>;
-    }>('GET', '/v1/charging/summary', undefined, {
+    const summary = await this.request<RawChargingSummary>('GET', '/v1/charging/summary', undefined, {
       vehicle_id: vehicleId,
       ...buildTimeframeParams(from, to, lifetime),
     });
@@ -1832,6 +1802,7 @@ export class AuthenticatedTransport {
       charging_cycles: summary.charging_cycles ?? null,
       charging_efficiency_pct: summary.charging_efficiency_pct ?? null,
       total_energy_used_kwh: summary.total_energy_used_kwh ?? null,
+      ...chargingEnergyTotals(summary),
       max_charge_limit_pct: summary.max_charge_limit_pct ?? null,
       max_charge_rate_kw: summary.max_charge_rate_kw ?? null,
       typed_session_count: summary.typed_session_count ?? 0,

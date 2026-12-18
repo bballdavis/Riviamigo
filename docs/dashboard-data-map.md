@@ -80,6 +80,40 @@ favorites that earlier deletions left behind.
 
 ## TeslaMate parity targets
 
+### Charging energy semantics
+
+- A session's `kwh_added` (the API's `energy_added_kwh`, the summary's
+  `total_kwh` and every energy chart) is Rivian's delivered energy when Rivian reported
+  one (`delivered_energy_kwh`, migration 0057), and otherwise the
+  state-of-charge estimate (`energy_added_wh`: SoC change × pack capacity). The
+  session list and detail also return `delivered_kwh`, `into_battery_kwh`,
+  `thermal_kwh`, `vehicle_kwh` (delivered − battery − thermal, never negative),
+  `estimated_battery_kwh`, `energy_source` (`parallax`, `rivian_history`,
+  `rivian_live`, or `soc_estimate`; describes `energy_added_kwh`) and
+  `charge_efficiency_pct`.
+- Charge Efficiency (`/v1/charging/summary` and `/v1/battery/health`
+  `charging_efficiency_pct`) is Σ into-battery ÷ Σ delivered over the sessions
+  where Rivian reported both, and `null` otherwise (and for a session whose
+  battery share exceeds its delivered energy). It is never derived from the SoC
+  estimate or the integrated power total, so it cannot read a forced 100%.
+- The summary also returns `total_delivered_kwh` (Σ Rivian delivered, the
+  **Energy Delivered** card in the picker, and the value of **Total Energy**), `delivered_session_count`,
+  `total_into_battery_kwh` (Σ Rivian into-battery, plus the SoC estimate for
+  sessions without a Rivian battery figure: the **Into Battery** card in the picker, and the second line of **Total Energy**),
+  `estimated_into_battery_kwh` (that estimated part, `null` when none), and
+  `into_battery_session_count`. `charging_cycles` and the Battery page's
+  energy added count energy into the battery (Rivian's figure, else the
+  estimate), not delivered energy.
+- While a session is open, the list and detail return in `delivered_kwh` this
+  session's share of Rivian's running totals so far, never the plug-in's whole
+  running total. `total_energy_used_kwh` is Σ delivered where
+  reported, else the larger of the session energy and integrated power.
+- Charging costs are priced on the delivered figure when there is one, and on
+  the SoC estimate otherwise; Ownership's charged kWh follows the same order.
+  Time-of-use pricing spreads energy over the session's power readings; when
+  Rivian reported the delivered figure, those readings are scaled so they add
+  up to it, keeping when the energy flowed.
+
 ### Charging chart semantics
 
 - `Energy Charged` (`charging-weekly-energy`) is a daily total-energy bar chart. Each bar is the local calendar date on which the session started and hover shows the day plus total kWh.
@@ -98,7 +132,7 @@ TeslaMate-style dashboards generally cover these data families:
 | Climate | cabin temp, driver setpoint, preconditioning, pet mode, defrost, seat heat/vent | climate and seat fields in `vehicleState`; Parallax `comfort.cabin.*` | Cabin/driver temp, outside temp (Parallax), preconditioning status and type, and defrost captured; pet mode and seat fields not yet stored. Parallax preconditioning uses the same status strings as legacy (`undefined`, `initiate`, `active`, `complete_maintain`, `unavailable`, and so on). |
 | Closures and locks | doors, windows, frunk/liftgate/tailgate, side bins, tonneau, locked/unlocked | HASS `LOCK_STATE_ENTITIES`, `DOOR_STATE_ENTITIES`, `CLOSURE_STATE_ENTITIES` | Doors, frunk, liftgate, tailgate, side bins, tonneau, and the four side windows stored. The R2 liftgate's rear drop glass (Parallax closure 16) is stored as `window_rear_closed` and listed as "Rear window" in open closures. |
 | Tires and maintenance | TPMS pressure, TPMS status/validity, 12V health, brake/wiper warnings | `tirePressure*` values are BAR in HASS, plus `tirePressureStatus*` and `tirePressureStatusValid*` | Numeric tire pressure converted to PSI on ingest; status stored (`OK`, `warning_hard`, `warning_soft`, `warning_puncture` from Parallax); validity stored from Parallax. Rivian marks every tire "not valid" once the vehicle parks and the wheel sensors go quiet, so ingestion (`apps/api/src/ingestion/tire_validity.rs`) ignores that flag unless the vehicle has been in a driving gear for at least 10 minutes; a parked vehicle keeps its last measured pressures. A flag accepted during a drive records only the invalid sensor, not a stale pressure. |
-| Software | current version, available version, install status/progress/readiness | `otaCurrentVersion*`, `otaAvailableVersion*`, `otaStatus`, `otaInstallProgress`, `otaInstallReady` | Core versions/status stored; `otaAvailableVersion == 0.0.0` is the upstream no-update sentinel and is treated as no available update; week/year/number/progress/readiness are next parity gaps. |
+| Software | current version, available version, install status/progress/readiness, build git hashes | `otaCurrentVersion`, `otaAvailableVersion`, `otaStatus`, `otaCurrentStatus`, `otaDownloadProgress`, `otaInstallProgress`, `otaInstallReady`, `otaInstallDuration`, `otaInstallType`, `otaInstallTime`, `otaCurrentVersionGitHash`, `otaAvailableVersionGitHash` | Stored in telemetry and latest status and returned by `/status` (with `field_availability`), Health `latest`, and Raw data as `ota_download_progress`, `ota_install_progress` (0-100), `ota_install_ready`, `ota_install_duration_min`, `ota_install_type`, `ota_install_time` (raw; meaning unverified, not a date), `ota_current_version_git_hash`, and `ota_available_version_git_hash` (lowercased). `ota_ts` (status and Health `latest`) is when a frame last carried any OTA value. Rivian's statuses are TitleCase (`Downloading`, `Install_Success`) and are stored as sent. `otaAvailableVersion == 0.0.0` is the upstream no-update sentinel and is treated as no available update. A git hash never stands in for a missing version. Version year/week/number remain parity gaps. Parallax `ota.deployment.state` adds phase, time remaining, install time of day, last install result, intent, and install blockers under Health `extended_telemetry.ota`. |
 | Media/images | configured vehicle images, style variants | HASS `VehicleImageCoordinator`; cel style uses vehicle version `3`, photo style uses version `2`, `resolution="@3x"` | Every Rivian-provided variant and overlay is mirrored through the existing account session to persistent local storage. UI consumes only first-party normalized side/overhead/front/rear URLs; model-specific packaged artwork renders immediately while missing blobs repair in the background. |
 
 The authenticated artwork endpoint uses `200` only for a validated local mirror. Missing metadata, missing files, checksum failures, and active repairs return `202` with `x-riviamigo-artwork-state: restoring`, causing the browser to keep the packaged R1S/R1T/R2 fallback visible and poll for the completed first-party asset. The legacy R2S model value uses the same fallback files under the stable `r2s/` asset path. Startup repairs enrolled vehicles with bounded concurrency so one slow account does not block every other vehicle. Repairs never run for a vehicle whose collection is paused or while `RIVIAMIGO_RIVIAN_WORKERS_ENABLED=false`; such a vehicle keeps its existing mirror or the packaged fallback, and the administrator refresh action is rejected with an explanation. Listing vehicles never queues a repair.
@@ -121,7 +155,7 @@ The HASS integration is the current executable reference for entity parity.
 ## Next acquisition batches
 
 1. Closures and locks: add side-bin, tonneau, and window fields from HASS `LOCK_STATE_ENTITIES` / `CLOSURE_STATE_ENTITIES`.
-2. OTA/software: add week/year/number/git-hash/progress/readiness fields from HASS update entity.
+2. OTA/software: add week/year/number fields from HASS update entity (git hashes, progress, and readiness are stored).
 3. Tire status: add `tirePressureStatusValid*` fields; numeric pressures are confirmed BAR and should remain stored as converted PSI.
 4. Climate depth: preconditioning, pet mode, defrost, steering wheel heat, and seat heat/vent.
 5. Vehicle imagery: persist vehicle image URLs from `getVehicleImages` using vehicle version/config metadata; use generic model art until exact assets are known.

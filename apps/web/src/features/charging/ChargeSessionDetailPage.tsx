@@ -7,8 +7,9 @@ import {
 } from '@riviamigo/ui/primitives';
 import { ChargeSessionCurveDetail, SensorChipSummary } from '@riviamigo/dashboards';
 import { AppLayout } from '../../components/layout/AppLayout';
+import { ChargeEnergyBreakdownCard, ChargeSessionEnergyChip } from './ChargeSessionEnergy';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
-import { formatKwh, formatDuration, formatCurrency, formatDistanceKm, formatMph, formatPercent, MPH_TO_KMH } from '@riviamigo/ui/lib/utils';
+import { formatDuration, formatCurrency, formatMph, formatPercent, MPH_TO_KMH } from '@riviamigo/ui/lib/utils';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { formatAppDate, formatAppTime } from '@riviamigo/ui/lib/dateTime';
 import { parseISO } from 'date-fns';
@@ -62,17 +63,17 @@ function ChargeSessionContentInner() {
   const membershipRole = vehicles.find((vehicle) => vehicle.id === effectiveVehicleId)?.membership_role ?? 'viewer';
   const canManageSession = membershipRole === 'owner' || membershipRole === 'manager';
   const isActiveSession = session?.ended_at == null;
-  const liveEnergy = session?.live_total_charged_kwh ?? null;
   const liveDuration = session?.live_time_elapsed_seconds != null
     ? session.live_time_elapsed_seconds / 60
     : null;
   const liveSoc = session?.live_soc_pct ?? null;
   const livePower = session?.live_power_kw ?? null;
-  const liveRange = session?.live_range_added_km ?? null;
   const liveRate = session?.live_charge_rate_kph ?? null;
   const liveState = session?.live_charger_state ?? session?.live_charger_status ?? null;
-  const displayedEnergy = liveEnergy ?? session?.energy_added_kwh ?? null;
   const displayedDuration = liveDuration ?? session?.duration_min ?? null;
+  const socChange = session?.soc_start != null && (liveSoc != null || session.soc_end != null)
+    ? <SocChange start={session.soc_start} end={liveSoc ?? session.soc_end!} />
+    : null;
 
   const backButton = (
     <button
@@ -146,37 +147,36 @@ function ChargeSessionContentInner() {
               />
             )}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <SensorChipSummary
-                definitionId="charging_total_energy"
-                title="Energy Added"
-                value={session ? displayedEnergy != null ? formatKwh(displayedEnergy) : isActiveSession ? 'Pending' : '-' : '-'}
-                secondary={liveRange != null ? `Range added: ${formatDistanceKm(liveRange)} · Live` : session?.range_added_km != null ? `Range added: ${formatDistanceKm(session.range_added_km)}` : undefined}
-              />
-              <SensorChipSummary
-                definitionId="charging_max_limit"
-                title="SoC"
-                value={
-                  session?.soc_start != null && (liveSoc != null || session.soc_end != null)
-                    ? <SocChange start={session.soc_start} end={liveSoc ?? session.soc_end!} />
-                    : '-'
-                }
-                secondary={isActiveSession && liveSoc != null ? 'Live' : undefined}
-              />
-              <SensorChipSummary
-                title="Charging time"
-                value={session ? displayedDuration != null ? formatDuration(displayedDuration) : isActiveSession ? 'Pending' : '-' : '-'}
-                icon="lucide:clock-3"
-                dataAccent="series-14"
-                valueColor="data"
-              />
-              <SensorChipSummary
-                definitionId="charging_total_cost"
-                title="Cost"
-                value={session?.cost_usd != null ? formatCurrency(session.cost_usd, session.cost_currency) : isActiveSession ? 'Pending' : '-'}
-                secondary={isActiveSession && session?.live_current_price != null ? `Current estimate: ${formatCurrency(session.live_current_price, session.live_current_currency)}` : undefined}
-              />
-            </div>
+            {session ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <ChargeSessionEnergyChip session={session} />
+                {socChange ? (
+                  <SensorChipSummary
+                    definitionId="charging_max_limit"
+                    title="SoC"
+                    value={socChange}
+                    secondary={isActiveSession && liveSoc != null ? 'Live' : undefined}
+                  />
+                ) : null}
+                {displayedDuration != null || isActiveSession ? (
+                  <SensorChipSummary
+                    title="Charging time"
+                    value={displayedDuration != null ? formatDuration(displayedDuration) : 'Pending'}
+                    icon="lucide:clock-3"
+                    dataAccent="series-14"
+                    valueColor="data"
+                  />
+                ) : null}
+                {session.cost_usd != null || isActiveSession ? (
+                  <SensorChipSummary
+                    definitionId="charging_total_cost"
+                    title="Cost"
+                    value={session.cost_usd != null ? formatCurrency(session.cost_usd, session.cost_currency) : 'Pending'}
+                    secondary={isActiveSession && session.live_current_price != null ? `Current estimate: ${formatCurrency(session.live_current_price, session.live_current_currency)}` : undefined}
+                  />
+                ) : null}
+              </div>
+            ) : null}
 
             {session && isActiveSession ? (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="status" aria-label="Live charging status">
@@ -186,6 +186,8 @@ function ChargeSessionContentInner() {
                 {liveState ? <SensorChipSummary title="State" value={liveState.replaceAll('_', ' ')} icon="lucide:plug-zap" /> : null}
               </div>
             ) : null}
+
+            {session ? <ChargeEnergyBreakdownCard session={session} /> : null}
 
             <Card>
               <CardHeader>
@@ -212,7 +214,7 @@ function ChargeSessionContentInner() {
                         to: session.ended_at ?? new Date().toISOString(),
                         chargeSessionId: sessionId,
                         chargeSessionActive: isActiveSession,
-                        chargeSessionEnergyKwh: liveEnergy ?? session.energy_added_kwh ?? null,
+                        chargeSessionEnergyKwh: session.delivered_kwh ?? session.energy_added_kwh ?? null,
                       }}
                     />
                   )}

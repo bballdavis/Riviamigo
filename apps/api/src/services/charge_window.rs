@@ -668,6 +668,8 @@ pub async fn trim_session_to_charging_window(pool: &PgPool, session_id: Uuid) ->
                energy_added_wh = COALESCE($12, energy_added_wh),
                kwh_added = CASE
                    WHEN $12::float8 IS NOT NULL AND rivian_session_id IS NULL
+                        AND delivered_energy_source IS NULL
+                        AND live_total_charged_kwh IS NULL
                    THEN $12::float8 / 1000.0
                    ELSE kwh_added
                END,
@@ -739,7 +741,16 @@ pub async fn trim_and_price_session(pool: &PgPool, session_id: Uuid) -> Result<(
             false
         }
     };
-    if !trimmed {
+    // The Rivian-reported energy is read over the trimmed window, and the
+    // session is priced on it.
+    let settled = match super::charge_energy::settle_session_energy(pool, session_id).await {
+        Ok(changed) => changed,
+        Err(error) => {
+            tracing::warn!(session_id = %session_id, error = %error, "charge session energy settle failed");
+            false
+        }
+    };
+    if !trimmed || settled {
         let _ = recompute_charge_session_cost(pool, session_id).await?;
     }
     Ok(())

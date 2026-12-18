@@ -266,7 +266,8 @@ async fn close_session(pool: &PgPool, session_id: Uuid, window: &ChargeWindow) -
                charge_limit = COALESCE(charge_limit, $5),
                max_charge_rate_kw = GREATEST(max_charge_rate_kw, $6),
                energy_added_wh = GREATEST(energy_added_wh, $7),
-               kwh_added = GREATEST(kwh_added, $7 / 1000.0),
+               kwh_added = CASE WHEN live_total_charged_kwh IS NOT NULL THEN kwh_added
+                                ELSE GREATEST(kwh_added, $7 / 1000.0) END,
                source_location_lat = COALESCE(source_location_lat, $8),
                source_location_lng = COALESCE(source_location_lng, $9),
                location_lat = CASE WHEN location_override_mode = 'automatic'

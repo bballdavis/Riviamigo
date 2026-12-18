@@ -1,5 +1,8 @@
 use anyhow::Result;
 use chrono::{DateTime, Utc};
+use riviamigo_api::ingestion::worker::{
+    software_version_action, OpenSoftwareVersion, SoftwareVersionAction,
+};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use tracing::info;
 use uuid::Uuid;
@@ -42,7 +45,7 @@ async fn rebuild_vehicle_versions(pool: &PgPool, vehicle_id: Uuid) -> Result<()>
     .await?;
 
     let rows = sqlx::query!(
-        r#"SELECT ts, ota_current_version
+        r#"SELECT ts, ota_current_version, ota_current_version_git_hash
            FROM timeseries.telemetry
            WHERE vehicle_id = $1 AND ota_current_version IS NOT NULL
            ORDER BY ts ASC"#,
@@ -51,48 +54,58 @@ async fn rebuild_vehicle_versions(pool: &PgPool, vehicle_id: Uuid) -> Result<()>
     .fetch_all(pool)
     .await?;
 
-    let mut current_version: Option<String> = None;
-    let mut installed_at: Option<DateTime<Utc>> = None;
+    // The same rule the worker applies: a new entry on a version change, or
+    // on a different known git hash for the same version. A hash counts only
+    // on a row that also carries the version.
+    let mut open: Option<(OpenSoftwareVersion, DateTime<Utc>)> = None;
 
     for row in rows {
         let ts = row.ts;
-        let Some(version) = row.ota_current_version else {
-            continue;
-        };
-        if current_version.as_deref() != Some(version.as_str()) {
-            if let (Some(prev_version), Some(prev_installed_at)) =
-                (current_version.take(), installed_at.take())
-            {
-                sqlx::query!(
-                    r#"INSERT INTO riviamigo.software_versions
-                       (vehicle_id, version, installed_at, observed_until)
-                       VALUES ($1, $2, $3, $4)"#,
-                    vehicle_id,
-                    prev_version,
-                    prev_installed_at,
-                    ts
-                )
-                .execute(pool)
-                .await?;
+        match software_version_action(
+            open.as_ref().map(|(entry, _)| entry),
+            row.ota_current_version.as_deref(),
+            row.ota_current_version_git_hash.as_deref(),
+        ) {
+            SoftwareVersionAction::Keep => {}
+            SoftwareVersionAction::FillHash(hash) => {
+                if let Some((entry, _)) = open.as_mut() {
+                    entry.git_hash = Some(hash);
+                }
             }
-
-            current_version = Some(version);
-            installed_at = Some(ts);
+            SoftwareVersionAction::Open(next) => {
+                if let Some((previous, installed_at)) = open.take() {
+                    insert_version(pool, vehicle_id, &previous, installed_at, Some(ts)).await?;
+                }
+                open = Some((next, ts));
+            }
         }
     }
 
-    if let (Some(version), Some(installed_at)) = (current_version, installed_at) {
-        sqlx::query!(
-            r#"INSERT INTO riviamigo.software_versions
-               (vehicle_id, version, installed_at, observed_until)
-               VALUES ($1, $2, $3, NULL)"#,
-            vehicle_id,
-            version,
-            installed_at,
-        )
-        .execute(pool)
-        .await?;
+    if let Some((entry, installed_at)) = open {
+        insert_version(pool, vehicle_id, &entry, installed_at, None).await?;
     }
 
+    Ok(())
+}
+
+async fn insert_version(
+    pool: &PgPool,
+    vehicle_id: Uuid,
+    entry: &OpenSoftwareVersion,
+    installed_at: DateTime<Utc>,
+    observed_until: Option<DateTime<Utc>>,
+) -> Result<()> {
+    sqlx::query!(
+        r#"INSERT INTO riviamigo.software_versions
+           (vehicle_id, version, git_hash, installed_at, observed_until)
+           VALUES ($1, $2, $3, $4, $5)"#,
+        vehicle_id,
+        entry.version,
+        entry.git_hash,
+        installed_at,
+        observed_until,
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DashboardConfig } from '@riviamigo/dashboards';
@@ -12,6 +12,10 @@ const dashboardMocks = vi.hoisted(() => ({
   createDashboard: vi.fn(),
   updateAdminDashboard: vi.fn(),
   cloneDashboard: vi.fn(),
+  blocker: { status: 'idle' } as Record<string, unknown>,
+  blockerOptions: [] as Array<{ enableBeforeUnload?: unknown; shouldBlockFn?: unknown }>,
+  proceed: vi.fn(),
+  reset: vi.fn(),
 }));
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -21,6 +25,12 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
     useNavigate: () => dashboardMocks.navigate,
     useParams: () => ({ slug: dashboardMocks.routeSlug }),
     useSearch: () => dashboardMocks.routeSearch,
+    // The router's own blocking is covered by DashboardLeaveGuard.test.tsx; here
+    // the shell's wiring to it is what matters.
+    useBlocker: (options: { enableBeforeUnload?: unknown }) => {
+      dashboardMocks.blockerOptions.push(options);
+      return dashboardMocks.blocker;
+    },
   };
 });
 
@@ -70,6 +80,8 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
     useBatteryHealth: () => ({ data: null, isFetching: false }),
     useChargingSummary: () => ({ data: null, isFetching: false }),
     useEfficiencySummary: () => ({ data: null, isFetching: false }),
+    // A sensor card's Linked chart setting lists its Charts section's charts.
+    useEffectiveCharts: () => ({ data: [], isError: false, isLoading: false }),
   };
 });
 
@@ -84,15 +96,15 @@ vi.mock('@riviamigo/dashboards', async () => {
   const overview = actual.getDefaultBySlug('dashboard');
   const customDashboard: DashboardConfig = {
     ...overview!,
-    id: 'custom-dashboard-id',
+    id: 'c0000000-0000-4000-8000-000000000002',
     slug: 'custom-dashboard',
     name: 'Custom Dashboard',
     isDefault: false,
     isLocked: false,
-    ownerId: 'user-1',
+    ownerId: 'c0000000-0000-4000-8000-000000000003',
     widgets: [
       {
-        id: 'custom-widget',
+        id: 'c0000000-0000-4000-8000-000000000001',
         componentType: 'sensor',
         definitionId: 'total_miles',
         title: 'Custom miles',
@@ -139,7 +151,11 @@ vi.mock('../components/layout/NoVehicleState', () => ({
   NoVehicleState: () => null,
 }));
 
-vi.mock('@riviamigo/ui/primitives', () => ({
+vi.mock('@riviamigo/ui/primitives', async () => {
+  const { Button, ResponsiveDialog } = await import('./mockPrimitives');
+  return {
+  Button,
+  ResponsiveDialog,
   PageLayout: ({
     title,
     titleAction,
@@ -169,7 +185,8 @@ vi.mock('@riviamigo/ui/primitives', () => ({
     </select>
   ),
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
+  };
+});
 
 import { DashboardPageShell } from '../components/dashboard/DashboardPageShell';
 import { userDashboardRoute } from '../routes/d.$slug';
@@ -205,12 +222,17 @@ describe('dashboard editability', () => {
     document.body.innerHTML = '';
     document.body.className = '';
     dashboardMocks.navigate.mockReset();
+    dashboardMocks.updateDashboard.mockReset();
     dashboardMocks.updateDashboard.mockResolvedValue({});
     dashboardMocks.createDashboard.mockResolvedValue({});
     dashboardMocks.updateAdminDashboard.mockResolvedValue({});
     dashboardMocks.cloneDashboard.mockResolvedValue({ slug: 'custom-dashboard' });
     dashboardMocks.routeSlug = 'custom-dashboard';
     dashboardMocks.routeSearch = {};
+    dashboardMocks.blocker = { status: 'idle' };
+    dashboardMocks.blockerOptions = [];
+    dashboardMocks.proceed.mockReset();
+    dashboardMocks.reset.mockReset();
     localStorage.setItem('rm-show-dashboard-edit-button:anonymous', 'true');
   });
 
@@ -232,9 +254,9 @@ describe('dashboard editability', () => {
     render(<RouteComponent />);
 
     const editButton = await screen.findByRole('button', { name: 'Edit widget settings' });
-    expect(screen.getByTestId('widget-host-custom-widget').closest('[data-widget-frame="edit"]')).toHaveAttribute(
+    expect(screen.getByTestId('widget-host-c0000000-0000-4000-8000-000000000001').closest('[data-widget-frame="edit"]')).toHaveAttribute(
       'data-widget-id',
-      'custom-widget',
+      'c0000000-0000-4000-8000-000000000001',
     );
 
     fireEvent.click(editButton);
@@ -286,5 +308,84 @@ describe('dashboard editability', () => {
     expect(screen.getByRole('button', { name: 'Edit dashboard' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Customize' })).toBeNull();
+  });
+
+  describe('leaving with unsaved edits', () => {
+    async function makeUnsavedEdit() {
+      dashboardMocks.routeSearch = { edit: 1 };
+      const view = render(<RouteComponent />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit widget settings' }));
+      const title = await screen.findByLabelText('Title');
+      fireEvent.change(title, { target: { value: 'Renamed miles' } });
+      await screen.findByText('Unsaved');
+      return view;
+    }
+
+    function blockNavigation() {
+      dashboardMocks.blocker = {
+        status: 'blocked',
+        proceed: dashboardMocks.proceed,
+        reset: dashboardMocks.reset,
+      };
+    }
+
+    it('does not guard the page until there are unsaved edits', async () => {
+      dashboardMocks.routeSearch = { edit: 1 };
+      render(<RouteComponent />);
+      await screen.findByRole('button', { name: 'Edit widget settings' });
+
+      expect(screen.getByText('Dashboard')).toBeInTheDocument();
+      expect(dashboardMocks.blockerOptions).toHaveLength(0);
+    });
+
+    it('guards navigation and the browser unload warning once the draft is dirty', async () => {
+      await makeUnsavedEdit();
+
+      const options = dashboardMocks.blockerOptions.at(-1);
+      expect(options).toMatchObject({ enableBeforeUnload: true, withResolver: true });
+    });
+
+    it('saves through the page save path, then lets the navigation continue', async () => {
+      const { rerender } = await makeUnsavedEdit();
+      blockNavigation();
+      rerender(<RouteComponent />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(dashboardMocks.proceed).toHaveBeenCalledTimes(1));
+      expect(dashboardMocks.updateDashboard).toHaveBeenCalledTimes(1);
+      expect(dashboardMocks.updateDashboard.mock.calls[0]?.[0]).toMatchObject({
+        widgets: [expect.objectContaining({ id: 'c0000000-0000-4000-8000-000000000001', title: 'Renamed miles' })],
+      });
+      expect(dashboardMocks.reset).not.toHaveBeenCalled();
+    });
+
+    it('keeps the user on the page and shows the save error when the save fails', async () => {
+      dashboardMocks.updateDashboard.mockRejectedValue(new Error('boom'));
+      const { rerender } = await makeUnsavedEdit();
+      blockNavigation();
+      rerender(<RouteComponent />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(dashboardMocks.reset).toHaveBeenCalledTimes(1));
+      expect(dashboardMocks.proceed).not.toHaveBeenCalled();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Dashboard save failed: boom');
+    });
+
+    it('discards without saving, and Continue editing keeps the edits', async () => {
+      const { rerender } = await makeUnsavedEdit();
+      blockNavigation();
+      rerender(<RouteComponent />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Continue editing' }));
+      expect(dashboardMocks.reset).toHaveBeenCalledTimes(1);
+      expect(dashboardMocks.proceed).not.toHaveBeenCalled();
+      expect(screen.getByText('Unsaved')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      expect(dashboardMocks.proceed).toHaveBeenCalledTimes(1);
+      expect(dashboardMocks.updateDashboard).not.toHaveBeenCalled();
+    });
   });
 });

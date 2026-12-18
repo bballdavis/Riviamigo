@@ -112,7 +112,7 @@ function DashboardSettingsSection({
             <div className="grid gap-2 border-t border-border px-3 py-3 text-sm text-fg-secondary">
               <p><strong className="text-fg">System defaults</strong> are shared within this Riviamigo installation. Admin edits affect users who have not customized that page.</p>
               <p><strong className="text-fg">My dashboards</strong> are private to your account. A personal copy with the same page name is active for you and takes precedence without changing the system default.</p>
-              <p><strong className="text-fg">Customize</strong> creates that personal copy. <strong className="text-fg">Reset to default</strong> removes it, while <strong className="text-fg">Restore bundled</strong> returns a system dashboard to the version shipped with Riviamigo.</p>
+              <p><strong className="text-fg">Customize</strong> creates that personal copy. <strong className="text-fg">Reset to default</strong> removes it, while <strong className="text-fg">Reset to app default</strong> puts the system dashboard itself back to the version that ships with Riviamigo.</p>
             </div>
           </details>
           <DashboardEditButtonPreference
@@ -203,7 +203,13 @@ function DashboardEditButtonPreference({
   );
 }
 
-type SettingsContentProps = { initialSection?: SettingsSection; oidcFeedback?: string; oidcFeedbackKind?: 'success' | 'error' };
+type SettingsContentProps = {
+  initialSection?: SettingsSection;
+  /** From `?edit=`: the vehicle whose editor opens in Settings > Vehicles. */
+  initialEditVehicleId?: string;
+  oidcFeedback?: string;
+  oidcFeedbackKind?: 'success' | 'error';
+};
 
 export function SettingsContent(props: SettingsContentProps = {}) {
   return (
@@ -213,7 +219,7 @@ export function SettingsContent(props: SettingsContentProps = {}) {
   );
 }
 
-function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }: SettingsContentProps) {
+function SettingsContentInner({ initialSection, initialEditVehicleId, oidcFeedback, oidcFeedbackKind }: SettingsContentProps) {
   const requestLeave = useSettingsLeaveGuard();
   const { accessToken, clearSession, logout, defaultVehicleId } = useAuth();
   const authReady = useAuthReady();
@@ -605,6 +611,7 @@ function SettingsContentInner({ initialSection, oidcFeedback, oidcFeedbackKind }
                 canCreateDemoVehicle={canCreateDemoVehicle}
                 latestInviteToken={latestInviteToken}
                 onLatestInviteTokenChange={setLatestInviteToken}
+                {...(initialEditVehicleId ? { initialEditVehicleId } : {})}
               />
             )}
             {activeSection === 'dashboards' && (

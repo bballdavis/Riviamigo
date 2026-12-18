@@ -145,7 +145,6 @@ export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
     ) : (
       <TbCarSuv className="h-[1.125rem] w-[1.125rem]" />
     );
-    const inBatterySection = activeKey === 'battery' || activeKey.startsWith('battery.');
     return DEFAULT_NAV_ITEMS.filter((item) => item.key !== 'ownership' || ownershipEnabled).map((item) => {
       if (item.key === 'dashboard') {
         return {
@@ -153,7 +152,7 @@ export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
           icon: overviewIcon,
         };
       }
-      if (item.key !== 'battery' || !inBatterySection) return item;
+      if (item.key !== 'battery') return item;
       return {
         ...item,
         children: [
@@ -178,7 +177,7 @@ export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
           ]
         : []
     );
-  }, [activeKey, vehicles, canAccessUsers, ownershipEnabled]);
+  }, [vehicles, canAccessUsers, ownershipEnabled]);
 
   async function handleLogout() {
     await logout();
@@ -212,7 +211,10 @@ export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
         className={`rm-app-main transition-all duration-200 ${sidebarCollapsed ? 'lg:pl-[72px]' : 'lg:pl-64'}`}
         style={{ '--rm-content-inset-left': sidebarCollapsed ? '72px' : '16rem' } as React.CSSProperties}
       >
-        <div className="rm-app-content p-4 pt-[calc(3.5rem+env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:p-6 sm:pt-[calc(3.5rem+env(safe-area-inset-top,0px))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] lg:p-6 max-w-7xl mx-auto">
+        {/* Below lg the fixed mobile header is 3.5rem (plus the safe area) tall, so the
+            top padding clears it and then adds the same 1rem (1.5rem from sm) the
+            other sides get; without it the page title sat against the header. */}
+        <div className="rm-app-content p-4 pt-[calc(4.5rem+env(safe-area-inset-top,0px))] pb-[max(1rem,env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:p-6 sm:pt-[calc(5rem+env(safe-area-inset-top,0px))] sm:pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] lg:p-6 max-w-7xl mx-auto">
           <AppStatusBanner />
           {children}
           <HelpFooter pageId={helpPageId === undefined ? helpPageIdForNavKey(activeKey) : helpPageId} />

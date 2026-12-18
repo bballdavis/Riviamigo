@@ -1,11 +1,17 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@riviamigo/ui/primitives', async () => {
   const m = await import('../../test/mockPrimitives');
   return m;
 });
+
+const navigateMock = vi.hoisted(() => vi.fn());
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  useNavigate: () => navigateMock,
+}));
 
 const healthPageMocks = vi.hoisted(() => ({
   auth: {
@@ -524,7 +530,8 @@ describe('/vehicle-health page cleanup', () => {
     render(<HealthContent />);
     const image = screen.getByAltText('Vehicle three-quarter view');
     expect(image).toHaveAttribute('src', 'https://example.com/three-quarter.png');
-    expect(screen.getByRole('link', { name: 'Release notes' })).toBeInTheDocument();
+    // One link on the Software panel, one in the Software card's update block.
+    expect(screen.getAllByRole('link', { name: 'Release notes' })).toHaveLength(2);
     expect(screen.queryByText(/Update .* available/)).not.toBeInTheDocument();
   });
 
@@ -577,6 +584,23 @@ describe('/vehicle-health page cleanup', () => {
     });
     render(<HealthContent />);
     expect(screen.getByText('2026.11.0 available')).toBeInTheDocument();
+  });
+
+  it('shows an update in progress with its percent on the Software panel and card', () => {
+    mockUseVehicleHealth.mockReturnValueOnce({
+      data: {
+        ...healthDataBase,
+        latest: { ...healthDataBase.latest, ota_available_version: '2026.11.0', ota_status: 'Downloading', ota_download_progress: 42 },
+      },
+      isLoading: false,
+    });
+    render(<HealthContent />);
+    // The panel badge and the card headline.
+    expect(screen.getAllByText('Downloading 42%')).toHaveLength(2);
+    expect(within(screen.getByTestId('software-update')).getByRole('progressbar', { name: 'Downloading' })).toHaveAttribute(
+      'aria-valuenow',
+      '42'
+    );
   });
 
   it('uses the active session vehicle when health is pointed at a demo truck', () => {
@@ -712,6 +736,28 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.getByTestId('tire-target-note')).toHaveTextContent('Target pressure 40 psi');
   });
 
+  it('puts the tire target in a chip with a Change button that opens the vehicle in Settings', () => {
+    const vehicle = healthPageMocks.vehicles[0] as { membership_role?: string };
+    vehicle.membership_role = 'owner';
+    navigateMock.mockClear();
+    try {
+      render(<HealthContent />);
+      const chip = screen.getByTestId('tire-target-chip');
+      expect(chip).toHaveTextContent('Target pressure 40 psi');
+      fireEvent.click(within(chip).getByRole('button', { name: 'Change the target tire pressure in Settings' }));
+      expect(navigateMock).toHaveBeenCalledWith({ to: '/settings', search: { edit: 'veh-1' } });
+    } finally {
+      delete vehicle.membership_role;
+    }
+  });
+
+  it('names where the tire target lives, without a button, for a viewer who cannot edit the vehicle', () => {
+    render(<HealthContent />);
+    const chip = screen.getByTestId('tire-target-chip');
+    expect(within(chip).queryByRole('button')).not.toBeInTheDocument();
+    expect(chip).toHaveTextContent('Settings > Vehicles');
+  });
+
   it('shows live opening and closing motion on closure badges', () => {
     mockUseCurrentVehicleStatus.mockReturnValueOnce({
       data: {
@@ -750,7 +796,9 @@ describe('/vehicle-health page cleanup', () => {
     render(<HealthContent />);
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
     expect(screen.getAllByText(/Last updated/).length).toBeGreaterThan(0);
-    expect(screen.getByText('Full history (1 entries)')).toBeInTheDocument();
+    // The two periods of 2026.10.2 (no hashes) merge into one build.
+    expect(within(screen.getByTestId('software-history')).getAllByTestId('software-history-entry')).toHaveLength(1);
+    expect(within(screen.getByTestId('software-history')).getByText('1 build')).toBeInTheDocument();
   });
 
   it('renders compact telemetry with tooltip-only diagnostics and unit controls', () => {
@@ -805,6 +853,7 @@ describe('/vehicle-health page cleanup', () => {
             source_at: '2026-05-30T01:00:00Z',
             reference_wh_per_km: 207,
             learned_wh_per_km: 248,
+            learned_source_at: '2026-05-30T01:00:00Z',
             mode_ranges_km: { '1': 531 },
           },
           mass: {
@@ -837,6 +886,20 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.getByText('Est. Efficiency')).toBeInTheDocument();
     expect(screen.getByText('Vehicle mass')).toBeInTheDocument();
     expect(screen.getByText('Cold-weather impact')).toBeInTheDocument();
+    // Estimates sit in their own card, not under the Connectivity heading.
+    const estimates = screen.getByTestId('vehicle-rivian-estimates');
+    const connectivityCard = screen.getByTestId('vehicle-telemetry-summary');
+    expect(within(estimates).getByText('Rivian estimates')).toBeInTheDocument();
+    expect(within(estimates).getByText('Est. Efficiency')).toBeInTheDocument();
+    expect(within(estimates).getByText('Vehicle mass')).toBeInTheDocument();
+    expect(within(estimates).getByText('Cold-weather impact')).toBeInTheDocument();
+    expect(within(connectivityCard).queryByText('Est. Efficiency')).not.toBeInTheDocument();
+    expect(within(connectivityCard).queryByText('Vehicle mass')).not.toBeInTheDocument();
+    expect(within(connectivityCard).queryByText('Cold-weather impact')).not.toBeInTheDocument();
+    expect(within(connectivityCard).getByText('Connectivity')).toBeInTheDocument();
+    // Learned value present: shown as the value, reference labelled beside it.
+    expect(within(estimates).queryByText('Not reported yet')).not.toBeInTheDocument();
+    expect(within(estimates).getByText(/Rivian reference: /)).toBeInTheDocument();
     // Collector tile state, Signal Freshness acquisition, and the connectivity row.
     expect(screen.getAllByText('Connected')).toHaveLength(3);
     expect(screen.getByText('Acquisition')).toBeInTheDocument();
@@ -848,7 +911,7 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.queryByText('Legacy chargingSession')).not.toBeInTheDocument();
     expect(screen.queryByText(/telemetry proven restart split/)).not.toBeInTheDocument();
 
-    const softwareHistory = screen.getByText('Software History');
+    const softwareHistory = screen.getByTestId('software-card');
     const telemetrySummary = screen.getByTestId('vehicle-telemetry-summary');
     const signalFreshness = screen.getByText('Signal Freshness');
     const toggle = screen.getByRole('button', { name: /Toggle efficiency units/ });
@@ -908,5 +971,113 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.getByText('Disconnected')).toBeInTheDocument();
     expect(screen.getByText(/canonical vehicle telemetry continues independently/i)).toBeInTheDocument();
     expect(screen.queryByTestId('extended-vehicle-telemetry')).not.toBeInTheDocument();
+  });
+
+  describe('Est. Efficiency states', () => {
+    const efficiencyHealth = (efficiency: unknown) => ({
+      data: {
+        ...healthDataBase,
+        extended_telemetry: {
+          collector: {
+            status: 'connected',
+            running: true,
+            connected_at: '2026-05-30T00:00:00Z',
+            last_event_at: '2026-05-30T01:00:00Z',
+            last_error: null,
+            updated_at: '2026-05-30T01:00:00Z',
+          },
+          parallax: null,
+          legacy_charging_session: null,
+          session_repair: null,
+          network: null,
+          efficiency,
+          mass: null,
+          cold_weather: null,
+        },
+      },
+      isLoading: false,
+    });
+
+    it('shows the learned value and labels the reference separately', () => {
+      mockUseVehicleHealth.mockReturnValueOnce(
+        efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: 207, learned_wh_per_km: 248, learned_source_at: '2026-05-30T01:00:00Z', mode_ranges_km: {} }),
+      );
+      render(<HealthContent />);
+      const estimates = screen.getByTestId('vehicle-rivian-estimates');
+      expect(within(estimates).queryByText('Not reported yet')).not.toBeInTheDocument();
+      expect(within(estimates).getByText(/^Rivian reference: .+/)).toBeInTheDocument();
+      expect(estimates.querySelector('[data-tooltip-content]')?.getAttribute('data-tooltip-content')).toMatch(
+        /^Rivian's learned efficiency.*Rivian reference: /,
+      );
+    });
+
+    it('dates a learned value that is older than the newest update', () => {
+      mockUseVehicleHealth.mockReturnValueOnce(
+        efficiencyHealth({
+          source_at: '2026-05-30T01:00:00Z',
+          reference_wh_per_km: 207,
+          learned_wh_per_km: 248,
+          learned_source_at: '2026-04-12T18:00:00Z',
+          mode_ranges_km: {},
+        }),
+      );
+      render(<HealthContent />);
+      const estimates = screen.getByTestId('vehicle-rivian-estimates');
+      expect(within(estimates).queryByText('Not reported yet')).not.toBeInTheDocument();
+      expect(within(estimates).getByText(/^Last sent .+/)).toBeInTheDocument();
+      expect(estimates.querySelector('[data-tooltip-content]')?.getAttribute('data-tooltip-content')).toMatch(
+        /^Rivian's learned efficiency.* Last sent .+; Rivian's newer updates haven't included one\. Rivian reference: /,
+      );
+    });
+
+    it('says the learned value is not reported yet when only the reference exists', () => {
+      mockUseVehicleHealth.mockReturnValueOnce(
+        efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: 207, learned_wh_per_km: null, learned_source_at: null, mode_ranges_km: {} }),
+      );
+      render(<HealthContent />);
+      const estimates = screen.getByTestId('vehicle-rivian-estimates');
+      expect(within(estimates).getByText('Not reported yet')).toBeInTheDocument();
+      expect(within(estimates).getByText(/^Rivian reference: .+/)).toBeInTheDocument();
+      const tooltips = Array.from(estimates.querySelectorAll('[data-tooltip-content]')).map((el) =>
+        el.getAttribute('data-tooltip-content'),
+      );
+      expect(tooltips.some((t) => /^Rivian hasn't sent a learned efficiency yet\. Rivian reference: .+/.test(t ?? ''))).toBe(true);
+    });
+
+    it('says nothing was reported when neither value exists', () => {
+      mockUseVehicleHealth.mockReturnValueOnce(
+        efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: null, learned_wh_per_km: null, learned_source_at: null, mode_ranges_km: {} }),
+      );
+      render(<HealthContent />);
+      const estimates = screen.getByTestId('vehicle-rivian-estimates');
+      expect(within(estimates).getByText('Not reported yet')).toBeInTheDocument();
+      expect(within(estimates).queryByText(/Rivian reference: /)).not.toBeInTheDocument();
+      const tooltips = Array.from(estimates.querySelectorAll('[data-tooltip-content]')).map((el) =>
+        el.getAttribute('data-tooltip-content'),
+      );
+      expect(tooltips).toContain("Rivian hasn't sent a learned or reference efficiency yet.");
+    });
+  });
+
+  it('hides the Rivian estimates card when no estimate is reported', () => {
+    mockUseVehicleHealth.mockReturnValueOnce({
+      data: {
+        ...healthDataBase,
+        extended_telemetry: {
+          collector: { status: 'connected', running: true, connected_at: null, last_event_at: null, last_error: null, updated_at: '2026-05-30T01:00:00Z' },
+          parallax: null,
+          legacy_charging_session: null,
+          session_repair: null,
+          network: null,
+          efficiency: null,
+          mass: null,
+          cold_weather: null,
+        },
+      },
+      isLoading: false,
+    });
+    render(<HealthContent />);
+    expect(screen.queryByTestId('vehicle-rivian-estimates')).not.toBeInTheDocument();
+    expect(screen.queryByText('Rivian estimates')).not.toBeInTheDocument();
   });
 });

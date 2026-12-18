@@ -83,6 +83,12 @@ const dashboardQuery = vi.hoisted(() => ({
   isFetching: false,
 }));
 
+// The shell guards unsaved edits with a router blocker; there is no router here.
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  useBlocker: () => ({ status: 'idle' }),
+}));
+
 vi.mock('@riviamigo/hooks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@riviamigo/hooks')>();
   return {

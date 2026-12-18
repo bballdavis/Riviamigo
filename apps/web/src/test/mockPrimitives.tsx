@@ -152,7 +152,14 @@ export const SelectPicker = ({
   </select>
 );
 
-export const Tooltip = ({ children }: { children: React.ReactNode; content?: React.ReactNode; contentClassName?: string }) => <>{children}</>;
+export const Tooltip = ({ children, content }: { children: React.ReactNode; content?: React.ReactNode; contentClassName?: string }) =>
+  typeof content === 'string' ? (
+    <span data-tooltip-content={content} style={{ display: 'contents' }}>
+      {children}
+    </span>
+  ) : (
+    <>{children}</>
+  );
 
 export const DateRangePicker = ({ onChange }: {
   timeframe?: unknown; onChange?: (timeframe: unknown) => void;

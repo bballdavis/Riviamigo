@@ -27,7 +27,10 @@ From top to bottom:
   **Charges**, **Total Cost**, **Home Charging**, and **DC Fast Charging**.
 - **Charging Connection** while the vehicle is plugged in. While it is
   unplugged, the same space shows **Charge Efficiency**, **Max Charge Limit**,
-  **Max Charge Rate**, and **Avg / Session** instead.
+  **Max Charge Rate**, and **Avg / Session** instead. Those four cards leave
+  the right half of the **Home Charging** row empty, so **Home Charging** and
+  **DC Fast Charging** widen to share the whole row. If you put another card
+  in that space, they keep the widths you gave them instead.
 - **Charging Charts**, with a dropdown to switch between **Daily Charge
   Sessions**, **Charge Level**, **Energy Charged**, and **DC Charging Curve
   Trend**.
@@ -36,17 +39,75 @@ From top to bottom:
 Select a day in **Daily Charge Sessions** to limit the table to that day.
 Select it again to clear the limit.
 
+**Total Energy** adds up the energy Rivian reports the charger delivered. Its
+second line gives the part of it that went into the battery, for example
+**Into battery 105.1 kWh**: Rivian's figure where it reported one, and the
+estimate from the battery level for the other sessions. When any of that is
+estimated, the line adds how much in kWh, for example **Into battery 105.1
+kWh · 24.1 est.** When Rivian reported no delivered energy in the period,
+**Total Energy** shows the estimate from the battery level instead.
+**Charges** counts the sessions, with the battery cycles they add up to (the
+energy into the battery divided by the pack's capacity). **Charge Efficiency**
+is the energy that went into the battery divided by the energy delivered, over
+the sessions where Rivian reported both. When no session in the period has
+both, it shows a dash rather than a guess.
+
+The cards **Energy Delivered** and **Into Battery** are also in a dashboard's
+card picker when you edit it, if you want the two figures as their own cards.
+
 ## Charging sessions
 
 The table has a **Search location** box and a **Rows** control for the page
 size. The column menu hides or shows columns. On a narrow screen the table
 becomes a list of cards. Select a session to open it.
 
+**Delivered** is the energy Rivian reports the charger delivered. **Into
+Battery** is how much of it went into the battery. When Rivian did not report
+the battery share, **Into Battery** shows Riviamigo's estimate (the change in
+battery level times the pack's capacity), marked **≈** (hover it for
+**Estimated from battery level**), and **Delivered** stays empty unless Rivian
+reported a total. While a session is still charging, **Delivered** shows what
+this session has added so far, marked **Live**.
+
+### Where the energy figures come from
+
+Rivian reports a charge's energy in three places, and Riviamigo uses the first
+that covers the session:
+
+1. The vehicle's charge breakdown, the same split the Rivian app shows: energy
+   delivered, energy into the battery, and energy used for battery and cabin
+   heating. Whatever is left went to the rest of the vehicle while it charged.
+   The vehicle counts these for the whole time it is plugged in, so when it
+   tops up several times on one plug-in, each session gets only what it added.
+2. Rivian's charging history, which gives the energy delivered for a whole
+   plug-in. Riviamigo uses it only when that plug-in holds just this session.
+3. The live charging session's total, while Riviamigo was connected during the
+   charge.
+
+The battery-level estimate is used only when none of these has a figure, and a
+Rivian figure is never replaced by it. When there is no earlier breakdown
+reading to count a session's rise from, Riviamigo checks the result against the
+battery-level estimate and uses the next source if it is far larger. A session
+without a figure is checked again for a few hours after it ends, since
+Rivian's last reading and its charging history can arrive late. When you upgrade, sessions recorded
+earlier get Rivian's figures from what Riviamigo already stored, a few batches
+at a time after the app starts. Sessions recorded before the vehicle sent its
+battery share keep a delivered figure without the split.
+
 ## Session details
 
-A session's page shows **Energy Added**, **SoC** (the battery level at the
-start and end), **Charging time**, and **Cost**, followed by the **Session
-charging trace**. The trace plots each power reading as a point, the charge
+A session's page shows one **Energy** chip, **SoC** (the battery level at the
+start and end), **Charging time**, and **Cost**. A chip with nothing to show
+is left out instead of showing a dash. **Energy** is the energy Rivian reports
+the charger delivered. Under it, **into battery** gives how much of that went
+into the battery and its share, for example **into battery 8.1 kWh · 90%**.
+When Rivian reported no delivered figure, **Energy** shows the estimate from
+the battery level, marked **≈**, with **Estimated from battery level**
+beneath. Hover the line beneath for anything that did not fit on it, such as
+the range added. When Rivian reported the split, **Energy breakdown** lists how
+much went into the battery, to heating, and to the rest of the vehicle, each
+with its share of the total; it is left out when Rivian reported no split. The
+**Session charging trace** follows. The trace plots each power reading as a point, the charge
 rate as a line through them, and the battery level on the right axis. While the
 vehicle is still charging, the page also shows live power, charge rate, time
 remaining, and state.

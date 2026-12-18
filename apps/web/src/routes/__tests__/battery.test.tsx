@@ -1,6 +1,7 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { vi, describe, it, expect } from 'vitest';
+const navigateMock = vi.hoisted(() => vi.fn());
 vi.mock('@riviamigo/ui/primitives', async () => {
   const m = await import('../../test/mockPrimitives');
   return m;
@@ -105,7 +106,7 @@ vi.mock('@riviamigo/dashboards', () => ({
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>();
-  return { ...actual, useNavigate: () => vi.fn() };
+  return { ...actual, useNavigate: () => navigateMock };
 });
 
 vi.mock('@tanstack/react-query', async (importOriginal) => {
@@ -125,5 +126,22 @@ describe('Battery dashboard page', () => {
     render(<BatteryDashboardPage navKey="battery" slug="battery" title="Battery" />);
     expect(screen.getByTestId('dashboard-renderer')).toBeInTheDocument();
     expect(screen.queryByLabelText('Search charts')).not.toBeInTheDocument();
+  });
+
+  it('links to the Phantom Drain subpage from the page header', () => {
+    navigateMock.mockClear();
+    render(<BatteryDashboardPage navKey="battery" slug="battery" title="Battery" />);
+    const link = screen.getByRole('link', { name: 'Phantom Drain' });
+    expect(link).toHaveAttribute('href', '/battery/phantom-drain');
+
+    fireEvent.click(link);
+    expect(navigateMock).toHaveBeenCalledWith({ to: '/battery/phantom-drain' });
+
+    navigateMock.mockClear();
+    // Silence jsdom's "navigation not implemented" for the modified click, which
+    // the page leaves to the browser (open in a new tab).
+    document.addEventListener('click', (event) => event.preventDefault(), { once: true });
+    fireEvent.click(link, { ctrlKey: true });
+    expect(navigateMock).not.toHaveBeenCalled();
   });
 });

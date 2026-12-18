@@ -61,8 +61,6 @@ import type { ChargeCurveAnalysisPoint } from '@riviamigo/types';
 import type { ChartDefinitionV1, ChartRecord } from '@riviamigo/types';
 import {
   getChartDefinition,
-  getChartDefinitions,
-  getChartOptions,
   getChartSettingsCapabilities,
   supportsDashboardChartSmoothness,
   type DashboardChartAxisCapability,
@@ -83,6 +81,14 @@ import { UnitAwareRichTimeSeriesChart as RichTimeSeriesChart } from './UnitAware
 import { MobileChartViewer } from './MobileChartViewer';
 import { ChargeSessionTraceChart } from './ChargeSessionTraceChart';
 import { useFavoriteChartSelection } from './useFavoriteChartSelection';
+import {
+  availableAssignedCharts,
+  chartSectionPlacement,
+  fixedChartSectionOptions,
+  normalizeChartId,
+  readChartSectionCatalog,
+} from './chartSectionCatalog';
+import { useLinkedChartRequest } from './chartLinks';
 
 export { buildPhantomDrainDailySeries } from './PhantomDrainChart';
 
@@ -136,14 +142,6 @@ interface ResolvedDashboardChartOptions {
   requiredChartSlugs: string[];
 }
 
-const LEGACY_CHART_ID_ALIASES: Record<string, string> = {
-  'range-history': 'soc-history',
-};
-
-function normalizeChartId(chartId: string) {
-  return LEGACY_CHART_ID_ALIASES[chartId] ?? chartId;
-}
-
 function chartDefaultStorageKey(ctx: WidgetCtx, instance: WidgetInstance) {
   const slug = ctx.dashboardSlug ?? 'dashboard';
   const dashboardId = ctx.dashboardConfigId;
@@ -152,42 +150,12 @@ function chartDefaultStorageKey(ctx: WidgetCtx, instance: WidgetInstance) {
 
 function readOptions(instance: WidgetInstance): ResolvedDashboardChartOptions {
   const options = (instance.options ?? {}) as DashboardChartOptions;
-  const managed = instance.managed === true || options.managed === true;
-  const page = isDashboardChartPage(options.page) ? options.page : undefined;
-  const catalogMode =
-    options.catalogMode ?? (page ? 'assigned' : options.chartIds ? 'fixed' : managed ? 'assigned' : 'legacy');
-  const pageDefinitions = getChartDefinitions(page);
-  const validIds = new Set(pageDefinitions.map((definition) => definition.id));
-  const chartIds = managed
-    ? pageDefinitions.map((definition) => definition.id)
-    : Array.isArray(options.chartIds)
-      ? [
-          ...new Set(
-            options.chartIds
-              .filter((id): id is string => typeof id === 'string')
-              .map(normalizeChartId)
-              .filter((id) => validIds.has(id))
-          ),
-        ]
-      : [];
-  const fallbackIds =
-    chartIds.length > 0 ? chartIds : pageDefinitions.map((definition) => definition.id);
-  const pageDefaultChartId = page === 'overview' ? 'projected-range-mileage' : undefined;
-  const fallbackChartId =
-    (pageDefaultChartId && fallbackIds.includes(pageDefaultChartId)
-      ? pageDefaultChartId
-      : fallbackIds[0]) ??
-    getChartDefinitions()[0]?.id ??
-    'projected-range-mileage';
-  const configuredChartId =
-    typeof options.chartId === 'string' ? normalizeChartId(options.chartId) : undefined;
-  const chartId =
-    configuredChartId && validIds.has(configuredChartId) ? configuredChartId : fallbackChartId;
+  const catalog = readChartSectionCatalog(instance);
 
   return {
-    chartId,
-    chartIds: fallbackIds,
-    showPicker: options.showPicker ?? fallbackIds.length > 1,
+    chartId: catalog.chartId,
+    chartIds: catalog.chartIds,
+    showPicker: options.showPicker ?? catalog.chartIds.length > 1,
     legacyTimeFilter: normalizeTimeFilter(
       options.timeFilter,
       legacySmoothingToTimeFilter(options.curveSmoothing)
@@ -197,14 +165,12 @@ function readOptions(instance: WidgetInstance): ResolvedDashboardChartOptions {
       normalizeCurveSmoothness(options.curveSmoothing)
     ),
     chartSettings: normalizeChartSettingsMap(options.chartSettings),
-    ...(page ? { page } : {}),
+    ...(catalog.page ? { page: catalog.page } : {}),
     ...(typeof options.headerSubtitle === 'string'
       ? { headerSubtitle: options.headerSubtitle }
       : {}),
-    catalogMode,
-    requiredChartSlugs: Array.isArray(options.requiredChartSlugs)
-      ? options.requiredChartSlugs.filter((slug): slug is string => typeof slug === 'string')
-      : [],
+    catalogMode: catalog.catalogMode,
+    requiredChartSlugs: catalog.requiredChartSlugs,
   };
 }
 
@@ -223,14 +189,10 @@ export function DashboardChartWidget({
   ctx: WidgetCtx;
 }) {
   const options = readOptions(instance);
-  const assignedPlacement =
-    options.page === 'overview' ? 'overview' : options.page ?? ctx.dashboardSlug ?? null;
   const assignedCatalog = useEffectiveCharts(
-    options.catalogMode === 'assigned' ? assignedPlacement : null
+    options.catalogMode === 'assigned' ? chartSectionPlacement(options, ctx.dashboardSlug) : null
   );
-  const chartOptions = getChartOptions(options.page).filter((option) =>
-    options.chartIds.includes(option.value)
-  );
+  const chartOptions = fixedChartSectionOptions(options);
   const {
     chartId: activeChartId,
     defaultChartId,
@@ -243,6 +205,12 @@ export function DashboardChartWidget({
     storageKey: chartDefaultStorageKey(ctx, instance),
     chartIds: options.chartIds,
     fallbackChartId: options.chartId,
+  });
+  // An assigned section hands linked-card requests to its runtime below.
+  useLinkedChartRequest({
+    sectionWidgetId: options.catalogMode === 'assigned' ? null : instance.id,
+    chartIds: options.chartIds,
+    selectChart,
   });
   const [search, setSearch] = React.useState('');
   const [draftChartSettings, setDraftChartSettings] = React.useState(options.chartSettings);
@@ -575,9 +543,7 @@ function AssignedChartRuntime({
   options: ResolvedDashboardChartOptions;
   charts: ChartRecord[];
 }) {
-  const available = charts.filter(
-    (chart) => chart.isEnabled || options.requiredChartSlugs.includes(chart.slug)
-  );
+  const available = availableAssignedCharts(charts, options.requiredChartSlugs);
   const availableIds = available.map((chart) => chart.slug);
   const chartOptions = available.map((chart) => ({ value: chart.slug, label: chart.name }));
   const fallbackChartId =
@@ -602,6 +568,7 @@ function AssignedChartRuntime({
     chartIds: availableIds,
     fallbackChartId,
   });
+  useLinkedChartRequest({ sectionWidgetId: instance.id, chartIds: availableIds, selectChart });
 
   // `options` is rebuilt on every render of the widget, so the draft follows
   // the saved settings by value, as the built-in runtime above does.
@@ -2859,16 +2826,6 @@ function convertEfficiency(value: number | null | undefined) {
     return isMetric ? whPerMileToWhPerKm(value) : value;
   }
   return isMetric ? whPerMileToKmPerKwh(value) : whPerMileToMiPerKwh(value);
-}
-
-function isDashboardChartPage(value: unknown): value is DashboardChartPage {
-  return (
-    value === 'overview' ||
-    value === 'battery' ||
-    value === 'charging' ||
-    value === 'efficiency' ||
-    value === 'trips'
-  );
 }
 
 function legacySmoothingToTimeFilter(value: unknown): TimeFilterWindow {

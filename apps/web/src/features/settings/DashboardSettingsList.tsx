@@ -3,7 +3,6 @@ import {
   Copy,
   Download,
   ExternalLink,
-  Factory,
   Lock,
   Pencil,
   RotateCcw,
@@ -23,6 +22,12 @@ import type {
   useSetAdminDashboardLock,
 } from '@riviamigo/dashboards';
 import { SettingsConfirmationDialog, type SettingsConfirmation } from './SettingsConfirmationDialog';
+import {
+  appDefaultResetCopy,
+  RESET_TO_APP_DEFAULT_ICON,
+  ResetToAppDefaultDialog,
+  ResetToAppDefaultTooltip,
+} from './ResetToAppDefault';
 import { defineSettingsTargets } from '@/features/settings/search/settingsTarget';
 
 /**
@@ -34,7 +39,7 @@ defineSettingsTargets({
   'dashboards-system-defaults': {
     label: 'System default dashboards',
     description: 'Dashboards shared across this installation.',
-    keywords: ['defaults', 'bundled', 'shared', 'admin'],
+    keywords: ['defaults', 'app default', 'shared', 'admin'],
   },
   'dashboards-my-dashboards': {
     label: 'My dashboards',
@@ -72,10 +77,10 @@ defineSettingsTargets({
     keywords: ['prevent edits', 'protect', 'admin'],
     requires: 'systemAdmin',
   },
-  'dashboards-restore-bundled': {
-    label: 'Restore a default dashboard to the bundled version',
-    description: 'Replace a system default with the version shipped with Riviamigo.',
-    keywords: ['reset', 'factory', 'revert', 'original', 'admin'],
+  'dashboards-reset-app-default': {
+    label: 'Reset a default dashboard to the app default',
+    description: 'Replace any changes to a system default with the app default that ships with Riviamigo.',
+    keywords: ['restore', 'factory', 'revert', 'original', 'admin'],
     requires: 'systemAdmin',
   },
   'dashboards-delete': {
@@ -93,7 +98,6 @@ export type DashboardActionKey =
   | 'export'
   | 'lock'
   | 'unlock'
-  | 'restoreBundled'
   | 'reset'
   | 'delete';
 
@@ -109,7 +113,6 @@ export const DASHBOARD_ACTION_ICONS: Record<DashboardActionKey, LucideIcon> = {
   export: Download,
   lock: Lock,
   unlock: Unlock,
-  restoreBundled: Factory,
   reset: RotateCcw,
   delete: Trash2,
 };
@@ -146,12 +149,6 @@ export function dashboardActionCopy(key: DashboardActionKey, isDefault: boolean)
       return { label: 'Lock', description: 'Only administrators can change this default.' };
     case 'unlock':
       return { label: 'Unlock', description: 'Let other people customize this default again.' };
-    case 'restoreBundled':
-      return {
-        label: 'Restore bundled',
-        description: 'Return this system default to the layout shipped with this version of Riviamigo. Personal copies are not changed.',
-        note: CONFIRMS_FIRST,
-      };
     case 'reset':
       return {
         label: 'Reset to default',
@@ -250,6 +247,17 @@ export function DashboardSettingsList({
   onEdit: (dashboard: DashboardConfig, edit: boolean) => void;
 }) {
   const [confirmation, setConfirmation] = React.useState<SettingsConfirmation | null>(null);
+  const [resetTarget, setResetTarget] = React.useState<DashboardConfig | null>(null);
+  async function confirmReset(target: DashboardConfig) {
+    try {
+      await restoreDefaultDashboard.mutateAsync(dashboardActionId(target));
+    } catch {
+      // The mutation records its own failure; the dialog only has to close.
+    } finally {
+      setResetTarget(null);
+    }
+  }
+  const ResetIcon = RESET_TO_APP_DEFAULT_ICON;
   return (
     <section className="grid gap-2" data-settings-anchor={title === 'System Defaults' ? 'dashboards-system-defaults' : 'dashboards-my-dashboards'}>
       <div className="flex items-center justify-between">
@@ -275,7 +283,7 @@ export function DashboardSettingsList({
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="truncate text-sm font-medium text-fg">{dashboard.name}</p>
                     <Badge variant={dashboard.isDefault ? 'info' : 'default'} size="sm">
-                      {dashboard.isDefault ? 'Default' : 'User'}
+                      {dashboard.isDefault ? 'App default' : 'User'}
                     </Badge>
                     {dashboard.isLocked ? <Badge variant="warning" size="sm">Locked</Badge> : null}
                     {isActive ? <Badge variant="success" size="sm">Active for you</Badge> : null}
@@ -333,18 +341,18 @@ export function DashboardSettingsList({
                         loading={setDashboardLock.isPending && setDashboardLock.variables?.id === dashboardActionId(dashboard)}
                         onClick={() => setDashboardLock.mutate({ id: dashboardActionId(dashboard), locked: !dashboard.isLocked })}
                       />
-                      <DashboardActionButton
-                        action="restoreBundled"
-                        dashboard={dashboard}
-                        danger
-                        anchor="dashboards-restore-bundled"
-                        loading={restoreDefaultDashboard.isPending && restoreDefaultDashboard.variables === dashboardActionId(dashboard)}
-                        onClick={() => setConfirmation({
-                          title: `Restore "${dashboard.name}" to the bundled default layout?`,
-                          confirmLabel: 'Restore bundled',
-                          run: () => restoreDefaultDashboard.mutateAsync(dashboardActionId(dashboard)),
-                        })}
-                      />
+                      <ResetToAppDefaultTooltip kind="dashboard" name={dashboard.name}>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="h-11 w-11 px-0 sm:h-8 sm:w-8"
+                          aria-label={appDefaultResetCopy('dashboard', dashboard.name).ariaLabel}
+                          data-settings-anchor="dashboards-reset-app-default"
+                          loading={restoreDefaultDashboard.isPending && restoreDefaultDashboard.variables === dashboardActionId(dashboard)}
+                          iconLeft={<ResetIcon className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />}
+                          onClick={() => setResetTarget(dashboard)}
+                        />
+                      </ResetToAppDefaultTooltip>
                     </>
                   ) : null}
                   {isUserOwned ? (
@@ -369,6 +377,15 @@ export function DashboardSettingsList({
           })
         )}
       </div>
+      {resetTarget ? (
+        <ResetToAppDefaultDialog
+          kind="dashboard"
+          name={resetTarget.name}
+          pending={restoreDefaultDashboard.isPending}
+          onCancel={() => { if (!restoreDefaultDashboard.isPending) setResetTarget(null); }}
+          onConfirm={() => { void confirmReset(resetTarget); }}
+        />
+      ) : null}
       {confirmation ? (
         <SettingsConfirmationDialog confirmation={confirmation} onClose={() => setConfirmation(null)} />
       ) : null}

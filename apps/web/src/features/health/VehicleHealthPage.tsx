@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
+import { formatAppDate, formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import { GiWeight } from 'react-icons/gi';
 import {
   MdSignalWifiStatusbar1Bar,
@@ -78,7 +79,9 @@ import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
 import { diagnosticInfo, summarizeDiagnostics, type DiagnosticRowSummary, type DiagnosticState } from './healthDiagnostics';
 import { HEALTH_INFO_WIDTH, HealthInfoCard, type HealthInfo } from './HealthInfoCard';
-import { readThermal, readTwelveVolt, SOFTWARE_MEANING, softwareActions, softwareFacts } from './healthSignalGuide';
+import { readThermal, readTwelveVolt, SOFTWARE_MEANING } from './healthSignalGuide';
+import { SoftwareCard } from './SoftwareCard';
+import { buildSoftwareSummary, softwareActions, softwareFacts } from './softwareSummary';
 import { ReasonBadge, TireTargetNote } from './HealthReasonParts';
 import { HealthStatusTile } from './HealthStatusTile';
 import {
@@ -110,6 +113,12 @@ export function VehicleHealthContent() {
   } = useResolvedVehicleSelection();
   const hasVehicleChoices = availableVehicles.length > 1;
   const activeVehicle = availableVehicles.find((vehicle) => vehicle.id === effectiveVehicleId);
+  const navigate = useNavigate();
+  // Owners and managers can change the target; the button opens that vehicle's editor in Settings.
+  const canEditVehicle = activeVehicle?.membership_role === 'owner' || activeVehicle?.membership_role === 'manager';
+  const openTireTargetSettings = activeVehicle && canEditVehicle
+    ? () => void navigate({ to: '/settings', search: { edit: activeVehicle.id } })
+    : undefined;
   const { data, isLoading } = useVehicleHealth(effectiveVehicleId);
   const { data: status } = useCurrentVehicleStatus(effectiveVehicleId);
   const { data: images } = useQuery({
@@ -120,6 +129,7 @@ export function VehicleHealthContent() {
 
   const diagnostics = summarizeDiagnostics(status, data?.vehicle?.model ?? activeVehicle?.model);
   const extended = data?.extended_telemetry;
+  const showEstimates = !isLoading && Boolean(extended?.efficiency || extended?.mass || extended?.cold_weather);
   const [unitMode, setUnitMode] = useState(() => getUnitPreferences().mode);
   // Unit formatters read preferences at render time, so any preference change
   // (not just the mode) has to re-render this page.
@@ -181,15 +191,7 @@ export function VehicleHealthContent() {
     ),
     tires: tireExplanation,
   };
-  const softwareHistory = dedupeSoftwareHistory(data?.software_history ?? []);
-  const currentSoftwareEntry =
-    softwareHistory.find((entry) => !entry.observed_until) ?? softwareHistory[0];
-  const currentSoftwareVersion =
-    data?.current_software_version ?? currentSoftwareEntry?.version ?? 'Unknown';
-  const updateVersion = sanitizeUpdateVersion(
-    data?.latest?.ota_available_version ?? null,
-    currentSoftwareVersion
-  );
+  const software = buildSoftwareSummary(data);
   const resolvedHealthArtwork = resolveVehicleArtwork(
     images ?? activeVehicle?.images,
     data?.vehicle?.model ?? activeVehicle?.model,
@@ -323,7 +325,11 @@ export function VehicleHealthContent() {
                 </div>
               </Card>
 
-              <div className="grid min-w-0 gap-2 xl:h-full xl:grid-rows-[auto_minmax(0,1fr)]">
+              <div
+                className={`grid min-w-0 gap-2 xl:h-full ${
+                  showEstimates ? 'xl:grid-rows-[auto_auto_minmax(0,1fr)]' : 'xl:grid-rows-[auto_minmax(0,1fr)]'
+                }`}
+              >
                 <Card data-testid="vehicle-telemetry-summary" padding="none" className="px-3 py-2">
                   <CardHeader className="mb-0.5 flex-wrap items-start gap-1">
                     <div className="min-w-0">
@@ -336,24 +342,27 @@ export function VehicleHealthContent() {
                     ) : !extended?.network && !extended?.efficiency && !extended?.mass && !extended?.cold_weather ? (
                       <EmptyPanel text="Extended telemetry has not produced a meaningful frame yet. Canonical vehicle telemetry continues independently." />
                     ) : (
+                      <ConnectivitySection network={extended?.network} />
+                    )}
+                  </CardContent>
+                </Card>
+
+                {showEstimates ? (
+                  <Card data-testid="vehicle-rivian-estimates" padding="none" className="px-3 py-2">
+                    <CardHeader className="mb-0.5 flex-wrap items-start gap-1">
+                      <div className="min-w-0">
+                        <CardTitle>Rivian estimates</CardTitle>
+                      </div>
+                    </CardHeader>
+                    <CardContent>
                       <div className="grid gap-2">
-                        <ConnectivitySection network={extended?.network} />
                         <div className="grid gap-1.5 sm:grid-cols-2">
-                          <Tooltip
-                            content={formatEfficiencyProvenance(extended.efficiency?.reference_wh_per_km)}
-                            className="w-full min-w-0"
-                          >
-                            <HealthLine
-                              icon={<Gauge className="h-4 w-4" />}
-                              label="Est. Efficiency"
-                              value={formatEfficiencyFromWhPerKm(extended.efficiency?.learned_wh_per_km)}
-                            />
-                          </Tooltip>
+                          <EfficiencyEstimateLine efficiency={extended?.efficiency} />
                           <Tooltip content="Rivian estimate" className="w-full min-w-0">
                             <HealthLine
                               icon={<GiWeight className="h-4 w-4" />}
                               label="Vehicle mass"
-                              value={formatMassKg(extended.mass?.estimated_mass_kg)}
+                              value={formatMassKg(extended?.mass?.estimated_mass_kg)}
                             />
                           </Tooltip>
                         </div>
@@ -370,9 +379,9 @@ export function VehicleHealthContent() {
                           />
                         ) : null}
                       </div>
-                    )}
-                  </CardContent>
-                </Card>
+                    </CardContent>
+                  </Card>
+                ) : null}
 
                 <Card
                   id={HEALTH_TILE_TARGETS.collector.id}
@@ -458,32 +467,31 @@ export function VehicleHealthContent() {
               <StatusPanel
                 icon={<Cpu className="h-4 w-4" />}
                 title="Software"
-                value={currentSoftwareVersion}
+                value={software.currentVersion}
                 extra={
-                  updateVersion ? (
-                    <Badge variant="info" size="sm" className="shrink-0">
-                      {`${updateVersion} available`}
+                  software.state.label !== 'Up to date' ? (
+                    <Badge variant={software.state.variant} size="sm" className="shrink-0">
+                      {software.state.label === 'Update available' && software.update
+                        ? `${software.update.label} available`
+                        : software.state.label}
                     </Badge>
                   ) : null
                 }
                 link={data?.ota_release_notes_url ? { href: data.ota_release_notes_url, label: 'Release notes' } : null}
-                variant={updateVersion ? 'info' : 'success'}
+                variant={software.update ? 'info' : 'success'}
                 isLoading={isLoading}
                 info={{
                   title: 'Software',
                   icon: <Cpu />,
-                  state: updateVersion
-                    ? { label: 'Update available', variant: 'info' }
-                    : { label: 'Up to date', variant: 'success' },
+                  state: software.state,
                   meaning: SOFTWARE_MEANING,
-                  facts: softwareFacts({
-                    currentVersion: currentSoftwareVersion,
-                    availableVersion: updateVersion,
-                    otaStatus: data?.latest?.ota_status,
-                    otaCurrentStatus: data?.latest?.ota_current_status,
-                  }),
-                  actions: softwareActions(data?.latest?.ota_status, data?.latest?.ota_current_status),
-                  updated: formatUpdated(data?.latest?.ts),
+                  facts: softwareFacts(software),
+                  progress: software.progress
+                    ? { label: software.progress.kind === 'download' ? 'Downloading' : 'Installing', percent: software.progress.percent }
+                    : null,
+                  reasons: software.blockers ? [software.blockers] : [],
+                  actions: softwareActions(software),
+                  updated: formatUpdated(latestOtaAt(data)),
                 }}
               />
             </section>
@@ -534,7 +542,7 @@ export function VehicleHealthContent() {
                     <EmptyPanel text="No tire telemetry found yet." />
                   ) : (
                     <>
-                    <TireTargetNote explanation={tireExplanation} />
+                    <TireTargetNote explanation={tireExplanation} onChangeTarget={openTireTargetSettings} />
                     <div className="grid grid-cols-2 gap-3">
                       {tireWheels.map((wheel) => (
                         <TireGauge
@@ -585,79 +593,7 @@ export function VehicleHealthContent() {
               </Card>
             </section>
 
-            <Card>
-              <CardHeader>
-                <CardTitle>Software History</CardTitle>
-                <Badge variant="info" className="max-w-full truncate font-mono">
-                  {currentSoftwareVersion}
-                </Badge>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {softwareHistory.length === 0 ? (
-                  <EmptyPanel text="No software version history yet." />
-                ) : (
-                  <>
-                    {currentSoftwareEntry ? (
-                      <div className="rounded-xl border border-accent/30 bg-accent-muted/40 px-3 py-2">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-fg-tertiary">
-                          Current version
-                        </p>
-                        <p className="mt-1 font-mono text-sm text-fg">
-                          {currentSoftwareEntry.version}
-                        </p>
-                        <p className="mt-1 text-xs text-fg-secondary">
-                          Observed since {formatDateTime(currentSoftwareEntry.installed_at)}
-                        </p>
-                        {data?.ota_release_notes_url ? (
-                          <a
-                            className="mt-2 inline-flex text-xs text-accent underline-offset-2 hover:underline"
-                            href={data.ota_release_notes_url}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            Changelog
-                          </a>
-                        ) : null}
-                      </div>
-                    ) : null}
-
-                    <details className="group rounded-xl border border-border bg-bg-elevated/45 p-3">
-                      <summary className="cursor-pointer list-none text-xs font-semibold uppercase tracking-wider text-fg-tertiary">
-                        <span className="inline-flex items-center gap-2">
-                          Full history ({softwareHistory.length} entries)
-                          <span className="transition-transform group-open:rotate-180">▾</span>
-                        </span>
-                      </summary>
-                      <div className="relative mt-3 space-y-3 before:absolute before:left-[0.42rem] before:top-2 before:h-[calc(100%-1rem)] before:w-px before:bg-border">
-                        {softwareHistory.map((entry, index) => (
-                          <div
-                            key={`${entry.version}-${entry.installed_at}-${entry.observed_until ?? 'open'}`}
-                            className="relative grid gap-1 pl-6 sm:grid-cols-[minmax(10rem,0.7fr)_minmax(0,1fr)]"
-                          >
-                            <span
-                              className={`absolute left-0 top-1.5 h-3 w-3 rounded-full border ${index === 0 ? 'border-accent bg-accent' : 'border-border-strong bg-bg-elevated'}`}
-                            />
-                            <div>
-                              <p className="font-mono text-sm text-fg">{entry.version}</p>
-                              <p className="mt-0.5 text-xs text-fg-tertiary">
-                                {entry.observed_until ? 'Previous software' : 'Current software'}
-                              </p>
-                            </div>
-                            <p className="text-sm text-fg-secondary">
-                              Observed {formatDateTime(entry.installed_at)}
-                              <span className="text-fg-tertiary"> to </span>
-                              {entry.observed_until
-                                ? formatDateTime(entry.observed_until)
-                                : 'Current'}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    </details>
-                  </>
-                )}
-              </CardContent>
-            </Card>
+            <SoftwareCard summary={software} releaseNotesUrl={data?.ota_release_notes_url} isLoading={isLoading} />
 
           </>
         )}
@@ -805,10 +741,39 @@ function ConnectivityMetric({
   );
 }
 
-function formatEfficiencyProvenance(referenceWhPerKm: number | null | undefined) {
-  return referenceWhPerKm == null
-    ? 'Rivian estimate. No reference efficiency is available.'
-    : `Rivian estimate · ${formatEfficiencyFromWhPerKm(referenceWhPerKm)} reference`;
+function EfficiencyEstimateLine({
+  efficiency,
+}: {
+  efficiency: VehicleHealth['extended_telemetry']['efficiency'] | undefined;
+}) {
+  const learned = efficiency?.learned_wh_per_km;
+  const reference = efficiency?.reference_wh_per_km;
+  const referenceText = reference == null ? null : `Rivian reference: ${formatEfficiencyFromWhPerKm(reference)}`;
+  // The learned value comes from the newest frame that carried one, which can
+  // be older than the newest frame. Say when, so an old value isn't read as current.
+  const learnedAt = efficiency?.learned_source_at;
+  const learnedIsOlder =
+    learned != null && learnedAt != null && efficiency != null && Date.parse(learnedAt) < Date.parse(efficiency.source_at);
+  const learnedDate = learnedIsOlder ? formatAppDate(learnedAt) : null;
+  const tooltip =
+    learned != null
+      ? `Rivian's learned efficiency, estimated from this vehicle's driving.${
+          learnedDate ? ` Last sent ${learnedDate}; Rivian's newer updates haven't included one.` : ''
+        } ${referenceText ?? 'Rivian has not sent a reference efficiency.'}`
+      : reference != null
+        ? `Rivian hasn't sent a learned efficiency yet. ${referenceText}`
+        : "Rivian hasn't sent a learned or reference efficiency yet.";
+
+  return (
+    <Tooltip content={tooltip} className="w-full min-w-0">
+      <HealthLine
+        icon={<Gauge className="h-4 w-4" />}
+        label="Est. Efficiency"
+        value={learned != null ? formatEfficiencyFromWhPerKm(learned) : 'Not reported yet'}
+        detail={learnedDate ? `Last sent ${learnedDate}` : (referenceText ?? undefined)}
+      />
+    </Tooltip>
+  );
 }
 
 function formatAcquisitionTooltip(extended: VehicleHealth['extended_telemetry'] | undefined) {
@@ -1349,40 +1314,11 @@ function asOpenClosed(value: boolean | null) {
   return value ? 'Closed' : 'Open';
 }
 
-function sanitizeUpdateVersion(version: string | null, currentVersion: string) {
-  if (!version) return null;
-  const normalized = version.trim();
-  if (!normalized) return null;
-  if (/^0+(\.0+)*$/.test(normalized)) return null;
-  if (normalized === currentVersion) return null;
-  return normalized;
-}
-
-function dedupeSoftwareHistory(entries: import('@riviamigo/types').VehicleHealthSoftwareEntry[]) {
-  const sorted = entries
-    .slice()
-    .sort((a, b) => new Date(b.installed_at).getTime() - new Date(a.installed_at).getTime());
-  if (sorted.length <= 1) return sorted;
-  const deduped: typeof sorted = [];
-  for (const entry of sorted) {
-    const last = deduped[deduped.length - 1];
-    if (!last || last.version !== entry.version) {
-      deduped.push(entry);
-      continue;
-    }
-    deduped[deduped.length - 1] = {
-      ...last,
-      installed_at:
-        new Date(entry.installed_at).getTime() < new Date(last.installed_at).getTime()
-          ? entry.installed_at
-          : last.installed_at,
-      observed_until:
-        last.observed_until === null || entry.observed_until === null
-          ? null
-          : new Date(last.observed_until).getTime() > new Date(entry.observed_until).getTime()
-            ? last.observed_until
-            : entry.observed_until,
-    };
-  }
-  return deduped;
+/** The newer of the two OTA readings' times: the vehicle state, or the Parallax OTA frame. */
+function latestOtaAt(data: VehicleHealth | undefined) {
+  const candidates = [data?.latest?.ts, data?.extended_telemetry?.ota?.source_at].filter(
+    (value): value is string => Boolean(value) && Number.isFinite(new Date(value!).getTime())
+  );
+  if (candidates.length === 0) return null;
+  return candidates.reduce((newest, value) => (new Date(value).getTime() > new Date(newest).getTime() ? value : newest));
 }

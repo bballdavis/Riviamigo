@@ -3,6 +3,7 @@ import { DASHBOARD_GRID_COLUMNS, DASHBOARD_ROW_HEIGHT } from './dashboardModel';
 import { WidgetChrome } from './WidgetChrome';
 import { getWidgetForInstance, type WidgetCtx } from './registry';
 import type { WidgetInstance } from './schema';
+import { DashboardChartLinkProvider } from './widgets/chart/chartLinks';
 
 /*
  * The view grid has three tiers, chosen by the grid's own width (a container
@@ -61,6 +62,9 @@ const CELL_PLACEMENT_CLASS = [
 // Charts take a definite height, since they fill whatever box they are
 // given; other widgets take a minimum and grow to fit their content.
 const CHART_CELL_SIZE_CLASS = 'h-[var(--dashboard-stack-height)] @min-[34rem]/dashboard:h-[var(--dashboard-cell-height)] @min-[58rem]/dashboard:h-auto';
+// A linked card scrolls its Charts section into view; the margin keeps the
+// section clear of the fixed mobile header (3.5rem plus the top safe area).
+const CHART_CELL_SCROLL_CLASS = 'scroll-mt-[calc(4.5rem+env(safe-area-inset-top,0px))] lg:scroll-mt-4';
 const CONTENT_CELL_SIZE_CLASS = 'min-h-[var(--dashboard-stack-height)] @min-[34rem]/dashboard:min-h-[var(--dashboard-cell-height)] @min-[58rem]/dashboard:min-h-0';
 // In the layout tier a cell that does not grow to fit takes no height from its
 // content, so it fills the rows it spans, and a row grows only for a widget
@@ -141,34 +145,38 @@ export function DashboardGrid({ widgets, ctx }: DashboardGridProps) {
   // Reading order in the DOM is the flow order for the stack and reflow
   // tiers, and the keyboard order in every tier.
   const ordered = React.useMemo(() => orderWidgetsForReading(widgets), [widgets]);
+  const gridRef = React.useRef<HTMLDivElement | null>(null);
 
   return (
-    <div className="@container/dashboard">
-      <div
-        className={GRID_CLASS}
-        data-dashboard-grid="view"
-        style={{ '--dashboard-row-height': `${DASHBOARD_ROW_HEIGHT}px` } as React.CSSProperties}
-      >
-        {ordered.map((widget) => (
-          <div
-            key={widget.id}
-            data-widget-id={widget.id}
-            data-widget-type={widget.componentType}
-            data-widget-definition={widget.definitionId}
-            className={[
-              CELL_PLACEMENT_CLASS,
-              widget.componentType === 'chart' ? CHART_CELL_SIZE_CLASS : CONTENT_CELL_SIZE_CLASS,
-              growsToFit(widget) ? '' : FIXED_CELL_CLASS,
-            ].filter(Boolean).join(' ')}
-            data-grows-to-fit={growsToFit(widget) ? 'true' : undefined}
-            style={cellStyle(widget)}
-          >
-            <DeferredWidget enabled={shouldDeferWidget(widget)}>
-              <WidgetChrome instance={widget} ctx={ctx} mode="view" />
-            </DeferredWidget>
-          </div>
-        ))}
+    <DashboardChartLinkProvider widgets={widgets} dashboardSlug={ctx.dashboardSlug} rootRef={gridRef}>
+      <div className="@container/dashboard">
+        <div
+          ref={gridRef}
+          className={GRID_CLASS}
+          data-dashboard-grid="view"
+          style={{ '--dashboard-row-height': `${DASHBOARD_ROW_HEIGHT}px` } as React.CSSProperties}
+        >
+          {ordered.map((widget) => (
+            <div
+              key={widget.id}
+              data-widget-id={widget.id}
+              data-widget-type={widget.componentType}
+              data-widget-definition={widget.definitionId}
+              className={[
+                CELL_PLACEMENT_CLASS,
+                widget.componentType === 'chart' ? `${CHART_CELL_SIZE_CLASS} ${CHART_CELL_SCROLL_CLASS}` : CONTENT_CELL_SIZE_CLASS,
+                growsToFit(widget) ? '' : FIXED_CELL_CLASS,
+              ].filter(Boolean).join(' ')}
+              data-grows-to-fit={growsToFit(widget) ? 'true' : undefined}
+              style={cellStyle(widget)}
+            >
+              <DeferredWidget enabled={shouldDeferWidget(widget)}>
+                <WidgetChrome instance={widget} ctx={ctx} mode="view" />
+              </DeferredWidget>
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+    </DashboardChartLinkProvider>
   );
 }

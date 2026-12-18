@@ -72,7 +72,7 @@ fn raw_telemetry_selected_fields_are_bounded_to_known_columns() {
 fn raw_telemetry_field_coverage_uses_typed_rows_not_wide_json() {
     let query = raw_field_coverage_query("t.vehicle_id = $1");
 
-    assert_eq!(RAW_TELEMETRY_FIELDS.len(), 52);
+    assert_eq!(RAW_TELEMETRY_FIELDS.len(), 60);
     assert!(query.contains("unnest(ARRAY["));
     assert!(query.contains("AS field"));
     assert!(query.contains("AS sample_count"));

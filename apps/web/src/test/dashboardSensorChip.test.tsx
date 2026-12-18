@@ -47,6 +47,11 @@ const metricMocks = vi.hoisted(() => ({
     charging_efficiency_pct: number | null;
     max_charge_rate_kw: number | null;
     max_charge_limit_pct: number | null;
+    total_delivered_kwh?: number | null;
+    delivered_session_count?: number;
+    total_into_battery_kwh?: number | null;
+    estimated_into_battery_kwh?: number | null;
+    into_battery_session_count?: number;
   },
   efficiencySummary: {
     avg: 200,
@@ -873,6 +878,66 @@ describe('dashboard sensor chips', () => {
     expect(screen.getByText('Home 180.0 kWh / Away 80.0 kWh')).toBeInTheDocument();
   });
 
+  it('shows Total Energy as Rivian-delivered with the battery share beneath, marking an estimated part', () => {
+    const summaryWidgets = [
+      ['d9000009-0000-0000-0000-000000000022', 'charging_total_energy', 'Total Energy', 0],
+      ['d9000009-0000-0000-0000-000000000023', 'charging_sessions_summary', 'Sessions', 3],
+      ['d9000009-0000-0000-0000-000000000024', 'charging_efficiency_summary', 'Charge Efficiency', 6],
+      ['d9000009-0000-0000-0000-000000000025', 'charging_cycles_summary', 'Charges', 9],
+    ] as const;
+    const summaryConfig = {
+      ...config(false),
+      widgets: summaryWidgets.map(([id, definitionId, title, x]) => ({
+        id, componentType: 'sensor' as const, definitionId, title, options: {}, layout: { x, y: 0, w: 3, h: 2 },
+      })),
+    };
+    metricMocks.chargingSummary = {
+      session_count: 5,
+      total_energy_kwh: 120,
+      total_cost_usd: 20,
+      home_kwh: 120,
+      away_kwh: 0,
+      unknown_location_kwh: 0,
+      ac_kwh: 120,
+      dc_kwh: 0,
+      charging_cycles: 1,
+      charging_efficiency_pct: 90,
+      max_charge_rate_kw: 11,
+      max_charge_limit_pct: 80,
+      total_delivered_kwh: 90,
+      delivered_session_count: 4,
+      total_into_battery_kwh: 105.1,
+      estimated_into_battery_kwh: 24.1,
+      into_battery_session_count: 4,
+    };
+    const view = render(<DashboardRenderer config={summaryConfig} ctx={defaultCtx} />);
+    expect(screen.getByText(/^90(\.0)?$/)).toBeInTheDocument();
+    expect(screen.getByText('Into battery 105.1 kWh · 24.1 est.')).toBeInTheDocument();
+    expect(screen.getByText(/^90(\.0)? ?%$/)).toBeInTheDocument();
+    expect(screen.getByText('1 cycle')).toBeInTheDocument();
+    view.unmount();
+
+    // All Rivian-reported: no estimate line. Only estimates: no delivered
+    // figure and no efficiency.
+    metricMocks.chargingSummary = {
+      ...metricMocks.chargingSummary,
+      charging_cycles: 3,
+      charging_efficiency_pct: null,
+      total_delivered_kwh: null,
+      delivered_session_count: 0,
+      total_into_battery_kwh: 81,
+      estimated_into_battery_kwh: null,
+      into_battery_session_count: 0,
+    };
+    render(<DashboardRenderer config={summaryConfig} ctx={defaultCtx} />);
+    // No Rivian delivered total: Total Energy falls back to the all-sessions
+    // figure, and with nothing estimated the second line is the plain share.
+    expect(screen.getByText('Into battery 81.0 kWh')).toBeInTheDocument();
+    expect(screen.queryByText(/estimated/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\d+(\.\d+)? ?%$/)).not.toBeInTheDocument();
+    expect(screen.getByText('3 cycles')).toBeInTheDocument();
+  });
+
   it('renders a shared unavailable chip for never-seen vehicle status fields', () => {
     metricMocks.vehicleStatus = {
       service_mode: null,
@@ -927,6 +992,62 @@ describe('dashboard sensor chips', () => {
 
     expect(screen.getByText('Locked')).toBeInTheDocument();
     expect(screen.getByText(/Last updated/)).toBeInTheDocument();
+  });
+
+  it('shows the OTA stage in words, with the percent while downloading', () => {
+    metricMocks.vehicleStatus = { ota_status: 'downloading', ota_download_progress: 42 };
+    const view = render(
+      <DashboardRenderer config={config(false, false, {}, 'ota_status', 'OTA Status')} ctx={defaultCtx} />
+    );
+    expect(screen.getByText('Downloading')).toBeInTheDocument();
+    expect(screen.getByText('42%')).toBeInTheDocument();
+    view.unmount();
+
+    metricMocks.vehicleStatus = { ota_status: 'Scheduled_To_Install' };
+    render(<DashboardRenderer config={config(false, false, {}, 'ota_status', 'OTA Status')} ctx={defaultCtx} />);
+    expect(screen.getByText('Scheduled to install')).toBeInTheDocument();
+  });
+
+  it('says None for the available update when the vehicle reports none', () => {
+    metricMocks.vehicleStatus = { ota_status: 'Idle', ota_current_version: '2026.46.0', ota_available_version: null };
+    const none = render(
+      <DashboardRenderer config={config(false, false, {}, 'ota_available_version', 'Available Update')} ctx={defaultCtx} />
+    );
+    expect(screen.getByText('None')).toBeInTheDocument();
+    none.unmount();
+
+    metricMocks.vehicleStatus = { ota_status: 'Idle', ota_available_version: '0.0.0' };
+    const sentinel = render(
+      <DashboardRenderer config={config(false, false, {}, 'ota_available_version', 'Available Update')} ctx={defaultCtx} />
+    );
+    expect(screen.getByText('None')).toBeInTheDocument();
+    sentinel.unmount();
+
+    metricMocks.vehicleStatus = {};
+    render(<DashboardRenderer config={config(false, false, {}, 'ota_available_version', 'Available Update')} ctx={defaultCtx} />);
+    expect(screen.getByTestId('sensor-unavailable-chip')).toHaveTextContent('Unavailable');
+  });
+
+  it('shows OTA progress only while downloading or installing', () => {
+    metricMocks.vehicleStatus = { ota_status: 'installing', ota_download_progress: 100, ota_install_progress: 63 };
+    const installing = render(
+      <DashboardRenderer config={config(false, false, {}, 'ota_progress', 'OTA Progress')} ctx={defaultCtx} />
+    );
+    expect(screen.getByText('63%')).toBeInTheDocument();
+    expect(screen.getByText('Installing')).toBeInTheDocument();
+    installing.unmount();
+
+    metricMocks.vehicleStatus = { ota_status: 'idle', ota_download_progress: 100 };
+    const idle = render(
+      <DashboardRenderer config={config(false, false, {}, 'ota_progress', 'OTA Progress')} ctx={defaultCtx} />
+    );
+    expect(screen.queryByText('100%')).not.toBeInTheDocument();
+    expect(screen.getByText('No update')).toBeInTheDocument();
+    idle.unmount();
+
+    metricMocks.vehicleStatus = {};
+    render(<DashboardRenderer config={config(false, false, {}, 'ota_progress', 'OTA Progress')} ctx={defaultCtx} />);
+    expect(screen.getByTestId('sensor-unavailable-chip')).toHaveTextContent('Unavailable');
   });
 
   it('renders composite window status when at least one field is current', () => {

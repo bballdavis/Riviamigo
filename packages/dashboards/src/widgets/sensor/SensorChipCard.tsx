@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChartLine } from 'lucide-react';
 import { cn } from '@riviamigo/ui/lib/utils';
 import { Card } from '@riviamigo/ui/primitives';
 import {
@@ -45,6 +46,18 @@ export interface SensorChipCardProps {
   secondary?: React.ReactNode;
   /** Vertically centre the content; chips with a sprite keep it at the top. */
   centered?: boolean;
+  /**
+   * Makes the whole chip a button that opens a linked chart. The chip gets a
+   * pointer cursor, a hover border, a small chart glyph after the title, and
+   * a focus ring; controls in `titleAddons` stay usable above it.
+   */
+  link?: SensorChipLink;
+}
+
+export interface SensorChipLink {
+  /** Accessible name of the chip's button, e.g. "Show Battery Health chart in Battery Charts". */
+  label: string;
+  onActivate: () => void;
 }
 
 /**
@@ -68,18 +81,35 @@ export function SensorChipCard({
   footnote,
   secondary,
   centered = !sprite,
+  link,
 }: SensorChipCardProps) {
   const fullTitle = labelSuffix ? `${title} (${labelSuffix})` : title;
   return (
     <Card
       padding="none"
+      hoverable={Boolean(link)}
       className={cn(
         '@container/chip relative flex h-full min-h-[72px] flex-col overflow-hidden border p-3',
         accentBorder ? 'shadow-[inset_0_0_0_1px_var(--rm-border-accent)]' : 'border-border',
+        link && 'focus-within:border-border-strong',
       )}
       style={accentBorder && accentColor ? { borderColor: accentColor } : undefined}
       data-testid="sensor-chip"
+      data-linked-chart={link ? 'true' : undefined}
     >
+      {link ? (
+        // A real button across the whole chip. The content above it lets the
+        // pointer through (except the title's own controls), so a click, tap,
+        // Enter, or Space anywhere on the chip opens the chart.
+        <button
+          type="button"
+          aria-label={link.label}
+          title={link.label}
+          onClick={link.onActivate}
+          className="absolute inset-0 z-[5] cursor-pointer rounded-[inherit] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          data-testid="sensor-chip-link"
+        />
+      ) : null}
       {sprite ? (
         <div
           className="pointer-events-none absolute h-9"
@@ -104,7 +134,13 @@ export function SensorChipCard({
         </div>
       ) : null}
 
-      <div className={cn('relative z-10 flex flex-col', centered && 'flex-1 justify-center')}>
+      <div
+        className={cn(
+          'relative z-10 flex flex-col',
+          centered && 'flex-1 justify-center',
+          link && 'pointer-events-none',
+        )}
+      >
         {/* Narrow chips (under 15rem) tighten the title's tracking and the
             gap before the icon so labels such as "Charge Efficiency" beside
             a Lifetime badge still fit; anything longer truncates and shows
@@ -128,7 +164,16 @@ export function SensorChipCard({
                   </span>
                 ) : null}
               </p>
-              {titleAddons}
+              {link && titleAddons ? (
+                <span className="pointer-events-auto flex shrink-0 items-center gap-1.5">{titleAddons}</span>
+              ) : titleAddons}
+              {link ? (
+                <ChartLine
+                  className="h-3 w-3 shrink-0 text-fg-tertiary"
+                  aria-hidden="true"
+                  data-testid="sensor-chip-link-icon"
+                />
+              ) : null}
             </div>
             {subtitle ? <p className="mt-1 truncate text-xs text-fg-tertiary">{subtitle}</p> : null}
           </div>
@@ -141,7 +186,13 @@ export function SensorChipCard({
           />
         </div>
 
-        <div className="mt-1.5 flex items-baseline gap-1">
+        {/* On a linked chip the value takes the pointer back, so a tooltip on
+            it still shows on hover; a click on it opens the chart like the
+            rest of the chip. Keyboard users have the chip's own button. */}
+        <div
+          className={cn('mt-1.5 flex items-baseline gap-1', link && 'pointer-events-auto cursor-pointer')}
+          onClick={link?.onActivate}
+        >
           {value}
           {inlineSecondary ? (
             <span className="min-w-0 truncate font-mono text-sm tabular-nums text-fg-tertiary">{inlineSecondary}</span>

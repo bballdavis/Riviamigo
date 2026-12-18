@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppLayout } from '../components/layout/AppLayout';
 
@@ -194,7 +194,7 @@ describe('AppLayout sidebar collapse', () => {
     fireEvent.click(screen.getByLabelText('Collapse sidebar'));
     expect(main).toHaveClass('lg:pl-[72px]');
 
-    fireEvent.click(screen.getByTitle('Battery'));
+    fireEvent.click(screen.getByRole('button', { name: 'Battery' }));
 
     expect(navigate).toHaveBeenCalledWith({ to: '/battery' });
     expect(main).toHaveClass('lg:pl-[72px]');
@@ -292,6 +292,20 @@ describe('AppLayout sidebar collapse', () => {
 
     expect(toast).toHaveBeenCalledTimes(1);
     window.removeEventListener('riviamigo:toast', toast as EventListener);
+  });
+
+  it('leaves a gap between the fixed mobile header and the page content', () => {
+    const { container } = render(
+      <AppLayout activeKey="dashboard">
+        <div>Dashboard content</div>
+      </AppLayout>
+    );
+
+    // The header is 3.5rem plus the top inset; the content clears it and then
+    // pads like its other sides, so the page title never touches the header.
+    const content = container.querySelector('.rm-app-content');
+    expect(content).toHaveClass('pt-[calc(4.5rem+env(safe-area-inset-top,0px))]');
+    expect(content).toHaveClass('sm:pt-[calc(5rem+env(safe-area-inset-top,0px))]');
   });
 
   it('shows a paused vehicle as paused and raises no feed warning', () => {
@@ -427,6 +441,153 @@ describe('AppLayout sidebar collapse', () => {
     );
 
     expect(screen.queryByText('Phantom Drain')).not.toBeInTheDocument();
+  });
+
+  describe('collapsed sidebar flyout', () => {
+    function renderCollapsed(activeKey = 'dashboard') {
+      localStorage.setItem('rm-sidebar-collapsed', 'true');
+      return render(
+        <AppLayout activeKey={activeKey}>
+          <div>Content</div>
+        </AppLayout>
+      );
+    }
+
+    function batteryTrigger() {
+      return screen.getByRole('button', { name: 'Battery', expanded: false });
+    }
+
+    it('opens on hover with text labels for the parent and its child, then navigates', () => {
+      renderCollapsed();
+      expect(screen.queryByRole('group', { name: 'Battery pages' })).not.toBeInTheDocument();
+
+      fireEvent.mouseEnter(batteryTrigger());
+
+      const flyout = within(screen.getByRole('group', { name: 'Battery pages' }));
+      expect(flyout.getByRole('button', { name: 'Battery' })).toBeInTheDocument();
+      expect(flyout.getByRole('button', { name: 'Phantom Drain' })).toHaveTextContent('Phantom Drain');
+
+      fireEvent.click(flyout.getByRole('button', { name: 'Phantom Drain' }));
+      expect(navigate).toHaveBeenCalledWith({ to: '/battery/phantom-drain' });
+      expect(screen.queryByRole('group', { name: 'Battery pages' })).not.toBeInTheDocument();
+      expect(document.querySelector('main.rm-app-main')).toHaveClass('lg:pl-[72px]');
+    });
+
+    it('lists the parent so Battery itself is still reachable', () => {
+      renderCollapsed();
+      fireEvent.mouseEnter(batteryTrigger());
+      fireEvent.click(within(screen.getByRole('group', { name: 'Battery pages' })).getByRole('button', { name: 'Battery' }));
+      expect(navigate).toHaveBeenCalledWith({ to: '/battery' });
+    });
+
+    it('opens on keyboard focus, and a click on the icon still navigates to Battery', () => {
+      renderCollapsed();
+      act(() => batteryTrigger().focus());
+      expect(screen.getByRole('group', { name: 'Battery pages' })).toBeInTheDocument();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('group', { name: 'Battery pages' })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Battery' }));
+      expect(navigate).toHaveBeenCalledWith({ to: '/battery' });
+      expect(screen.queryByRole('group', { name: 'Battery pages' })).not.toBeInTheDocument();
+    });
+
+    it('closes on Escape and returns focus to the icon without reopening', () => {
+      renderCollapsed();
+      act(() => batteryTrigger().focus());
+      const phantom = within(screen.getByRole('group', { name: 'Battery pages' })).getByRole('button', { name: 'Phantom Drain' });
+      act(() => phantom.focus());
+      expect(phantom).toHaveFocus();
+
+      fireEvent.keyDown(phantom, { key: 'Escape' });
+
+      expect(screen.queryByRole('group', { name: 'Battery pages' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Battery' })).toHaveFocus();
+    });
+
+    it('moves between the icon and the flyout entries with the arrow keys', () => {
+      renderCollapsed();
+      act(() => batteryTrigger().focus());
+      const trigger = screen.getByRole('button', { name: 'Battery', expanded: true });
+      fireEvent.keyDown(trigger, { key: 'ArrowRight' });
+      expect(within(screen.getByRole('group', { name: 'Battery pages' })).getByRole('button', { name: 'Battery' })).toHaveFocus();
+      act(() => trigger.focus());
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+      const flyout = within(screen.getByRole('group', { name: 'Battery pages' }));
+      expect(flyout.getByRole('button', { name: 'Battery' })).toHaveFocus();
+      fireEvent.keyDown(flyout.getByRole('button', { name: 'Battery' }), { key: 'ArrowDown' });
+      expect(flyout.getByRole('button', { name: 'Phantom Drain' })).toHaveFocus();
+      fireEvent.keyDown(flyout.getByRole('button', { name: 'Phantom Drain' }), { key: 'ArrowUp' });
+      expect(flyout.getByRole('button', { name: 'Battery' })).toHaveFocus();
+    });
+
+    it('closes after a grace delay when the pointer leaves, but not while it moves into the flyout', () => {
+      vi.useFakeTimers();
+      try {
+        renderCollapsed();
+        const trigger = batteryTrigger();
+        fireEvent.mouseEnter(trigger);
+        const flyoutEl = screen.getByRole('group', { name: 'Battery pages' });
+
+        fireEvent.mouseLeave(trigger.parentElement!);
+        act(() => { vi.advanceTimersByTime(100); });
+        expect(screen.getByRole('group', { name: 'Battery pages' })).toBeInTheDocument();
+        fireEvent.mouseEnter(flyoutEl.parentElement!);
+        act(() => { vi.advanceTimersByTime(500); });
+        expect(screen.getByRole('group', { name: 'Battery pages' })).toBeInTheDocument();
+
+        fireEvent.mouseLeave(flyoutEl.parentElement!);
+        act(() => { vi.advanceTimersByTime(500); });
+        expect(screen.queryByRole('group', { name: 'Battery pages' })).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps the parent icon highlighted on a child route and marks the current flyout entry', () => {
+      renderCollapsed('battery.phantom-drain');
+      const trigger = screen.getByRole('button', { name: 'Battery' });
+      expect(trigger).toHaveAttribute('aria-current', 'page');
+      expect(trigger).toHaveClass('bg-accent-muted', 'text-accent');
+
+      fireEvent.mouseEnter(trigger);
+      const flyout = within(screen.getByRole('group', { name: 'Battery pages' }));
+      expect(flyout.getByRole('button', { name: 'Phantom Drain' })).toHaveAttribute('aria-current', 'page');
+      expect(flyout.getByRole('button', { name: 'Battery' })).not.toHaveAttribute('aria-current');
+    });
+
+    it('keeps the tooltip title and no flyout on items without children', () => {
+      renderCollapsed();
+      const charging = screen.getByTitle('Charging');
+      fireEvent.mouseEnter(charging);
+      expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    });
+
+    it('leaves expanded mode and the mobile drawer as they were', () => {
+      render(
+        <AppLayout activeKey="dashboard">
+          <div>Content</div>
+        </AppLayout>
+      );
+      fireEvent.mouseEnter(screen.getByRole('button', { name: 'Battery' }));
+      expect(screen.queryByRole('group', { name: 'Battery pages' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Phantom Drain')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation' }));
+      const sheet = within(screen.getByRole('dialog', { name: 'Navigation' }));
+      expect(sheet.queryByText('Phantom Drain')).not.toBeInTheDocument();
+    });
+
+    it('lists Phantom Drain inline in the mobile drawer while on the battery section', () => {
+      render(
+        <AppLayout activeKey="battery">
+          <div>Content</div>
+        </AppLayout>
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation' }));
+      const sheet = within(screen.getByRole('dialog', { name: 'Navigation' }));
+      expect(sheet.getByText('Phantom Drain')).toBeInTheDocument();
+    });
   });
 
   it('opens a full-screen mobile navigation sheet with touch-safe destinations and utilities', async () => {

@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, ArrowRight, CircleCheck, Info, Lightbulb } from 'lucide-react';
 import { cn } from '@riviamigo/ui/lib/utils';
 import type { HealthFact, HealthTileVariant } from './healthTileReasons';
+import { SoftwareProgressBar } from './SoftwareProgressBar';
 
 /**
  * The content of every rich explanation on the Health page: the status tiles,
@@ -16,13 +17,15 @@ export type HealthInfo = {
   state: { label: string; variant: HealthTileVariant };
   meaning: string;
   facts?: HealthFact[];
+  /** A determinate progress bar under the facts, such as an update's download percent. */
+  progress?: { label: string; percent: number } | null;
   reasons?: string[];
   actions?: string[];
   /** Background worth knowing, such as what the signal cannot tell. */
   notes?: string[] | undefined;
   /** "Updated 4 min ago", or null when nothing has been reported. */
   updated?: string | null;
-  /** Where selecting the item leads, such as "Select to open Tire Pressure". */
+  /** A prompt shown after a first tap on touch, such as "Tap again to open Tire Pressure". */
   hint?: string | null;
 };
 
@@ -51,7 +54,7 @@ export function healthToneText(variant: HealthTileVariant) {
 }
 
 export function HealthInfoCard({ info }: { info: HealthInfo }) {
-  const { title, icon, state, meaning, facts = [], reasons = [], actions = [], notes = [], updated, hint } = info;
+  const { title, icon, state, meaning, facts = [], progress, reasons = [], actions = [], notes = [], updated, hint } = info;
   const flagged = state.variant === 'warning' || state.variant === 'danger';
   return (
     <span className="grid gap-2.5 text-xs leading-[1.125rem] text-fg-secondary" data-testid="health-info-card">
@@ -87,6 +90,8 @@ export function HealthInfoCard({ info }: { info: HealthInfo }) {
           ))}
         </span>
       ) : null}
+
+      {progress ? <SoftwareProgressBar label={progress.label} percent={progress.percent} /> : null}
 
       {reasons.length > 0 ? (
         <Section

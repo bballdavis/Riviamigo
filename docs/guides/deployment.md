@@ -99,6 +99,20 @@ Before an upgrade, verify a recovery package and a raw `pg_dump`. If rollback
 is required after the migration ledger advances, restore that pre-upgrade dump
 using the previous image; reverting the image alone is not a safe rollback.
 
+Upgrading past 2026.12.7 applies migration 0056, which adds the OTA progress
+and build git hash columns and the Parallax OTA sample table. It is
+forward-only like every migration: 2026.12.7 and earlier refuse to start
+against a database that has it. To go back, restore the backup taken before
+the upgrade with the previous image.
+
+Upgrading past 0056 applies migration 0057, which adds the delivered energy
+and its battery, heating, and source columns to charging sessions. It adds
+nullable columns only and rewrites no data; after the upgrade the app fills
+older sessions from stored Rivian readings in small batches at startup and
+reprices any whose energy changed. It is forward-only: releases without it
+refuse to start against a database that has it. To go back, restore the backup
+taken before the upgrade with the previous image.
+
 The PostgreSQL 18 image cannot reuse a PostgreSQL 16 data directory. Before upgrading an existing PostgreSQL 16 installation, create and verify a recovery package plus a raw `pg_dump`, stop the old stack, move its data directory aside, and restore into a newly initialized PostgreSQL 18 volume. Never point PostgreSQL 18 at the former PG16 directory. Follow the [backup and restore runbook](../runbooks/backup-restore.md) for the validation sequence.
 
 A new database image can ship a newer TimescaleDB extension than the one

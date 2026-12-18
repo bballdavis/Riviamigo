@@ -35,13 +35,24 @@ and release result stay in that browser.
 Rivian's usable vehicle-state subscription currently provides cabin and driver-set temperatures but rejects its exterior-temperature field. Riviamigo therefore estimates exterior temperature after a drive using Open-Meteo.
 
 - The drive start, end, and each 15-minute point are selected from the exact local route.
-- Provider coordinates are rounded to roughly 1 km by default, deduplicated, shuffled, and sent in batches of up to 50 locations.
+- Provider coordinates are rounded to roughly 1 km by default (see [Weather location](#weather-location)), deduplicated, shuffled, and sent in batches of up to 50 locations.
 - Exact route points and timestamps stay in Riviamigo. Returned hourly temperatures are mapped back to the local timeline.
 - Trips less than five days old use the forecast endpoint; older trips use the archive endpoint.
 - The trip summary is a time-weighted average. The same value powers the trip timeline, average-outside-temperature card, and efficiency temperature buckets.
 - Stored samples say whether values came from `vehicle`, `open_meteo`, or both. If Rivian supplies a raw exterior value in the future, it wins at covered times.
 
-Remote Open-Meteo is enabled on upgrade to preserve existing behavior. Administrators can choose a custom forecast and archive URL, add a write-only encrypted API key, select exact weather coordinates, or disable weather. Disabling weather pauses queued jobs and preserves history. An Open-Meteo-compatible endpoint is the supported self-hosted contract.
+Remote Open-Meteo is enabled on upgrade to preserve existing behavior. Administrators can choose a custom forecast and archive URL, add a write-only encrypted API key, choose [exact weather coordinates](#weather-location), or disable weather. Disabling weather pauses queued jobs and preserves history. An Open-Meteo-compatible endpoint is the supported self-hosted contract.
+
+### Weather location
+
+**Weather location** on the Open-Meteo card chooses how precisely the coordinates sent to Open-Meteo are rounded. It does not change which points are used. Both options send the same points: the drive's start, its end, and one point every 15 minutes in between, each taken from the local route position nearest that time. A point is skipped when the vehicle itself reported an exterior temperature within about seven and a half minutes of it.
+
+| Option | Rounding | What Open-Meteo receives |
+| --- | --- | --- |
+| **Approximate (~1 km)**, the default | 2 decimal places | Cell centers about 1.1 km apart north to south, and less east to west. Points that fall in the same cell are merged into one lookup, and the lookups are sent in shuffled order, so the request does not read as a route. |
+| **Exact (~1 m)** | 5 decimal places | Positions within about 1 m of the actual road, including where each drive starts and ends. Identical positions are still merged, and the order is still shuffled. |
+
+Accuracy: Open-Meteo's weather models use grids coarser than 1 km, from a few kilometers for the finest regional models to about 10 to 25 km for the historical data behind older drives. Two points a kilometer apart usually read from the same grid cell, so **Exact** rarely changes the temperature. The one place it can is hilly terrain, where Open-Meteo adjusts the model value for the elevation at the requested coordinates. Riviamigo does not tune that adjustment, and the difference is typically small. **Approximate** is recommended: it gives practically the same temperatures without sending road-level positions or drive endpoints such as home and work.
 
 After a fresh install or a sanitized restore, Riviamigo restores the built-in remote connection records automatically. Custom endpoints and encrypted secrets are never recreated. Completed trips with usable coordinates are reconciled in bounded background batches for missing weather and reverse-geocoded locations; trips without usable coordinates are reported as unavailable rather than retried indefinitely.
 

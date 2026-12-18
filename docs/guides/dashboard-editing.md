@@ -113,7 +113,8 @@ The settings depend on the widget:
 
 - Every widget has a **Title** and a **Visibility** setting.
 - Sensor chips add their icon, value, wording, and background graph. See
-  [Sensor chips](./sensor-chips.md).
+  [Sensor chips](./sensor-chips.md). They can also open a chart on the same
+  dashboard. See [Link a card to a chart](#link-a-card-to-a-chart).
 - The Vehicle Overview adds its five stat rows and the location map. See
   [Vehicle Overview](./vehicle-overview.md).
 - Charts choose which charts the widget offers. See
@@ -185,6 +186,41 @@ To change a chart itself (its series, colors, axes, or a brand-new chart),
 use the chart editor in **Settings > Charts**. See
 [Chart customization](./chart-customization.md).
 
+## Link a card to a chart
+
+A sensor chip can open the chart behind its number. For example, on the
+Battery dashboard you can link the **Battery Health** chip to the **Battery
+Health** chart in **Battery Charts**. Then clicking or tapping the chip shows
+that chart, without scrolling down and searching the dropdown.
+
+1. [Enter edit mode](#turn-on-edit-mode) and click the chip's pencil.
+2. In **Linked chart**, pick the **Charts section** that should show the chart.
+   If the dashboard has only one chart widget, it is already picked. If it has
+   none, the setting is unavailable and says "Add a Charts widget to this
+   dashboard to link a chart."
+3. Pick the **Chart**. The list holds only the charts that section's dropdown
+   offers for its **Group**, including your own charts from **Settings >
+   Charts** assigned to that group. Choose another section and the list
+   changes with it.
+4. Press **Save** in the drawer's top bar.
+
+Outside edit mode, a linked chip shows a small chart icon after its title and a
+pointer when you hover it. Click or tap it, or press Enter or Space while it
+has keyboard focus, and the chart widget switches to the linked chart. If the
+chart widget is off screen, the page scrolls to it. This only changes what is
+on screen: the widget's **Default chart** and your starred favorite stay as
+they were, and the next visit opens on them again. With a mouse, a
+tooltip on the chip's value still shows when you hover it; a tap on a phone
+opens the chart. Chips without a link work
+as before. While you are editing, chips never act as links.
+
+If the chart widget is later removed or hidden, or the chart is disabled or
+no longer assigned to the widget's group, the chip goes back to a plain chip
+with no link and no error. Your own charts are only on your account, so a
+chip linked to one acts as a plain chip for everyone else. The chip's settings
+show a link like this as **Missing section** or **Missing chart**, with
+**Remove link** to clear it, or you can pick a new section and chart.
+
 ## Save or discard
 
 The drawer's top bar has two buttons:
@@ -196,6 +232,27 @@ The drawer's top bar has two buttons:
 
 If a save fails, your edits stay open and an error explains why, so nothing is
 lost.
+
+### Leaving with unsaved changes
+
+If you try to leave a dashboard that has unsaved changes, Riviamigo asks first
+instead of dropping your work. This covers the sidebar links, any other link
+inside the app, and your browser's **Back** button. A prompt offers three
+choices:
+
+- **Save** saves your changes, then goes where you were headed. If the save
+  fails, you stay on the page with your edits open and the error shown.
+- **Discard** drops your changes and goes where you were headed.
+- **Continue editing** (also **Esc**) closes the prompt and leaves you in edit
+  mode with your changes intact. It is the choice that has focus when the prompt
+  opens.
+
+With no unsaved changes, links go straight through with no prompt. Refreshing
+the page or closing the tab with unsaved changes shows your browser's own
+"Leave site?" warning instead, because browsers do not allow a custom prompt
+there. If your sign-in has expired and Riviamigo sends you to the sign-in
+page, there is no prompt and unsaved changes are lost, since they could no
+longer be saved.
 
 ## Edit on a phone
 
@@ -224,5 +281,5 @@ To change a chart's series, colors, or axes, use **Settings > Charts**. See
 ## Start over
 
 To return a dashboard to how it shipped, use **Reset to default** on your
-personal copy, or **Restore bundled** on a system default if you are an
+personal copy, or **Reset to app default** on a system default if you are an
 administrator. See [Manage dashboards](./dashboard-customization.md#reset-delete-and-restore).

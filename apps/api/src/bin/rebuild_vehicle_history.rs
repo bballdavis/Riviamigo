@@ -408,15 +408,18 @@ async fn repair_charge_sessions_for_vehicle(pool: &PgPool, vehicle_id: Uuid) -> 
                     )
                     ELSE matched_existing.duration_minutes
                 END,
+                -- A settled Rivian figure stays; Rivian's history total is a
+                -- delivered figure, never the state-of-charge estimate.
                 kwh_added = CASE
+                    WHEN cs.delivered_energy_source IS NOT NULL THEN cs.delivered_energy_kwh
                     WHEN cs.source = 'rivian_api' AND cs.kwh_added IS NOT NULL THEN cs.kwh_added
                     ELSE matched_existing.energy_added_wh / 1000.0
                 END,
                 energy_added_wh = CASE
-                    WHEN cs.source = 'rivian_api' AND COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) IS NOT NULL
-                    THEN COALESCE(cs.energy_added_wh, cs.kwh_added * 1000.0)
+                    WHEN cs.source = 'rivian_api' AND cs.energy_added_wh IS NOT NULL THEN cs.energy_added_wh
                     ELSE matched_existing.energy_added_wh
                 END,
+                delivered_energy_settled_at = NULL,
                 max_charge_rate_kw = COALESCE(cs.max_charge_rate_kw, matched_existing.max_charge_rate_kw),
                 avg_charge_rate_kw = CASE
                     WHEN cs.source = 'rivian_api' AND cs.avg_charge_rate_kw IS NOT NULL THEN cs.avg_charge_rate_kw
