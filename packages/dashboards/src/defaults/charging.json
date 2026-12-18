@@ -8,8 +8,8 @@
   "ownerId": null,
   "controls": { "dateRange": true },
   "widgets": [
-    { "id": "d4000004-0000-0000-0000-000000000001", "componentType": "sensor", "definitionId": "charging_total_delivered",    "title": "Energy Delivered",  "options": { "icon": "hugeicons:energy" }, "layout": { "x": 0, "y": 0, "w": 3, "h": 2 } },
-    { "id": "d4000004-0000-0000-0000-000000000002", "componentType": "sensor", "definitionId": "charging_total_into_battery", "title": "Into Battery",      "options": {}, "layout": { "x": 3, "y": 0, "w": 3, "h": 2 } },
+    { "id": "d4000004-0000-0000-0000-000000000001", "componentType": "sensor", "definitionId": "charging_sessions_summary",   "title": "Sessions",          "options": { "icon": "gg:list" }, "layout": { "x": 0, "y": 0, "w": 3, "h": 2 } },
+    { "id": "d4000004-0000-0000-0000-000000000002", "componentType": "sensor", "definitionId": "charging_total_energy",       "title": "Total Energy",      "options": { "icon": "hugeicons:energy" }, "layout": { "x": 3, "y": 0, "w": 3, "h": 2 } },
     { "id": "d4000004-0000-0000-0000-000000000005", "componentType": "sensor", "definitionId": "charging_cycles_summary",     "title": "Charges",           "options": { "icon": "material-symbols:ev-station" }, "layout": { "x": 0, "y": 2, "w": 3, "h": 2 } },
     { "id": "d4000004-0000-0000-0000-000000000003", "componentType": "sensor", "definitionId": "charging_total_cost",         "title": "Total Cost",        "options": {}, "layout": { "x": 3, "y": 2, "w": 3, "h": 2 } },
     { "id": "d4000004-0000-0000-0000-000000000009", "componentType": "sensor", "definitionId": "charging_home_share",         "title": "Home Charging",     "options": {}, "layout": { "x": 0, "y": 4, "w": 3, "h": 2 } },

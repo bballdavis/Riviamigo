@@ -7,6 +7,7 @@ import {
   formatKwh,
   formatMiles,
   formatMph,
+  formatNumber,
   formatPressure,
   formatTemp,
 } from '@riviamigo/ui/lib/utils';
@@ -79,6 +80,15 @@ export function resolveConfiguredValue(spec: SensorValueSpec, values: Record<str
 
 export function resolveTemplate(template: string, values: Record<string, unknown>) {
   if (!template) return '';
+  // `{ text [path] }` is an optional part: it is left out, not the whole
+  // template, when a value in it is missing.
+  const withOptional = template.replace(/\{([^{}]*)\}/g, (_match, part: string) =>
+    resolveRequiredTemplate(part, values),
+  );
+  return resolveRequiredTemplate(withOptional, values);
+}
+
+function resolveRequiredTemplate(template: string, values: Record<string, unknown>) {
   let missingValue = false;
   const resolved = template.replace(
     /\[([^\]:]+)(?::([^\]]+))?\]/g,
@@ -97,6 +107,8 @@ export function resolveTemplate(template: string, values: Record<string, unknown
 function formatTemplateValue(value: number, format: string | undefined) {
   if (!format) return formatMetricValue(value, undefined);
   if (format === 'int' || format === 'integer') return value.toFixed(0);
+  // A plain figure with one decimal and no unit, for a line that already names it.
+  if (format === 'number') return formatNumber(value, 1);
   // `plural:cycle:cycles` reads "1 cycle", "3 cycles".
   if (format.startsWith('plural:')) {
     const [, singular = '', plural = singular] = format.split(':');

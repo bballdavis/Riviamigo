@@ -24,6 +24,9 @@ const mockSession = vi.hoisted(() => ({
   live_charger_state: null as string | null,
   rivian_energy: true,
   open_share_kwh: null as number | null,
+  delivered_only_kwh: null as number | null,
+  no_energy: false,
+  no_soc: false,
 }));
 const correctionMutation = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -64,9 +67,9 @@ vi.mock('@riviamigo/hooks', () => ({
       ended_at: mockSession.active ? null : '2024-01-01T13:15:00Z',
       location_name: mockSession.location_name,
       charger_type: 'level2',
-      energy_added_kwh: 28.5,
-      soc_start: 20,
-      soc_end: 80,
+      energy_added_kwh: mockSession.no_energy ? null : 28.5,
+      soc_start: mockSession.no_soc ? null : 20,
+      soc_end: mockSession.no_soc ? null : 80,
       peak_power_kw: 11.5,
       cost_usd: mockSession.cost_usd,
       duration_min: 75,
@@ -96,7 +99,14 @@ vi.mock('@riviamigo/hooks', () => ({
           energy_source: 'parallax',
           charge_efficiency_pct: 90.3,
         }
-        : { estimated_battery_kwh: 28.5, energy_source: 'soc_estimate', charge_efficiency_pct: null }),
+        : {
+          estimated_battery_kwh: mockSession.no_energy ? null : 28.5,
+          energy_source: 'soc_estimate',
+          charge_efficiency_pct: null,
+        }),
+      ...(mockSession.delivered_only_kwh != null
+        ? { delivered_kwh: mockSession.delivered_only_kwh, energy_source: 'rivian_history' }
+        : {}),
       ...(mockSession.open_share_kwh != null
         ? { delivered_kwh: mockSession.open_share_kwh, energy_source: 'rivian_live' }
         : {}),
@@ -150,6 +160,9 @@ describe('ChargeSessionContent', () => {
     mockSession.live_charger_state = null;
     mockSession.rivian_energy = true;
     mockSession.open_share_kwh = null;
+    mockSession.delivered_only_kwh = null;
+    mockSession.no_energy = false;
+    mockSession.no_soc = false;
     correctionMutation.role = 'owner';
     correctionMutation.mutate.mockClear();
   });
@@ -158,16 +171,18 @@ describe('ChargeSessionContent', () => {
     render(<ChargeSessionContent />);
 
     expect(screen.getAllByText('Home Charger').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByTestId('sensor-chip-delivered')).toHaveTextContent('30 kWh');
-    expect(screen.getByTestId('sensor-chip-into-battery')).toHaveTextContent('27.1 kWh');
-    expect(screen.getByTestId('sensor-chip-into-battery')).toHaveTextContent('Charge efficiency 90.3%');
+    // One Energy chip: delivered, with the battery share beneath.
+    expect(screen.getByTestId('sensor-chip-energy')).toHaveTextContent('30 kWh');
+    expect(screen.getByTestId('sensor-chip-energy')).toHaveTextContent('into battery 27.1 kWh · 90.3%');
+    expect(screen.queryByTestId('sensor-chip-delivered')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('sensor-chip-into-battery')).not.toBeInTheDocument();
     const breakdown = screen.getByRole('list', { name: 'Energy breakdown' });
     expect(breakdown).toHaveTextContent('Battery');
     expect(breakdown).toHaveTextContent('Heating');
     expect(breakdown).toHaveTextContent('1.2 kWh');
     expect(breakdown).toHaveTextContent('Vehicle');
     expect(breakdown).toHaveTextContent('1.7 kWh');
-    expect(screen.getByText('30 kWh delivered · Rivian charge breakdown')).toBeInTheDocument();
+    expect(screen.getByText('30 kWh delivered')).toBeInTheDocument();
     expect(screen.getByText('SoC')).toBeInTheDocument();
     expect(screen.getByTestId('sensor-chip-soc')).toHaveTextContent('20% to 80%');
     expect(screen.getByTestId('sensor-chip-soc').querySelector('svg')).not.toBeNull();
@@ -176,7 +191,8 @@ describe('ChargeSessionContent', () => {
     expect(screen.getByTestId('sensor-chip-cost')).toBeInTheDocument();
     expect(screen.getAllByText('$8.75').length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText('Telemetry + Rivian API')).not.toBeInTheDocument();
-    expect(screen.getByText('Range added: 88.4 km')).toBeInTheDocument();
+    // The chip's one short line is the battery share; the range is in its hint.
+    expect(screen.getByTitle(/Range added: 88\.4 km/)).toBeInTheDocument();
     const sourceDetailsButton = screen.getByRole('button', { name: 'Show session source details' });
     expect(sourceDetailsButton).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(sourceDetailsButton);
@@ -201,10 +217,9 @@ describe('ChargeSessionContent', () => {
     mockSession.rivian_energy = false;
     render(<ChargeSessionContent />);
 
-    expect(screen.getByTestId('sensor-chip-delivered')).toHaveTextContent('-');
-    expect(screen.getByTestId('sensor-chip-into-battery')).toHaveTextContent('≈ 28.5 kWh');
-    expect(screen.getByTestId('sensor-chip-into-battery')).toHaveTextContent('Estimated from battery level');
-    expect(screen.getByTestId('sensor-chip-into-battery')).not.toHaveTextContent('efficiency');
+    expect(screen.getByTestId('sensor-chip-energy')).toHaveTextContent('≈ 28.5 kWh');
+    expect(screen.getByTestId('sensor-chip-energy')).toHaveTextContent('Estimated from battery level');
+    expect(screen.getByTestId('sensor-chip-energy')).not.toHaveTextContent('into battery');
     expect(screen.queryByRole('list', { name: 'Energy breakdown' })).not.toBeInTheDocument();
   });
 
@@ -224,8 +239,8 @@ describe('ChargeSessionContent', () => {
 
     render(<ChargeSessionContent />);
 
-    expect(screen.getByTestId('sensor-chip-delivered')).toHaveTextContent('12.4 kWh');
-    expect(screen.getByTestId('sensor-chip-delivered')).not.toHaveTextContent('31.2');
+    expect(screen.getByTestId('sensor-chip-energy')).toHaveTextContent('12.4 kWh');
+    expect(screen.getByTestId('sensor-chip-energy')).not.toHaveTextContent('31.2');
     expect(screen.getByTestId('sensor-chip-soc')).toHaveTextContent('20% to 57%');
     expect(screen.getByTestId('sensor-chip-soc')).toHaveTextContent('Live');
     expect(screen.getByText('30 min')).toBeInTheDocument();
@@ -250,12 +265,43 @@ describe('ChargeSessionContent', () => {
     expect(screen.getByRole('button', { name: 'Save charging corrections' })).toBeInTheDocument();
   });
 
-  it('renders missing cost as a dash instead of zero dollars', () => {
+  it('hides the cost chip when a finished session has no cost, rather than showing a dash or zero dollars', () => {
     mockSession.cost_usd = null;
     render(<ChargeSessionContent />);
 
-    expect(screen.getByTestId('sensor-chip-cost')).toHaveTextContent('-');
+    expect(screen.queryByTestId('sensor-chip-cost')).not.toBeInTheDocument();
     expect(screen.queryByText('$0')).not.toBeInTheDocument();
+  });
+
+  it('hides the energy chip when a finished session has no energy figure at all', () => {
+    mockSession.rivian_energy = false;
+    mockSession.no_energy = true;
+    render(<ChargeSessionContent />);
+
+    expect(screen.queryByTestId('sensor-chip-energy')).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Energy breakdown' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('sensor-chip-soc')).toBeInTheDocument();
+  });
+
+  it('hides the SoC chip when the start and end are unknown and shows no dash chips', () => {
+    mockSession.no_soc = true;
+    render(<ChargeSessionContent />);
+
+    expect(screen.queryByTestId('sensor-chip-soc')).not.toBeInTheDocument();
+    expect(screen.getByTestId('sensor-chip-energy')).toBeInTheDocument();
+  });
+
+  it('shows delivered energy without a split as just the delivered figure and no breakdown card', () => {
+    mockSession.rivian_energy = false;
+    mockSession.open_share_kwh = null;
+    mockSession.delivered_only_kwh = 78.4;
+    render(<ChargeSessionContent />);
+
+    expect(screen.getByTestId('sensor-chip-energy')).toHaveTextContent('78.4 kWh');
+    expect(screen.getByTestId('sensor-chip-energy')).not.toHaveTextContent('into battery');
+    // With no battery line, the range is the chip's visible line.
+    expect(screen.getByText('Range added: 88.4 km')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Energy breakdown' })).not.toBeInTheDocument();
   });
 
   it('navigates back to the charging page', () => {
@@ -322,6 +368,7 @@ describe('ChargeSessionContent', () => {
     render(<ChargeSessionContent />);
 
     expect(screen.queryByText(/Range added:/)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/Range added:/)).not.toBeInTheDocument();
   });
 
   it('keeps long charging locations readable instead of truncating them', () => {

@@ -7,7 +7,7 @@ import {
 } from '@riviamigo/ui/primitives';
 import { ChargeSessionCurveDetail, SensorChipSummary } from '@riviamigo/dashboards';
 import { AppLayout } from '../../components/layout/AppLayout';
-import { ChargeEnergyBreakdownCard, ChargeSessionEnergyChips } from './ChargeSessionEnergy';
+import { ChargeEnergyBreakdownCard, ChargeSessionEnergyChip } from './ChargeSessionEnergy';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
 import { formatDuration, formatCurrency, formatMph, formatPercent, MPH_TO_KMH } from '@riviamigo/ui/lib/utils';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
@@ -71,6 +71,9 @@ function ChargeSessionContentInner() {
   const liveRate = session?.live_charge_rate_kph ?? null;
   const liveState = session?.live_charger_state ?? session?.live_charger_status ?? null;
   const displayedDuration = liveDuration ?? session?.duration_min ?? null;
+  const socChange = session?.soc_start != null && (liveSoc != null || session.soc_end != null)
+    ? <SocChange start={session.soc_start} end={liveSoc ?? session.soc_end!} />
+    : null;
 
   const backButton = (
     <button
@@ -144,32 +147,36 @@ function ChargeSessionContentInner() {
               />
             )}
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
-              <ChargeSessionEnergyChips session={session} />
-              <SensorChipSummary
-                definitionId="charging_max_limit"
-                title="SoC"
-                value={
-                  session?.soc_start != null && (liveSoc != null || session.soc_end != null)
-                    ? <SocChange start={session.soc_start} end={liveSoc ?? session.soc_end!} />
-                    : '-'
-                }
-                secondary={isActiveSession && liveSoc != null ? 'Live' : undefined}
-              />
-              <SensorChipSummary
-                title="Charging time"
-                value={session ? displayedDuration != null ? formatDuration(displayedDuration) : isActiveSession ? 'Pending' : '-' : '-'}
-                icon="lucide:clock-3"
-                dataAccent="series-14"
-                valueColor="data"
-              />
-              <SensorChipSummary
-                definitionId="charging_total_cost"
-                title="Cost"
-                value={session?.cost_usd != null ? formatCurrency(session.cost_usd, session.cost_currency) : isActiveSession ? 'Pending' : '-'}
-                secondary={isActiveSession && session?.live_current_price != null ? `Current estimate: ${formatCurrency(session.live_current_price, session.live_current_currency)}` : undefined}
-              />
-            </div>
+            {session ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <ChargeSessionEnergyChip session={session} />
+                {socChange ? (
+                  <SensorChipSummary
+                    definitionId="charging_max_limit"
+                    title="SoC"
+                    value={socChange}
+                    secondary={isActiveSession && liveSoc != null ? 'Live' : undefined}
+                  />
+                ) : null}
+                {displayedDuration != null || isActiveSession ? (
+                  <SensorChipSummary
+                    title="Charging time"
+                    value={displayedDuration != null ? formatDuration(displayedDuration) : 'Pending'}
+                    icon="lucide:clock-3"
+                    dataAccent="series-14"
+                    valueColor="data"
+                  />
+                ) : null}
+                {session.cost_usd != null || isActiveSession ? (
+                  <SensorChipSummary
+                    definitionId="charging_total_cost"
+                    title="Cost"
+                    value={session.cost_usd != null ? formatCurrency(session.cost_usd, session.cost_currency) : 'Pending'}
+                    secondary={isActiveSession && session.live_current_price != null ? `Current estimate: ${formatCurrency(session.live_current_price, session.live_current_currency)}` : undefined}
+                  />
+                ) : null}
+              </div>
+            ) : null}
 
             {session && isActiveSession ? (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="status" aria-label="Live charging status">

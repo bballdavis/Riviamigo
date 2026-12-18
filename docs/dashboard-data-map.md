@@ -97,9 +97,9 @@ favorites that earlier deletions left behind.
   battery share exceeds its delivered energy). It is never derived from the SoC
   estimate or the integrated power total, so it cannot read a forced 100%.
 - The summary also returns `total_delivered_kwh` (Σ Rivian delivered, the
-  **Energy Delivered** chip), `delivered_session_count`,
+  **Energy Delivered** card in the picker, and the value of **Total Energy**), `delivered_session_count`,
   `total_into_battery_kwh` (Σ Rivian into-battery, plus the SoC estimate for
-  sessions without a Rivian battery figure: the **Into Battery** chip),
+  sessions without a Rivian battery figure: the **Into Battery** card in the picker, and the second line of **Total Energy**),
   `estimated_into_battery_kwh` (that estimated part, `null` when none), and
   `into_battery_session_count`. `charging_cycles` and the Battery page's
   energy added count energy into the battery (Rivian's figure, else the

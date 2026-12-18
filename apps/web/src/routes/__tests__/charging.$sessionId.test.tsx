@@ -90,11 +90,9 @@ describe('ChargeSessionContent', () => {
 
   it('renders session stat values', () => {
     render(<ChargeSessionContent />);
-    // Without Rivian's figures the only number is the battery-level estimate;
-    // this session has no end yet, so delivered energy is still pending.
-    expect(screen.getByTestId('sensor-chip-delivered')).toHaveTextContent('Pending');
-    expect(screen.getByTestId('sensor-chip-into-battery')).toHaveTextContent('≈ 45.2 kWh');
-    expect(screen.getByTestId('sensor-chip-into-battery')).toHaveTextContent('Estimated from battery level');
+    // Without Rivian's figures the only number is the battery-level estimate.
+    expect(screen.getByTestId('sensor-chip-energy')).toHaveTextContent('≈ 45.2 kWh');
+    expect(screen.getByTestId('sensor-chip-energy')).toHaveTextContent('Estimated from battery level');
     expect(screen.queryByRole('list', { name: 'Energy breakdown' })).not.toBeInTheDocument();
     expect(screen.getByText('$12.50')).toBeInTheDocument();
   });

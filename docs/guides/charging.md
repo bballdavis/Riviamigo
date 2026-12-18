@@ -23,7 +23,7 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
 
 From top to bottom:
 
-- **Summary chips** for the period: **Energy Delivered**, **Into Battery**,
+- **Summary chips** for the period: **Sessions**, **Total Energy**,
   **Charges**, **Total Cost**, **Home Charging**, and **DC Fast Charging**.
 - **Charging Connection** while the vehicle is plugged in. While it is
   unplugged, the same space shows **Charge Efficiency**, **Max Charge Limit**,
@@ -39,17 +39,21 @@ From top to bottom:
 Select a day in **Daily Charge Sessions** to limit the table to that day.
 Select it again to clear the limit.
 
-**Energy Delivered** adds up the energy Rivian reports the charger delivered,
-over the sessions Rivian reported; its second line says how many. **Into
-Battery** adds up the energy that went into the battery: Rivian's figure where
-it reported one, and the estimate from the battery level for the other
-sessions. When any of it is estimated, its second line says how much, for
-example **incl. 24.1 kWh estimated**. **Charges** counts the sessions, with the
-battery cycles they add up to (the energy into the battery divided by the
-pack's capacity). **Charge Efficiency** is the energy that went into the
-battery divided by the energy delivered, over the sessions where Rivian
-reported both. When no session in the period has both, it shows a dash rather
-than a guess.
+**Total Energy** adds up the energy Rivian reports the charger delivered. Its
+second line gives the part of it that went into the battery, for example
+**Into battery 105.1 kWh**: Rivian's figure where it reported one, and the
+estimate from the battery level for the other sessions. When any of that is
+estimated, the line adds how much in kWh, for example **Into battery 105.1
+kWh · 24.1 est.** When Rivian reported no delivered energy in the period,
+**Total Energy** shows the estimate from the battery level instead.
+**Charges** counts the sessions, with the battery cycles they add up to (the
+energy into the battery divided by the pack's capacity). **Charge Efficiency**
+is the energy that went into the battery divided by the energy delivered, over
+the sessions where Rivian reported both. When no session in the period has
+both, it shows a dash rather than a guess.
+
+The cards **Energy Delivered** and **Into Battery** are also in a dashboard's
+card picker when you edit it, if you want the two figures as their own cards.
 
 ## Charging sessions
 
@@ -92,11 +96,17 @@ battery share keep a delivered figure without the split.
 
 ## Session details
 
-A session's page shows **Delivered**, **Into Battery** (with the session's
-charge efficiency, or **Estimated from battery level**), **SoC** (the battery
-level at the start and end), **Charging time**, and **Cost**. When Rivian
-reported the split, **Energy breakdown** lists how much went into the battery,
-to heating, and to the rest of the vehicle, with each share of the total. The
+A session's page shows one **Energy** chip, **SoC** (the battery level at the
+start and end), **Charging time**, and **Cost**. A chip with nothing to show
+is left out instead of showing a dash. **Energy** is the energy Rivian reports
+the charger delivered. Under it, **into battery** gives how much of that went
+into the battery and its share, for example **into battery 8.1 kWh · 90%**.
+When Rivian reported no delivered figure, **Energy** shows the estimate from
+the battery level, marked **≈**, with **Estimated from battery level**
+beneath. Hover the line beneath for anything that did not fit on it, such as
+the range added. When Rivian reported the split, **Energy breakdown** lists how
+much went into the battery, to heating, and to the rest of the vehicle, each
+with its share of the total; it is left out when Rivian reported no split. The
 **Session charging trace** follows. The trace plots each power reading as a point, the charge
 rate as a line through them, and the battery level on the right axis. While the
 vehicle is still charging, the page also shows live power, charge rate, time
