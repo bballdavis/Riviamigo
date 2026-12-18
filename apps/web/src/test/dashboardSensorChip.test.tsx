@@ -1006,6 +1006,26 @@ describe('dashboard sensor chips', () => {
     expect(screen.getByText('Scheduled to install')).toBeInTheDocument();
   });
 
+  it('says None for the available update when the vehicle reports none', () => {
+    metricMocks.vehicleStatus = { ota_status: 'Idle', ota_current_version: '2026.46.0', ota_available_version: null };
+    const none = render(
+      <DashboardRenderer config={config(false, false, {}, 'ota_available_version', 'Available Update')} ctx={defaultCtx} />
+    );
+    expect(screen.getByText('None')).toBeInTheDocument();
+    none.unmount();
+
+    metricMocks.vehicleStatus = { ota_status: 'Idle', ota_available_version: '0.0.0' };
+    const sentinel = render(
+      <DashboardRenderer config={config(false, false, {}, 'ota_available_version', 'Available Update')} ctx={defaultCtx} />
+    );
+    expect(screen.getByText('None')).toBeInTheDocument();
+    sentinel.unmount();
+
+    metricMocks.vehicleStatus = {};
+    render(<DashboardRenderer config={config(false, false, {}, 'ota_available_version', 'Available Update')} ctx={defaultCtx} />);
+    expect(screen.getByTestId('sensor-unavailable-chip')).toHaveTextContent('Unavailable');
+  });
+
   it('shows OTA progress only while downloading or installing', () => {
     metricMocks.vehicleStatus = { ota_status: 'installing', ota_download_progress: 100, ota_install_progress: 63 };
     const installing = render(
@@ -1020,7 +1040,7 @@ describe('dashboard sensor chips', () => {
       <DashboardRenderer config={config(false, false, {}, 'ota_progress', 'OTA Progress')} ctx={defaultCtx} />
     );
     expect(screen.queryByText('100%')).not.toBeInTheDocument();
-    expect(screen.getByText('No update in progress')).toBeInTheDocument();
+    expect(screen.getByText('No update')).toBeInTheDocument();
     idle.unmount();
 
     metricMocks.vehicleStatus = {};

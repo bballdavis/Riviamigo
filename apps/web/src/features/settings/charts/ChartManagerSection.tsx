@@ -19,7 +19,8 @@ import {
 import type { ChartManagerEntry } from '@riviamigo/types';
 import { useDashboards } from '@riviamigo/dashboards';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, ResponsiveDialog, Switch } from '@riviamigo/ui/primitives';
-import { Download, Ellipsis, Pencil, Plus, Upload, Copy, Search, LockKeyhole, RotateCcw, Tag, X } from 'lucide-react';
+import { Download, Ellipsis, Pencil, Plus, Upload, Copy, Search, LockKeyhole, Tag, X } from 'lucide-react';
+import { appDefaultResetCopy, ResetToAppDefaultDialog, ResetToAppDefaultTooltip, RESET_TO_APP_DEFAULT_ICON } from '../ResetToAppDefault';
 import { useSettingsDraft } from '../drafts/SettingsDraftProvider';
 import {
   downloadText,
@@ -56,10 +57,10 @@ defineSettingsTargets({
     keywords: ['protect', 'prevent edits', 'admin'],
     requires: 'systemAdmin',
   },
-  'charts-restore-bundled': {
-    label: 'Restore a chart to the bundled version',
-    description: 'Replace a default chart with the version shipped with Riviamigo.',
-    keywords: ['reset', 'factory', 'revert', 'original', 'admin'],
+  'charts-reset-app-default': {
+    label: 'Reset a chart to the app default',
+    description: 'Replace any changes to a system chart with the app default that ships with Riviamigo.',
+    keywords: ['restore', 'factory', 'revert', 'original', 'admin'],
     requires: 'systemAdmin',
   },
   'charts-delete': {
@@ -261,7 +262,7 @@ export function ChartManagerSection() {
           <div className="flex min-w-0 flex-1 items-start justify-between gap-3">
             <div className="min-w-0">
               <CardTitle>Charts</CardTitle>
-              <p className="mt-1 text-sm text-fg-tertiary">Manage bundled chart defaults, personal copies, and dashboard placement.</p>
+              <p className="mt-1 text-sm text-fg-tertiary">Manage app default charts, personal copies, and dashboard placement.</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
               <input ref={importInputRef} type="file" accept=".json,.riviamigo-chart.json" className="sr-only" onChange={handleImport} />
@@ -363,18 +364,15 @@ function ChartConfirmationDialog({
   onConfirm: () => void;
 }) {
   const isRestore = confirmation.kind === 'restore';
+  if (isRestore) return <ResetToAppDefaultDialog kind="chart" name={confirmation.entry.effective.name} pending={pending} onCancel={onCancel} onConfirm={onConfirm} />;
   const isReset = !isRestore && confirmation.entry.origin === 'override' && !!confirmation.entry.systemBase;
-  const title = isRestore
-    ? `Restore ${confirmation.entry.effective.name}?`
-    : isReset
+  const title = isReset
       ? `Reset ${confirmation.entry.effective.name} to the app default?`
       : `Delete ${confirmation.entry.effective.name}?`;
-  const description = isRestore
-    ? 'This replaces the system chart with the bundled baseline.'
-    : isReset
-      ? 'Your personal override will be removed and the bundled chart will become effective again.'
+  const description = isReset
+      ? 'Your personal override will be removed and the app default chart will become effective again.'
       : 'This removes the personal chart and cannot be undone.';
-  return <ResponsiveDialog titleId="chart-confirm-title" onClose={onCancel}><div className="flex min-h-0 flex-1 flex-col p-5"><div className="flex items-start justify-between gap-3"><div><h2 id="chart-confirm-title" className="text-base font-semibold text-fg">{title}</h2><p className="mt-2 text-sm text-fg-tertiary">{description}</p></div><IconButton label="Close confirmation" icon={<X className="h-4 w-4" />} onClick={onCancel} compact /></div><div className="mt-auto flex flex-col-reverse gap-2 pt-6 sm:mt-5 sm:flex-row sm:justify-end"><Button type="button" variant="secondary" size="md" onClick={onCancel}>Cancel</Button><Button type="button" variant="danger" size="md" loading={pending} onClick={onConfirm}>{isRestore ? 'Restore bundled' : isReset ? 'Reset to app default' : 'Delete chart'}</Button></div></div></ResponsiveDialog>;
+  return <ResponsiveDialog titleId="chart-confirm-title" onClose={onCancel}><div className="flex min-h-0 flex-1 flex-col p-5"><div className="flex items-start justify-between gap-3"><div><h2 id="chart-confirm-title" className="text-base font-semibold text-fg">{title}</h2><p className="mt-2 text-sm text-fg-tertiary">{description}</p></div><IconButton label="Close confirmation" icon={<X className="h-4 w-4" />} onClick={onCancel} compact /></div><div className="mt-auto flex flex-col-reverse gap-2 pt-6 sm:mt-5 sm:flex-row sm:justify-end"><Button type="button" variant="secondary" size="md" onClick={onCancel}>Cancel</Button><Button type="button" variant="danger" size="md" loading={pending} onClick={onConfirm}>{isReset ? 'Reset to app default' : 'Delete chart'}</Button></div></div></ResponsiveDialog>;
 }
 
 function ChartManagerRow({
@@ -442,7 +440,7 @@ function ChartManagerRow({
         <IconButton anchor="charts-duplicate" label={`Duplicate ${chart.name}`} icon={<Copy className="h-4 w-4" />} onClick={onDuplicate} />
         <IconButton anchor="charts-export" label={`Export ${chart.name}`} icon={<Download className="h-4 w-4" />} onClick={onExport} />
         {onLock ? <IconButton anchor="charts-lock" label={`${chart.isLocked ? 'Unlock' : 'Lock'} ${chart.name}`} icon={<LockKeyhole className="h-4 w-4" />} onClick={onLock} /> : null}
-        {onRestore ? <IconButton anchor="charts-restore-bundled" label={`Restore bundled ${chart.name}`} icon={<RotateCcw className="h-4 w-4" />} onClick={onRestore} /> : null}
+        {onRestore ? <ResetToAppDefaultTooltip kind="chart" name={chart.name}><IconButton anchor="charts-reset-app-default" label={appDefaultResetCopy('chart', chart.name).ariaLabel} icon={<RESET_TO_APP_DEFAULT_ICON className="h-4 w-4" aria-hidden="true" />} onClick={onRestore} hideTitle /></ResetToAppDefaultTooltip> : null}
         <div className="relative group">
           <IconButton anchor="charts-delete" label={`More actions for ${chart.name}`} icon={<Ellipsis className="h-4 w-4" />} onClick={onDelete} />
           <span className="pointer-events-none absolute right-0 top-12 z-10 hidden w-44 rounded-lg border border-border bg-bg-surface p-2 text-xs text-fg-secondary shadow-xl group-focus-within:block">{entry.origin === 'override' ? 'Reset to app default' : 'Delete personal chart'}</span>
@@ -479,8 +477,8 @@ function DashboardBadge({ slug, name }: { slug: string; name: string }) {
   return <Badge variant={dashboardVariant(slug)} size="md" className="max-w-40"><Tag className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{name}</span></Badge>;
 }
 
-function IconButton({ label, icon, onClick, compact = false, anchor }: { label: string; icon: React.ReactNode; onClick: () => void; compact?: boolean; anchor?: string }) {
-  return <button type="button" data-settings-anchor={anchor} aria-label={label} title={label} onClick={onClick} className={`${compact ? 'h-9 w-9' : 'h-11 w-11'} inline-flex items-center justify-center rounded-lg border border-border text-fg-secondary transition-colors hover:bg-bg-elevated hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent`}>{icon}</button>;
+function IconButton({ label, icon, onClick, compact = false, anchor, hideTitle = false }: { label: string; icon: React.ReactNode; onClick: () => void; compact?: boolean; anchor?: string; hideTitle?: boolean }) {
+  return <button type="button" data-settings-anchor={anchor} aria-label={label} {...(hideTitle ? {} : { title: label })} onClick={onClick} className={`${compact ? 'h-9 w-9' : 'h-11 w-11'} inline-flex items-center justify-center rounded-lg border border-border text-fg-secondary transition-colors hover:bg-bg-elevated hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent`}>{icon}</button>;
 }
 
 /** Choose a chart's dashboards. Done stages the choice into the page draft; nothing is saved until the Settings bar saves. */

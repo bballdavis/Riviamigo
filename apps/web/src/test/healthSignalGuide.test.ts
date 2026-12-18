@@ -25,7 +25,7 @@ describe('health signal guide', () => {
   });
 
   it('names every update stage vehicles have been seen to send', () => {
-    expect(readUpdateStage('Idle')?.label).toBe('No update in progress');
+    expect(readUpdateStage('Idle')?.label).toBe('No update');
     expect(readUpdateStage('Ready_To_Download')?.label).toBe('Ready to download');
     expect(readUpdateStage('Scheduled_To_Install')?.label).toBe('Scheduled to install');
     expect(readUpdateStage('Connection_Lost')).toMatchObject({ variant: 'warning' });

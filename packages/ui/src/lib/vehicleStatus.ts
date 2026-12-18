@@ -5,7 +5,7 @@ import type {
   VehicleStatusFieldAvailability,
 } from '@riviamigo/types';
 import { formatAppDateTime } from './dateTime';
-import { otaStageProgress, readOtaStage } from './ota';
+import { cleanOtaVersion, otaStageProgress, readOtaStage } from './ota';
 
 export type StatusTone = 'default' | 'success' | 'warning' | 'danger' | 'info';
 
@@ -170,8 +170,12 @@ export function presentVehicleStatusDefinition(
         : unavailableBase;
     }
     case 'ota_available_version': {
-      const value = status?.ota_available_version;
-      return value ? presentResolvedStatus(value, 'info', availability, tooltip) : unavailableBase;
+      const value = cleanOtaVersion(status?.ota_available_version);
+      if (value) return presentResolvedStatus(value, 'info', availability, tooltip);
+      // Rivian reported an update stage but no offered version: nothing is waiting.
+      return status?.ota_status || status?.ota_current_version
+        ? presentResolvedStatus('None', 'default', availability, tooltip)
+        : unavailableBase;
     }
     case 'ota_status': {
       const stage = readOtaStage(status?.ota_status);

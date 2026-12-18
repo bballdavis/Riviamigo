@@ -293,7 +293,7 @@ Use Settings > Dashboards for durable dashboard management:
 - delete standalone personal dashboards
 - admin/super-user lock, unlock, and restore bundled defaults
 
-Normal routing selects a same-slug personal dashboard before the system default. Settings marks that row Active for you. System defaults remain installation-wide and admin-managed; Restore bundled is distinct from personal Reset to default. Managed page-composition additions do not require users to reset a personal dashboard.
+Normal routing selects a same-slug personal dashboard before the system default. Settings marks that row Active for you. System defaults remain installation-wide and admin-managed; Reset to app default is distinct from personal Reset to default. Managed page-composition additions do not require users to reset a personal dashboard.
 
 ## Data and Adapter Rules
 

@@ -7,8 +7,8 @@ import type {
   UpdateCheckSettings,
   UpdateExternalConnectionBody,
 } from '@riviamigo/types';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, SelectPicker, Switch } from '@riviamigo/ui/primitives';
-import { ExternalLink, RefreshCw, ShieldOff, Trash2 } from 'lucide-react';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, SelectPicker, Switch, Tooltip } from '@riviamigo/ui/primitives';
+import { ExternalLink, Info as InfoIcon, RefreshCw, ShieldOff, Trash2 } from 'lucide-react';
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { useReleaseCheckStatus } from '../../hooks/useGithubReleaseCheck';
 import { RELEASES_URL } from '../../lib/releaseCheck';
@@ -62,7 +62,7 @@ defineSettingsTargets({
   },
   'external-weather-precision': {
     label: 'Weather location precision',
-    description: 'Approximate (about 1 km) or exact route samples sent to the weather provider.',
+    description: 'Approximate (about 1 km) or exact (about 1 m) positions sent to the weather provider.',
     keywords: ['privacy', 'approximate', 'exact', 'coordinates', 'location'],
     reveal: 'external-nav-open_meteo',
     fallback: 'external-mode',
@@ -743,13 +743,13 @@ function ConnectionCard({
                 />
               </Field>
               {connection.id === 'open_meteo' ? (
-                <Field label="Weather location" anchor="external-weather-precision">
+                <Field label="Weather location" anchor="external-weather-precision" info={<WeatherLocationInfo />}>
                   <SelectPicker
                     className="w-full"
                     value={draft.weather_precision ?? 'approximate'}
                     onChange={(value) => setDraft((current) => ({ ...current, weather_precision: value as 'approximate' | 'exact' }))}
                     aria-label="Weather location precision"
-                    options={[{ value: 'approximate', label: 'Approximate (~1 km)' }, { value: 'exact', label: 'Exact route samples' }]}
+                    options={[{ value: 'approximate', label: 'Approximate (~1 km)' }, { value: 'exact', label: 'Exact (~1 m)' }]}
                   />
                 </Field>
               ) : null}
@@ -1025,7 +1025,49 @@ function CustomFields({ connection, draft, setDraft, apiKey, setApiKey, bearerTo
   );
 }
 
-function Field({ label, anchor, children }: { label: string; anchor?: string | undefined; children: React.ReactNode }) {
+/** What each Weather location choice sends to Open-Meteo; shown in a rich tooltip beside the dropdown. */
+function WeatherLocationInfo() {
+  return (
+    <Tooltip
+      side="bottom"
+      align="start"
+      contentClassName="w-72 text-xs"
+      content={(
+        <span className="grid gap-2">
+          <span className="font-semibold text-fg">Weather location</span>
+          <span className="text-fg-secondary">Both options look up the same points: the drive&apos;s start, its end, and every 15 minutes along the route. Only the rounding differs.</span>
+          <span className="grid gap-0.5">
+            <span className="font-semibold text-accent">Approximate (~1 km)</span>
+            <span className="text-fg-secondary">Rounds positions to about 1 km and merges nearby points. Recommended: weather models are not finer than this.</span>
+          </span>
+          <span className="grid gap-0.5">
+            <span className="font-semibold text-accent">Exact (~1 m)</span>
+            <span className="text-fg-secondary">Sends road positions to about 1 m, including where drives start and end. It rarely changes temperatures.</span>
+          </span>
+          <span className="text-fg-tertiary">More in the External connections guide, under Weather location.</span>
+        </span>
+      )}
+    >
+      <button
+        type="button"
+        aria-label="About the Weather location setting"
+        className="-m-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-fg-secondary transition-colors hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:min-h-8 sm:min-w-8"
+      >
+        <InfoIcon className="h-4 w-4" />
+      </button>
+    </Tooltip>
+  );
+}
+
+function Field({ label, anchor, info, children }: { label: string; anchor?: string | undefined; info?: React.ReactNode; children: React.ReactNode }) {
+  if (info) {
+    return (
+      <div data-settings-anchor={anchor} className="grid content-start gap-1">
+        <span className="flex items-center gap-1 text-xs font-medium uppercase tracking-wide text-fg-tertiary">{label}{info}</span>
+        {children}
+      </div>
+    );
+  }
   return <label data-settings-anchor={anchor} className="grid content-start gap-1"><span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">{label}</span>{children}</label>;
 }
 
