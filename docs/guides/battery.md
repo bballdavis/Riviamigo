@@ -20,7 +20,12 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
 - **Summary chips**: **Battery Health**, **Estimated Degradation**, **Usable
   Capacity**, **Max Range**, **Charges**, **Charging Cycles**, **Energy
   Added**, and **Charge Efficiency**. Each is a [sensor chip](./sensor-chips.md)
-  you can change.
+  you can change. **Energy Added** and **Charging Cycles** count the energy
+  that went into the battery: Rivian's figure where it reported one, otherwise
+  the estimate from the battery level. **Charge Efficiency** is the energy that went into the
+  battery divided by the energy delivered, over the charging sessions where
+  Rivian reported both (see [Charging](./charging.md#where-the-energy-figures-come-from));
+  without such a session it shows a dash.
 - **Battery Charts**, with a dropdown to switch between **Daily Phantom Drain**,
   **Battery Capacity by Mileage**, and **Projected Range by Mileage**.
 

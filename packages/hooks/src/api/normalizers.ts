@@ -1,5 +1,6 @@
 // Response normalizers: map loosely typed API payloads onto the shared wire contracts.
 import type {
+  ChargeEnergySource,
   ChargeSession,
   PaginatedResponse,
   Trip,
@@ -169,7 +170,22 @@ export function normalizeChargeSession(raw: unknown): ChargeSession {
         ? row.cost_override_mode
         : null,
     cost_override_usd: finiteNumber(row.cost_override_usd) ?? null,
+    delivered_kwh: finiteNumber(row.delivered_kwh) ?? null,
+    into_battery_kwh: finiteNumber(row.into_battery_kwh) ?? null,
+    thermal_kwh: finiteNumber(row.thermal_kwh) ?? null,
+    vehicle_kwh: finiteNumber(row.vehicle_kwh) ?? null,
+    estimated_battery_kwh: finiteNumber(row.estimated_battery_kwh) ?? null,
+    energy_source: normalizeEnergySource(row.energy_source),
+    charge_efficiency_pct: finiteNumber(row.charge_efficiency_pct) ?? null,
   };
+}
+
+const ENERGY_SOURCES = new Set<string>(['parallax', 'rivian_history', 'rivian_live', 'soc_estimate']);
+
+function normalizeEnergySource(value: unknown): ChargeEnergySource | null {
+  return typeof value === 'string' && ENERGY_SOURCES.has(value)
+    ? (value as ChargeEnergySource)
+    : null;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

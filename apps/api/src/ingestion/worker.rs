@@ -34,6 +34,8 @@ use crate::{
     },
 };
 
+#[cfg(test)]
+mod charge_close_tests;
 mod gnss_gate;
 mod state_decisions;
 
@@ -458,6 +460,36 @@ pub async fn run_vehicle_worker(
                     }
                     Err(error) => {
                         tracing::warn!(vehicle_id=%vehicle_id, error=%error, "historical charge-window trim failed");
+                        break;
+                    }
+                }
+            }
+            // Then sessions recorded before Rivian's delivered energy was
+            // kept get it from the stored breakdown readings and history
+            // records, once each, in the same small batches.
+            for _ in 0..20 {
+                match crate::services::charge_energy::settle_unsettled_sessions(
+                    &pool2,
+                    Some(vehicle_id),
+                    50,
+                )
+                .await
+                {
+                    Ok(summary) => {
+                        if summary.updated > 0 {
+                            tracing::info!(
+                                vehicle_id=%vehicle_id,
+                                checked = summary.checked,
+                                updated = summary.updated,
+                                "historical charge sessions given Rivian-reported energy"
+                            );
+                        }
+                        if summary.checked < 50 || summary.failed == summary.checked {
+                            break;
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(vehicle_id=%vehicle_id, error=%error, "historical charge-session energy settle failed");
                         break;
                     }
                 }
@@ -3767,7 +3799,14 @@ async fn persist_charge_session(
                   soc_end = EXCLUDED.soc_end,
                   charge_limit = COALESCE(EXCLUDED.charge_limit, charge_sessions.charge_limit),
                   duration_minutes = EXCLUDED.duration_minutes,
-                  kwh_added = COALESCE(EXCLUDED.kwh_added, charge_sessions.kwh_added),
+                  -- A Rivian figure (settled delivered energy or the live
+                  -- total) is never replaced by the state-of-charge estimate.
+                  kwh_added = CASE
+                      WHEN charge_sessions.delivered_energy_source IS NOT NULL
+                        OR charge_sessions.live_total_charged_kwh IS NOT NULL
+                      THEN COALESCE(charge_sessions.kwh_added, EXCLUDED.kwh_added)
+                      ELSE COALESCE(EXCLUDED.kwh_added, charge_sessions.kwh_added)
+                  END,
                   max_charge_rate_kw = COALESCE(EXCLUDED.max_charge_rate_kw, charge_sessions.max_charge_rate_kw),
                   energy_added_wh = COALESCE(EXCLUDED.energy_added_wh, charge_sessions.energy_added_wh),
                   energy_used_wh = COALESCE(EXCLUDED.energy_used_wh, charge_sessions.energy_used_wh),
@@ -3829,6 +3868,14 @@ async fn persist_charge_session(
     // The detector's window runs from the first to the last charging status;
     // trim it to when power actually flowed, then price it.
     crate::services::charge_window::trim_and_price_session(pool, session.session_id).await?;
+    // Rivian's final breakdown reading can arrive after the session closes;
+    // read the session's energy again once it has had time to.
+    let late_pool = pool.clone();
+    let session_id = session.session_id;
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(20 * 60)).await;
+        crate::services::charge_energy::settle_and_reprice(&late_pool, session_id).await;
+    });
     Ok(())
 }
 

@@ -34,6 +34,7 @@ struct ChargeSessionCostRow {
     kwh_added: Option<f64>,
     energy_added_wh: Option<f64>,
     energy_used_wh: Option<f64>,
+    delivered_energy_kwh: Option<f64>,
     rivian_paid_total: Option<f64>,
     is_rivian_network: Option<bool>,
     is_home: Option<bool>,
@@ -385,13 +386,32 @@ async fn fetch_session_energy_readings(
         .collect())
 }
 
+/// Scale time-of-use readings so they sum to `total_kwh`, keeping when the
+/// energy flowed. Readings that sum to nothing, or no total, are kept as they are.
+fn scale_readings_to_total(
+    readings: Vec<TimedEnergyPoint>,
+    total_kwh: Option<f64>,
+) -> Vec<TimedEnergyPoint> {
+    let sum: f64 = readings.iter().map(|r| r.kwh).sum();
+    match total_kwh.filter(|total| total.is_finite() && *total >= 0.0) {
+        Some(total) if sum > 0.0 => readings
+            .into_iter()
+            .map(|r| TimedEnergyPoint {
+                kwh: r.kwh * total / sum,
+                ..r
+            })
+            .collect(),
+        _ => readings,
+    }
+}
+
 pub async fn recompute_charge_session_cost(
     pool: &PgPool,
     session_id: Uuid,
 ) -> Result<Option<ChargeCostComputation>> {
     let session = sqlx::query_as::<_, ChargeSessionCostRow>(
         r#"SELECT cs.id, cs.vehicle_id, cs.geofence_id, cs.cost_profile_id, cs.started_at, cs.ended_at,
-                  duration_minutes, kwh_added, energy_added_wh, energy_used_wh,
+                  duration_minutes, kwh_added, energy_added_wh, energy_used_wh, delivered_energy_kwh,
                   rivian_paid_total, is_rivian_network, is_home, is_free_session,
                   COALESCE(pref.cost_mode, 'automatic') AS network_cost_mode,
                   cs.cost_override_mode, cs.cost_override_usd, cs.currency_code
@@ -452,6 +472,10 @@ pub async fn recompute_charge_session_cost(
     } else {
         vec![]
     };
+    // The readings fix when energy flowed. When Rivian reported the delivered
+    // energy, they are scaled so they add up to it.
+    let timed_kwh_readings =
+        scale_readings_to_total(timed_kwh_readings, session.delivered_energy_kwh);
 
     let inputs = CostInputs {
         is_rivian_network: session.is_rivian_network,
@@ -461,10 +485,14 @@ pub async fn recompute_charge_session_cost(
         cost_override_mode: session.cost_override_mode,
         cost_override_usd: session.cost_override_usd,
         rivian_paid_total: session.rivian_paid_total,
-        energy_added_kwh: session
-            .energy_added_wh
-            .map(|wh| wh / 1000.0)
-            .or(session.kwh_added),
+        // Priced on what Rivian reports was delivered, the energy a meter
+        // bills; otherwise on the state-of-charge estimate.
+        energy_added_kwh: session.delivered_energy_kwh.or_else(|| {
+            session
+                .energy_added_wh
+                .map(|wh| wh / 1000.0)
+                .or(session.kwh_added)
+        }),
         energy_used_kwh: session.energy_used_wh.map(|wh| wh / 1000.0),
         duration_minutes,
         started_at: session.started_at,
@@ -627,6 +655,23 @@ async fn fetch_profile(pool: &PgPool, id: Uuid) -> Result<Option<CostProfile>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn time_of_use_readings_are_scaled_to_the_delivered_total() {
+        use super::{scale_readings_to_total, TimedEnergyPoint};
+        let at = chrono::Utc::now();
+        let readings = vec![
+            TimedEnergyPoint { ts: at, kwh: 3.0 },
+            TimedEnergyPoint { ts: at, kwh: 1.0 },
+        ];
+        let scaled = scale_readings_to_total(readings.clone(), Some(9.0));
+        assert_eq!(
+            scaled.iter().map(|r| r.kwh).collect::<Vec<_>>(),
+            vec![6.75, 2.25]
+        );
+        assert_eq!(scale_readings_to_total(readings.clone(), None)[0].kwh, 3.0);
+        assert!(scale_readings_to_total(Vec::new(), Some(9.0)).is_empty());
+    }
+
     #[test]
     fn a_rivian_billed_cost_keeps_rivians_currency() {
         use super::cost_currency;

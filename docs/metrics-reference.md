@@ -49,7 +49,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Energy per week | kWh | Aggregate | |
 | Cost per week / month | $ | Aggregate | |
 | DC fast charge count | count | Aggregate | Counts DCFC use |
-| Charge efficiency | % | Derived | AC-in vs kWh-added (if AC inlet measured) |
+| Charge efficiency | % | Derived | Energy into the battery ÷ energy delivered, both as Rivian reports them; none when either is missing |
 | Peak charge speed | kW | Per session | |
 | kWh added at home vs away | kWh | Aggregate | Split by location |
 

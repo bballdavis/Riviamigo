@@ -141,13 +141,13 @@ pub async fn load_usage(pool: &PgPool, vehicle_id: Uuid) -> Result<Usage, AppErr
            GROUP BY 1
          ), charge AS (
            SELECT date_trunc('month', started_at AT TIME ZONE 'UTC')::date AS month,
-                  COALESCE(SUM(COALESCE(energy_added_wh / 1000.0, kwh_added)), 0)::float8 AS charged_kwh,
-                  COALESCE(SUM(COALESCE(energy_added_wh / 1000.0, kwh_added))
+                  COALESCE(SUM(COALESCE(delivered_energy_kwh, energy_added_wh / 1000.0, kwh_added)), 0)::float8 AS charged_kwh,
+                  COALESCE(SUM(COALESCE(delivered_energy_kwh, energy_added_wh / 1000.0, kwh_added))
                            FILTER (WHERE cost_usd IS NOT NULL), 0)::float8 AS priced_kwh,
                   COALESCE(SUM(cost_usd), 0)::float8 AS charging_cost_usd,
-                  COALESCE(SUM(COALESCE(energy_added_wh / 1000.0, kwh_added))
+                  COALESCE(SUM(COALESCE(delivered_energy_kwh, energy_added_wh / 1000.0, kwh_added))
                            FILTER (WHERE is_fast), 0)::float8 AS fast_kwh,
-                  COALESCE(SUM(COALESCE(energy_added_wh / 1000.0, kwh_added))
+                  COALESCE(SUM(COALESCE(delivered_energy_kwh, energy_added_wh / 1000.0, kwh_added))
                            FILTER (WHERE is_fast AND cost_usd IS NOT NULL), 0)::float8 AS fast_priced_kwh,
                   COALESCE(SUM(cost_usd)
                            FILTER (WHERE is_fast), 0)::float8 AS fast_cost_usd

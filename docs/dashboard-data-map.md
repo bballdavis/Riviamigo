@@ -80,6 +80,40 @@ favorites that earlier deletions left behind.
 
 ## TeslaMate parity targets
 
+### Charging energy semantics
+
+- A session's `kwh_added` (the API's `energy_added_kwh`, the summary's
+  `total_kwh` and every energy chart) is Rivian's delivered energy when Rivian reported
+  one (`delivered_energy_kwh`, migration 0057), and otherwise the
+  state-of-charge estimate (`energy_added_wh`: SoC change × pack capacity). The
+  session list and detail also return `delivered_kwh`, `into_battery_kwh`,
+  `thermal_kwh`, `vehicle_kwh` (delivered − battery − thermal, never negative),
+  `estimated_battery_kwh`, `energy_source` (`parallax`, `rivian_history`,
+  `rivian_live`, or `soc_estimate`; describes `energy_added_kwh`) and
+  `charge_efficiency_pct`.
+- Charge Efficiency (`/v1/charging/summary` and `/v1/battery/health`
+  `charging_efficiency_pct`) is Σ into-battery ÷ Σ delivered over the sessions
+  where Rivian reported both, and `null` otherwise (and for a session whose
+  battery share exceeds its delivered energy). It is never derived from the SoC
+  estimate or the integrated power total, so it cannot read a forced 100%.
+- The summary also returns `total_delivered_kwh` (Σ Rivian delivered, the
+  **Energy Delivered** card in the picker, and the value of **Total Energy**), `delivered_session_count`,
+  `total_into_battery_kwh` (Σ Rivian into-battery, plus the SoC estimate for
+  sessions without a Rivian battery figure: the **Into Battery** card in the picker, and the second line of **Total Energy**),
+  `estimated_into_battery_kwh` (that estimated part, `null` when none), and
+  `into_battery_session_count`. `charging_cycles` and the Battery page's
+  energy added count energy into the battery (Rivian's figure, else the
+  estimate), not delivered energy.
+- While a session is open, the list and detail return in `delivered_kwh` this
+  session's share of Rivian's running totals so far, never the plug-in's whole
+  running total. `total_energy_used_kwh` is Σ delivered where
+  reported, else the larger of the session energy and integrated power.
+- Charging costs are priced on the delivered figure when there is one, and on
+  the SoC estimate otherwise; Ownership's charged kWh follows the same order.
+  Time-of-use pricing spreads energy over the session's power readings; when
+  Rivian reported the delivered figure, those readings are scaled so they add
+  up to it, keeping when the energy flowed.
+
 ### Charging chart semantics
 
 - `Energy Charged` (`charging-weekly-energy`) is a daily total-energy bar chart. Each bar is the local calendar date on which the session started and hover shows the day plus total kWh.

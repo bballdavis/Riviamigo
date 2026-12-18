@@ -515,7 +515,23 @@ export interface ChargeSession {
   location_override_mode?: 'automatic' | 'saved_place' | 'none' | null;
   cost_override_mode?: 'automatic' | 'free' | 'manual' | null;
   cost_override_usd?: number | null;
+  /** Energy Rivian reports delivered to this session (kWh). */
+  delivered_kwh?: number | null;
+  /** Of that, energy into the battery (kWh), from Rivian's breakdown. */
+  into_battery_kwh?: number | null;
+  /** Of that, energy to battery and cabin heating (kWh). */
+  thermal_kwh?: number | null;
+  /** Of that, energy the rest of the vehicle used (kWh). */
+  vehicle_kwh?: number | null;
+  /** State-of-charge change × pack capacity: an estimate of energy into the battery. */
+  estimated_battery_kwh?: number | null;
+  /** Where `energy_added_kwh` came from. */
+  energy_source?: ChargeEnergySource | null;
+  /** Energy into the battery ÷ energy delivered, when Rivian reported both. */
+  charge_efficiency_pct?: number | null;
 }
+
+export type ChargeEnergySource = 'parallax' | 'rivian_history' | 'rivian_live' | 'soc_estimate';
 
 export interface ChargeSessionUpdate {
   /** Backward-compatible saved place update. Null clears the effective location. */
@@ -687,6 +703,17 @@ export interface ChargingSummary {
   charging_cycles?: number | null;
   charging_efficiency_pct?: number | null;
   total_energy_used_kwh?: number | null;
+  /** Sum of Rivian-reported delivered energy, over `delivered_session_count` sessions. */
+  total_delivered_kwh?: number | null;
+  delivered_session_count?: number;
+  /**
+   * Energy into the battery: Rivian's figure where it reported one, else the
+   * state-of-charge estimate. `into_battery_session_count` sessions are Rivian's.
+   */
+  total_into_battery_kwh?: number | null;
+  /** The estimated part of `total_into_battery_kwh`; null when none is estimated. */
+  estimated_into_battery_kwh?: number | null;
+  into_battery_session_count?: number;
   max_charge_limit_pct?: number | null;
   max_charge_rate_kw?: number | null;
   typed_session_count?: number;
