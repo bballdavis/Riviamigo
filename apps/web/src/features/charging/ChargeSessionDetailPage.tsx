@@ -207,7 +207,7 @@ function ChargeSessionContentInner() {
                         to: session.ended_at ?? new Date().toISOString(),
                         chargeSessionId: sessionId,
                         chargeSessionActive: isActiveSession,
-                        chargeSessionEnergyKwh: session.live_total_charged_kwh ?? session.energy_added_kwh ?? null,
+                        chargeSessionEnergyKwh: session.delivered_kwh ?? session.energy_added_kwh ?? null,
                       }}
                     />
                   )}

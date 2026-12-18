@@ -142,13 +142,37 @@ pub fn vehicle_kwh(delivered: f64, into_battery: Option<f64>, thermal: Option<f6
 
 /// Charge efficiency: the share of delivered energy that went into the
 /// battery. Only for Rivian-reported figures; a session with nothing
-/// delivered has none.
+/// delivered has none, and neither does one whose battery share exceeds what
+/// was delivered (beyond rounding), since that pair is inconsistent.
 pub fn efficiency_pct(delivered: Option<f64>, into_battery: Option<f64>) -> Option<f64> {
     match (delivered, into_battery) {
-        (Some(delivered), Some(battery)) if delivered > 0.0 => {
+        (Some(delivered), Some(battery))
+            if delivered > 0.0 && battery <= delivered + RESET_EPSILON_KWH =>
+        {
             Some((battery / delivered * 100.0).min(100.0))
         }
         _ => None,
+    }
+}
+
+/// A first reading at or below this is the start of a plug-in, so counting
+/// from zero is safe without an earlier reading.
+pub const FRESH_PLUG_IN_KWH: f64 = 1.0;
+
+/// Whether a rise counted from zero, without an earlier reading to start
+/// from, is believable. A plug-in that began before the readings (a long
+/// plug-in, a collector outage, a stale first frame) would otherwise hand a
+/// short top-up the whole running total. With a state-of-charge estimate the
+/// rise may exceed it by half or 5 kWh, whichever is more; without one the
+/// first reading must look like the start of a plug-in.
+pub fn plausible_without_baseline(
+    delivered_kwh: f64,
+    first_total_kwh: f64,
+    estimate_kwh: Option<f64>,
+) -> bool {
+    match estimate_kwh.filter(|kwh| kwh.is_finite() && *kwh >= 0.0) {
+        Some(estimate) => delivered_kwh <= (estimate * 1.5).max(estimate + 5.0),
+        None => first_total_kwh <= FRESH_PLUG_IN_KWH,
     }
 }
 

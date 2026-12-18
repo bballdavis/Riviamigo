@@ -3,7 +3,7 @@ import { createColumnHelper } from '@tanstack/react-table';
 import { Badge } from '../primitives/Badge';
 import { formatKwh, formatDuration, formatCurrency, formatPercent } from '../lib/utils';
 import { formatAppCalendarDate, formatAppDate, formatAppTime } from '../lib/dateTime';
-import { batteryEnergy, deliveredEnergy, type ChargeEnergyFields } from '../lib/chargeEnergy';
+import { batteryEnergy, deliveredEnergy, ESTIMATE_HINT, formatEnergyFigure, type ChargeEnergyFields } from '../lib/chargeEnergy';
 
 export interface ChargeSessionRow extends ChargeEnergyFields {
   id: string;
@@ -165,9 +165,11 @@ export const chargingColumns = [
       const battery = batteryEnergy(info.row.original);
       if (battery.kwh === null) return <span className="text-fg-tertiary">—</span>;
       return (
-        <span className="font-mono" title={battery.estimated ? 'Estimated from the battery level change' : undefined}>
-          {formatKwh(battery.kwh)}
-          {battery.estimated ? <span className="text-fg-tertiary"> est.</span> : null}
+        <span
+          className={battery.estimated ? 'font-mono text-fg-secondary' : 'font-mono'}
+          title={battery.estimated ? ESTIMATE_HINT : undefined}
+        >
+          {formatEnergyFigure(battery, formatKwh)}
         </span>
       );
     },

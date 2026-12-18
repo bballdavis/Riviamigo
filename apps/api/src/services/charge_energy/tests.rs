@@ -157,3 +157,19 @@ fn a_vehicle_share_is_never_negative() {
     assert_eq!(vehicle_kwh(8.0, Some(8.02), Some(0.0)), Some(0.0));
     assert_eq!(vehicle_kwh(8.0, Some(8.5), Some(0.0)), None);
 }
+
+#[test]
+fn a_rise_from_zero_must_be_believable_without_a_baseline() {
+    // A tiny top-up must not take the plug-in's whole running total.
+    assert!(!plausible_without_baseline(74.2, 73.6, Some(0.66)));
+    assert!(plausible_without_baseline(5.0, 73.6, Some(0.66)));
+    assert!(plausible_without_baseline(9.0, 0.1, Some(7.9)));
+    assert!(plausible_without_baseline(9.0, 0.1, None));
+    assert!(!plausible_without_baseline(74.2, 73.6, None));
+}
+
+#[test]
+fn a_battery_share_above_delivered_has_no_efficiency() {
+    assert_eq!(efficiency_pct(Some(8.0), Some(8.5)), None);
+    assert_eq!(efficiency_pct(Some(8.0), Some(8.02)), Some(100.0));
+}

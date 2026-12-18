@@ -203,7 +203,11 @@ pub async fn rollback_repair(pool: &PgPool, journal_id: i64) -> Result<()> {
              parallax_time_observed_at=o.parallax_time_observed_at,
              parallax_status_observed_at=o.parallax_status_observed_at,
              parallax_charger_status=o.parallax_charger_status,duration_minutes=o.duration_minutes,
-             source=o.source,data_confidence=o.data_confidence,rivian_session_id=o.rivian_session_id
+             source=o.source,data_confidence=o.data_confidence,rivian_session_id=o.rivian_session_id,
+             delivered_energy_kwh=o.delivered_energy_kwh,energy_into_battery_kwh=o.energy_into_battery_kwh,
+             energy_into_thermal_kwh=o.energy_into_thermal_kwh,delivered_energy_source=o.delivered_energy_source,
+             delivered_energy_observed_at=o.delivered_energy_observed_at,
+             delivered_energy_settled_at=o.delivered_energy_settled_at
            FROM original o WHERE s.id=$1"#,
     ).bind(survivor).bind(&row.0).execute(&mut *tx).await?;
 
@@ -219,6 +223,11 @@ pub async fn rollback_repair(pool: &PgPool, journal_id: i64) -> Result<()> {
         r#"UPDATE timeseries.parallax_charge_curve_points p SET charge_session_id=$1
            FROM jsonb_to_recordset($2->'parallax_curve_keys') AS k(source_at timestamptz,segment_index integer)
            WHERE p.source_at=k.source_at AND p.segment_index=k.segment_index AND p.charge_session_id=$3"#,
+    ).bind(duplicate).bind(&row.2).bind(survivor).execute(&mut *tx).await?;
+    sqlx::query(
+        r#"UPDATE timeseries.parallax_charge_breakdown_samples p SET charge_session_id=$1
+           WHERE p.charge_session_id=$3
+             AND encode(p.payload_hash,'hex') IN (SELECT value FROM jsonb_array_elements_text(COALESCE($2->'parallax_breakdown_hashes','[]'::jsonb)))"#,
     ).bind(duplicate).bind(&row.2).bind(survivor).execute(&mut *tx).await?;
 
     sqlx::query(
@@ -325,6 +334,7 @@ pub async fn heal_active_tail(pool: &PgPool, vehicle_id: Uuid) -> Result<RepairS
     .await?;
 
     let mut stats = RepairStats::default();
+    let mut survivors = Vec::new();
     for (survivor, duplicate) in candidates {
         let repair_key = format!("active-tail-merge:{survivor}:{duplicate}");
         let journaled = sqlx::query_scalar::<_, bool>(
@@ -342,7 +352,8 @@ pub async fn heal_active_tail(pool: &PgPool, vehicle_id: Uuid) -> Result<RepairS
                        'rivian_curve_ts', COALESCE((SELECT jsonb_agg(ts ORDER BY ts) FROM riviamigo.rivian_charge_curve_points WHERE charge_session_id=d.id),'[]'::jsonb),
                        'payload_ids', COALESCE((SELECT jsonb_agg(id ORDER BY id) FROM riviamigo.rivian_charge_payloads WHERE charge_session_id=d.id),'[]'::jsonb),
                        'parallax_event_ids', COALESCE((SELECT jsonb_agg(id ORDER BY id) FROM riviamigo.rivian_parallax_events WHERE charge_session_id=d.id),'[]'::jsonb),
-                       'parallax_curve_keys', COALESCE((SELECT jsonb_agg(jsonb_build_object('source_at',source_at,'segment_index',segment_index) ORDER BY source_at,segment_index) FROM timeseries.parallax_charge_curve_points WHERE charge_session_id=d.id),'[]'::jsonb))
+                       'parallax_curve_keys', COALESCE((SELECT jsonb_agg(jsonb_build_object('source_at',source_at,'segment_index',segment_index) ORDER BY source_at,segment_index) FROM timeseries.parallax_charge_curve_points WHERE charge_session_id=d.id),'[]'::jsonb),
+                       'parallax_breakdown_hashes', COALESCE((SELECT jsonb_agg(encode(payload_hash,'hex') ORDER BY source_at) FROM timeseries.parallax_charge_breakdown_samples WHERE charge_session_id=d.id),'[]'::jsonb))
             FROM riviamigo.charge_sessions s
             JOIN riviamigo.charge_sessions d ON d.id = $4
             WHERE s.id = $3 AND s.vehicle_id = $1 AND d.vehicle_id = $1
@@ -362,6 +373,7 @@ pub async fn heal_active_tail(pool: &PgPool, vehicle_id: Uuid) -> Result<RepairS
             "UPDATE riviamigo.rivian_charge_payloads SET charge_session_id=$1 WHERE vehicle_id=$2 AND charge_session_id=$3",
             "UPDATE riviamigo.rivian_parallax_events SET charge_session_id=$1 WHERE vehicle_id=$2 AND charge_session_id=$3",
             "UPDATE timeseries.parallax_charge_curve_points SET charge_session_id=$1 WHERE vehicle_id=$2 AND charge_session_id=$3",
+            "UPDATE timeseries.parallax_charge_breakdown_samples SET charge_session_id=$1 WHERE vehicle_id=$2 AND charge_session_id=$3",
         ] {
             sqlx::query(statement).bind(survivor).bind(vehicle_id).bind(duplicate)
                 .execute(&mut *tx).await?;
@@ -452,7 +464,10 @@ pub async fn heal_active_tail(pool: &PgPool, vehicle_id: Uuid) -> Result<RepairS
                        (EXTRACT(EPOCH FROM (d.ended_at-LEAST(s.started_at,d.started_at)))/60)::integer ELSE NULL END,
                    source=CASE WHEN s.source='rivian_api' THEN d.source ELSE s.source END,
                    data_confidence=COALESCE(d.data_confidence,s.data_confidence),
-                   rivian_session_id=COALESCE(s.rivian_session_id,d.rivian_session_id)
+                   rivian_session_id=COALESCE(s.rivian_session_id,d.rivian_session_id),
+                   delivered_energy_kwh=NULL, energy_into_battery_kwh=NULL,
+                   energy_into_thermal_kwh=NULL, delivered_energy_source=NULL,
+                   delivered_energy_observed_at=NULL, delivered_energy_settled_at=NULL
                FROM riviamigo.charge_sessions d WHERE s.id=$1 AND d.id=$2"#,
         ).bind(survivor).bind(duplicate).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM riviamigo.charge_sessions WHERE id=$1")
@@ -467,6 +482,7 @@ pub async fn heal_active_tail(pool: &PgPool, vehicle_id: Uuid) -> Result<RepairS
                WHERE j.vehicle_id=$1 AND j.repair_key=$3"#,
         ).bind(vehicle_id).bind(survivor).bind(&repair_key).execute(&mut *tx).await?;
         stats.merged += 1;
+        survivors.push((survivor, repair_key));
     }
 
     let closed = sqlx::query_as::<_, (Uuid, chrono::DateTime<chrono::Utc>)>(
@@ -507,6 +523,24 @@ pub async fn heal_active_tail(pool: &PgPool, vehicle_id: Uuid) -> Result<RepairS
     }
 
     tx.commit().await?;
+    // A merged session's delivered energy is read again over its whole window
+    // (an open survivor is settled when it closes).
+    // The journal's after image is refreshed so a later rollback still
+    // recognises the survivor.
+    for (survivor, repair_key) in survivors {
+        super::charge_energy::settle_and_reprice(pool, survivor).await;
+        sqlx::query(
+            r#"UPDATE riviamigo.charge_session_repair_journal
+               SET after_images=jsonb_set(after_images,'{survivor}',
+                   (SELECT to_jsonb(s) FROM riviamigo.charge_sessions s WHERE s.id=$2))
+               WHERE vehicle_id=$1 AND repair_key=$3"#,
+        )
+        .bind(vehicle_id)
+        .bind(survivor)
+        .bind(&repair_key)
+        .execute(pool)
+        .await?;
+    }
     if stats.merged > 0 || stats.closed > 0 {
         tracing::info!(
             vehicle_id = %vehicle_id,

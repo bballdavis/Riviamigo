@@ -706,8 +706,13 @@ export interface ChargingSummary {
   /** Sum of Rivian-reported delivered energy, over `delivered_session_count` sessions. */
   total_delivered_kwh?: number | null;
   delivered_session_count?: number;
-  /** Sum of Rivian-reported energy into the battery, over `into_battery_session_count` sessions. */
+  /**
+   * Energy into the battery: Rivian's figure where it reported one, else the
+   * state-of-charge estimate. `into_battery_session_count` sessions are Rivian's.
+   */
   total_into_battery_kwh?: number | null;
+  /** The estimated part of `total_into_battery_kwh`; null when none is estimated. */
+  estimated_into_battery_kwh?: number | null;
   into_battery_session_count?: number;
   max_charge_limit_pct?: number | null;
   max_charge_rate_kw?: number | null;

@@ -5,7 +5,7 @@ import { DataTable, chargingColumns, type ChargeSessionRow } from '@riviamigo/ui
 import { Badge, SelectPicker } from '@riviamigo/ui/primitives';
 import { useTableFit } from '@riviamigo/ui/hooks';
 import { formatDistanceKm, formatKwh, formatDuration, formatCurrency, formatPercent } from '@riviamigo/ui/lib/utils';
-import { batteryEnergy, deliveredEnergy } from '@riviamigo/ui/lib/chargeEnergy';
+import { batteryEnergy, deliveredEnergy, ESTIMATE_HINT, formatEnergyFigure } from '@riviamigo/ui/lib/chargeEnergy';
 import { format, parseISO } from 'date-fns';
 import { registerWidget } from '../../registry';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
@@ -87,41 +87,37 @@ function ChargeSessionCard({ session, onClick }: { session: ChargeSessionRow; on
       {session.location_name && (
         <p className="mb-1 truncate text-xs text-fg-secondary">{session.location_name}</p>
       )}
-      <div className="flex items-center gap-2 text-xs text-fg-secondary flex-wrap">
+      {/* Items are spaced by the gap rather than separated by dots, so a
+          wrapped line never starts or ends with a separator. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-fg-secondary">
         {delivered.kwh != null && (
-          <span className="font-mono font-medium text-fg text-xs">{formatKwh(delivered.kwh)} delivered{delivered.live ? ' · Live' : ''}</span>
+          <span className="font-mono font-medium text-fg">{formatKwh(delivered.kwh)} delivered{delivered.live ? ' · Live' : ''}</span>
         )}
         {battery.kwh != null && (
-          <>
-            {delivered.kwh != null && <span className="text-fg-tertiary">·</span>}
-            <span className={`font-mono text-xs ${delivered.kwh != null ? '' : 'font-medium text-fg'}`}>
-              {formatKwh(battery.kwh)} {battery.estimated ? 'battery est.' : 'battery'}
-            </span>
-          </>
+          <span
+            className={`font-mono ${delivered.kwh != null ? '' : 'font-medium text-fg'}`}
+            title={battery.estimated ? ESTIMATE_HINT : undefined}
+          >
+            {formatEnergyFigure(battery, formatKwh)} battery
+          </span>
         )}
         {duration != null && (
-          <>
-            <span className="text-fg-tertiary">·</span>
-            <span className="text-xs">{formatDuration(duration)}{active && session.live_time_elapsed_seconds != null ? ' · Live' : ''}</span>
-          </>
+          <span>{formatDuration(duration)}{active && session.live_time_elapsed_seconds != null ? ' · Live' : ''}</span>
         )}
         {power != null && (
-          <>
-            <span className="text-fg-tertiary">·</span>
-            <span className="font-mono text-xs">{active && session.live_power_kw != null ? 'Power' : 'Peak'} {power.toFixed(1)} kW</span>
-          </>
+          <span className="font-mono">{active && session.live_power_kw != null ? 'Power' : 'Peak'} {power.toFixed(1)} kW</span>
         )}
         {session.soc_start != null && socEnd != null && (
-          <span className="font-mono text-fg-tertiary text-xs">
+          <span className="font-mono text-fg-tertiary">
             {formatPercent(session.soc_start, 0)} → {formatPercent(socEnd, 0)}{active && session.live_soc_pct != null ? ' · Live' : ''}
           </span>
         )}
         {range != null && (
-          <span className="font-mono text-fg-tertiary text-xs">+{formatDistanceKm(range)}</span>
+          <span className="font-mono text-fg-tertiary">+{formatDistanceKm(range)}</span>
         )}
         {session.cost_usd != null ? (
-          <span className="ml-auto font-mono text-accent text-xs">{formatCurrency(session.cost_usd, session.cost_currency)}</span>
-        ) : active ? <span className="ml-auto text-fg-tertiary text-xs">Pending</span> : null}
+          <span className="ml-auto font-mono text-accent">{formatCurrency(session.cost_usd, session.cost_currency)}</span>
+        ) : active ? <span className="ml-auto text-fg-tertiary">Pending</span> : null}
       </div>
     </button>
   );

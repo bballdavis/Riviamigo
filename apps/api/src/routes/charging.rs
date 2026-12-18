@@ -377,6 +377,8 @@ struct SummaryAggRow {
     delivered_session_count: i64,
     total_into_battery_kwh: Option<f64>,
     into_battery_session_count: i64,
+    estimated_into_battery_kwh: Option<f64>,
+    battery_kwh: Option<f64>,
     efficiency_delivered_kwh: Option<f64>,
     efficiency_into_battery_kwh: Option<f64>,
     total_cost_usd: Option<f64>,
@@ -1040,10 +1042,7 @@ async fn list_sessions_response(
         .bind(offset)
         .bind(p.session_day_local.clone())
         .fetch_all(&mut *tx)
-        .await?
-        .into_iter()
-        .map(SessionRow::with_derived_energy)
-        .collect::<Vec<_>>();
+        .await?;
 
     let total: i64 = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM riviamigo.charge_sessions cs \
@@ -1058,6 +1057,17 @@ async fn list_sessions_response(
     .await?;
 
     tx.rollback().await?;
+
+    // An open session shows its own share of Rivian's running totals.
+    let mut sessions = Vec::with_capacity(rows.len());
+    for row in rows {
+        sessions.push(
+            row.with_open_session_energy(&state.pool)
+                .await
+                .with_derived_energy(),
+        );
+    }
+    let rows = sessions;
 
     Ok(Json(serde_json::json!({
         "data": rows,
@@ -1347,6 +1357,7 @@ async fn get_summary_response(
                 energy_used_wh,
                 delivered_energy_kwh,
                 energy_into_battery_kwh,
+                energy_added_wh / 1000.0 AS estimate_kwh,
                 is_free_session,
                 range_added_km,
                 rivian_paid_total,
@@ -1380,8 +1391,10 @@ async fn get_summary_response(
             SUM(COALESCE(delivered_energy_kwh, GREATEST(energy_kwh, COALESCE(energy_used_wh / 1000.0, 0)))) AS total_energy_used_kwh,
             SUM(delivered_energy_kwh) AS total_delivered_kwh,
             COUNT(delivered_energy_kwh) AS delivered_session_count,
-            SUM(energy_into_battery_kwh) AS total_into_battery_kwh,
+            SUM(COALESCE(energy_into_battery_kwh, estimate_kwh)) AS total_into_battery_kwh,
+            NULLIF(SUM(estimate_kwh) FILTER (WHERE energy_into_battery_kwh IS NULL), 0) AS estimated_into_battery_kwh,
             COUNT(energy_into_battery_kwh) AS into_battery_session_count,
+            SUM(COALESCE(energy_into_battery_kwh, estimate_kwh, energy_kwh)) AS battery_kwh,
             SUM(delivered_energy_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_delivered_kwh,
             SUM(energy_into_battery_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_into_battery_kwh,
             SUM(cost_usd) AS total_cost_usd,
@@ -1479,9 +1492,11 @@ async fn get_summary_response(
 
     let total_kwh = agg.total_kwh.unwrap_or(0.0);
     let total_energy_used_kwh = agg.total_energy_used_kwh.unwrap_or(0.0);
+    // Cycles count energy into the battery, not charging losses.
+    let battery_kwh = agg.battery_kwh.unwrap_or(0.0);
     let charging_cycles = capacity_kwh.and_then(|cap| {
         if cap > 0.0 {
-            Some((total_kwh / cap).floor())
+            Some((battery_kwh / cap).floor())
         } else {
             None
         }
@@ -1491,7 +1506,7 @@ async fn get_summary_response(
             // Per summary read, so a data anomaly stays at debug rather than warn.
             tracing::debug!(
                 vehicle_id = %vehicle_id,
-                total_kwh,
+                battery_kwh,
                 capacity_kwh = cap,
                 charging_cycles = cycles,
                 "charging summary cycles unusually high"
@@ -1525,6 +1540,7 @@ async fn get_summary_response(
         "delivered_session_count": agg.delivered_session_count,
         "total_into_battery_kwh": agg.total_into_battery_kwh,
         "into_battery_session_count": agg.into_battery_session_count,
+        "estimated_into_battery_kwh": agg.estimated_into_battery_kwh,
         "max_charge_limit_pct": agg.max_charge_limit_pct,
         "max_charge_rate_kw": agg.max_charge_rate_kw,
         "typed_session_count": agg.typed_session_count,

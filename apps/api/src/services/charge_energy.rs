@@ -32,8 +32,9 @@ pub use delta::{
 };
 
 /// How far before a session the newest earlier reading is looked for. A
-/// vehicle left plugged in can top up days apart within one Rivian session.
-const BASELINE_LOOKBACK: Duration = Duration::days(7);
+/// vehicle left plugged in can top up days apart within one Rivian session;
+/// past this, the rise must pass [`delta::plausible_without_baseline`].
+const BASELINE_LOOKBACK: Duration = Duration::days(30);
 /// Readings stamped with no session count toward the session they follow for
 /// this long after its end, until the next session starts. The last reading
 /// can arrive after a session is trimmed to its last measured power.
@@ -56,6 +57,7 @@ struct SessionRow {
     energy_into_battery_kwh: Option<f64>,
     energy_into_thermal_kwh: Option<f64>,
     delivered_energy_source: Option<String>,
+    estimate_kwh: Option<f64>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -84,7 +86,7 @@ async fn load_session(pool: &PgPool, session_id: Uuid) -> Result<Option<SessionR
                        THEN (rivian_meta->>'totalEnergyKwh')::float8 END AS history_total_kwh,
                   api_started_at, api_ended_at, live_total_charged_kwh, live_session_started_at,
                   delivered_energy_kwh, energy_into_battery_kwh, energy_into_thermal_kwh,
-                  delivered_energy_source
+                  delivered_energy_source, energy_added_wh / 1000.0 AS estimate_kwh
            FROM riviamigo.charge_sessions WHERE id = $1"#,
     )
     .bind(session_id)
@@ -152,7 +154,16 @@ async fn parallax_energy(
     .fetch_optional(pool)
     .await?
     .map(Into::into);
-    Ok(breakdown_increase(baseline, &readings, ended_at))
+    let first_total = first.total_kwh;
+    let energy = breakdown_increase(baseline, &readings, ended_at);
+    Ok(energy.filter(|energy| {
+        baseline.is_some()
+            || delta::plausible_without_baseline(
+                energy.delivered_kwh,
+                first_total,
+                session.estimate_kwh,
+            )
+    }))
 }
 
 /// The charging-history total, when its record covers no other session.
@@ -304,8 +315,11 @@ pub async fn settle_session_energy(pool: &PgPool, session_id: Uuid) -> Result<bo
         .execute(pool)
         .await?;
     } else {
+        // Without a figure the session is checked again until it is old
+        // enough that no late reading or history record is still expected.
         sqlx::query(
-            "UPDATE riviamigo.charge_sessions SET delivered_energy_settled_at = now() WHERE id = $1",
+            "UPDATE riviamigo.charge_sessions SET delivered_energy_settled_at = now()
+             WHERE id = $1 AND ended_at < now() - interval '6 hours'",
         )
         .bind(session_id)
         .execute(pool)

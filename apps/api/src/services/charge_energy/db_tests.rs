@@ -297,3 +297,144 @@ async fn readings_that_stop_early_leave_the_session_unsettled() {
     assert_eq!(stored.kwh_added, Some(31.86));
     assert_eq!(stored.delivered_energy_kwh, None);
 }
+
+/// A top-up whose readings start mid plug-in, with no earlier reading
+/// stored (a plug-in longer than the lookback, or a collector outage): its
+/// first reading already carries the plug-in's running total. The rise from
+/// zero is not believable next to the battery-level estimate, so the session
+/// keeps the estimate instead of taking ~74 kWh.
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn without_a_baseline_a_high_first_reading_is_rejected() {
+    let (_database, pool) = test_pool("riviamigo_charge_energy_test").await;
+    let vehicle = seed_vehicle(&pool).await;
+    let top_up = seed_session(&pool, vehicle, 0, 10, 0.66).await;
+    seed_reading(&pool, vehicle, Some(top_up), 1, 73.6, Some(70.5), Some(0.1)).await;
+    seed_reading(
+        &pool,
+        vehicle,
+        Some(top_up),
+        10,
+        74.2,
+        Some(71.1),
+        Some(0.1),
+    )
+    .await;
+    assert!(!settle_session_energy(&pool, top_up).await.unwrap());
+    let stored = energy(&pool, top_up).await;
+    assert_eq!(stored.delivered_energy_kwh, None);
+    assert_eq!(stored.kwh_added, Some(0.66));
+
+    // Without an estimate either, a first reading this high is rejected too;
+    // a fresh plug-in (first reading near zero) is accepted.
+    let no_estimate: Uuid = sqlx::query_scalar(
+        "INSERT INTO riviamigo.charge_sessions (vehicle_id, started_at, ended_at, source)
+         VALUES ($1, $2, $3, 'telemetry') RETURNING id",
+    )
+    .bind(vehicle)
+    .bind(at(100))
+    .bind(at(110))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("DELETE FROM timeseries.parallax_charge_breakdown_samples WHERE vehicle_id = $1")
+        .bind(vehicle)
+        .execute(&pool)
+        .await
+        .unwrap();
+    seed_reading(&pool, vehicle, Some(no_estimate), 101, 73.6, None, None).await;
+    seed_reading(&pool, vehicle, Some(no_estimate), 110, 74.2, None, None).await;
+    assert!(!settle_session_energy(&pool, no_estimate).await.unwrap());
+    let fresh = seed_session(&pool, vehicle, 200, 260, 8.0).await;
+    seed_reading(&pool, vehicle, Some(fresh), 201, 0.1, Some(0.1), None).await;
+    seed_reading(&pool, vehicle, Some(fresh), 260, 9.0, Some(8.1), Some(0.6)).await;
+    assert!(settle_session_energy(&pool, fresh).await.unwrap());
+    assert_eq!(energy(&pool, fresh).await.delivered_energy_kwh, Some(9.0));
+}
+
+/// A session split by a restart is merged back: the duplicate's breakdown
+/// readings move to the survivor, which is settled over the whole window
+/// rather than keeping either half's figure, and the repair still rolls back.
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn a_split_session_merged_back_is_settled_over_its_whole_window() {
+    use crate::services::charge_session_repair::{heal_active_tail, rollback_repair};
+    let (_database, pool) = test_pool("riviamigo_charge_energy_test").await;
+    let vehicle = seed_vehicle(&pool).await;
+    let survivor: Uuid = sqlx::query_scalar(
+        "INSERT INTO riviamigo.charge_sessions (vehicle_id, started_at, source, soc_start)
+         VALUES ($1, $2, 'telemetry', 20) RETURNING id",
+    )
+    .bind(vehicle)
+    .bind(at(0))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let duplicate = seed_session(&pool, vehicle, 10, 60, 6.5).await;
+    sqlx::query(
+        "INSERT INTO timeseries.telemetry (ts, vehicle_id, charger_state, charger_status, power_kw, charge_session_id)
+         VALUES ($1, $3, 'charging', 'chrgr_sts_connected_charging', 11, $4),
+                ($2, $3, 'charging', 'chrgr_sts_connected_charging', 11, $5)",
+    )
+    .bind(at(9))
+    .bind(at(10))
+    .bind(vehicle)
+    .bind(survivor)
+    .bind(duplicate)
+    .execute(&pool)
+    .await
+    .unwrap();
+    seed_reading(&pool, vehicle, Some(survivor), 1, 0.1, Some(0.1), None).await;
+    seed_reading(&pool, vehicle, Some(survivor), 9, 1.5, Some(1.4), None).await;
+    seed_reading(&pool, vehicle, Some(duplicate), 11, 1.6, Some(1.5), None).await;
+    seed_reading(
+        &pool,
+        vehicle,
+        Some(duplicate),
+        59,
+        9.0,
+        Some(8.1),
+        Some(0.6),
+    )
+    .await;
+
+    // Before the merge the duplicate half holds only its own rise.
+    settle_session_energy(&pool, duplicate).await.unwrap();
+    assert_eq!(
+        energy(&pool, duplicate).await.delivered_energy_kwh,
+        Some(7.5)
+    );
+
+    assert_eq!(heal_active_tail(&pool, vehicle).await.unwrap().merged, 1);
+    let merged = energy(&pool, survivor).await;
+    assert_eq!(merged.delivered_energy_kwh, Some(9.0));
+    assert_eq!(merged.energy_into_battery_kwh, Some(8.1));
+    assert_eq!(merged.kwh_added, Some(9.0));
+    let stamped: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM timeseries.parallax_charge_breakdown_samples WHERE charge_session_id = $1",
+    )
+    .bind(survivor)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stamped, 4);
+
+    let journal_id: i64 = sqlx::query_scalar(
+        "SELECT id FROM riviamigo.charge_session_repair_journal WHERE vehicle_id = $1",
+    )
+    .bind(vehicle)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    rollback_repair(&pool, journal_id)
+        .await
+        .expect("rollback after settle");
+    let restored: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM timeseries.parallax_charge_breakdown_samples WHERE charge_session_id = $1",
+    )
+    .bind(duplicate)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(restored, 2);
+}

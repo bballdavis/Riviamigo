@@ -50,6 +50,7 @@ const metricMocks = vi.hoisted(() => ({
     total_delivered_kwh?: number | null;
     delivered_session_count?: number;
     total_into_battery_kwh?: number | null;
+    estimated_into_battery_kwh?: number | null;
     into_battery_session_count?: number;
   },
   efficiencySummary: {
@@ -877,12 +878,12 @@ describe('dashboard sensor chips', () => {
     expect(screen.getByText('Home 180.0 kWh / Away 80.0 kWh')).toBeInTheDocument();
   });
 
-  it('shows Rivian delivered and into-battery totals, and no efficiency without both', () => {
+  it('shows energy delivered and into the battery as plain chips, marking an estimated part', () => {
     const summaryWidgets = [
-      ['d9000009-0000-0000-0000-000000000021', 'charging_total_energy', 'Total Energy', 0],
-      ['d9000009-0000-0000-0000-000000000022', 'charging_total_delivered', 'Energy Delivered', 3],
-      ['d9000009-0000-0000-0000-000000000023', 'charging_total_into_battery', 'Into Battery', 6],
-      ['d9000009-0000-0000-0000-000000000024', 'charging_efficiency_summary', 'Charge Efficiency', 9],
+      ['d9000009-0000-0000-0000-000000000022', 'charging_total_delivered', 'Energy Delivered', 0],
+      ['d9000009-0000-0000-0000-000000000023', 'charging_total_into_battery', 'Into Battery', 3],
+      ['d9000009-0000-0000-0000-000000000024', 'charging_efficiency_summary', 'Charge Efficiency', 6],
+      ['d9000009-0000-0000-0000-000000000025', 'charging_cycles_summary', 'Charges', 9],
     ] as const;
     const summaryConfig = {
       ...config(false),
@@ -905,28 +906,34 @@ describe('dashboard sensor chips', () => {
       max_charge_limit_pct: 80,
       total_delivered_kwh: 90,
       delivered_session_count: 4,
-      total_into_battery_kwh: 81,
+      total_into_battery_kwh: 105.1,
+      estimated_into_battery_kwh: 24.1,
       into_battery_session_count: 4,
     };
     const view = render(<DashboardRenderer config={summaryConfig} ctx={defaultCtx} />);
-    expect(screen.getByText('Rivian delivered 90.0 kWh')).toBeInTheDocument();
-    expect(screen.getAllByText('4 sessions reported by Rivian')).toHaveLength(2);
-    expect(screen.getByText('Into battery 81.0 kWh')).toBeInTheDocument();
+    expect(screen.getByText('4 sessions reported by Rivian')).toBeInTheDocument();
+    expect(screen.getByText('incl. 24.1 kWh estimated')).toBeInTheDocument();
     expect(screen.getByText(/^90(\.0)? ?%$/)).toBeInTheDocument();
+    expect(screen.queryByText(/Into battery/)).not.toBeInTheDocument();
+    expect(screen.getByText('1 cycle')).toBeInTheDocument();
     view.unmount();
 
-    // Only state-of-charge estimates: no delivered figure, no efficiency.
+    // All Rivian-reported: no estimate line. Only estimates: no delivered
+    // figure and no efficiency.
     metricMocks.chargingSummary = {
       ...metricMocks.chargingSummary,
+      charging_cycles: 3,
       charging_efficiency_pct: null,
       total_delivered_kwh: null,
       delivered_session_count: 0,
-      total_into_battery_kwh: null,
+      total_into_battery_kwh: 81,
+      estimated_into_battery_kwh: null,
       into_battery_session_count: 0,
     };
     render(<DashboardRenderer config={summaryConfig} ctx={defaultCtx} />);
-    expect(screen.queryByText(/Rivian delivered/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/estimated/)).not.toBeInTheDocument();
     expect(screen.queryByText(/^\d+(\.\d+)? ?%$/)).not.toBeInTheDocument();
+    expect(screen.getByText('3 cycles')).toBeInTheDocument();
   });
 
   it('renders a shared unavailable chip for never-seen vehicle status fields', () => {

@@ -8,6 +8,8 @@ import {
   CHARGE_ENERGY_SOURCE_LABEL,
   deliveredEnergy,
   energyBreakdown,
+  ESTIMATE_HINT,
+  formatEnergyFigure,
   type ChargeEnergyBreakdownPart,
 } from '@riviamigo/ui/lib/chargeEnergy';
 
@@ -23,7 +25,7 @@ export function ChargeSessionEnergyChips({ session }: { session: ChargeSession |
   const pending = session && active ? 'Pending' : '-';
   const efficiency = session?.charge_efficiency_pct;
   const batteryLine = battery?.estimated
-    ? 'Estimated from battery level'
+    ? ESTIMATE_HINT
     : efficiency != null ? `Charge efficiency ${formatPercent(efficiency, 1)}` : undefined;
   return (
     <>
@@ -36,7 +38,7 @@ export function ChargeSessionEnergyChips({ session }: { session: ChargeSession |
       <SensorChipSummary
         definitionId="charging_total_into_battery"
         title="Into Battery"
-        value={battery?.kwh != null ? `${battery.estimated ? '≈ ' : ''}${formatKwh(battery.kwh)}` : pending}
+        value={battery?.kwh != null ? formatEnergyFigure(battery, formatKwh) : pending}
         secondary={batteryLine}
       />
     </>

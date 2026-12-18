@@ -1420,6 +1420,17 @@ pub async fn canonicalize_charge_sessions(
                 .await?
                 .rows_affected();
 
+                // The breakdown readings follow the session, so the merged
+                // session's delivered energy is read from all of them.
+                stats.curve_point_restamps += sqlx::query(
+                    "UPDATE timeseries.parallax_charge_breakdown_samples SET charge_session_id = $1 WHERE charge_session_id = $2",
+                )
+                .bind(canonical.id)
+                .bind(duplicate.id)
+                .execute(pool)
+                .await?
+                .rows_affected();
+
                 stats.payload_restamps += sqlx::query(
                     "UPDATE riviamigo.rivian_charge_payloads SET charge_session_id = $1 WHERE charge_session_id = $2",
                 )
@@ -1642,7 +1653,14 @@ pub async fn canonicalize_charge_sessions(
                         live_total_charged_kwh = COALESCE(canonical.live_total_charged_kwh, duplicate.live_total_charged_kwh),
                         live_range_added_km = COALESCE(canonical.live_range_added_km, duplicate.live_range_added_km),
                         live_power_kw = COALESCE(canonical.live_power_kw, duplicate.live_power_kw),
-                        live_charge_rate_kph = COALESCE(canonical.live_charge_rate_kph, duplicate.live_charge_rate_kph)
+                        live_charge_rate_kph = COALESCE(canonical.live_charge_rate_kph, duplicate.live_charge_rate_kph),
+                        -- Settled again for the merged window below.
+                        delivered_energy_kwh = NULL,
+                        energy_into_battery_kwh = NULL,
+                        energy_into_thermal_kwh = NULL,
+                        delivered_energy_source = NULL,
+                        delivered_energy_observed_at = NULL,
+                        delivered_energy_settled_at = NULL
                     FROM riviamigo.charge_sessions duplicate
                     WHERE canonical.id = $1
                       AND duplicate.id = $2
@@ -1687,6 +1705,7 @@ pub async fn canonicalize_charge_sessions(
             .execute(pool)
             .await?;
             finalize_charge_session_aliases(pool, canonical.id).await?;
+            super::charge_energy::settle_and_reprice(pool, canonical.id).await;
             stats.clusters_merged += 1;
         }
     }

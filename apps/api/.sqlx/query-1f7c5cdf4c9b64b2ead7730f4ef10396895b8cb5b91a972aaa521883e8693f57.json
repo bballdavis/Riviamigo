@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT COUNT(*) AS charge_count,\n                SUM(COALESCE(kwh_added, energy_added_wh / 1000.0)) AS total_added_kwh,\n                SUM(COALESCE(delivered_energy_kwh, GREATEST(COALESCE(kwh_added, energy_added_wh / 1000.0), COALESCE(energy_used_wh / 1000.0, 0)))) AS total_used_kwh,\n                SUM(delivered_energy_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_delivered_kwh,\n                SUM(energy_into_battery_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_into_battery_kwh\n         FROM riviamigo.charge_sessions\n         WHERE vehicle_id=$1 AND COALESCE(kwh_added, energy_added_wh / 1000.0) > 0.01",
+  "query": "SELECT COUNT(*) AS charge_count,\n                SUM(COALESCE(energy_into_battery_kwh, energy_added_wh / 1000.0, kwh_added)) AS total_added_kwh,\n                SUM(COALESCE(delivered_energy_kwh, GREATEST(COALESCE(kwh_added, energy_added_wh / 1000.0), COALESCE(energy_used_wh / 1000.0, 0)))) AS total_used_kwh,\n                SUM(delivered_energy_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_delivered_kwh,\n                SUM(energy_into_battery_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_into_battery_kwh\n         FROM riviamigo.charge_sessions\n         WHERE vehicle_id=$1 AND COALESCE(kwh_added, energy_added_wh / 1000.0) > 0.01",
   "describe": {
     "columns": [
       {
@@ -47,5 +47,5 @@
       null
     ]
   },
-  "hash": "356b42f980789133d40909b9e7bbef9f51274d5cde2311c9edfcca677ab5e8e2"
+  "hash": "1f7c5cdf4c9b64b2ead7730f4ef10396895b8cb5b91a972aaa521883e8693f57"
 }

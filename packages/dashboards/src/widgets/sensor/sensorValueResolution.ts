@@ -97,6 +97,12 @@ export function resolveTemplate(template: string, values: Record<string, unknown
 function formatTemplateValue(value: number, format: string | undefined) {
   if (!format) return formatMetricValue(value, undefined);
   if (format === 'int' || format === 'integer') return value.toFixed(0);
+  // `plural:cycle:cycles` reads "1 cycle", "3 cycles".
+  if (format.startsWith('plural:')) {
+    const [, singular = '', plural = singular] = format.split(':');
+    const count = value.toFixed(0);
+    return `${count} ${count === '1' ? singular : plural}`;
+  }
   return formatMetricValue(value, format);
 }
 

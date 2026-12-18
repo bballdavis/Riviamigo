@@ -328,7 +328,7 @@ async fn get_health(
 
     let charges = sqlx::query!(
         "SELECT COUNT(*) AS charge_count,
-                SUM(COALESCE(kwh_added, energy_added_wh / 1000.0)) AS total_added_kwh,
+                SUM(COALESCE(energy_into_battery_kwh, energy_added_wh / 1000.0, kwh_added)) AS total_added_kwh,
                 SUM(COALESCE(delivered_energy_kwh, GREATEST(COALESCE(kwh_added, energy_added_wh / 1000.0), COALESCE(energy_used_wh / 1000.0, 0)))) AS total_used_kwh,
                 SUM(delivered_energy_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_delivered_kwh,
                 SUM(energy_into_battery_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_into_battery_kwh

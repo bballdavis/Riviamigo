@@ -23,6 +23,7 @@ const mockSession = vi.hoisted(() => ({
   live_charge_rate_kph: null as number | null,
   live_charger_state: null as string | null,
   rivian_energy: true,
+  open_share_kwh: null as number | null,
 }));
 const correctionMutation = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -96,6 +97,9 @@ vi.mock('@riviamigo/hooks', () => ({
           charge_efficiency_pct: 90.3,
         }
         : { estimated_battery_kwh: 28.5, energy_source: 'soc_estimate', charge_efficiency_pct: null }),
+      ...(mockSession.open_share_kwh != null
+        ? { delivered_kwh: mockSession.open_share_kwh, energy_source: 'rivian_live' }
+        : {}),
     },
   }),
 }));
@@ -145,6 +149,7 @@ describe('ChargeSessionContent', () => {
     mockSession.live_charge_rate_kph = null;
     mockSession.live_charger_state = null;
     mockSession.rivian_energy = true;
+    mockSession.open_share_kwh = null;
     correctionMutation.role = 'owner';
     correctionMutation.mutate.mockClear();
   });
@@ -206,7 +211,9 @@ describe('ChargeSessionContent', () => {
   it('renders live values and pending semantics for an in-progress session', () => {
     mockSession.active = true;
     mockSession.cost_usd = null;
-    mockSession.live_total_charged_kwh = 12.4;
+    // The live total counts the whole plug-in; the API sends this session's share.
+    mockSession.live_total_charged_kwh = 31.2;
+    mockSession.open_share_kwh = 12.4;
     mockSession.live_soc_pct = 57;
     mockSession.live_time_elapsed_seconds = 1800;
     mockSession.live_time_remaining_min = 42;
@@ -218,6 +225,7 @@ describe('ChargeSessionContent', () => {
     render(<ChargeSessionContent />);
 
     expect(screen.getByTestId('sensor-chip-delivered')).toHaveTextContent('12.4 kWh');
+    expect(screen.getByTestId('sensor-chip-delivered')).not.toHaveTextContent('31.2');
     expect(screen.getByTestId('sensor-chip-soc')).toHaveTextContent('20% to 57%');
     expect(screen.getByTestId('sensor-chip-soc')).toHaveTextContent('Live');
     expect(screen.getByText('30 min')).toBeInTheDocument();

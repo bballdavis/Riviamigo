@@ -39,12 +39,16 @@ function finite(value: number | null | undefined): number | null {
   return value != null && Number.isFinite(value) ? value : null;
 }
 
-/** Energy Rivian reports delivered to the session. */
+/**
+ * Energy Rivian reports delivered to the session. For an open session the API
+ * sends this session's share of Rivian's running total so far; the raw live
+ * total is not used, since on a top-up it counts the whole plug-in.
+ */
 export function deliveredEnergy(session: ChargeEnergyFields): ChargeEnergyFigure {
+  const open = session.ended_at == null;
   const delivered = finite(session.delivered_kwh);
-  if (delivered != null) return { kwh: delivered, estimated: false, live: false };
-  const live = session.ended_at == null ? finite(session.live_total_charged_kwh) : null;
-  if (live != null) return { kwh: live, estimated: false, live: true };
+  if (delivered != null) return { kwh: delivered, estimated: false, live: open };
+  if (open) return { kwh: null, estimated: false, live: false };
   if (session.energy_source && RIVIAN_DELIVERED_SOURCES.has(session.energy_source)) {
     return { kwh: finite(session.energy_added_kwh), estimated: false, live: false };
   }
@@ -86,9 +90,19 @@ export function energyBreakdown(session: ChargeEnergyFields): ChargeEnergyBreakd
   return parts;
 }
 
+/** The one way an estimated energy figure is marked: `≈` before it, with this hint. */
+export const ESTIMATE_MARK = '≈';
+export const ESTIMATE_HINT = 'Estimated from battery level';
+
+/** An energy figure as text, marked when it is the state-of-charge estimate. */
+export function formatEnergyFigure(figure: ChargeEnergyFigure, formatKwh: (kwh: number) => string): string {
+  if (figure.kwh == null) return '';
+  return `${figure.estimated ? `${ESTIMATE_MARK} ` : ''}${formatKwh(figure.kwh)}`;
+}
+
 export const CHARGE_ENERGY_SOURCE_LABEL: Record<ChargeEnergySource, string> = {
   parallax: 'Rivian charge breakdown',
   rivian_history: 'Rivian charging history',
   rivian_live: 'Rivian live session',
-  soc_estimate: 'Estimated from battery level',
+  soc_estimate: ESTIMATE_HINT,
 };

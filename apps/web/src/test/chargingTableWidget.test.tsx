@@ -83,8 +83,9 @@ describe('ChargingTableWidget', () => {
     const [, rivianRow, estimateRow] = within(table).getAllByRole('row');
     expect(rivianRow).toHaveTextContent('9.0 kWh');
     expect(rivianRow).toHaveTextContent('8.1 kWh');
-    expect(rivianRow).not.toHaveTextContent('est.');
-    expect(estimateRow).toHaveTextContent('7.9 kWh est.');
+    expect(rivianRow).not.toHaveTextContent('≈');
+    expect(estimateRow).toHaveTextContent('≈ 7.9 kWh');
+    expect(within(estimateRow!).getByTitle('Estimated from battery level')).toHaveTextContent('≈ 7.9 kWh');
     sessions[0] = first;
     sessions[1] = second;
   });
@@ -92,13 +93,15 @@ describe('ChargingTableWidget', () => {
   it('uses live fallbacks and pending cost for an active desktop row', () => {
     sessions[0] = {
       ...sessions[0]!, ended_at: null, energy_added_kwh: null, duration_min: null, soc_end: null,
-      peak_power_kw: null, cost_usd: null, live_total_charged_kwh: 9.5, live_time_elapsed_seconds: 1200,
+      // The API sends this top-up's share; the live total counts the whole plug-in.
+      peak_power_kw: null, cost_usd: null, delivered_kwh: 9.5, live_total_charged_kwh: 31.2, live_time_elapsed_seconds: 1200,
       live_soc_pct: 44, live_power_kw: 7.2, live_range_added_km: 31.4,
     };
     render(<ChargingTableWidget instance={{} as never} ctx={{ vehicleId: 'vehicle-1', from: null, to: null }} />);
 
     const table = screen.getByRole('table');
     expect(within(table).getByText('9.5 kWh · Live')).toBeInTheDocument();
+    expect(table).not.toHaveTextContent('31.2 kWh');
     expect(within(table).getByText('20% → 44% · Live')).toBeInTheDocument();
     expect(within(table).getByText('20m · Live')).toBeInTheDocument();
     expect(within(table).getByText('Pending')).toBeInTheDocument();
@@ -107,11 +110,17 @@ describe('ChargingTableWidget', () => {
   it('uses live fallbacks on the mobile session card', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
     vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as MediaQueryList);
-    sessions[0] = { ...sessions[0]!, ended_at: null, energy_added_kwh: null, duration_min: null, live_total_charged_kwh: 8.2, live_time_elapsed_seconds: 600, live_power_kw: 6.1, live_soc_pct: 35, soc_end: null, cost_usd: null };
+    sessions[0] = { ...sessions[0]!, ended_at: null, energy_added_kwh: null, duration_min: null, delivered_kwh: 8.2, live_total_charged_kwh: 30.0, live_time_elapsed_seconds: 600, live_power_kw: 6.1, live_soc_pct: 35, soc_end: null, cost_usd: null };
     render(<ChargingTableWidget instance={{} as never} ctx={{ vehicleId: 'vehicle-1', from: null, to: null }} />);
     expect(screen.getByText('8.2 kWh delivered · Live')).toBeInTheDocument();
     expect(screen.getByText('10m · Live')).toBeInTheDocument();
     expect(screen.getByText('Power 6.1 kW')).toBeInTheDocument();
+    // Meta items are spaced by the gap, so no standalone separator can be
+    // left at the start or end of a wrapped line.
+    const meta = screen.getByText('Power 6.1 kW').parentElement!;
+    for (const item of Array.from(meta.children)) {
+      expect(item.textContent?.trim()).not.toMatch(/^·|·$/);
+    }
   });
 
   it('shows a Rivian-billed cost in its currency on the mobile session card', () => {

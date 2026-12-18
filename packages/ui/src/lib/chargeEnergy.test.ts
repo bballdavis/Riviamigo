@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { batteryEnergy, deliveredEnergy, energyBreakdown } from './chargeEnergy';
+import { batteryEnergy, deliveredEnergy, energyBreakdown, formatEnergyFigure } from './chargeEnergy';
 
 const ended = '2026-12-17T02:18:00Z';
 
@@ -42,8 +42,16 @@ describe('charge session energy presentation', () => {
     expect(batteryEnergy(session).kwh).toBeNull();
   });
 
-  it('uses the live total while a session is open', () => {
-    const session = { ended_at: null, energy_added_kwh: null, live_total_charged_kwh: 4.2 };
-    expect(deliveredEnergy(session)).toEqual({ kwh: 4.2, estimated: false, live: true });
+  it('uses the session share, never the running plug-in total, while a session is open', () => {
+    // A top-up on a plug-in that already delivered 27 kWh: the API sends 4.2.
+    const topUp = { ended_at: null, energy_added_kwh: null, delivered_kwh: 4.2, live_total_charged_kwh: 31.2 };
+    expect(deliveredEnergy(topUp)).toEqual({ kwh: 4.2, estimated: false, live: true });
+    const noShareYet = { ended_at: null, energy_added_kwh: null, live_total_charged_kwh: 31.2 };
+    expect(deliveredEnergy(noShareYet).kwh).toBeNull();
+  });
+
+  it('marks an estimate the one way, with ≈', () => {
+    const estimate = { ended_at: '2026-12-16T09:00:00Z', energy_added_kwh: 7.9, energy_source: 'soc_estimate' as const };
+    expect(formatEnergyFigure(batteryEnergy(estimate), (kwh) => `${kwh.toFixed(1)} kWh`)).toBe('≈ 7.9 kWh');
   });
 });

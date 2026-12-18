@@ -55,6 +55,7 @@ export interface RawChargingSummary {
   total_delivered_kwh?: number | null;
   delivered_session_count?: number;
   total_into_battery_kwh?: number | null;
+  estimated_into_battery_kwh?: number | null;
   into_battery_session_count?: number;
   max_charge_limit_pct?: number | null;
   max_charge_rate_kw?: number | null;
@@ -77,11 +78,19 @@ export interface RawChargingSummary {
 /** Rivian-reported delivered and into-battery totals (issue 234). */
 export function chargingEnergyTotals(
   summary: RawChargingSummary,
-): Pick<ChargingSummary, 'total_delivered_kwh' | 'delivered_session_count' | 'total_into_battery_kwh' | 'into_battery_session_count'> {
+): Pick<
+  ChargingSummary,
+  | 'total_delivered_kwh'
+  | 'delivered_session_count'
+  | 'total_into_battery_kwh'
+  | 'estimated_into_battery_kwh'
+  | 'into_battery_session_count'
+> {
   return {
     total_delivered_kwh: summary.total_delivered_kwh ?? null,
     delivered_session_count: summary.delivered_session_count ?? 0,
     total_into_battery_kwh: summary.total_into_battery_kwh ?? null,
+    estimated_into_battery_kwh: summary.estimated_into_battery_kwh ?? null,
     into_battery_session_count: summary.into_battery_session_count ?? 0,
   };
 }

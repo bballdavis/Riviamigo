@@ -3868,6 +3868,14 @@ async fn persist_charge_session(
     // The detector's window runs from the first to the last charging status;
     // trim it to when power actually flowed, then price it.
     crate::services::charge_window::trim_and_price_session(pool, session.session_id).await?;
+    // Rivian's final breakdown reading can arrive after the session closes;
+    // read the session's energy again once it has had time to.
+    let late_pool = pool.clone();
+    let session_id = session.session_id;
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(20 * 60)).await;
+        crate::services::charge_energy::settle_and_reprice(&late_pool, session_id).await;
+    });
     Ok(())
 }
 
