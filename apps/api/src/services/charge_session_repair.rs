@@ -432,7 +432,13 @@ pub async fn heal_active_tail(pool: &PgPool, vehicle_id: Uuid) -> Result<RepairS
                    started_at=LEAST(s.started_at,d.started_at), ended_at=d.ended_at,
                    soc_start=COALESCE(s.soc_start,d.soc_start), soc_end=COALESCE(d.soc_end,s.soc_end),
                    charge_limit=COALESCE(d.charge_limit,s.charge_limit),
-                   kwh_added=GREATEST(COALESCE(s.kwh_added,0),COALESCE(d.kwh_added,0)),
+                   -- A half's settled Rivian figure is cleared below; until the
+                   -- merged session is settled again it carries the estimate.
+                   kwh_added=CASE
+                       WHEN (s.delivered_energy_source IS NOT NULL OR d.delivered_energy_source IS NOT NULL)
+                        AND GREATEST(COALESCE(s.energy_added_wh,0),COALESCE(d.energy_added_wh,0)) > 0
+                       THEN GREATEST(COALESCE(s.energy_added_wh,0),COALESCE(d.energy_added_wh,0)) / 1000.0
+                       ELSE GREATEST(COALESCE(s.kwh_added,0),COALESCE(d.kwh_added,0)) END,
                    energy_added_wh=GREATEST(COALESCE(s.energy_added_wh,0),COALESCE(d.energy_added_wh,0)),
                    energy_used_wh=GREATEST(COALESCE(s.energy_used_wh,0),COALESCE(d.energy_used_wh,0)),
                    max_charge_rate_kw=GREATEST(COALESCE(s.max_charge_rate_kw,0),COALESCE(d.max_charge_rate_kw,0)),
@@ -528,7 +534,7 @@ pub async fn heal_active_tail(pool: &PgPool, vehicle_id: Uuid) -> Result<RepairS
     // The journal's after image is refreshed so a later rollback still
     // recognises the survivor.
     for (survivor, repair_key) in survivors {
-        super::charge_energy::settle_and_reprice(pool, survivor).await;
+        super::charge_energy::resettle_after_merge(pool, survivor).await;
         sqlx::query(
             r#"UPDATE riviamigo.charge_session_repair_journal
                SET after_images=jsonb_set(after_images,'{survivor}',

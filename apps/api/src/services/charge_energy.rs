@@ -344,6 +344,17 @@ pub async fn settle_and_reprice(pool: &PgPool, session_id: Uuid) {
     }
 }
 
+/// Settle a session that a merge just rebuilt, and reprice it whether or not
+/// its figure changed: the merge itself changed the energy it is priced on.
+pub async fn resettle_after_merge(pool: &PgPool, session_id: Uuid) {
+    if let Err(error) = settle_session_energy(pool, session_id).await {
+        tracing::warn!(session_id = %session_id, error = %error, "charge session energy settle failed");
+    }
+    if let Err(error) = super::cost::recompute_charge_session_cost(pool, session_id).await {
+        tracing::warn!(session_id = %session_id, error = %error, "charge session repricing after merge failed");
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct SettleSummary {
     pub checked: usize,

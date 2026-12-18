@@ -438,3 +438,63 @@ async fn a_split_session_merged_back_is_settled_over_its_whole_window() {
     .unwrap();
     assert_eq!(restored, 2);
 }
+
+/// When the merged session has no Rivian figure to find, it does not keep one
+/// half's delivered figure: it carries the estimate and is repriced.
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn a_merged_session_without_a_rivian_figure_carries_the_estimate() {
+    use crate::services::charge_session_repair::heal_active_tail;
+    let (_database, pool) = test_pool("riviamigo_charge_energy_test").await;
+    let vehicle = seed_vehicle(&pool).await;
+    let survivor: Uuid = sqlx::query_scalar(
+        "INSERT INTO riviamigo.charge_sessions (vehicle_id, started_at, source, soc_start, energy_added_wh)
+         VALUES ($1, $2, 'telemetry', 20, 1200.0) RETURNING id",
+    )
+    .bind(vehicle)
+    .bind(at(0))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let duplicate = seed_session(&pool, vehicle, 10, 60, 6.5).await;
+    sqlx::query(
+        "INSERT INTO timeseries.telemetry (ts, vehicle_id, charger_state, charger_status, power_kw, charge_session_id)
+         VALUES ($1, $3, 'charging', 'chrgr_sts_connected_charging', 11, $4),
+                ($2, $3, 'charging', 'chrgr_sts_connected_charging', 11, $5)",
+    )
+    .bind(at(9))
+    .bind(at(10))
+    .bind(vehicle)
+    .bind(survivor)
+    .bind(duplicate)
+    .execute(&pool)
+    .await
+    .unwrap();
+    seed_reading(&pool, vehicle, Some(duplicate), 11, 0.1, Some(0.1), None).await;
+    seed_reading(&pool, vehicle, Some(duplicate), 59, 7.6, Some(7.0), None).await;
+    settle_session_energy(&pool, duplicate).await.unwrap();
+    assert_eq!(energy(&pool, duplicate).await.kwh_added, Some(7.6));
+    // The readings are gone (retention), so the merged window finds no figure.
+    sqlx::query("DELETE FROM timeseries.parallax_charge_breakdown_samples WHERE vehicle_id = $1")
+        .bind(vehicle)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE riviamigo.charge_sessions SET cost_method = 'stale' WHERE vehicle_id = $1")
+        .bind(vehicle)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(heal_active_tail(&pool, vehicle).await.unwrap().merged, 1);
+    let merged = energy(&pool, survivor).await;
+    assert_eq!(merged.delivered_energy_kwh, None);
+    assert_eq!(merged.kwh_added, Some(6.5));
+    let cost_method: Option<String> =
+        sqlx::query_scalar("SELECT cost_method FROM riviamigo.charge_sessions WHERE id = $1")
+            .bind(survivor)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_ne!(cost_method.as_deref(), Some("stale"));
+}

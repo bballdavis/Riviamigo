@@ -1583,7 +1583,13 @@ pub async fn canonicalize_charge_sessions(
                              AND duplicate.location_override_mode <> 'automatic' THEN duplicate.address_id
                             ELSE COALESCE(canonical.address_id, duplicate.address_id) END,
                         charger_type = COALESCE(canonical.charger_type, duplicate.charger_type),
+                        -- A settled Rivian figure is cleared below; until the
+                        -- merged session is settled again it carries the estimate.
                         kwh_added = CASE
+                            WHEN (canonical.delivered_energy_source IS NOT NULL
+                                  OR duplicate.delivered_energy_source IS NOT NULL)
+                             AND COALESCE(canonical.energy_added_wh, duplicate.energy_added_wh) IS NOT NULL
+                            THEN GREATEST(canonical.energy_added_wh, duplicate.energy_added_wh) / 1000.0
                             WHEN canonical.kwh_added IS NULL THEN duplicate.kwh_added
                             WHEN duplicate.kwh_added IS NULL THEN canonical.kwh_added
                             ELSE GREATEST(canonical.kwh_added, duplicate.kwh_added)
@@ -1705,7 +1711,7 @@ pub async fn canonicalize_charge_sessions(
             .execute(pool)
             .await?;
             finalize_charge_session_aliases(pool, canonical.id).await?;
-            super::charge_energy::settle_and_reprice(pool, canonical.id).await;
+            super::charge_energy::resettle_after_merge(pool, canonical.id).await;
             stats.clusters_merged += 1;
         }
     }
