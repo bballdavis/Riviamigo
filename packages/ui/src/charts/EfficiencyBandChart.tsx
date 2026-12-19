@@ -19,6 +19,9 @@ import {
 import { ChartSkeleton } from '../primitives/Skeleton';
 import { formatSmartNumber } from '../lib/utils';
 
+// The bars only give the line context, so they sit back behind it.
+const DISTANCE_BAR_OPACITY = 0.45;
+
 /** One band of a grouped efficiency chart, already in display units. */
 export interface EfficiencyBandDatum {
   /** Short axis label, such as `10–20` or `80+`. */
@@ -99,7 +102,7 @@ export function EfficiencyBandChart({
     );
   }
 
-  const plotHeight = Math.max(120, height - 28);
+  const plotHeight = Math.max(120, height - 48);
   const summary = data
     .filter((band) => band.trips > 0)
     .map((band) => `${band.label} ${bandUnit}: ${band.efficiency != null ? formatEfficiency(band.efficiency, efficiencyUnit) : 'no reading'}, ${formatDistance(band.distance, distanceUnit)}, ${band.trips} ${band.trips === 1 ? 'trip' : 'trips'}`)
@@ -109,14 +112,13 @@ export function EfficiencyBandChart({
     <div data-chart-renderer="efficiency-band-combo" className="flex h-full min-w-0 flex-col" style={{ maxHeight: height }}>
       <div className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-fg-secondary">
         <span className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: distanceColor }} />
+          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: distanceColor, opacity: DISTANCE_BAR_OPACITY }} />
           Distance ({distanceUnit})
         </span>
         <span className="flex items-center gap-1.5">
           <span aria-hidden="true" className="h-0.5 w-3 rounded-full" style={{ backgroundColor: efficiencyColor }} />
           Efficiency ({efficiencyUnit})
         </span>
-        <span className="ml-auto text-fg-tertiary">{bandTitle}</span>
       </div>
       <div className="min-h-0 flex-1" role="img" aria-label={`${bandTitle}. ${summary}`}>
         <ResponsiveContainer width="100%" height={plotHeight}>
@@ -167,7 +169,7 @@ export function EfficiencyBandChart({
               dataKey="distance"
               name="Distance"
               fill={distanceColor}
-              fillOpacity={CHART_BAR_STYLE.fillOpacity}
+              fillOpacity={DISTANCE_BAR_OPACITY}
               radius={[CHART_BAR_STYLE.radius, CHART_BAR_STYLE.radius, 0, 0]}
               maxBarSize={CHART_BAR_STYLE.maxWidth}
               isAnimationActive={false}
@@ -187,6 +189,7 @@ export function EfficiencyBandChart({
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+      <p className="mt-1 text-center text-[11px] text-fg-tertiary">{bandTitle}</p>
     </div>
   );
 }
