@@ -77,6 +77,8 @@ export type {
   DailyChargeSessionsSession,
   DailyEnergyBarChartProps,
 } from './DailyChargeSessionsChart';
+export { EfficiencyBandChart } from './EfficiencyBandChart';
+export type { EfficiencyBandChartProps, EfficiencyBandDatum } from './EfficiencyBandChart';
 export { EfficiencyPillBarChart } from './EfficiencyPillBarChart';
 export type {
   EfficiencyPillBarChartProps,

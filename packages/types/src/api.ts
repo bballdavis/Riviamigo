@@ -691,6 +691,27 @@ export interface EfficiencyByTag {
   coverage: number;
 }
 
+/** What `/v1/efficiency/by-speed` and `/v1/efficiency/by-trip-length` group trips by. */
+export type EfficiencyBandDimension = 'speed' | 'trip-length';
+
+/** The unit system a band's edges are expressed in. */
+export type EfficiencyBandUnits = 'imperial' | 'metric';
+
+/**
+ * One average-speed or trip-length band. Every band is returned in ascending
+ * order; a band without trips has `trip_count` 0 and a null efficiency.
+ */
+export interface EfficiencyBand {
+  /** Lower edge, inclusive, in `unit`. */
+  band_low: number;
+  /** Upper edge, exclusive, in `unit`; null for the open-ended last band. */
+  band_high: number | null;
+  unit: 'mph' | 'km/h' | 'mi' | 'km';
+  trip_count: number;
+  total_miles: number;
+  avg_efficiency_wh_mi: number | null;
+}
+
 export interface ChargingSummary {
   total_energy_kwh: number;
   total_cost_usd: number | null;

@@ -222,6 +222,8 @@ const SOURCE_IDS: &[&str] = &[
     "efficiency.temperature",
     "efficiency.drive-mode",
     "efficiency.trip-tags",
+    "efficiency.speed",
+    "efficiency.trip-length",
     "trips.tire-pressure-timeline",
 ];
 const FORBIDDEN_KEYS: &[&str] = &[
@@ -940,6 +942,13 @@ fn source_fields(source_id: &str) -> &'static [&'static str] {
             "total_miles",
             "coverage",
         ],
+        "efficiency.speed" | "efficiency.trip-length" => &[
+            "band_low",
+            "band_high",
+            "avg_efficiency_wh_mi",
+            "trip_count",
+            "total_miles",
+        ],
         "trips.tire-pressure-timeline" => &[
             "timestamp",
             "front_left_psi",
@@ -954,7 +963,10 @@ fn source_fields(source_id: &str) -> &'static [&'static str] {
 fn filter_fields(source_id: &str) -> &'static [&'static str] {
     match source_id {
         "metrics.series" => &["metric"],
-        "efficiency.trend" | "efficiency.temperature" => &["trip_tag_id"],
+        "efficiency.trend"
+        | "efficiency.temperature"
+        | "efficiency.speed"
+        | "efficiency.trip-length" => &["trip_tag_id"],
         "efficiency.drive-mode" => &["drive_mode"],
         "efficiency.trip-tags" | "trips.tire-pressure-timeline" => &["tag_id", "trip_tag_id"],
         _ => &[],
@@ -972,6 +984,7 @@ fn marks_for_source(source_id: &str) -> &'static [&'static str] {
         "efficiency.trend" => &["line", "area", "step", "scatter"],
         "efficiency.temperature" => &["scatter", "bar", "line"],
         "efficiency.drive-mode" | "efficiency.trip-tags" => &["bar"],
+        "efficiency.speed" | "efficiency.trip-length" => &["bar", "line", "scatter"],
         "trips.tire-pressure-timeline" => &["line", "area", "step", "scatter"],
         _ => &[],
     }

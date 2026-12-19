@@ -18,6 +18,8 @@ use crate::{
     },
 };
 
+pub mod bands;
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/efficiency/summary", get(get_summary))
@@ -26,6 +28,8 @@ pub fn router() -> Router<AppState> {
         .route("/efficiency/range-vs-temp", get(get_range_vs_temp))
         .route("/efficiency/vs-temp", get(get_vs_temp_binned))
         .route("/efficiency/trend", get(get_trend))
+        .route("/efficiency/by-speed", get(bands::get_by_speed))
+        .route("/efficiency/by-trip-length", get(bands::get_by_trip_length))
 }
 
 #[derive(Deserialize)]

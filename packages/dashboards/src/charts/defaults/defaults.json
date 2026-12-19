@@ -500,6 +500,214 @@
     }
   },
   {
+    "slug": "efficiency-trip-avg-speed",
+    "name": "Efficiency by Speed",
+    "description": "Distance driven and distance-weighted efficiency by average trip speed.",
+    "enabled": true,
+    "definition": {
+      "schemaVersion": 1,
+      "placements": [{ "dashboardSlug": "overview" }, { "dashboardSlug": "efficiency" }],
+      "timeframe": {
+        "mode": "dashboard"
+      },
+      "sources": [
+        {
+          "id": "main",
+          "sourceId": "efficiency.speed",
+          "params": {},
+          "filters": [],
+          "inherit": {
+            "vehicle": true,
+            "timeframe": true,
+            "tripTags": true
+          }
+        }
+      ],
+      "x": {
+        "field": {
+          "sourceBindingId": "main",
+          "field": "band_low"
+        },
+        "kind": "number"
+      },
+      "series": [
+        {
+          "id": "total_miles",
+          "label": "Distance",
+          "y": {
+            "sourceBindingId": "main",
+            "field": "total_miles"
+          },
+          "mark": "bar",
+          "yAxis": "y",
+          "color": {
+            "mode": "token",
+            "token": "muted"
+          },
+          "transforms": [],
+          "visibleInLegend": true
+        },
+        {
+          "id": "avg_efficiency_wh_mi",
+          "label": "Efficiency",
+          "y": {
+            "sourceBindingId": "main",
+            "field": "avg_efficiency_wh_mi"
+          },
+          "mark": "line",
+          "yAxis": "y2",
+          "color": {
+            "mode": "token",
+            "token": "accent"
+          },
+          "transforms": [],
+          "visibleInLegend": true
+        }
+      ],
+      "axes": {
+        "x": {
+          "scale": "linear",
+          "domain": {
+            "mode": "auto"
+          }
+        },
+        "y": {
+          "scale": "linear",
+          "unit": "mi",
+          "domain": {
+            "mode": "auto",
+            "includeZero": true
+          }
+        },
+        "y2": {
+          "scale": "linear",
+          "unit": "Wh/mi",
+          "domain": {
+            "mode": "auto"
+          }
+        }
+      },
+      "display": {
+        "legend": "auto",
+        "grid": true,
+        "tooltip": true,
+        "timeFilter": "raw",
+        "curveSmoothness": "straight",
+        "showPoints": true,
+        "emptyTitle": "No trips with efficiency readings for this period"
+      },
+      "interaction": {
+        "panZoom": true,
+        "touchExplore": true,
+        "connectGaps": false
+      }
+    }
+  },
+  {
+    "slug": "efficiency-trip-length",
+    "name": "Efficiency by Trip Length",
+    "description": "Distance driven and distance-weighted efficiency by trip length.",
+    "enabled": true,
+    "definition": {
+      "schemaVersion": 1,
+      "placements": [{ "dashboardSlug": "overview" }, { "dashboardSlug": "efficiency" }],
+      "timeframe": {
+        "mode": "dashboard"
+      },
+      "sources": [
+        {
+          "id": "main",
+          "sourceId": "efficiency.trip-length",
+          "params": {},
+          "filters": [],
+          "inherit": {
+            "vehicle": true,
+            "timeframe": true,
+            "tripTags": true
+          }
+        }
+      ],
+      "x": {
+        "field": {
+          "sourceBindingId": "main",
+          "field": "band_low"
+        },
+        "kind": "number"
+      },
+      "series": [
+        {
+          "id": "total_miles",
+          "label": "Distance",
+          "y": {
+            "sourceBindingId": "main",
+            "field": "total_miles"
+          },
+          "mark": "bar",
+          "yAxis": "y",
+          "color": {
+            "mode": "token",
+            "token": "muted"
+          },
+          "transforms": [],
+          "visibleInLegend": true
+        },
+        {
+          "id": "avg_efficiency_wh_mi",
+          "label": "Efficiency",
+          "y": {
+            "sourceBindingId": "main",
+            "field": "avg_efficiency_wh_mi"
+          },
+          "mark": "line",
+          "yAxis": "y2",
+          "color": {
+            "mode": "token",
+            "token": "accent"
+          },
+          "transforms": [],
+          "visibleInLegend": true
+        }
+      ],
+      "axes": {
+        "x": {
+          "scale": "linear",
+          "domain": {
+            "mode": "auto"
+          }
+        },
+        "y": {
+          "scale": "linear",
+          "unit": "mi",
+          "domain": {
+            "mode": "auto",
+            "includeZero": true
+          }
+        },
+        "y2": {
+          "scale": "linear",
+          "unit": "Wh/mi",
+          "domain": {
+            "mode": "auto"
+          }
+        }
+      },
+      "display": {
+        "legend": "auto",
+        "grid": true,
+        "tooltip": true,
+        "timeFilter": "raw",
+        "curveSmoothness": "straight",
+        "showPoints": true,
+        "emptyTitle": "No trips with efficiency readings for this period"
+      },
+      "interaction": {
+        "panZoom": true,
+        "touchExplore": true,
+        "connectGaps": false
+      }
+    }
+  },
+  {
     "slug": "phantom-drain",
     "name": "Daily Phantom Drain",
     "description": "Battery lost during validated parked periods.",

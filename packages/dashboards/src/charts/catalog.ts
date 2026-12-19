@@ -17,6 +17,8 @@ export type DashboardChartSource =
   | 'efficiency_temperature'
   | 'efficiency_mode'
   | 'efficiency_tags'
+  | 'efficiency_speed'
+  | 'efficiency_trip_length'
   | 'phantom_drain'
   | 'battery_degradation'
   | 'battery_capacity_mileage'
@@ -115,6 +117,16 @@ const CHART_ROUTING: Record<string, DashboardChartRouting> = {
   },
   'efficiency-trend': {
     source: 'efficiency_trend',
+    defaultSize: { w: 12, h: 4 },
+    minSize: { w: 4, h: 3 },
+  },
+  'efficiency-trip-avg-speed': {
+    source: 'efficiency_speed',
+    defaultSize: { w: 12, h: 4 },
+    minSize: { w: 4, h: 3 },
+  },
+  'efficiency-trip-length': {
+    source: 'efficiency_trip_length',
     defaultSize: { w: 12, h: 4 },
     minSize: { w: 4, h: 3 },
   },
