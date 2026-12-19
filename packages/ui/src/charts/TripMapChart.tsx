@@ -23,6 +23,12 @@ export interface TripMapRoute {
    * from instead of `color`. It is read again when the theme changes.
    */
   colorVar?: string;
+  /**
+   * Palette slot (`--rm-map-route-N`) to draw the route with when no `color` or
+   * `colorVar` is set. Without it, the color follows the route's position in
+   * the list, which shifts as other routes appear or disappear.
+   */
+  colorIndex?: number;
   /** Line width in pixels; defaults to the standard route width. */
   width?: number;
   /** Line opacity from 0 to 1; defaults to the standard route opacity. */
@@ -955,6 +961,10 @@ export function TripMapChart({
     nextRouteSignature: string,
   ) {
     const routeColors = getRouteColors();
+    const paletteColor = (route: TripMapRoute, index: number) => {
+      const slot = route.colorIndex ?? index;
+      return routeColors[((slot % routeColors.length) + routeColors.length) % routeColors.length]!;
+    };
     const geojson = {
       type: 'FeatureCollection' as const,
       features: nextRoutes.map((route, index) => ({
@@ -966,7 +976,7 @@ export function TripMapChart({
         properties: {
           id: route.id,
           color: route.color?.trim()
-            || (route.colorVar ? getCssColor(route.colorVar, routeColors[index % routeColors.length]!) : routeColors[index % routeColors.length]),
+            || (route.colorVar ? getCssColor(route.colorVar, paletteColor(route, index)) : paletteColor(route, index)),
           selected: nextSelectedRouteIds.includes(route.id),
           ...(route.width === undefined ? {} : { width: route.width }),
           ...(route.opacity === undefined ? {} : { opacity: route.opacity }),
