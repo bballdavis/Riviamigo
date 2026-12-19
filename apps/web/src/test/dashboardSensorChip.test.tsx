@@ -1042,12 +1042,38 @@ describe('dashboard sensor chips', () => {
       <DashboardRenderer config={config(false, false, {}, 'ota_progress', 'OTA Progress')} ctx={defaultCtx} />
     );
     expect(screen.queryByText('100%')).not.toBeInTheDocument();
-    expect(screen.getByText('No update')).toBeInTheDocument();
+    expect(screen.queryByText('-')).not.toBeInTheDocument();
+    // "No update" is the value, as on OTA Status, not a line under a dash.
+    expect(screen.getAllByText('No update')).toHaveLength(1);
+    expect(screen.getByText('No update').className).toContain('font-mono');
     idle.unmount();
 
     metricMocks.vehicleStatus = {};
     render(<DashboardRenderer config={config(false, false, {}, 'ota_progress', 'OTA Progress')} ctx={defaultCtx} />);
     expect(screen.getByTestId('sensor-unavailable-chip')).toHaveTextContent('Unavailable');
+  });
+
+  it('keeps a stale OTA chip to one line under the value', () => {
+    const seen = {
+      ever_seen: true,
+      last_seen_at: '2026-12-16T11:00:00Z',
+      latest_event_at: '2026-12-17T00:00:00Z',
+      availability: 'historical',
+      reason_code: 'missing_recent_payload',
+    };
+    metricMocks.vehicleStatus = {
+      ota_status: 'downloading',
+      ota_download_progress: 42,
+      field_availability: {
+        ota_status: seen,
+        ota_download_progress: seen,
+        ota_install_progress: seen,
+      },
+    } as never;
+    render(<DashboardRenderer config={config(false, false, {}, 'ota_progress', 'OTA Progress')} ctx={defaultCtx} />);
+    expect(screen.getByText('42%')).toBeInTheDocument();
+    expect(screen.getAllByText(/Last updated/)).toHaveLength(1);
+    expect(screen.getByText(/Downloading · Last updated/)).toBeInTheDocument();
   });
 
   it('renders composite window status when at least one field is current', () => {
