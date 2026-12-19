@@ -40,13 +40,14 @@ export function useEfficiencyByMode(vehicleId: string | null, from: string | nul
   });
 }
 
-export function useEfficiencyTrend(vehicleId: string | null, from: string | null, to: string | null, filters?: TripTagFilters) {
+/** `window` is the rolling average's trailing window (`24h`, `7d` or `30d`); the API defaults to `7d`. */
+export function useEfficiencyTrend(vehicleId: string | null, from: string | null, to: string | null, filters?: TripTagFilters, window?: string) {
   const authReady = useAuthReady();
   const lifetime = !from && !to;
   const tagFilters = normalizeTagFilters(filters);
   return useQuery({
-    queryKey: ['efficiency', 'trend', vehicleId, from, to, lifetime, tagFilters],
-    queryFn: () => api.getEfficiencyTrend(vehicleId!, from, to, lifetime, tagFilters),
+    queryKey: ['efficiency', 'trend', vehicleId, from, to, lifetime, tagFilters, window ?? null],
+    queryFn: () => api.getEfficiencyTrend(vehicleId!, from, to, lifetime, tagFilters, window),
     enabled: authReady && !!vehicleId,
     staleTime: 5 * 60 * 1000,
     refetchOnMount: 'always',
