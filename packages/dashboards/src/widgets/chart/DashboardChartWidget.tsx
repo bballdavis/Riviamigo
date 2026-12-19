@@ -71,6 +71,11 @@ import {
 } from '../../charts/catalog';
 import { getChartRenderer } from '../../charts/rendererRegistry';
 import { normalizeLegacyBundledChartRecord } from '../../charts/legacyBaseline';
+import {
+  efficiencyTrendSeriesLabel,
+  efficiencyTrendWindowOf,
+  type EfficiencyTrendWindow,
+} from '../../charts/efficiencyTrendWindow';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
@@ -1261,17 +1266,21 @@ function EfficiencyTrendSource({
   settings,
   presentation,
 }: ActiveDashboardChartSourceProps) {
+  // The rolling window is the chart's own setting, so the page's cards never see it.
+  const window = efficiencyTrendWindowOf(chartDefinition);
   const { data = [], isLoading } = useEfficiencyTrend(
     ctx.vehicleId,
     ctx.from,
     ctx.to,
-    ctx.tripTagFilter
+    ctx.tripTagFilter,
+    window
   );
   const { yRange } = sourceAxisRanges(settings);
   return (
     <EfficiencyTrendChart
       definition={definition}
       chartDefinition={chartDefinition}
+      window={window}
       trend={data}
       loading={isLoading}
       height={height}
@@ -2178,6 +2187,7 @@ function DailyEnergyChart({
 function EfficiencyTrendChart({
   definition,
   chartDefinition,
+  window,
   trend,
   loading,
   height,
@@ -2188,6 +2198,7 @@ function EfficiencyTrendChart({
 }: {
   definition: DashboardChartDefinition;
   chartDefinition: ChartDefinitionV1;
+  window: EfficiencyTrendWindow;
   trend: Array<{
     ts: string;
     trip_efficiency_wh_mi: number | null;
@@ -2218,13 +2229,15 @@ function EfficiencyTrendChart({
         defaultColorToken: 'emerald',
         series: {
           key: 'rolling',
-          label: '24-hour avg',
+          label: efficiencyTrendSeriesLabel('', window),
           color: CHART_COLORS.emerald,
           values: trend.map((point) => convertEfficiency(point.rolling_24h_wh_mi)),
         },
       },
     },
     isDark
+  ).map((series) =>
+    series.key === 'rolling' ? { ...series, label: efficiencyTrendSeriesLabel(series.label, window) } : series
   );
   return (
     <RichTimeSeriesChart

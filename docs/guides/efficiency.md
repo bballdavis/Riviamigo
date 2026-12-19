@@ -33,6 +33,17 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
 Efficiency counts only trips with enough battery data to estimate it, so a trip
 without an estimate is left out of the averages.
 
+## Efficiency Trend
+
+**Efficiency Trend** shows each trip's efficiency as a point, with a line for
+the distance-weighted average of the trips in the 7 days up to it, so a long
+trip counts for more than a short one. The line also counts trips from before
+the start of the date range, so it starts at its full average. To average over
+24 hours or 30 days instead, edit the chart and change **Rolling average**:
+see [Chart customization](./chart-customization.md#efficiency-trend-rolling-average).
+The setting changes only this chart; the summary chips keep using the date range
+alone.
+
 ## Filter by trip tags
 
 The funnel button beside the date range opens **Trip tags**. Choose one or more

@@ -8,6 +8,7 @@ import {
   getBarSlotWidth,
   getBarXExtent,
   getPlottedXExtent,
+  keepCalendarSplitsInside,
 } from '../../../../packages/ui/src/charts/RichTimeSeriesChart';
 
 describe('RichTimeSeriesChart aligned data', () => {
@@ -250,5 +251,34 @@ describe('RichTimeSeriesChart bar slots', () => {
   it('labels every bar when few are in view, and only the bars inside a zoomed window', () => {
     expect(getBarDateSplits(days.slice(0, 3), 0, Number.MAX_SAFE_INTEGER)).toEqual(days.slice(0, 3));
     expect(getBarDateSplits(days, days[10]! - 1, days[12]! + 1)).toEqual(days.slice(10, 13));
+  });
+});
+
+describe('keepCalendarSplitsInside', () => {
+  const DAY = 86400;
+  const start = new Date(2026, 10, 19, 21, 0, 0).getTime() / 1000;
+  const end = start + 30 * DAY;
+  const width = () => 40;
+  const midnight = (seconds: number) => new Date(seconds * 1000).getHours() === 0;
+
+  it('swaps an end-of-range tick that would be cut off for the latest midnight that fits', () => {
+    const first = new Date(2026, 10, 20).getTime() / 1000;
+    const splits = keepCalendarSplitsInside([first, end], start, end, 260, 14, width);
+    expect(splits).toHaveLength(2);
+    expect(splits[0]).toBe(first);
+    expect(splits[1]).toBeLessThan(end);
+    expect(midnight(splits[1]!)).toBe(true);
+    // Its label ends inside the chart.
+    expect((end - splits[1]!) * (260 / (end - start)) + 14).toBeGreaterThanOrEqual(24);
+  });
+
+  it('leaves ticks that already fit alone, as on a wide chart', () => {
+    const splits = [start + 2 * DAY, start + 12 * DAY, start + 22 * DAY];
+    expect(keepCalendarSplitsInside(splits, start, end, 900, 14, width)).toEqual(splits);
+  });
+
+  it('drops a trailing tick too close to the edge when others remain', () => {
+    const splits = [start + 2 * DAY, start + 15 * DAY, end - 0.1 * DAY];
+    expect(keepCalendarSplitsInside(splits, start, end, 900, 14, width)).toEqual(splits.slice(0, 2));
   });
 });

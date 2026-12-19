@@ -37,6 +37,24 @@ Use **Create chart** or **Import** for a personal chart. Imports are validated b
 
 The full-window editor is available at `/settings/charts/new` and `/settings/charts/:chartId`. Rich-editable and independent charts use the curve-first workflow: choose values, then edit each supported curve input. Fixed-geometry bundled charts keep their established curve type, ordering, axes, and display behavior and show only supported color controls. Bundled charts inherit the active dashboard timeframe, while independent charts may choose dashboard, relative, or lifetime policies. The editor derives and validates the trusted X domain; Advanced JSON cannot change a bundled renderer's required X field or save an option that component ignores. The live preview uses the unsaved draft through the same runtime adapter as a saved chart, so supported visual changes appear before saving. Saved definitions can reference only Riviamigo's allowlisted source registry. They cannot contain SQL, JavaScript, remote URLs, HTML, or executable imports.
 
+### Efficiency Trend rolling average
+
+The Efficiency Trend draws each trip as a point and a line through the
+distance-weighted average of the trips before it. In **Curves**, **Rolling
+average** sets how far back that average reaches from each trip: **24 hours**,
+**7 days** (the default), or **30 days**. The legend and hover tooltip name the
+window, for example **7-day avg**. If you renamed the line yourself, your name
+is kept.
+
+The setting belongs to this chart only. It changes the line, not the summary
+cards above the chart or the other charts on the page. It is saved as the
+`window` parameter of the chart's `efficiency.trend` source (`24h`, `7d`, or
+`30d`); any other value is rejected. A chart saved without one, including the
+app default and copies made before this setting existed, uses 7 days. The
+average also counts the trips in the window before the selected date range, so
+a 7-day or 30-day line starts at its full average instead of rising from the
+first few trips.
+
 ### Phantom drain park colors
 
 The Daily Phantom Drain draws each parked period of a day as its own segment and alternates two colors between neighbouring parks. In **Curves**, **Park color A** and **Park color B** use the same color field as every other chart: theme accents, semantic and status colors, or a custom color. Both start on their **Default** option, violet and sky, so a chart you never edited looks the same as before. Hover tooltips on the chart's Battery > Phantom Drain page show each park's swatch in its color.

@@ -160,6 +160,42 @@ describe('ChartEditorPage preview data flow', () => {
     expect(chart.parentElement).toHaveClass('mx-auto', 'w-[95%]');
   });
 
+  it('offers the Efficiency Trend rolling window, 7 days when none is saved, as a source parameter', () => {
+    const bundled = getBundledChartDefinition('efficiency-trend');
+    if (!bundled) throw new Error('efficiency-trend default is missing');
+    const { slug, title, description, ...config } = bundled;
+    const personal: ChartRecord = {
+      id: 'personal-trend', ownerId: 'user-1', slug, name: title, description,
+      isDefault: false, isLocked: false, isEnabled: true, baselineRevision: 5, config,
+    };
+    managerDataMock.value = [{
+      effective: personal, personalOverride: personal,
+      systemBase: { ...personal, id: 'system-trend', ownerId: null, isDefault: true },
+      origin: 'override',
+      permissions: { read: true, edit: true, duplicate: true, reset: true, restore: false, delete: true, lock: false },
+    }];
+    render(<ChartEditorPage mode="edit" chartId="personal-trend" />);
+    fireEvent.click(screen.getByRole('button', { name: 'curves' }));
+
+    const select = screen.getByRole('combobox', { name: /^Rolling average/ }) as HTMLSelectElement;
+    expect(select.value).toBe('7d');
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      '24 hours',
+      '7 days (default)',
+      '30 days',
+    ]);
+
+    fireEvent.change(select, { target: { value: '30d' } });
+    const preview = managedRuntimeMock.mock.calls.at(-1)?.[0].chart;
+    expect(preview.config.sources[0].params).toEqual({ window: '30d' });
+  });
+
+  it('shows no rolling window for charts without the efficiency trend source', () => {
+    render(<ChartEditorPage mode="new" />);
+    fireEvent.click(screen.getByRole('button', { name: 'curves' }));
+    expect(screen.queryByRole('combobox', { name: /^Rolling average/ })).toBeNull();
+  });
+
   it('upgrades the incomplete persisted battery baseline before previewing or editing it', async () => {
     const bundled = getBundledChartDefinition('battery-capacity-mileage');
     if (!bundled) throw new Error('battery-capacity-mileage default is missing');

@@ -1427,7 +1427,7 @@ const mockChargeCurveAnalysis = vi.fn((): { data: ChargeCurveAnalysisPoint[]; is
   ],
   isLoading: false,
 }));
-const mockEfficiencyTrend = vi.fn(() => ({
+const mockEfficiencyTrend = vi.fn((..._args: unknown[]) => ({
   data: [{ ts: '2024-01-01T08:00:00Z', trip_efficiency_wh_mi: 320, rolling_24h_wh_mi: 315 }],
   isLoading: false,
 }));
@@ -1597,7 +1597,7 @@ vi.mock('@riviamigo/hooks', () => ({
   useChargeCurve: () => mockChargeCurve(),
   useChargeSessionReadings: () => mockChargeSessionReadings(),
   useChargeCurveAnalysis: () => mockChargeCurveAnalysis(),
-  useEfficiencyTrend: () => mockEfficiencyTrend(),
+  useEfficiencyTrend: (...args: unknown[]) => mockEfficiencyTrend(...args),
   useEfficiencyByMode: () => mockEfficiencyByMode(),
   useEfficiencyByTag: (...args: unknown[]) => mockEfficiencyByTag(...args),
   useEfficiencyVsTemp: () => mockEfficiencyVsTemp(),
@@ -2372,8 +2372,50 @@ describe('DashboardChartWidget — efficiency_trend', () => {
   it('renders chart when trend data is present', () => {
     renderChart('efficiency-trend');
     expectChartHasData('No efficiency data for this period');
+    // The bundled definition saves no window, so it averages over 7 days.
     expect(screen.getByTestId('rich-chart').getAttribute('data-series')).toBe(
-      'Trip efficiency|24-hour avg'
+      'Trip efficiency|7-day avg'
+    );
+    expect(mockEfficiencyTrend).toHaveBeenLastCalledWith(
+      CTX.vehicleId,
+      CTX.from,
+      CTX.to,
+      undefined,
+      '7d'
+    );
+  });
+
+  it('asks for the saved rolling window and names it in the legend', () => {
+    const definition = structuredClone(getBundledChartDefinition('efficiency-trend')!);
+    definition.sources[0]!.params = { window: '30d' };
+    render(
+      <DashboardChartRenderer
+        chartId="efficiency-trend"
+        managedDefinition={definition}
+        ctx={CTX}
+        height={320}
+      />
+    );
+    expect(screen.getByTestId('rich-chart').getAttribute('data-series')).toBe(
+      'Trip efficiency|30-day avg'
+    );
+    expect(mockEfficiencyTrend.mock.lastCall?.[4]).toBe('30d');
+  });
+
+  it('keeps a rolling series label the owner wrote', () => {
+    const definition = structuredClone(getBundledChartDefinition('efficiency-trend')!);
+    definition.sources[0]!.params = { window: '24h' };
+    definition.series[1]!.label = 'Daily trend';
+    render(
+      <DashboardChartRenderer
+        chartId="efficiency-trend"
+        managedDefinition={definition}
+        ctx={CTX}
+        height={320}
+      />
+    );
+    expect(screen.getByTestId('rich-chart').getAttribute('data-series')).toBe(
+      'Trip efficiency|Daily trend'
     );
   });
 

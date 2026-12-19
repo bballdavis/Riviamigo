@@ -540,6 +540,43 @@ export function getCalendarDateSplits(startSeconds: number, endSeconds: number, 
   return splits.length ? splits : undefined;
 }
 
+/**
+ * Keep the last date label inside the chart. A tick label is centered on its
+ * tick, so one within half a label of the right edge is cut off; that is
+ * common on a phone, where only two ticks fit and the second sits at the end
+ * of the range. Such a trailing tick is dropped, and when that leaves fewer
+ * than two, the latest midnight whose label fits (and clears the first label)
+ * takes its place. `edgeRoom` is the CSS width right of the plot.
+ */
+export function keepCalendarSplitsInside(
+  splits: number[],
+  scaleMin: number,
+  scaleMax: number,
+  plotWidth: number,
+  edgeRoom: number,
+  labelWidth: (seconds: number) => number,
+): number[] {
+  const span = scaleMax - scaleMin;
+  if (!(span > 0) || !(plotWidth > 0) || splits.length === 0) return splits;
+  const pxPerSecond = plotWidth / span;
+  // A few pixels of margin so a label never sits flush against the card's edge.
+  const fits = (seconds: number) => (scaleMax - seconds) * pxPerSecond + edgeRoom >= labelWidth(seconds) / 2 + 4;
+  const kept = [...splits];
+  while (kept.length > 0 && !fits(kept[kept.length - 1]!)) kept.pop();
+  if (kept.length >= 2 || kept.length === 0) return kept;
+  const first = kept[0]!;
+  const cursor = new Date(scaleMax * 1000);
+  cursor.setHours(0, 0, 0, 0);
+  while (cursor.getTime() / 1000 > first) {
+    const candidate = cursor.getTime() / 1000;
+    const gap = (candidate - first) * pxPerSecond;
+    if (gap < (labelWidth(first) + labelWidth(candidate)) / 2 + 8) break;
+    if (fits(candidate)) return [first, candidate];
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return kept;
+}
+
 export function formatAxisDateValuesForScale(
   values: number[],
   scaleMin: number | undefined,
@@ -926,6 +963,17 @@ export function RichTimeSeriesChart({
   const legendVisible = showLegend && legendSeries.length > 0;
   const chartHeight = Math.max(120, height - (legendVisible ? 34 : 0));
   const hiddenKeySignature = React.useMemo(() => [...hiddenKeys].sort().join('|'), [hiddenKeys]);
+  // The x window, the zoom baseline and the date ticks are all worked out from
+  // the data's x extent when the chart is built. New data with another extent
+  // (a date-range change while the query still shows the previous range) has
+  // to rebuild the chart; `setData` alone would keep the old window.
+  const xExtentKey = React.useMemo(() => {
+    const xs = alignedData[0] as ArrayLike<number> | undefined;
+    if (!xs || xs.length === 0) return '';
+    const plotted = getPlottedXExtent(alignedData, series, hiddenKeys);
+    const bars = series.some((item) => (item.mode ?? mode) === 'bar');
+    return `${xs[0]}:${xs[xs.length - 1]}:${plotted ? plotted.join(':') : ''}:${bars ? getBarSlotWidth(xs, xTime) : ''}`;
+  }, [alignedData, series, hiddenKeys, mode, xTime]);
 
   const structureKey = React.useMemo(
     () =>
@@ -937,8 +985,8 @@ export function RichTimeSeriesChart({
       `${packedIntervals.map((item) => `${item.id}:${item.start}:${item.end}:${item.lane}`).join('|')}|` +
       `${referenceLines.map((line) => `${line.value}:${line.color ?? ''}`).join('|')}|` +
       series.map((s) => `${s.key}:${s.label}:${s.mode ?? ''}:${s.color ?? ''}:${s.strokeWidth ?? ''}:${s.yScale ?? ''}:${s.stackId ?? ''}:${s.tooltipOnly ? 'tooltip' : ''}`).join('|') +
-      `|${hiddenKeySignature}|${isDark ? 'dark' : 'light'}|${palette}|${themeRevision}`,
-    [chartHeight, xTime, xUnit, mode, timeFilter, smoothness, stepInterpolation, xRange, yRange, yRightRange, xSplits, xSecondaryFormatter, yRightUnit, xAxisLabel, yAxisLabel, yRightAxisLabel, showLegend, showGrid, showTooltip, showPoints, cursorSyncKey, connectGaps, interactionMode, intervalBandRatio, series, hiddenKeySignature, packedIntervals, referenceLines, isDark, palette, themeRevision],
+      `|${hiddenKeySignature}|${xExtentKey}|${isDark ? 'dark' : 'light'}|${palette}|${themeRevision}`,
+    [chartHeight, xTime, xUnit, mode, timeFilter, smoothness, stepInterpolation, xRange, yRange, yRightRange, xSplits, xSecondaryFormatter, yRightUnit, xAxisLabel, yAxisLabel, yRightAxisLabel, showLegend, showGrid, showTooltip, showPoints, cursorSyncKey, connectGaps, interactionMode, intervalBandRatio, series, hiddenKeySignature, xExtentKey, packedIntervals, referenceLines, isDark, palette, themeRevision],
   );
 
   React.useEffect(() => {
@@ -1020,7 +1068,8 @@ export function RichTimeSeriesChart({
           ? {
               splits: (u, _axisIdx, scaleMin, scaleMax) =>
                 getBarDateSplits(
-                  xValues,
+                  // The current bars: data within the same extent arrives without a rebuild.
+                  alignedDataRef.current[0] as number[],
                   scaleMin,
                   scaleMax,
                   // The plot's width in CSS pixels; `bbox` is in device pixels.
@@ -1029,12 +1078,27 @@ export function RichTimeSeriesChart({
             }
         : usesCalendarDateSplits
           ? {
-              splits: (u, _axisIdx, scaleMin, scaleMax) =>
-                getCalendarDateSplits(
+              splits: (u, _axisIdx, scaleMin, scaleMax) => {
+                const splits = getCalendarDateSplits(
                   scaleMin,
                   scaleMax,
                   getResponsiveCalendarTickMaximum(u.bbox.width)
-                ) ?? [],
+                ) ?? [];
+                // `bbox` is in device pixels; label widths are CSS pixels.
+                const ratio = window.devicePixelRatio || 1;
+                const plotRight = (u.bbox.left + u.bbox.width) / ratio;
+                const label = (seconds: number) => xValueFormatterRef.current
+                  ? xValueFormatterRef.current(seconds)
+                  : formatAxisDateValuesForScale([seconds], scaleMin, scaleMax, xSpan)[0]!;
+                return keepCalendarSplitsInside(
+                  splits,
+                  scaleMin,
+                  scaleMax,
+                  u.bbox.width / ratio,
+                  Math.max(0, u.width - plotRight),
+                  (seconds) => measureChartText(label(seconds)),
+                );
+              },
             }
         : {}),
       values: (u, vals) => {

@@ -64,6 +64,16 @@ export {
 } from './charts/defaults';
 export { normalizeLegacyBundledChartRecord } from './charts/legacyBaseline';
 export {
+  DEFAULT_EFFICIENCY_TREND_WINDOW,
+  EFFICIENCY_TREND_WINDOWS,
+  efficiencyTrendSeriesLabel,
+  efficiencyTrendWindowOf,
+  efficiencyTrendWindowOptionLabel,
+  isEfficiencyTrendWindow,
+  withEfficiencyTrendWindow,
+  type EfficiencyTrendWindow,
+} from './charts/efficiencyTrendWindow';
+export {
   chartAxisStoredUnit,
   manifestFieldUnitLookup,
   type ChartAxisKey,
