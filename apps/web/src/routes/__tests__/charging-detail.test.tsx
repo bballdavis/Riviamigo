@@ -43,7 +43,9 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
 });
 
 vi.mock('@riviamigo/dashboards', () => ({
-  ChargeSessionCurveDetail: () => <div data-testid="charge-curve-chart" />,
+  ChargeSessionCurveDetail: ({ title, subtitle }: { title?: React.ReactNode; subtitle?: React.ReactNode }) => (
+    <div data-testid="charge-curve-chart">{title}{subtitle}</div>
+  ),
   SensorChipSummary: ({ title, value, secondary }: { title: string; value: React.ReactNode; secondary?: string }) => (
     <div data-testid={`sensor-chip-${title.toLowerCase().replace(/\s+/g, '-')}`}>
       <span>{title}</span>
