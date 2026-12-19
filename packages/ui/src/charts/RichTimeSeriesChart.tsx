@@ -926,6 +926,17 @@ export function RichTimeSeriesChart({
   const legendVisible = showLegend && legendSeries.length > 0;
   const chartHeight = Math.max(120, height - (legendVisible ? 34 : 0));
   const hiddenKeySignature = React.useMemo(() => [...hiddenKeys].sort().join('|'), [hiddenKeys]);
+  // The x window, the zoom baseline and the date ticks are all worked out from
+  // the data's x extent when the chart is built. New data with another extent
+  // (a date-range change while the query still shows the previous range) has
+  // to rebuild the chart; `setData` alone would keep the old window.
+  const xExtentKey = React.useMemo(() => {
+    const xs = alignedData[0] as ArrayLike<number> | undefined;
+    if (!xs || xs.length === 0) return '';
+    const plotted = getPlottedXExtent(alignedData, series, hiddenKeys);
+    const bars = series.some((item) => (item.mode ?? mode) === 'bar');
+    return `${xs[0]}:${xs[xs.length - 1]}:${plotted ? plotted.join(':') : ''}:${bars ? getBarSlotWidth(xs, xTime) : ''}`;
+  }, [alignedData, series, hiddenKeys, mode, xTime]);
 
   const structureKey = React.useMemo(
     () =>
@@ -937,8 +948,8 @@ export function RichTimeSeriesChart({
       `${packedIntervals.map((item) => `${item.id}:${item.start}:${item.end}:${item.lane}`).join('|')}|` +
       `${referenceLines.map((line) => `${line.value}:${line.color ?? ''}`).join('|')}|` +
       series.map((s) => `${s.key}:${s.label}:${s.mode ?? ''}:${s.color ?? ''}:${s.strokeWidth ?? ''}:${s.yScale ?? ''}:${s.stackId ?? ''}:${s.tooltipOnly ? 'tooltip' : ''}`).join('|') +
-      `|${hiddenKeySignature}|${isDark ? 'dark' : 'light'}|${palette}|${themeRevision}`,
-    [chartHeight, xTime, xUnit, mode, timeFilter, smoothness, stepInterpolation, xRange, yRange, yRightRange, xSplits, xSecondaryFormatter, yRightUnit, xAxisLabel, yAxisLabel, yRightAxisLabel, showLegend, showGrid, showTooltip, showPoints, cursorSyncKey, connectGaps, interactionMode, intervalBandRatio, series, hiddenKeySignature, packedIntervals, referenceLines, isDark, palette, themeRevision],
+      `|${hiddenKeySignature}|${xExtentKey}|${isDark ? 'dark' : 'light'}|${palette}|${themeRevision}`,
+    [chartHeight, xTime, xUnit, mode, timeFilter, smoothness, stepInterpolation, xRange, yRange, yRightRange, xSplits, xSecondaryFormatter, yRightUnit, xAxisLabel, yAxisLabel, yRightAxisLabel, showLegend, showGrid, showTooltip, showPoints, cursorSyncKey, connectGaps, interactionMode, intervalBandRatio, series, hiddenKeySignature, xExtentKey, packedIntervals, referenceLines, isDark, palette, themeRevision],
   );
 
   React.useEffect(() => {
@@ -1020,7 +1031,8 @@ export function RichTimeSeriesChart({
           ? {
               splits: (u, _axisIdx, scaleMin, scaleMax) =>
                 getBarDateSplits(
-                  xValues,
+                  // The current bars: data within the same extent arrives without a rebuild.
+                  alignedDataRef.current[0] as number[],
                   scaleMin,
                   scaleMax,
                   // The plot's width in CSS pixels; `bbox` is in device pixels.
