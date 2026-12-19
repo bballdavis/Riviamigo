@@ -304,7 +304,7 @@ The built-in **OTA Status** chip shows the update stage in words, such as
 **Downloading** or **Scheduled to install**, with the percent underneath while
 an update downloads or installs. **OTA Progress** shows the download percent
 while an update downloads and the install percent while it installs; at other
-times it shows `-` with the stage underneath. Both show **Unavailable** until
+times it shows the stage in words, such as **No update**, like OTA Status. Both show **Unavailable** until
 Rivian has reported an update stage.
 
 For how the underlying data is collected and stored, see the

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EMPTY_RELEASE_CHECK,
+  applyRunningVersion,
   LATEST_RELEASE_API_URL,
   RELEASE_CHECK_STORAGE_KEY,
   UPDATE_CHECK_INTERVALS_MS,
@@ -78,5 +79,32 @@ describe('candidate build versions', () => {
   it('treats +dev.N as its base release', () => {
     expect(isNewerRelease('2026.10.1+dev.7', '2026.10.1')).toBe(false);
     expect(isNewerRelease('2026.10.1+dev.7', '2026.10.2')).toBe(true);
+  });
+});
+
+describe('applyRunningVersion', () => {
+  const stored = {
+    lastAttemptAt: 1,
+    lastSuccessfulAt: 1,
+    latestVersion: '2026.12.8',
+    updateAvailable: true,
+    error: null,
+  };
+
+  it('clears a stored available flag once the running version reaches the latest', () => {
+    expect(applyRunningVersion(stored, '2026.12.8').updateAvailable).toBe(false);
+    expect(applyRunningVersion(stored, '2026.12.8+dev.3').updateAvailable).toBe(false);
+    expect(applyRunningVersion(stored, '2026.12.9').updateAvailable).toBe(false);
+  });
+
+  it('reports an update while the running version is older', () => {
+    expect(applyRunningVersion({ ...stored, updateAvailable: false }, '2026.12.7').updateAvailable).toBe(true);
+  });
+
+  it('keeps the stored result when the running version or latest is unknown', () => {
+    expect(applyRunningVersion(stored, 'unknown')).toBe(stored);
+    expect(applyRunningVersion(stored, undefined)).toBe(stored);
+    const empty = { ...stored, latestVersion: null, updateAvailable: null };
+    expect(applyRunningVersion(empty, '2026.12.8')).toBe(empty);
   });
 });
