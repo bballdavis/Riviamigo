@@ -17,6 +17,9 @@ import type {
   ChargeCurveAnalysisPoint,
   StatsSummary,
   EfficiencyByMode,
+  EfficiencyBand,
+  EfficiencyBandDimension,
+  EfficiencyBandUnits,
   EfficiencyByTag,
   EfficiencySummary,
   ChargingSummary,
@@ -2025,12 +2028,18 @@ export class AuthenticatedTransport {
     })) satisfies EfficiencyByMode[];
   }
 
+  /**
+   * Per-trip efficiency with a distance-weighted rolling average over
+   * `window` (`24h`, `7d` or `30d`); the API defaults to `7d`. The average
+   * keeps its `rolling_24h_wh_mi` field name whatever the window.
+   */
   async getEfficiencyTrend(
     vehicleId: string,
     from: string | null,
     to: string | null,
     lifetime = false,
     filters?: { tagIds?: string[]; tagMatch?: 'all' | 'any'; untagged?: boolean },
+    window?: string,
   ) {
     return this.request<
       { ts: string; trip_efficiency_wh_mi: number | null; rolling_24h_wh_mi: number | null }[]
@@ -2038,6 +2047,7 @@ export class AuthenticatedTransport {
       vehicle_id: vehicleId,
       ...buildTimeframeParams(from, to, lifetime),
       ...buildTripTagFilterParams(filters),
+      ...(window ? { window } : {}),
     });
   }
 
@@ -2075,6 +2085,21 @@ export class AuthenticatedTransport {
       vehicle_id: vehicleId,
       ...buildTimeframeParams(from, to, lifetime),
       ...buildTripTagFilterParams(filters),
+    });
+  }
+
+  async getEfficiencyBands(
+    vehicleId: string,
+    dimension: EfficiencyBandDimension,
+    units: EfficiencyBandUnits,
+    from: string | null,
+    to: string | null,
+    lifetime = false,
+    filters?: { tagIds?: string[]; tagMatch?: 'all' | 'any'; untagged?: boolean },
+  ) {
+    const path = dimension === 'speed' ? '/v1/efficiency/by-speed' : '/v1/efficiency/by-trip-length';
+    return this.request<EfficiencyBand[]>('GET', path, undefined, {
+      vehicle_id: vehicleId, units, ...buildTimeframeParams(from, to, lifetime), ...buildTripTagFilterParams(filters),
     });
   }
 

@@ -200,6 +200,8 @@ describe('DashboardChartWidget - smoothing controls', () => {
                 expected.source === 'charging_sessions_energy' || expected.source === 'charging_weekly_energy' ? 'charging.sessions' :
                   expected.source === 'efficiency_mode' ? 'efficiency.drive-mode' :
                     expected.source === 'efficiency_tags' ? 'efficiency.trip-tags' :
+                    expected.source === 'efficiency_speed' ? 'efficiency.speed' :
+                    expected.source === 'efficiency_trip_length' ? 'efficiency.trip-length' :
                       expected.source === 'efficiency_temperature' ? 'efficiency.temperature' :
                         expected.source === 'efficiency_trend' ? 'efficiency.trend' :
                           expected.source === 'phantom_drain' ? 'battery.idle-drain' :
@@ -1427,7 +1429,7 @@ const mockChargeCurveAnalysis = vi.fn((): { data: ChargeCurveAnalysisPoint[]; is
   ],
   isLoading: false,
 }));
-const mockEfficiencyTrend = vi.fn(() => ({
+const mockEfficiencyTrend = vi.fn((..._args: unknown[]) => ({
   data: [{ ts: '2024-01-01T08:00:00Z', trip_efficiency_wh_mi: 320, rolling_24h_wh_mi: 315 }],
   isLoading: false,
 }));
@@ -1455,6 +1457,28 @@ type MockEfficiencyByTagResponse = {
   }>;
   isLoading: boolean;
 };
+type MockEfficiencyBandsResponse = {
+  data: Array<{
+    band_low: number;
+    band_high: number | null;
+    unit: string;
+    trip_count: number;
+    total_miles: number;
+    avg_efficiency_wh_mi: number | null;
+  }>;
+  isLoading: boolean;
+};
+const mockEfficiencyBands = vi.fn<(...args: unknown[]) => MockEfficiencyBandsResponse>(
+  (..._args) => ({
+    data: [
+      { band_low: 0, band_high: 1, unit: 'mi', trip_count: 3, total_miles: 1.5, avg_efficiency_wh_mi: 520 },
+      { band_low: 1, band_high: 3, unit: 'mi', trip_count: 0, total_miles: 0, avg_efficiency_wh_mi: null },
+      { band_low: 100, band_high: null, unit: 'mi', trip_count: 1, total_miles: 140, avg_efficiency_wh_mi: 330 },
+    ],
+    isLoading: false,
+  })
+);
+const mockEfficiencyBandUnits = vi.fn((_dimension: string) => 'imperial');
 const mockEfficiencyByTag = vi.fn<(...args: unknown[]) => MockEfficiencyByTagResponse>(
   (..._args) => ({
     data: [
@@ -1597,9 +1621,11 @@ vi.mock('@riviamigo/hooks', () => ({
   useChargeCurve: () => mockChargeCurve(),
   useChargeSessionReadings: () => mockChargeSessionReadings(),
   useChargeCurveAnalysis: () => mockChargeCurveAnalysis(),
-  useEfficiencyTrend: () => mockEfficiencyTrend(),
+  useEfficiencyTrend: (...args: unknown[]) => mockEfficiencyTrend(...args),
   useEfficiencyByMode: () => mockEfficiencyByMode(),
   useEfficiencyByTag: (...args: unknown[]) => mockEfficiencyByTag(...args),
+  useEfficiencyBands: (...args: unknown[]) => mockEfficiencyBands(...args),
+  efficiencyBandUnits: (dimension: string) => mockEfficiencyBandUnits(dimension),
   useEfficiencyVsTemp: () => mockEfficiencyVsTemp(),
   useTripTags: (...args: unknown[]) => mockTripTags(...args),
   usePhantomDrainPeriods: () => mockPhantomDrainPeriods(),
@@ -2372,8 +2398,50 @@ describe('DashboardChartWidget — efficiency_trend', () => {
   it('renders chart when trend data is present', () => {
     renderChart('efficiency-trend');
     expectChartHasData('No efficiency data for this period');
+    // The bundled definition saves no window, so it averages over 7 days.
     expect(screen.getByTestId('rich-chart').getAttribute('data-series')).toBe(
-      'Trip efficiency|24-hour avg'
+      'Trip efficiency|7-day avg'
+    );
+    expect(mockEfficiencyTrend).toHaveBeenLastCalledWith(
+      CTX.vehicleId,
+      CTX.from,
+      CTX.to,
+      undefined,
+      '7d'
+    );
+  });
+
+  it('asks for the saved rolling window and names it in the legend', () => {
+    const definition = structuredClone(getBundledChartDefinition('efficiency-trend')!);
+    definition.sources[0]!.params = { window: '30d' };
+    render(
+      <DashboardChartRenderer
+        chartId="efficiency-trend"
+        managedDefinition={definition}
+        ctx={CTX}
+        height={320}
+      />
+    );
+    expect(screen.getByTestId('rich-chart').getAttribute('data-series')).toBe(
+      'Trip efficiency|30-day avg'
+    );
+    expect(mockEfficiencyTrend.mock.lastCall?.[4]).toBe('30d');
+  });
+
+  it('keeps a rolling series label the owner wrote', () => {
+    const definition = structuredClone(getBundledChartDefinition('efficiency-trend')!);
+    definition.sources[0]!.params = { window: '24h' };
+    definition.series[1]!.label = 'Daily trend';
+    render(
+      <DashboardChartRenderer
+        chartId="efficiency-trend"
+        managedDefinition={definition}
+        ctx={CTX}
+        height={320}
+      />
+    );
+    expect(screen.getByTestId('rich-chart').getAttribute('data-series')).toBe(
+      'Trip efficiency|Daily trend'
     );
   });
 
@@ -2550,6 +2618,70 @@ describe('DashboardChartWidget — efficiency_tags', () => {
       tripTagFilter: { tagIds: ['tag-rack'], tagMatch: 'all', untagged: false },
     });
     expect(screen.getByText(/No trips match these tag filters/i)).toBeTruthy();
+  });
+});
+
+describe('DashboardChartWidget — efficiency bands', () => {
+  function bandSummary() {
+    return screen.getByRole('img', { name: /Trip length|Avg speed/ }).getAttribute('aria-label');
+  }
+
+  it('draws trip-length bands with empty bands left as gaps, not zero efficiency', () => {
+    const view = renderChart('efficiency-trip-length');
+    expect(view.container.querySelector('[data-chart-renderer="efficiency-band-combo"]')).toBeTruthy();
+    expect(mockEfficiencyBands).toHaveBeenLastCalledWith(CTX.vehicleId, 'trip-length', 'imperial', CTX.from, CTX.to, undefined);
+    const summary = bandSummary();
+    expect(summary).toContain('Trip length (mi)');
+    expect(summary).toContain('<1 mi: 1.92 mi/kWh, 1.5 mi, 3 trips');
+    expect(summary).toContain('100+ mi: 3.03 mi/kWh, 140 mi, 1 trip');
+    // The empty 1–3 band keeps its slot in the chart but has no reading to report.
+    expect(summary).not.toContain('1–3');
+  });
+
+  it('asks for speed bands in the unit system of the speed preference and forwards the tag filter', () => {
+    mockEfficiencyBandUnits.mockReturnValueOnce('metric');
+    mockEfficiencyBands.mockReturnValueOnce({
+      data: [
+        { band_low: 90, band_high: 105, unit: 'km/h', trip_count: 2, total_miles: 80, avg_efficiency_wh_mi: 360 },
+        { band_low: 105, band_high: 120, unit: 'km/h', trip_count: 0, total_miles: 0, avg_efficiency_wh_mi: null },
+      ],
+      isLoading: false,
+    });
+    const filter = { tagIds: ['tag-rack'], tagMatch: 'all' as const, untagged: false };
+    renderWidget(makeInstance('efficiency-trip-avg-speed'), { ...CTX, tripTagFilter: filter });
+    expect(mockEfficiencyBandUnits).toHaveBeenCalledWith('speed');
+    expect(mockEfficiencyBands).toHaveBeenLastCalledWith(CTX.vehicleId, 'speed', 'metric', CTX.from, CTX.to, filter);
+    expect(bandSummary()).toContain('Avg speed (km/h). 90–105 km/h');
+  });
+
+  it('shows the empty state when no band has trips', () => {
+    mockEfficiencyBands.mockReturnValueOnce({
+      data: [{ band_low: 0, band_high: 10, unit: 'mph', trip_count: 0, total_miles: 0, avg_efficiency_wh_mi: null }],
+      isLoading: false,
+    });
+    renderChart('efficiency-trip-avg-speed');
+    expectChartEmpty('No trips with efficiency readings for this period');
+  });
+});
+
+describe('DashboardChartWidget — chart help', () => {
+  it.each([
+    ['efficiency-temperature', /sized against the largest value shown/],
+    ['efficiency-mode', /single full bar just means every trip/],
+    ['efficiency-tags', /not a fixed scale/],
+    ['efficiency-trip-avg-speed', /speed and trip length overlap/],
+    ['efficiency-trip-length', /distance driven in each trip-length band/],
+  ])('explains how to read %s behind an info icon', async (chartId, copy) => {
+    renderChart(chartId);
+    const trigger = screen.getByRole('button', { name: /^How to read / });
+    fireEvent.mouseEnter(trigger);
+    fireEvent.focus(trigger);
+    expect(await screen.findByText(copy)).toBeTruthy();
+  });
+
+  it('adds no info icon to charts without help', () => {
+    renderChart('efficiency-trend');
+    expect(screen.queryByRole('button', { name: /^How to read / })).toBeNull();
   });
 });
 

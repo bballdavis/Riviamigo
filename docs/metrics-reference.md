@@ -77,7 +77,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Regen braking % | % of energy | Per trip | regen_kWh / total_kWh |
 | Trips per week | count | Aggregate | |
 | Miles per week | mi | Aggregate | |
-| Efficiency trend | Wh/mi over time | Per trip | Every completed trip plus a distance-weighted rolling 24-hour line |
+| Efficiency trend | Wh/mi over time | Per trip | Every completed trip plus a distance-weighted rolling average line over 24 hours, 7 days (default), or 30 days |
 | Efficiency by drive mode | Wh/mi | Aggregate | Grouped |
 | Efficiency vs temp | Wh/mi @ temp | Aggregate | Scatter / binned |
 | Efficiency vs speed | Wh/mi @ speed | Aggregate | Binned speed buckets |
@@ -118,7 +118,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Efficiency by drive mode | Wh/mi | Aggregate | Grouped bar chart |
 | Efficiency vs temperature | Wh/mi | Aggregate | Cold/warm correction insight |
 | Avg outside temperature | °C | Trip weather timeline | Time-weighted merged vehicle/Open-Meteo samples; estimated provenance is shown in the UI |
-| Efficiency trend (rolling) | Wh/mi | Per trip time-series | 24-hour distance-weighted rolling average |
+| Efficiency trend (rolling) | Wh/mi | Per trip time-series | Distance-weighted rolling average over the chart's window: 24 hours, 7 days (default), or 30 days |
 | Cost per mile | $/mi | Derived | From kWh rate setting |
 | Energy cost total (period) | $ | Aggregate | |
 | Regen recovered (period) | kWh | Aggregate | |
@@ -185,7 +185,11 @@ Used to ensure full parity with the best-in-class EV trackers.
   capped response for compatibility callers.
 - `GET /v1/efficiency/trend` returns per-trip `ts`,
   `trip_efficiency_wh_mi`, and `rolling_24h_wh_mi` values. It does not group
-  trips by local day.
+  trips by local day. The optional `window` parameter (`24h`, `7d`, or `30d`;
+  default `7d`) sets the trailing window of the distance-weighted rolling
+  average; any other value returns `400`. The field keeps its
+  `rolling_24h_wh_mi` name for every window. Trips up to one window before
+  `from` feed the average, but only trips within the range are returned.
 - Battery and charge-curve time-series routes return their direct normalized
   telemetry samples when retained. Cross-session DC curves preserve raw
   session evidence. A session curve has one point a minute and cross-session DC
@@ -226,8 +230,9 @@ Used to ensure full parity with the best-in-class EV trackers.
 ### Historical API inventory
 - `GET /v1/battery/degradation` — capacity trend over time
 - `GET /v1/efficiency/vs-temp` — efficiency binned by temperature
-- `GET /v1/efficiency/vs-speed` — efficiency binned by avg speed
-- `GET /v1/efficiency/trend` — per-trip Wh/mi with a rolling 24-hour trend
+- `GET /v1/efficiency/by-speed` — efficiency grouped into average-speed bands
+- `GET /v1/efficiency/by-trip-length` — efficiency grouped into trip-length bands
+- `GET /v1/efficiency/trend` — per-trip Wh/mi with a rolling 24-hour, 7-day, or 30-day trend
 - `GET /v1/stats/lifetime` — lifetime cumulative stats
 - `GET /v1/trips/:id/elevation` — altitude profile for a trip
 - `GET /v1/vehicles/:id/raw-data` — raw telemetry coverage and recent samples for acquisition debugging

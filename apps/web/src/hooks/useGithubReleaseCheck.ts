@@ -4,6 +4,7 @@ import { api, queryKeys } from '@riviamigo/hooks';
 import type { UpdateCheckFrequency } from '@riviamigo/types';
 import {
   RELEASE_CHECK_STATUS_EVENT,
+  applyRunningVersion,
   UPDATE_CHECK_INTERVALS_MS,
   fetchLatestStableRelease,
   isNewerRelease,
@@ -16,14 +17,18 @@ import {
 
 let releaseCheckInProgress = false;
 
-export function readReleaseCheckStatus(): ReleaseCheckStatus {
-  return { ...readReleaseCheckSnapshot(), checking: releaseCheckInProgress };
+export function readReleaseCheckStatus(currentVersion?: string | null): ReleaseCheckStatus {
+  return applyRunningVersion({ ...readReleaseCheckSnapshot(), checking: releaseCheckInProgress }, currentVersion);
 }
 
-export function useReleaseCheckStatus(): ReleaseCheckStatus {
-  const [status, setStatus] = React.useState<ReleaseCheckStatus>(readReleaseCheckStatus);
+/**
+ * The stored release check, judged against the running version when it is
+ * given, so an upgrade clears a stale "available" result at once.
+ */
+export function useReleaseCheckStatus(currentVersion?: string | null): ReleaseCheckStatus {
+  const [stored, setStored] = React.useState<ReleaseCheckStatus>(() => readReleaseCheckStatus());
   React.useEffect(() => {
-    const refresh = () => setStatus(readReleaseCheckStatus());
+    const refresh = () => setStored(readReleaseCheckStatus());
     window.addEventListener(RELEASE_CHECK_STATUS_EVENT, refresh);
     window.addEventListener('storage', refresh);
     refresh();
@@ -32,7 +37,7 @@ export function useReleaseCheckStatus(): ReleaseCheckStatus {
       window.removeEventListener('storage', refresh);
     };
   }, []);
-  return status;
+  return React.useMemo(() => applyRunningVersion(stored, currentVersion), [stored, currentVersion]);
 }
 
 function snapshotForResult(
@@ -54,7 +59,6 @@ function frequencyInterval(frequency: UpdateCheckFrequency) {
 }
 
 export function useGithubReleaseCheck() {
-  const status = useReleaseCheckStatus();
   const checkingRef = React.useRef(false);
   const settings = useQuery({
     queryKey: queryKeys.updateCheck.current,
@@ -73,6 +77,7 @@ export function useGithubReleaseCheck() {
   const enabled = settings.data?.enabled === true;
   const frequency = settings.data?.frequency ?? 'daily';
   const currentVersion = version.data?.version;
+  const status = useReleaseCheckStatus(currentVersion);
 
   React.useEffect(() => {
     if (!enabled || !currentVersion || currentVersion === 'unknown') return;

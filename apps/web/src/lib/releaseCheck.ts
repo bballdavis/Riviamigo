@@ -51,6 +51,22 @@ export function isNewerRelease(currentVersion: string, releaseTag: string): bool
   return false;
 }
 
+/**
+ * The snapshot as seen by the running version. The stored `updateAvailable`
+ * was worked out against whichever version ran when the check did, so after
+ * an upgrade it can be stale. When the running version is known, work it out
+ * again from `latestVersion`; otherwise keep the stored value.
+ */
+export function applyRunningVersion<T extends ReleaseCheckSnapshot>(
+  snapshot: T,
+  currentVersion: string | null | undefined,
+): T {
+  if (!currentVersion || currentVersion === 'unknown' || !parseVersion(currentVersion)) return snapshot;
+  if (!snapshot.latestVersion) return snapshot;
+  const updateAvailable = isNewerRelease(currentVersion, snapshot.latestVersion);
+  return updateAvailable === snapshot.updateAvailable ? snapshot : { ...snapshot, updateAvailable };
+}
+
 export function isReleaseCheckDue(
   lastAttemptAt: number | null,
   frequency: keyof typeof UPDATE_CHECK_INTERVALS_MS,

@@ -2,6 +2,12 @@ import React from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   CHART_SOURCE_MANIFESTS,
+  DEFAULT_EFFICIENCY_TREND_WINDOW,
+  EFFICIENCY_TREND_WINDOWS,
+  efficiencyTrendWindowOf,
+  efficiencyTrendWindowOptionLabel,
+  isEfficiencyTrendWindow,
+  withEfficiencyTrendWindow,
   ManagedChartRuntime,
   ChartDefinitionV1Schema,
   downloadChartJson,
@@ -630,6 +636,7 @@ function CurvesSection({
               Bundled charts inherit the active dashboard timeframe so the editor preview and dashboard always use the same range.
             </p>
           )}
+          <EfficiencyTrendWindowField definition={definition} onChange={onChange} />
           {mixed ? (
             <p className="rounded-lg border border-status-warning/30 bg-status-warning/10 p-3 text-xs text-status-warning">
               This chart uses mixed domains. Use Advanced to edit its exact field bindings.
@@ -1486,6 +1493,44 @@ function patchAxis(
     return { ...current, axes: { ...current.axes, [axis]: { ...existing, ...patch } } };
   });
 }
+/**
+ * The Efficiency Trend's rolling-average window. It is a parameter of the
+ * chart's `efficiency.trend` source, so it changes this chart's line only and
+ * never the page's cards. Charts saved without one use the default.
+ */
+function EfficiencyTrendWindowField({
+  definition,
+  onChange,
+}: {
+  definition: ChartDefinitionV1;
+  onChange: (mutator: (definition: ChartDefinitionV1) => ChartDefinitionV1) => void;
+}) {
+  if (!definition.sources.some((source) => source.sourceId === 'efficiency.trend')) return null;
+  return (
+    <EditorField
+      label="Rolling average"
+      hint="How far back the distance-weighted average line reaches from each trip. The cards above the chart are not affected."
+    >
+      <select
+        value={efficiencyTrendWindowOf(definition)}
+        onChange={(event) => {
+          const window = event.target.value;
+          if (!isEfficiencyTrendWindow(window)) return;
+          onChange((current) => withEfficiencyTrendWindow(current, window));
+        }}
+        className="editor-input"
+      >
+        {EFFICIENCY_TREND_WINDOWS.map((window) => (
+          <option key={window} value={window}>
+            {efficiencyTrendWindowOptionLabel(window)}
+            {window === DEFAULT_EFFICIENCY_TREND_WINDOW ? ' (default)' : ''}
+          </option>
+        ))}
+      </select>
+    </EditorField>
+  );
+}
+
 /**
  * One smoothing choice for the chart: off, a rounded line through the recorded
  * values, or values averaged over a time window. It applies to line and area
