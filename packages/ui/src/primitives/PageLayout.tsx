@@ -22,18 +22,25 @@ export interface PageLayoutProps {
 export function PageLayout({ title, titleAction, titleActionPosition = 'right', titleActionAfter, subtitle, actions, actionsClassName, children, className }: PageLayoutProps) {
   return (
     <div className={cn('flex flex-col gap-6', className)}>
-      <div className="flex flex-wrap items-start justify-between gap-y-2">
-        <div className="min-w-0">
+      {/* The title block's width for wrapping is its title row alone: the
+          subtitle takes no width of its own (w-0 min-w-full), so a long
+          location or description wraps beside the actions instead of pushing
+          them onto a row of their own. With actions, the block also leaves
+          3rem at the right, so one icon button always fits beside even a long
+          title; wider actions (pickers) still wrap below a title they don't
+          fit beside. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <div className={cn('min-w-0 flex-1', actions && 'max-w-[calc(100%-3rem)]')}>
           <div className="flex items-center gap-2">
             {titleActionPosition === 'left' && titleAction}
-            <h1 className="text-2xl font-semibold font-display text-fg tracking-tight">{title}</h1>
+            <h1 className="min-w-0 text-2xl font-semibold font-display text-fg tracking-tight">{title}</h1>
             {titleActionPosition !== 'left' && titleAction}
             {titleActionAfter}
           </div>
           {subtitle ? (
             typeof subtitle === 'string'
-              ? <p className="mt-0.5 text-sm text-fg-tertiary">{subtitle}</p>
-              : <div className="mt-0.5 max-w-full min-w-0">{subtitle}</div>
+              ? <p className="mt-0.5 w-0 min-w-full text-sm text-fg-tertiary">{subtitle}</p>
+              : <div className="mt-0.5 w-0 min-w-full">{subtitle}</div>
           ) : null}
         </div>
         {actions && <div className={cn('flex items-center gap-2', actionsClassName)}>{actions}</div>}

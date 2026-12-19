@@ -35,7 +35,7 @@ export function TableControls({
 
   return (
     <div className={cn('flex shrink-0 flex-wrap items-center justify-between gap-3', className)}>
-      <label className="relative flex-1 min-w-0 sm:min-w-[14rem] max-w-md">
+      <label className="relative min-w-[10rem] flex-1 sm:min-w-[14rem] max-w-md">
         <span className="sr-only">{searchLabel ?? `Search ${itemLabelPlural}`}</span>
         <input
           type="search"
