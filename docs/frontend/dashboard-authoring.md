@@ -55,7 +55,9 @@ container query), not the viewport, because the desktop sidebar takes width
 from it:
 
 - Under 34rem it stacks widgets in one column.
-- From 34rem it reflows them in reading order. Each cell starts at the saved
+- From 34rem it reflows them in reading order (top to bottom, then left to
+  right; of widgets starting on the same row the taller comes first, so a
+  tall card saved beside chips leads them). Each cell starts at the saved
   height; widgets other than charts grow with their content, and charts keep
   that height.
 - From 58rem it uses the saved 12-column layout, with fixed-height cells
