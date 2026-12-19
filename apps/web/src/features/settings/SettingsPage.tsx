@@ -284,7 +284,7 @@ function SettingsContentInner({ initialSection, initialEditVehicleId, oidcFeedba
     : appVersion.data?.version && appVersion.data.version !== 'unknown'
       ? appVersion.data.version
       : 'Unknown version';
-  const releaseCheck = useReleaseCheckStatus();
+  const releaseCheck = useReleaseCheckStatus(appVersion.data?.version);
   const updateCheckSettings = useQuery({
     queryKey: queryKeys.updateCheck.current,
     queryFn: () => api.getUpdateCheckSettings(),

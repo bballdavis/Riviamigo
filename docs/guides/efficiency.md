@@ -37,6 +37,17 @@ without an estimate is left out of the averages.
 Every chart follows the page's date range, trip tag filter, and units. The info
 icon beside the chart dropdown explains how to read the chart you have open.
 
+## Efficiency Trend
+
+**Efficiency Trend** shows each trip's efficiency as a point, with a line for
+the distance-weighted average of the trips in the 7 days up to it, so a long
+trip counts for more than a short one. The line also counts trips from before
+the start of the date range, so it starts at its full average. To average over
+24 hours or 30 days instead, edit the chart and change **Rolling average**:
+see [Chart customization](./chart-customization.md#efficiency-trend-rolling-average).
+The setting changes only this chart; the summary chips keep using the date range
+alone.
+
 ## Reading the grouped charts
 
 **Efficiency by Temperature**, **Efficiency by Drive Mode**, and **Efficiency

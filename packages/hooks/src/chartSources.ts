@@ -44,7 +44,10 @@ export const CHART_SOURCE_ADAPTERS: Readonly<Record<string, ChartSourceAdapter>>
   'charging.sessions': adapter('charging.sessions', ({ context }) => context.vehicleId ? api.getChargingChartSeries(context.vehicleId, context.from, context.to, lifetimeOf(context)) : Promise.resolve([])),
   'charging.charge-curve': adapter('charging.charge-curve', ({ context }) => context.vehicleId && context.chargeSessionId ? api.getChargeCurve(context.chargeSessionId, context.vehicleId) : Promise.resolve([])),
   'charging.curve-analysis': adapter('charging.curve-analysis', ({ context }) => context.vehicleId ? api.getChargeCurveAnalysis(context.vehicleId, context.from, context.to, lifetimeOf(context)) : Promise.resolve([])),
-  'efficiency.trend': adapter('efficiency.trend', ({ context }) => context.vehicleId ? api.getEfficiencyTrend(context.vehicleId, context.from, context.to, lifetimeOf(context), context.tripTagFilter) : Promise.resolve([])),
+  'efficiency.trend': adapter('efficiency.trend', ({ binding, context }) => {
+    const window = paramsOf(binding).window;
+    return context.vehicleId ? api.getEfficiencyTrend(context.vehicleId, context.from, context.to, lifetimeOf(context), context.tripTagFilter, typeof window === 'string' ? window : undefined) : Promise.resolve([]);
+  }),
   'efficiency.temperature': adapter('efficiency.temperature', ({ context }) => context.vehicleId ? api.getEfficiencyVsTemp(context.vehicleId, context.from, context.to, lifetimeOf(context), context.tripTagFilter) : Promise.resolve([])),
   'efficiency.drive-mode': adapter('efficiency.drive-mode', ({ context }) => context.vehicleId ? api.getEfficiencyByMode(context.vehicleId, context.from, context.to, lifetimeOf(context), context.tripTagFilter) : Promise.resolve([])),
   'efficiency.trip-tags': adapter('efficiency.trip-tags', ({ context }) => context.vehicleId ? api.getEfficiencyByTag(context.vehicleId, context.from, context.to, lifetimeOf(context), context.tripTagFilter) : Promise.resolve([])),

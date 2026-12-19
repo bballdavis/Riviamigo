@@ -355,7 +355,6 @@ function sameReleaseSettings(left: UpdateCheckSettings | null, right: UpdateChec
 
 function GitHubReleasesCard({ canManage, connectionsLoaded }: { canManage: boolean; connectionsLoaded: boolean }) {
   const queryClient = useQueryClient();
-  const releaseStatus = useReleaseCheckStatus();
   const updateCheckSettings = useQuery({
     queryKey: queryKeys.updateCheck.current,
     queryFn: () => api.getUpdateCheckSettings(),
@@ -365,10 +364,10 @@ function GitHubReleasesCard({ canManage, connectionsLoaded }: { canManage: boole
   const appVersion = useQuery({
     queryKey: queryKeys.appVersion.current,
     queryFn: () => api.getAppVersion(),
-    enabled: updateCheckSettings.data?.enabled === true,
     staleTime: 5 * 60_000,
     retry: false,
   });
+  const releaseStatus = useReleaseCheckStatus(appVersion.data?.version);
   const staged = useStagedValue<UpdateCheckSettings | null>(updateCheckSettings.data ?? null, sameReleaseSettings);
   const releaseSettings = staged.value;
   const setReleaseSettings = staged.setValue;

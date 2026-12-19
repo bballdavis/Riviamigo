@@ -43,6 +43,34 @@ struct Params {
     untagged: Option<bool>,
 }
 
+/// The trailing window of the Efficiency Trend's rolling average. A chart
+/// setting, so only `/efficiency/trend` reads it; an unknown value is a 400.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+enum TrendWindow {
+    #[serde(rename = "24h")]
+    Day,
+    #[default]
+    #[serde(rename = "7d")]
+    Week,
+    #[serde(rename = "30d")]
+    Month,
+}
+
+impl TrendWindow {
+    fn duration(self) -> chrono::Duration {
+        match self {
+            Self::Day => chrono::Duration::hours(24),
+            Self::Week => chrono::Duration::days(7),
+            Self::Month => chrono::Duration::days(30),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct TrendParams {
+    window: Option<TrendWindow>,
+}
+
 #[cfg(test)]
 mod timeframe_tests {
     use chrono::{TimeZone, Utc};
@@ -71,24 +99,95 @@ mod timeframe_tests {
     fn trend_keeps_each_same_day_trip_and_weights_the_24_hour_average_by_distance() {
         let first = Utc.with_ymd_and_hms(2026, 7, 1, 9, 0, 0).unwrap();
         let second = Utc.with_ymd_and_hms(2026, 7, 1, 17, 0, 0).unwrap();
-        let points = super::with_rolling_24h(vec![
-            super::TrendSample {
-                ts: first,
-                trip_efficiency_wh_mi: 300.0,
-                distance_miles: 10.0,
-            },
-            super::TrendSample {
-                ts: second,
-                trip_efficiency_wh_mi: 400.0,
-                distance_miles: 30.0,
-            },
-        ]);
+        let points = super::with_rolling_average(
+            vec![
+                super::TrendSample {
+                    ts: first,
+                    trip_efficiency_wh_mi: 300.0,
+                    distance_miles: 10.0,
+                },
+                super::TrendSample {
+                    ts: second,
+                    trip_efficiency_wh_mi: 400.0,
+                    distance_miles: 30.0,
+                },
+            ],
+            super::TrendWindow::Day,
+            first,
+        );
 
         assert_eq!(points.len(), 2);
         assert_eq!(points[0].ts, first);
         assert_eq!(points[1].ts, second);
         assert_eq!(points[0].rolling_24h_wh_mi, Some(300.0));
         assert_eq!(points[1].rolling_24h_wh_mi, Some(375.0));
+    }
+
+    fn sample(day: u32, efficiency: f64, miles: f64) -> super::TrendSample {
+        super::TrendSample {
+            ts: Utc.with_ymd_and_hms(2026, 7, day, 12, 0, 0).unwrap(),
+            trip_efficiency_wh_mi: efficiency,
+            distance_miles: miles,
+        }
+    }
+
+    #[test]
+    fn trend_window_sets_how_far_back_the_average_reaches() {
+        let samples = || {
+            vec![
+                sample(1, 300.0, 10.0),
+                sample(5, 400.0, 10.0),
+                sample(20, 500.0, 10.0),
+            ]
+        };
+        let start = Utc.with_ymd_and_hms(2026, 7, 1, 0, 0, 0).unwrap();
+        let rolling = |window| {
+            super::with_rolling_average(samples(), window, start)
+                .into_iter()
+                .map(|point| point.rolling_24h_wh_mi.unwrap())
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(rolling(super::TrendWindow::Day), vec![300.0, 400.0, 500.0]);
+        assert_eq!(rolling(super::TrendWindow::Week), vec![300.0, 350.0, 500.0]);
+        assert_eq!(
+            rolling(super::TrendWindow::Month),
+            vec![300.0, 350.0, 400.0]
+        );
+    }
+
+    #[test]
+    fn trend_plots_only_the_range_but_averages_the_trips_before_it() {
+        let start = Utc.with_ymd_and_hms(2026, 7, 4, 0, 0, 0).unwrap();
+        let points = super::with_rolling_average(
+            vec![sample(1, 300.0, 30.0), sample(5, 400.0, 10.0)],
+            super::TrendWindow::Week,
+            start,
+        );
+
+        assert_eq!(points.len(), 1);
+        assert_eq!(points[0].trip_efficiency_wh_mi, Some(400.0));
+        assert_eq!(points[0].rolling_24h_wh_mi, Some(325.0));
+    }
+
+    #[test]
+    fn trend_window_defaults_to_seven_days_and_rejects_unknown_values() {
+        let parse = |query: &str| {
+            let uri: axum::http::Uri = format!("/v1/efficiency/trend?{query}").parse().unwrap();
+            axum::extract::Query::<super::TrendParams>::try_from_uri(&uri).map(|query| query.0)
+        };
+
+        assert_eq!(super::TrendWindow::default(), super::TrendWindow::Week);
+        assert_eq!(parse("").unwrap().window, None);
+        assert_eq!(
+            parse("window=24h").unwrap().window,
+            Some(super::TrendWindow::Day)
+        );
+        assert_eq!(
+            parse("window=30d").unwrap().window,
+            Some(super::TrendWindow::Month)
+        );
+        assert!(parse("window=90d").is_err());
     }
 }
 
@@ -131,15 +230,24 @@ struct TrendSample {
     distance_miles: f64,
 }
 
-fn with_rolling_24h(samples: Vec<TrendSample>) -> Vec<TrendPoint> {
-    let mut window = VecDeque::new();
+/// Each trip with the distance-weighted average of the trips in the trailing
+/// `window` up to it. Samples before `plot_from` only feed the average, so a
+/// long window starts the range with the trips behind it rather than ramping
+/// up from the first few.
+fn with_rolling_average(
+    samples: Vec<TrendSample>,
+    window: TrendWindow,
+    plot_from: DateTime<Utc>,
+) -> Vec<TrendPoint> {
+    let span = window.duration();
+    let mut trailing = VecDeque::new();
     let mut distance_total = 0.0;
     let mut weighted_efficiency_total = 0.0;
 
     samples
         .into_iter()
-        .map(|sample| {
-            window.push_back((
+        .filter_map(|sample| {
+            trailing.push_back((
                 sample.ts,
                 sample.distance_miles,
                 sample.trip_efficiency_wh_mi,
@@ -147,21 +255,21 @@ fn with_rolling_24h(samples: Vec<TrendSample>) -> Vec<TrendPoint> {
             distance_total += sample.distance_miles;
             weighted_efficiency_total += sample.distance_miles * sample.trip_efficiency_wh_mi;
 
-            while window
+            while trailing
                 .front()
-                .is_some_and(|(ts, _, _)| *ts < sample.ts - chrono::Duration::hours(24))
+                .is_some_and(|(ts, _, _)| *ts < sample.ts - span)
             {
-                let (_, distance_miles, efficiency_wh_mi) = window.pop_front().unwrap();
+                let (_, distance_miles, efficiency_wh_mi) = trailing.pop_front().unwrap();
                 distance_total -= distance_miles;
                 weighted_efficiency_total -= distance_miles * efficiency_wh_mi;
             }
 
-            TrendPoint {
+            (sample.ts >= plot_from).then(|| TrendPoint {
                 ts: sample.ts,
                 trip_efficiency_wh_mi: Some(sample.trip_efficiency_wh_mi),
                 rolling_24h_wh_mi: (distance_total > 0.0)
                     .then_some(weighted_efficiency_total / distance_total),
-            }
+            })
         })
         .collect()
 }
@@ -342,6 +450,7 @@ async fn get_trend(
     State(state): State<AppState>,
     auth: AuthUser,
     Query(p): Query<Params>,
+    Query(trend): Query<TrendParams>,
 ) -> Result<Json<Vec<TrendPoint>>, AppError> {
     let vid = p
         .vehicle_id
@@ -350,6 +459,9 @@ async fn get_trend(
     require_vehicle_read_access(&state.pool, &auth, vid).await?;
     let tag_filter = resolve_tag_filter(&state, vid, &p).await?;
     let (from, to) = resolve_time_bounds(p.from, p.to, p.lifetime.unwrap_or(false), 90);
+    let window = trend.window.unwrap_or_default();
+    // Trips up to one window before the range feed the first points' average.
+    let lookback_from = from - window.duration();
 
     let sql = format!(
         "SELECT
@@ -365,7 +477,7 @@ async fn get_trend(
     );
     let samples = sqlx::query_as::<_, TrendSample>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(vid)
-        .bind(from)
+        .bind(lookback_from)
         .bind(to)
         .bind(tag_filter.tag_ids)
         .bind(tag_filter.match_all)
@@ -373,7 +485,7 @@ async fn get_trend(
         .fetch_all(&state.pool)
         .await?;
 
-    Ok(Json(with_rolling_24h(samples)))
+    Ok(Json(with_rolling_average(samples, window, from)))
 }
 
 async fn get_range_vs_temp(

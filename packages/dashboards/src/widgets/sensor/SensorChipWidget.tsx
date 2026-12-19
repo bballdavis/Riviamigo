@@ -262,6 +262,10 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
         ? ''
         : resolveTemplate(options.secondaryTemplate, sourceValues);
   const lastUpdatedLabel = activeTripSelectionStat ? null : statusPresentation?.lastUpdatedLabel ?? null;
+  // A stale reading with a secondary line would stack two small lines under the
+  // value and overflow a default-height chip; share one line instead.
+  const footnoteText =
+    lastUpdatedLabel && secondary ? `${secondary} · ${lastUpdatedLabel}` : lastUpdatedLabel;
   const valueToneClass = statusPresentation
     ? statusToneClass(statusPresentation.variant)
     : options.valueColor === 'accent'
@@ -344,11 +348,13 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
       footnote={
         selectionLabel ? (
           <p className="mt-0.5 text-[10px] text-fg-tertiary">{selectionLabel}</p>
-        ) : lastUpdatedLabel ? (
-          <p className="mt-0.5 truncate text-[11px] text-fg-tertiary">{lastUpdatedLabel}</p>
+        ) : footnoteText ? (
+          <p className="mt-0.5 truncate text-[11px] text-fg-tertiary" title={footnoteText}>
+            {footnoteText}
+          </p>
         ) : null
       }
-      secondary={secondary || null}
+      secondary={lastUpdatedLabel ? null : secondary || null}
       {...(chartLink ? { link: { label: chartLink.label, onActivate: chartLink.activate } } : {})}
     />
   );

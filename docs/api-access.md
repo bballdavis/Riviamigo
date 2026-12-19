@@ -121,7 +121,10 @@ or `any`), and `untagged` filters as trip history. `GET /v1/efficiency/by-tag`
 groups the selected trip cohort by every assigned tag and includes a nullable
 `tag_id` `Untagged` row where applicable; rows are not additive for trips with
 multiple tags. `POST /v1/metrics/batch` accepts the same fields and applies
-them only to trip-derived metrics.
+them only to trip-derived metrics. `GET /v1/efficiency/trend` also accepts
+`window` (`24h`, `7d`, or `30d`; default `7d`), the trailing window of its
+distance-weighted `rolling_24h_wh_mi` average, which keeps that field name for
+every window; any other value returns `400`.
 
 `GET /v1/efficiency/by-speed` and `GET /v1/efficiency/by-trip-length` group
 the trips that have an efficiency reading into fixed bands and also accept

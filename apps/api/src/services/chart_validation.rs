@@ -403,6 +403,16 @@ pub fn parse_and_validate(value: &Value) -> Result<ChartDefinitionV1, Vec<ChartV
                 )),
             }
         }
+        if source.source_id == "efficiency.trend" {
+            if let Some(window) = source.params.get("window") {
+                if !matches!(window.as_str(), Some("24h" | "7d" | "30d")) {
+                    errors.push(error(
+                        &format!("config.sources.{}.params.window", source.id),
+                        "Efficiency trend window must be 24h, 7d, or 30d",
+                    ));
+                }
+            }
+        }
         for filter in &source.filters {
             if !id(&filter.field)
                 || ![
@@ -1106,6 +1116,25 @@ mod tests {
         let errors = parse_and_validate(&value).expect_err("invalid");
         assert!(errors.iter().any(|e| e.path.contains("schemaVersion")));
         assert!(errors.iter().any(|e| e.path.contains("url")));
+    }
+    #[test]
+    fn efficiency_trend_window_accepts_only_known_windows() {
+        let mut value = valid();
+        value["sources"][0] = serde_json::json!({"id":"main","sourceId":"efficiency.trend","params":{},"filters":[],"inherit":{"vehicle":true,"timeframe":true}});
+        value["series"][0]["y"]["field"] = "rolling_24h_wh_mi".into();
+        assert!(parse_and_validate(&value).is_ok(), "the window is optional");
+        for window in ["24h", "7d", "30d"] {
+            value["sources"][0]["params"]["window"] = window.into();
+            assert!(
+                parse_and_validate(&value).is_ok(),
+                "{window} is a known window"
+            );
+        }
+        value["sources"][0]["params"]["window"] = "90d".into();
+        let errors = parse_and_validate(&value).expect_err("unknown window");
+        assert!(errors
+            .iter()
+            .any(|e| e.path == "config.sources.main.params.window"));
     }
     #[test]
     fn rejects_unknown_source_and_bad_axis() {

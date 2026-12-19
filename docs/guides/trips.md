@@ -26,7 +26,10 @@ From top to bottom:
   Efficiency**, and **Avg Duration**. Select trips on the map or in the history
   and the chips total just those trips.
 - **Trip Map**, with every route in the period drawn on one map. Select a route
-  to highlight it, and select a second to compare. With one route selected,
+  to highlight it, and select a second to compare. Each selected route keeps
+  its color until you deselect it: a new selection takes the first color no
+  other selected route is using, and **Show all** or **Clear** starts over at
+  the first color. With one route selected,
   **Open trip** goes to its details. **Show all** clears the selection. The sun
   and moon button on the map switches it between light and dark. Trips with no
   recorded GPS route are counted below the map instead of drawn.

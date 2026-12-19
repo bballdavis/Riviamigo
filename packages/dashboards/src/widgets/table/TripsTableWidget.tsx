@@ -111,7 +111,7 @@ const ROWS_PER_PAGE_OPTIONS = [15, 25, 50, 100] as const;
 
 export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetCtx }) {
   const navigate = useNavigate();
-  const { selectedIds } = useTripSelection();
+  const { selectedIds, colorSlots } = useTripSelection();
   const { search } = useTripTableState();
   const isDark = useDocumentTheme();
   const accessToken = useAuth((state) => state.accessToken);
@@ -124,8 +124,10 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
     () => (mapQuery.data?.routes ?? []).map((route) => ({
       id: route.trip_id,
       track: route.coordinates.map(([lng, lat]) => ({ lat, lng })),
+      // A selected trip keeps the palette color it was given when selected.
+      ...(colorSlots?.[route.trip_id] === undefined ? {} : { colorIndex: colorSlots[route.trip_id] }),
     }) satisfies TripMapRoute),
-    [mapQuery.data],
+    [mapQuery.data, colorSlots],
   );
   const routeIds = React.useMemo(() => new Set(routes.map((route) => route.id)), [routes]);
   const { ref, height } = useMeasuredWidgetHeight(360, 180);
