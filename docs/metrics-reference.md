@@ -226,7 +226,8 @@ Used to ensure full parity with the best-in-class EV trackers.
 ### Historical API inventory
 - `GET /v1/battery/degradation` — capacity trend over time
 - `GET /v1/efficiency/vs-temp` — efficiency binned by temperature
-- `GET /v1/efficiency/vs-speed` — efficiency binned by avg speed
+- `GET /v1/efficiency/by-speed` — efficiency grouped into average-speed bands
+- `GET /v1/efficiency/by-trip-length` — efficiency grouped into trip-length bands
 - `GET /v1/efficiency/trend` — per-trip Wh/mi with a rolling 24-hour trend
 - `GET /v1/stats/lifetime` — lifetime cumulative stats
 - `GET /v1/trips/:id/elevation` — altitude profile for a trip

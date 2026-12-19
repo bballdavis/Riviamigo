@@ -190,6 +190,48 @@
     "editing": "rich"
   },
   {
+    "slug": "efficiency-trip-avg-speed",
+    "source": "efficiency_speed",
+    "renderer": "efficiency-band-combo",
+    "x": {
+      "sourceId": "efficiency.speed",
+      "field": "band_low",
+      "kind": "number"
+    },
+    "curves": [
+      {
+        "sourceId": "efficiency.speed",
+        "field": "total_miles"
+      },
+      {
+        "sourceId": "efficiency.speed",
+        "field": "avg_efficiency_wh_mi"
+      }
+    ],
+    "editing": "color"
+  },
+  {
+    "slug": "efficiency-trip-length",
+    "source": "efficiency_trip_length",
+    "renderer": "efficiency-band-combo",
+    "x": {
+      "sourceId": "efficiency.trip-length",
+      "field": "band_low",
+      "kind": "number"
+    },
+    "curves": [
+      {
+        "sourceId": "efficiency.trip-length",
+        "field": "total_miles"
+      },
+      {
+        "sourceId": "efficiency.trip-length",
+        "field": "avg_efficiency_wh_mi"
+      }
+    ],
+    "editing": "color"
+  },
+  {
     "slug": "phantom-drain",
     "source": "phantom_drain",
     "renderer": "phantom-drain",

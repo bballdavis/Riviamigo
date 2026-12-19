@@ -67,7 +67,7 @@ mod tests {
     #[test]
     fn embedded_baseline_contains_the_complete_renderer_compatible_inventory() {
         let defaults: Vec<Value> = serde_json::from_str(BUNDLED_CHART_DEFAULTS).unwrap();
-        assert_eq!(defaults.len(), 14);
+        assert_eq!(defaults.len(), 16);
         let slugs = defaults
             .iter()
             .map(|chart| chart["slug"].as_str().unwrap())

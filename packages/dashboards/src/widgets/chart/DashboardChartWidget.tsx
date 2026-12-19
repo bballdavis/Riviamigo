@@ -47,15 +47,7 @@ import { ChartPicker, Switch } from '@riviamigo/ui/primitives';
 import { useDocumentTheme } from '@riviamigo/ui/hooks';
 import { cn } from '@riviamigo/ui/lib/utils';
 import { formatDriveMode } from '@riviamigo/ui/lib/driveMode';
-import {
-  formatMiles,
-  formatTemp,
-  getEfficiencyDisplay,
-  getUnitSystem,
-  whPerMileToKmPerKwh,
-  whPerMileToMiPerKwh,
-  whPerMileToWhPerKm,
-} from '@riviamigo/ui/lib/utils';
+import { formatMiles, formatTemp } from '@riviamigo/ui/lib/utils';
 import { DEFAULT_TARGET_TIRE_PRESSURE_PSI } from '@riviamigo/ui/lib/vehicleTires';
 import type { ChargeCurveAnalysisPoint } from '@riviamigo/types';
 import type { ChartDefinitionV1, ChartRecord } from '@riviamigo/types';
@@ -89,6 +81,9 @@ import {
   readChartSectionCatalog,
 } from './chartSectionCatalog';
 import { useLinkedChartRequest } from './chartLinks';
+import { convertEfficiency, getEfficiencyUnit } from './efficiencyDisplay';
+import { EfficiencyBandSource } from './EfficiencyBandSource';
+import { ChartHelpInfo } from './ChartHelpInfo';
 
 export { buildPhantomDrainDailySeries } from './PhantomDrainChart';
 
@@ -397,6 +392,7 @@ function DashboardChartFrame({
   const { ref, height } = useMeasuredWidgetHeight(260, 160);
   const controls = (
     <div className="flex items-center gap-2">
+      <ChartHelpInfo chartId={chartId} chartTitle={chartTitle} />
       <button
         ref={settingsTriggerRef}
         type="button"
@@ -1086,6 +1082,10 @@ function ActiveDashboardChartSource(props: ActiveDashboardChartSourceProps) {
       return <EfficiencyModeSource {...props} />;
     case 'efficiency_tags':
       return <EfficiencyTagsSource {...props} />;
+    case 'efficiency_speed':
+      return <EfficiencyBandSource {...props} dimension="speed" />;
+    case 'efficiency_trip_length':
+      return <EfficiencyBandSource {...props} dimension="trip-length" />;
     case 'phantom_drain':
       return <PhantomDrainSource {...props} />;
     case 'battery_degradation':
@@ -2804,28 +2804,6 @@ function shouldUseBatteryCapacityMileageDecimals(values: number[]) {
   const roundedWholeValues = new Set(finiteValues.map((value) => Math.round(value)));
   const distinctValues = new Set(finiteValues.map((value) => value.toFixed(4)));
   return roundedWholeValues.size < distinctValues.size;
-}
-
-function getEfficiencyUnit() {
-  const isMetric = getUnitSystem() === 'metric';
-  const display = getEfficiencyDisplay();
-  return display === 'energy_per_distance'
-    ? isMetric
-      ? 'Wh/km'
-      : 'Wh/mi'
-    : isMetric
-      ? 'km/kWh'
-      : 'mi/kWh';
-}
-
-function convertEfficiency(value: number | null | undefined) {
-  if (value == null) return null;
-  const isMetric = getUnitSystem() === 'metric';
-  const display = getEfficiencyDisplay();
-  if (display === 'energy_per_distance') {
-    return isMetric ? whPerMileToWhPerKm(value) : value;
-  }
-  return isMetric ? whPerMileToKmPerKwh(value) : whPerMileToMiPerKwh(value);
 }
 
 function legacySmoothingToTimeFilter(value: unknown): TimeFilterWindow {

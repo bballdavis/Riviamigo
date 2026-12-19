@@ -1,6 +1,6 @@
 ---
 title: Efficiency
-description: Read the Efficiency page, compare consumption by trend, temperature, drive mode, and tag, and filter it by trip tags.
+description: Read the Efficiency page, compare consumption by trend, temperature, drive mode, tag, speed, and trip length, and filter it by trip tags.
 slug: /using-riviamigo/efficiency/
 sidebar_label: Efficiency
 app_page: efficiency
@@ -28,10 +28,56 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
   temperature is an estimate along each trip's route.
 - **Efficiency Charts**, with a dropdown to switch between **Efficiency
   Trend** (each trip's efficiency with a rolling trend), **Efficiency by
-  Temperature**, **Efficiency by Drive Mode**, and **Efficiency by Tag**.
+  Temperature**, **Efficiency by Drive Mode**, **Efficiency by Tag**,
+  **Efficiency by Speed**, and **Efficiency by Trip Length**.
 
 Efficiency counts only trips with enough battery data to estimate it, so a trip
 without an estimate is left out of the averages.
+
+Every chart follows the page's date range, trip tag filter, and units. The info
+icon beside the chart dropdown explains how to read the chart you have open.
+
+## Reading the grouped charts
+
+**Efficiency by Temperature**, **Efficiency by Drive Mode**, and **Efficiency
+by Tag** put each group of trips on its own row. Each bar is sized against the
+largest value shown, not a fixed scale, so read the number beside it for the
+actual efficiency. A single full bar just means every trip in the range falls
+into one group, which is common in the first days or with a short date range.
+
+Each row's efficiency is weighted by distance, so a long drive counts for more
+than a short one. The trip count and distance beside a row show how much
+driving it rests on.
+
+## Efficiency by Speed and Trip Length
+
+These two charts answer how much speed costs and how much short trips pull
+your average down. Each band's bar is the distance you drove in it, on the left
+axis, and the line is that band's distance-weighted efficiency, on the right
+axis. Hover over or tap a band to see its efficiency, distance, and trip count.
+A band with little distance behind it is less reliable than one with hundreds
+of miles. A band with no trips has no bar and leaves a gap in the line; it is
+never shown as zero.
+
+- **Efficiency by Speed** groups trips by average speed: the trip's distance
+  divided by its duration, stops included (the same average speed the
+  Temperature chart shows).
+- **Efficiency by Trip Length** groups trips by distance. Its bands are
+  narrow for short trips, where warming the battery and cabin weighs most, and
+  wider for long ones, where the curve flattens.
+
+Each band includes its lower edge, so a trip averaging exactly 10 mph is in
+10-20. Speed bands follow your speed unit and length bands your distance
+unit:
+
+| Chart | Miles | Kilometers |
+|---|---|---|
+| Speed | 0-10, 10-20, and so on to 70-80, then 80+ mph | 0-15, 15-30, and so on to 105-120, then 120+ km/h |
+| Trip length | under 1, 1-3, 3-5, 5-10, 10-25, 25-50, 50-100, 100+ mi | under 2, 2-5, 5-10, 10-15, 15-40, 40-80, 80-160, 160+ km |
+
+Highway trips tend to be both faster and longer, so the two charts overlap.
+Neither one alone proves what made a trip efficient; look at them side by
+side.
 
 ## Filter by trip tags
 

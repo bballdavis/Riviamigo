@@ -17,6 +17,9 @@ import type {
   ChargeCurveAnalysisPoint,
   StatsSummary,
   EfficiencyByMode,
+  EfficiencyBand,
+  EfficiencyBandDimension,
+  EfficiencyBandUnits,
   EfficiencyByTag,
   EfficiencySummary,
   ChargingSummary,
@@ -2075,6 +2078,21 @@ export class AuthenticatedTransport {
       vehicle_id: vehicleId,
       ...buildTimeframeParams(from, to, lifetime),
       ...buildTripTagFilterParams(filters),
+    });
+  }
+
+  async getEfficiencyBands(
+    vehicleId: string,
+    dimension: EfficiencyBandDimension,
+    units: EfficiencyBandUnits,
+    from: string | null,
+    to: string | null,
+    lifetime = false,
+    filters?: { tagIds?: string[]; tagMatch?: 'all' | 'any'; untagged?: boolean },
+  ) {
+    const path = dimension === 'speed' ? '/v1/efficiency/by-speed' : '/v1/efficiency/by-trip-length';
+    return this.request<EfficiencyBand[]>('GET', path, undefined, {
+      vehicle_id: vehicleId, units, ...buildTimeframeParams(from, to, lifetime), ...buildTripTagFilterParams(filters),
     });
   }
 

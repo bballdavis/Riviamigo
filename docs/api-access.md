@@ -83,7 +83,7 @@ routes.
 | Metrics | `GET /v1/metrics/catalog`, `/value`, `/series`; `POST /v1/metrics/batch` |
 | Trips | `GET /v1/trips`, `/trips/map`, and `/trips/{id}` with `/detail`, `/track`, `/speed`, `/elevation`, `/power`, or `/series`; `GET /v1/vehicles/{id}/drives/{trip_id}/power` is the path-scoped power alias. Vehicle members may read `/v1/vehicles/{id}/trip-tags`; owners and managers may create, update, delete, and batch-assign those shared tags. |
 | Charging | `GET /v1/charging`, `/summary`, `/chart-series`, `/curve-analysis`, and individual session/curve routes, including `/charging/sessions/{id}/readings`, which returns the session's measured power readings (from one source, named in `power_source`) and battery readings for plotting, each thinned evenly to at most 5,000; path-scoped aliases are available below `/v1/vehicles/{id}/charging-sessions` and `/costs`. Managers may patch a session with additive `location_mode` (`automatic`, `saved_place`, `none`) and `cost_mode` (`automatic`, `free`, `manual`); legacy `{ place_id }` requests remain supported. `GET/PATCH /v1/vehicles/{id}/charging-networks` exposes only networks already observed for that vehicle and lets managers mark their automatic cost as Free. |
-| Efficiency | `GET /v1/efficiency/summary`, `/by-mode`, `/by-tag`, `/trend`, `/vs-temp`, `/range-vs-temp` |
+| Efficiency | `GET /v1/efficiency/summary`, `/by-mode`, `/by-tag`, `/by-speed`, `/by-trip-length`, `/trend`, `/vs-temp`, `/range-vs-temp` |
 | Overview | `GET /v1/dashboard/overview/{vehicle_id}` and `GET /v1/vehicles/{id}/live-session` |
 | Grafana compatibility | `GET /v1/grafana`; `POST /v1/grafana/search`, `/query`, `/annotations`, `/tag-keys`, `/tag-values` |
 
@@ -122,6 +122,24 @@ groups the selected trip cohort by every assigned tag and includes a nullable
 `tag_id` `Untagged` row where applicable; rows are not additive for trips with
 multiple tags. `POST /v1/metrics/batch` accepts the same fields and applies
 them only to trip-derived metrics.
+
+`GET /v1/efficiency/by-speed` and `GET /v1/efficiency/by-trip-length` group
+the trips that have an efficiency reading into fixed bands and also accept
+`units=imperial` (the default) or `units=metric`, which picks the band edges.
+Speed is each trip's distance divided by its duration, stops included, and
+trips without a duration are left out of the speed bands. Each band includes
+its lower edge:
+
+| Endpoint | `units=imperial` | `units=metric` |
+|---|---|---|
+| `/by-speed` | 0, 10, 20, 30, 40, 50, 60, 70, 80+ mph | 0, 15, 30, 45, 60, 75, 90, 105, 120+ km/h |
+| `/by-trip-length` | under 1, 1, 3, 5, 10, 25, 50, 100+ mi | under 2, 2, 5, 10, 15, 40, 80, 160+ km |
+
+Both return every band in ascending order as `{ band_low, band_high, unit,
+trip_count, total_miles, avg_efficiency_wh_mi }`. `band_high` is `null` for
+the open-ended last band, `total_miles` and the distance-weighted
+`avg_efficiency_wh_mi` stay in miles and Wh/mi whatever `units` is, and a
+band without trips has `trip_count` `0` and a `null` efficiency.
 
 ## Raw telemetry explorer
 

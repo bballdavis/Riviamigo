@@ -60,8 +60,9 @@ remain unchanged.
 ## Compatibility and verification
 
 The production renderer contract is tested against a hand-authored oracle from
-`dbd7ae58be996e6eb5a1b01582ab73f46fb388af`, never against the current seed. The matrix covers all 14 active
-bundled slugs, including renderer family, axes, domains, series semantics,
+`dbd7ae58be996e6eb5a1b01582ab73f46fb388af`, never against the current seed. The matrix covers all 16 active
+bundled slugs (Efficiency by Speed and Efficiency by Trip Length were added
+after the migration and record their own contract), including renderer family, axes, domains, series semantics,
 units, legend, smoothing, connection gaps, and empty copy. The editor preview
 uses the same `ManagedChartRuntime` adapter as dashboard assignments, so a
 saved record and its unsaved draft follow the same production renderer and
