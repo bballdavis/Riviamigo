@@ -143,6 +143,7 @@ Common usage:
 ## Core Layout Rules
 
 - Preserve shared shell behavior through `PageLayout`, `AppLayout`, and dashboard shell seams.
+- A header's icon controls stay at the right of its title and description, which wrap beside them; a control never takes a row of its own just because the text is long. `PageLayout` wraps its actions below the title only when they don't fit beside the title row itself, and a card that pairs a title with a settings button puts both in one row (see the session charging trace). Check headers at about 690px (an open foldable) and 390px.
 - Prefer existing primitives and shared dashboard widgets over route-local card systems.
 - Keep route files thin; visual composition belongs in components and shared seams, not branching routes.
 - Use consistent card radius, padding, and surface hierarchy across pages.

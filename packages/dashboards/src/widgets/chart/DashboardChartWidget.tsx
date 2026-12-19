@@ -940,10 +940,15 @@ export function ChargeSessionCurveDetail({
   ctx,
   height,
   presentation = 'embedded',
+  title,
+  subtitle,
 }: {
   ctx: WidgetCtx;
   height: number;
   presentation?: 'embedded' | 'mobile-viewer';
+  /** With a title, the settings button sits at the right of the title and subtitle instead of on a row of its own. */
+  title?: React.ReactNode;
+  subtitle?: React.ReactNode;
 }) {
   const [settings, setSettings] = React.useState<DashboardChartDisplaySettings>(
     readChargeSessionTraceSettings
@@ -967,11 +972,17 @@ export function ChargeSessionCurveDetail({
       writeChargeSessionTraceSettings(next);
       return next;
     });
-  const toolbarHeight = 44;
+  const toolbarHeight = title ? 0 : 44;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-11 shrink-0 items-start justify-end">
+      <div className={cn('flex shrink-0 items-start gap-3', title ? 'mb-4 justify-between' : 'h-11 justify-end')}>
+        {title ? (
+          <div className="min-w-0 flex-1">
+            {title}
+            {subtitle}
+          </div>
+        ) : null}
         <button
           ref={triggerRef}
           type="button"
@@ -980,7 +991,7 @@ export function ChargeSessionCurveDetail({
           aria-expanded={settingsOpen}
           onClick={() => setSettingsOpen((value) => !value)}
           className={cn(
-            'flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-bg-surface text-fg-tertiary transition-colors',
+            'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-surface text-fg-tertiary transition-colors',
             'hover:border-border-strong hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
             settingsOpen && 'border-accent text-accent'
           )}
