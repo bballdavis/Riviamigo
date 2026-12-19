@@ -41,9 +41,16 @@ export function reflowColumnSpan({ w, h }: Pick<WidgetInstance['layout'], 'w' | 
   return DASHBOARD_GRID_COLUMNS;
 }
 
-/** Widgets in reading order: top to bottom, then left to right. */
+/**
+ * Widgets in reading order: top to bottom, then left to right, except that
+ * of widgets starting on the same row the taller comes first. A tall card
+ * saved beside a block of chips (the Charging page's live charging card)
+ * then leads the stack on a narrow screen instead of landing between chips.
+ */
 export function orderWidgetsForReading(widgets: readonly WidgetInstance[]): WidgetInstance[] {
-  return [...widgets].sort((a, b) => a.layout.y - b.layout.y || a.layout.x - b.layout.x);
+  return [...widgets].sort(
+    (a, b) => a.layout.y - b.layout.y || b.layout.h - a.layout.h || a.layout.x - b.layout.x,
+  );
 }
 
 const GRID_CLASS = [
