@@ -14,7 +14,7 @@ pub use attribution::{
     OtherVehicleSessionRemoval, SummaryAttributionCounts, SummaryVehicleMatch,
 };
 pub use classification::{
-    confidence_for_source, infer_api_charger_type, infer_is_rivian_network,
+    charger_type_from_evse, confidence_for_source, infer_api_charger_type, infer_is_rivian_network,
     normalize_api_charger_type, normalize_grouping_key, parse_summary_aliases,
     preferred_external_alias, ChargeSessionExternalAlias, ExternalAliasKind, UnmatchedInsertPolicy,
     AC_API_CHARGER_TYPES, DC_API_CHARGER_TYPES, DC_NETWORK_KEY_PATTERN,
@@ -99,7 +99,7 @@ async fn update_session_from_summary(
     let next_source = summarize_source(existing_source, true);
     let next_confidence = confidence_for_source(next_source);
 
-    sqlx::query(
+    sqlx::query(concat!(
         r#"
         UPDATE riviamigo.charge_sessions
         SET
@@ -135,6 +135,9 @@ async fn update_session_from_summary(
                 END
             ),
             charger_type = COALESCE(
+                "#,
+        crate::evse_charger_type_sql!("parallax_charger_status"),
+        r#",
                 charger_type,
                 $11,
                 CASE
@@ -191,7 +194,7 @@ async fn update_session_from_summary(
               OR (is_public IS NULL AND $19 IS NOT NULL)
           )
         "#,
-    )
+    ))
     .bind(session_id)
     .bind(summary.start_instant)
     .bind(summary.end_instant)
@@ -447,6 +450,48 @@ fn alias_kind_from_str(value: &str) -> ExternalAliasKind {
         "legacy" => ExternalAliasKind::Legacy,
         _ => ExternalAliasKind::Unknown,
     }
+}
+
+/// Correct stored charger types once a session has finished. Rivian's Parallax
+/// EVSE type names AC or DC outright, so it replaces any other type. Without
+/// it, an AC type is changed to DC when the session averaged at least
+/// [`crate::ingestion::charge_detector::DC_MIN_KW`]: AC cannot charge that
+/// fast. That repairs sessions classified with the earlier 50 kW cutoff, such
+/// as a DC top-up that tapered to a 45 kW average. Returns the sessions changed.
+pub async fn reconcile_charger_types(
+    executor: impl sqlx::PgExecutor<'_>,
+    vehicle_id: Option<Uuid>,
+) -> Result<u64> {
+    let result = sqlx::query(concat!(
+        r#"
+        WITH typed AS (
+            SELECT id, "#,
+        crate::evse_charger_type_sql!("parallax_charger_status"),
+        r#" AS evse_type
+            FROM riviamigo.charge_sessions
+            WHERE ($1::uuid IS NULL OR vehicle_id = $1)
+              AND ended_at IS NOT NULL
+        )
+        UPDATE riviamigo.charge_sessions cs
+        SET charger_type = COALESCE(typed.evse_type, 'dc')
+        FROM typed
+        WHERE cs.id = typed.id
+          AND (
+              (typed.evse_type IS NOT NULL AND cs.charger_type IS DISTINCT FROM typed.evse_type)
+              OR (
+                  typed.evse_type IS NULL
+                  AND cs.charger_type IN ('ac', 'ac_l2')
+                  AND cs.avg_charge_rate_kw >= $2
+              )
+          )
+        "#,
+    ))
+    .bind(vehicle_id)
+    .bind(crate::ingestion::charge_detector::DC_MIN_KW)
+    .execute(executor)
+    .await?;
+
+    Ok(result.rows_affected())
 }
 
 pub async fn backfill_charge_session_sources(
@@ -1548,7 +1593,7 @@ pub async fn canonicalize_charge_sessions(
                 .execute(pool)
                 .await?;
 
-                sqlx::query(
+                sqlx::query(concat!(
                     r#"
                     UPDATE riviamigo.charge_sessions canonical
                     SET
@@ -1582,7 +1627,11 @@ pub async fn canonicalize_charge_sessions(
                             WHEN canonical.location_override_mode = 'automatic'
                              AND duplicate.location_override_mode <> 'automatic' THEN duplicate.address_id
                             ELSE COALESCE(canonical.address_id, duplicate.address_id) END,
-                        charger_type = COALESCE(canonical.charger_type, duplicate.charger_type),
+                        charger_type = COALESCE("#,
+        crate::evse_charger_type_sql!("canonical.parallax_charger_status"),
+        ", ",
+        crate::evse_charger_type_sql!("duplicate.parallax_charger_status"),
+        r#", canonical.charger_type, duplicate.charger_type),
                         -- A settled Rivian figure is cleared below; until the
                         -- merged session is settled again it carries the estimate.
                         kwh_added = CASE
@@ -1671,7 +1720,7 @@ pub async fn canonicalize_charge_sessions(
                     WHERE canonical.id = $1
                       AND duplicate.id = $2
                     "#,
-                )
+                ))
                 .bind(canonical.id)
                 .bind(duplicate.id)
                 .execute(pool)

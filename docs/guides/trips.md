@@ -32,7 +32,8 @@ From top to bottom:
   the first color. With one route selected,
   **Open trip** goes to its details. **Show all** clears the selection. The sun
   and moon button on the map switches it between light and dark. Trips with no
-  recorded GPS route are counted below the map instead of drawn.
+  recorded GPS route are counted below the map instead of drawn. On a phone or
+  tablet, use two fingers to move or zoom the map; one finger scrolls the page.
 - **Trip History**, the table of trips in the period.
 
 ## Trip history

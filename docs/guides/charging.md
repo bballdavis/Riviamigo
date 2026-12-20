@@ -94,6 +94,16 @@ earlier get Rivian's figures from what Riviamigo already stored, a few batches
 at a time after the app starts. Sessions recorded before the vehicle sent its
 battery share keep a delivered figure without the split.
 
+### AC or DC
+
+Each session is AC or DC. While you charge, the vehicle tells Rivian which
+kind of charger it's plugged into, and Riviamigo uses that whenever it has it.
+For sessions from before that was recorded, Riviamigo goes by the charging
+rate: AC can't charge faster than about 19 kW, so a session that averaged
+20 kW or more is DC. That keeps a short top-up at a fast charger, where the
+rate slows as the battery fills, from counting as AC. When the app starts it
+corrects any finished session whose stored type disagrees with these rules.
+
 ## Session details
 
 A session's page shows one **Energy** chip, **SoC** (the battery level at the
