@@ -140,6 +140,32 @@ pub const DC_API_CHARGER_TYPES: &[&str] = &["dc", "dcfc", "ran15_dispenser", "su
 /// Rivian's charger types for AC charging, lowercased.
 pub const AC_API_CHARGER_TYPES: &[&str] = &["wallbox", "ac", "level1", "level2", "j1772"];
 
+/// The charger type Rivian's Parallax `charging.session.status` names in its
+/// EVSE type (field 3): 1 on every AC session and 2 on every DC session seen
+/// so far, including DC sessions whose average rate tapered low. Any other
+/// value is unknown, so the caller falls back to its rate-based guess.
+pub fn charger_type_from_evse(evse_type: Option<i32>) -> Option<&'static str> {
+    match evse_type {
+        Some(1) => Some("ac"),
+        Some(2) => Some("dc"),
+        _ => None,
+    }
+}
+
+/// SQL for the charger type named by a stored `parallax_charger_status`
+/// (`plug=..;display=..;evse=N`), or NULL. Same mapping as
+/// [`charger_type_from_evse`]. Pass the column, qualified as the query needs.
+#[macro_export]
+macro_rules! evse_charger_type_sql {
+    ($column:literal) => {
+        concat!(
+            "(CASE substring(",
+            $column,
+            " from 'evse=([0-9]+)') WHEN '1' THEN 'ac' WHEN '2' THEN 'dc' END)"
+        )
+    };
+}
+
 pub fn normalize_api_charger_type(value: Option<&str>) -> Option<&'static str> {
     let value = value?.trim().to_ascii_lowercase();
     if DC_API_CHARGER_TYPES.contains(&value.as_str()) {

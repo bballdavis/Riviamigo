@@ -206,7 +206,7 @@ fn charger_type(
     let rate = max_charge_rate_kw.or(avg_charge_rate_kw)?;
     Some(if rate < 12.0 {
         "ac"
-    } else if rate < 50.0 {
+    } else if rate < crate::ingestion::charge_detector::DC_MIN_KW {
         "ac_l2"
     } else {
         "dc"

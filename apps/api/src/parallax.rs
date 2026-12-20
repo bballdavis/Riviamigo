@@ -3049,8 +3049,12 @@ async fn persist_allowlisted_envelope(
                         .evse_type
                         .map_or_else(|| "unknown".into(), |v| v.to_string()),
                 );
-                sqlx::query("UPDATE riviamigo.charge_sessions SET parallax_charger_status=$1,parallax_status_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_status_observed_at IS NULL OR $4>=parallax_status_observed_at)")
-                    .bind(state).bind(session_id).bind(vehicle_id).bind(source_at).execute(pool).await?;
+                // The EVSE type names AC or DC outright, so it replaces any
+                // rate-based guess.
+                let charger_type =
+                    crate::services::charge_sessions::charger_type_from_evse(value.evse_type);
+                sqlx::query("UPDATE riviamigo.charge_sessions SET parallax_charger_status=$1,parallax_status_observed_at=$4,charger_type=COALESCE($5,charger_type) WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_status_observed_at IS NULL OR $4>=parallax_status_observed_at)")
+                    .bind(state).bind(session_id).bind(vehicle_id).bind(source_at).bind(charger_type).execute(pool).await?;
             }
         }
         "charging.session.power" => {

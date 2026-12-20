@@ -369,6 +369,16 @@ function basemapSignature(basemap: BasemapConfig, mode: MapStyleMode, preference
   return `${mode}|${preference}|${basemap.enabled}|${basemap.revision}|${resolved.url}|${resolved.descriptor?.kind ?? 'raster'}|${themed}`;
 }
 
+/**
+ * Whether the main pointer is a finger. Such a device gets cooperative
+ * gestures: one finger scrolls the page past the map and two pan or zoom it.
+ */
+export function prefersTouchMapGestures(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(pointer: coarse)').matches;
+}
+
 export async function loadMapLibre() {
   const maplibregl = await import('maplibre-gl');
   maplibregl.setWorkerUrl(mapLibreWorkerUrl);
@@ -658,6 +668,10 @@ export function TripMapChart({
           },
           // Keep more tiles in the GPU cache to survive style swaps.
           maxTileCacheSize: 512,
+          // On a touch screen one finger scrolls the page and two move the
+          // map, so a map in a scrolling page does not trap the scroll. Mouse
+          // and trackpad keep their usual drag and wheel zoom.
+          cooperativeGestures: prefersTouchMapGestures(),
         }) as MapApi;
 
         mapRef.current = map;

@@ -1015,7 +1015,7 @@ async fn list_sessions_response(
                         WHEN COALESCE(cs.max_charge_rate_kw, cs.avg_charge_rate_kw, \
                             CASE WHEN cs.duration_minutes > 0 THEN COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) / (cs.duration_minutes::float8 / 60.0) END) < 12 THEN 'ac' \
                         WHEN COALESCE(cs.max_charge_rate_kw, cs.avg_charge_rate_kw, \
-                            CASE WHEN cs.duration_minutes > 0 THEN COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) / (cs.duration_minutes::float8 / 60.0) END) < 50 THEN 'ac_l2' \
+                            CASE WHEN cs.duration_minutes > 0 THEN COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) / (cs.duration_minutes::float8 / 60.0) END) < 20 THEN 'ac_l2' \
                         WHEN COALESCE(cs.max_charge_rate_kw, cs.avg_charge_rate_kw, \
                             CASE WHEN cs.duration_minutes > 0 THEN COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) / (cs.duration_minutes::float8 / 60.0) END) IS NOT NULL THEN 'dc' \
                     END \
@@ -1254,7 +1254,7 @@ async fn get_session_response(
                         WHEN COALESCE(cs.max_charge_rate_kw, cs.avg_charge_rate_kw, \
                             CASE WHEN cs.duration_minutes > 0 THEN COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) / (cs.duration_minutes::float8 / 60.0) END) < 12 THEN 'ac' \
                         WHEN COALESCE(cs.max_charge_rate_kw, cs.avg_charge_rate_kw, \
-                            CASE WHEN cs.duration_minutes > 0 THEN COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) / (cs.duration_minutes::float8 / 60.0) END) < 50 THEN 'ac_l2' \
+                            CASE WHEN cs.duration_minutes > 0 THEN COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) / (cs.duration_minutes::float8 / 60.0) END) < 20 THEN 'ac_l2' \
                         WHEN COALESCE(cs.max_charge_rate_kw, cs.avg_charge_rate_kw, \
                             CASE WHEN cs.duration_minutes > 0 THEN COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) / (cs.duration_minutes::float8 / 60.0) END) IS NOT NULL THEN 'dc' \
                     END \
@@ -1372,7 +1372,7 @@ async fn get_summary_response(
                 COALESCE(charger_type, CASE
                     WHEN lower(COALESCE(network_vendor, '')) = ANY(ARRAY['tesla','rivian','electrify america','evgo']) THEN 'dc'
                     WHEN rate_kw < 12 THEN 'ac'
-                    WHEN rate_kw < 50 THEN 'ac_l2'
+                    WHEN rate_kw < 20 THEN 'ac_l2'
                     WHEN rate_kw IS NOT NULL THEN 'dc'
                 END) AS derived_type
             FROM normalized

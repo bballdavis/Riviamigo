@@ -19,7 +19,7 @@ pub fn compute_energy_used_wh(samples: &[(f64, f64)]) -> f64 {
 pub fn classify_charger_type(peak_kw: f64) -> &'static str {
     if peak_kw < 12.0 {
         "ac"
-    } else if peak_kw < 50.0 {
+    } else if peak_kw < crate::ingestion::charge_detector::DC_MIN_KW {
         "ac_l2"
     } else {
         "dc"

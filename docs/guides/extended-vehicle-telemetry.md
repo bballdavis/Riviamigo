@@ -174,7 +174,9 @@ Once a session ends, its start and end move in to the time power was flowing:
 
 Telemetry power logged in drive or reverse does not count. A shorter session
 can show a faster average rate, so its charger type is raised to match when
-the average proves it, and never lowered. A later check reads the window first
+the average proves it, and never lowered. The charging status also names the
+kind of charger (EVSE type 1 for AC, 2 for DC); when it does, that is the
+session's charger type and the rate is not used. A later check reads the window first
 recorded, so checking a session again never shortens it further. Battery level
 for this check comes from telemetry; the charging-curve points round it to
 whole percent, so they are used only when telemetry has none.

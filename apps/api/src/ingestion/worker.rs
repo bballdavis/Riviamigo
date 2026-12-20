@@ -417,6 +417,21 @@ pub async fn run_vehicle_worker(
         tracing::warn!(vehicle_id=%vehicle_id, error=%error, "active charge-session startup healing failed");
     }
 
+    // Finished sessions take the charger type Rivian's EVSE type names, and
+    // an AC type too fast for AC becomes DC. One bounded update; it changes
+    // nothing once every session agrees.
+    match crate::services::charge_sessions::reconcile_charger_types(&pool, Some(vehicle_id)).await {
+        Ok(0) => {}
+        Ok(corrected) => tracing::info!(
+            vehicle_id=%vehicle_id,
+            corrected,
+            "charge-session charger types corrected"
+        ),
+        Err(error) => {
+            tracing::warn!(vehicle_id=%vehicle_id, error=%error, "charge-session charger type correction failed");
+        }
+    }
+
     // Sessions recorded before charging windows were trimmed to measured
     // power and battery rises are checked once, in small detached batches,
     // after network sessions missing their Rivian-billed price are repriced.
@@ -3775,7 +3790,7 @@ async fn persist_charge_session(
     };
     let energy_added_kwh = session.energy_added_wh.map(|wh| wh / 1000.0);
 
-    sqlx::query(
+    sqlx::query(concat!(
         r#"INSERT INTO riviamigo.charge_sessions
            (id, vehicle_id, started_at, ended_at,
             location_lat, location_lng, source_location_lat, source_location_lng,
@@ -3814,9 +3829,12 @@ async fn persist_charge_session(
                   peak_voltage = COALESCE(EXCLUDED.peak_voltage, charge_sessions.peak_voltage),
                   geofence_id = COALESCE(EXCLUDED.geofence_id, charge_sessions.geofence_id),
                   address_id = COALESCE(EXCLUDED.address_id, charge_sessions.address_id),
-                  charger_type = COALESCE(EXCLUDED.charger_type, charge_sessions.charger_type),
+                  charger_type = COALESCE("#,
+        crate::evse_charger_type_sql!("charge_sessions.parallax_charger_status"),
+        r#", EXCLUDED.charger_type, charge_sessions.charger_type),
                   source = COALESCE(charge_sessions.source, EXCLUDED.source),
                   data_confidence = COALESCE(charge_sessions.data_confidence, EXCLUDED.data_confidence)"#,
+        ),
     )
     .bind(session.session_id)
     .bind(session.vehicle_id)
