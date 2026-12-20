@@ -317,10 +317,11 @@ export function getPlottedXExtent(
   return end > start ? [start, end] : [xs[0]!, xs[xs.length - 1]!];
 }
 
-function attachTouchExploration(root: HTMLDivElement, chart: uPlot, bounds: [number, number]) {
+/** `getBounds` is read on every gesture, so new data widens the explorable range without a rebuild. */
+function attachTouchExploration(root: HTMLDivElement, chart: uPlot, getBounds: () => [number, number]) {
   const pointers = new Map<number, { x: number; y: number }>();
-  const minimumSpan = Math.max((bounds[1] - bounds[0]) / 500, Number.EPSILON);
-  let startRange: [number, number] = bounds;
+  const minimumSpan = (bounds: [number, number]) => Math.max((bounds[1] - bounds[0]) / 500, Number.EPSILON);
+  let startRange: [number, number] = getBounds();
   let startPoint: { x: number; y: number } | null = null;
   let pinch: { distance: number; centerX: number; range: [number, number] } | null = null;
   let lastTapAt = 0;
@@ -329,9 +330,13 @@ function attachTouchExploration(root: HTMLDivElement, chart: uPlot, bounds: [num
 
   const currentRange = (): [number, number] => {
     const scale = chart.scales.x;
+    const bounds = getBounds();
     return [scale?.min ?? bounds[0], scale?.max ?? bounds[1]];
   };
-  const reset = () => chart.setScale('x', { min: bounds[0], max: bounds[1] });
+  const reset = () => {
+    const bounds = getBounds();
+    chart.setScale('x', { min: bounds[0], max: bounds[1] });
+  };
   const firstTwoPoints = () => Array.from(pointers.values()).slice(0, 2) as [{ x: number; y: number }, { x: number; y: number }];
 
   const startPinch = () => {
@@ -374,10 +379,11 @@ function attachTouchExploration(root: HTMLDivElement, chart: uPlot, bounds: [num
       const nextSpan = (pinch.range[1] - pinch.range[0]) * (pinch.distance / distance);
       const focusRatio = Math.min(1, Math.max(0, (pinch.centerX - rect.left) / rect.width));
       const focus = pinch.range[0] + (pinch.range[1] - pinch.range[0]) * focusRatio;
+      const bounds = getBounds();
       const nextRange = clampExplorationRange(
         [focus - nextSpan * focusRatio, focus + nextSpan * (1 - focusRatio)],
         bounds,
-        minimumSpan,
+        minimumSpan(bounds),
       );
       chart.setScale('x', { min: nextRange[0], max: nextRange[1] });
       event.preventDefault();
@@ -387,7 +393,8 @@ function attachTouchExploration(root: HTMLDivElement, chart: uPlot, bounds: [num
     if (!startPoint) return;
     const span = startRange[1] - startRange[0];
     const delta = ((event.clientX - startPoint.x) / rect.width) * span;
-    const nextRange = clampExplorationRange([startRange[0] - delta, startRange[1] - delta], bounds, minimumSpan);
+    const bounds = getBounds();
+    const nextRange = clampExplorationRange([startRange[0] - delta, startRange[1] - delta], bounds, minimumSpan(bounds));
     chart.setScale('x', { min: nextRange[0], max: nextRange[1] });
     event.preventDefault();
   };
@@ -501,6 +508,72 @@ export function getBarXExtent(xs: ArrayLike<number>, slot: number): [number, num
   return [xs[0]! - slot / 2, xs[xs.length - 1]! + slot / 2];
 }
 
+/** The x window and tick mode the chart derives from its data's x values. */
+export interface RichTimeSeriesXLayout {
+  xValues: number[];
+  /** The data's x span; time labels fall back to it before a scale exists. */
+  xSpan: number;
+  isBarChart: boolean;
+  barSlot: number;
+  calendarBars: boolean;
+  usesCalendarDateSplits: boolean;
+  barXRange: [number, number] | null;
+  /** The window the x scale autoscales to; null with an explicit `xRange` or a single line point. */
+  autoXRange: [number, number] | null;
+  /** The unzoomed window: the zoom baseline and the touch-exploration bounds. */
+  fullXRange: [number, number];
+}
+
+export function getRichTimeSeriesXLayout(
+  aligned: AlignedData,
+  series: ReadonlyArray<Pick<RichSeries, 'key' | 'tooltipOnly' | 'mode'>>,
+  options: {
+    mode: NonNullable<RichTimeSeriesChartProps['mode']>;
+    xTime: boolean;
+    xRange?: [number, number] | undefined;
+    xSplits?: number[] | undefined;
+    hiddenKeys: ReadonlySet<string>;
+  },
+): RichTimeSeriesXLayout {
+  const { mode, xTime, xRange, xSplits, hiddenKeys } = options;
+  const xValues = (aligned[0] ?? []) as number[];
+  const xSpan = xValues.length > 1 ? (xValues[xValues.length - 1]! - xValues[0]!) : 86400;
+  const isBarChart = series.some((s) => (s.mode ?? mode) === 'bar');
+  // A bar fills a slot of the x scale centered on its value. Bars a day or
+  // more wide are calendar days: ticks name those days at any zoom.
+  const barSlot = isBarChart ? getBarSlotWidth(xValues, xTime) : 0;
+  const calendarBars = isBarChart && xTime && barSlot >= CALENDAR_BAR_SLOT_SECONDS;
+  const usesCalendarDateSplits = xTime && !xSplits && !calendarBars && xSpan > 24 * 3600;
+  // Lines run edge to edge: without an explicit range the x scale covers only
+  // where a drawn series has values. Bars get half a slot at each end, so the
+  // first and last are whole, and a lone bar gets its own day rather than
+  // the thousand days uPlot would invent for a single point.
+  const plottedXRange = !xRange && !isBarChart && xValues.length > 1
+    ? getPlottedXExtent(aligned, series, hiddenKeys)
+    : null;
+  const barXRange = !xRange && isBarChart ? getBarXExtent(xValues, barSlot) : null;
+  const autoXRange = plottedXRange ?? barXRange;
+  const fullXRange: [number, number] = xRange ?? autoXRange ?? [xValues[0]!, xValues[xValues.length - 1]!];
+  return { xValues, xSpan, isBarChart, barSlot, calendarBars, usesCalendarDateSplits, barXRange, autoXRange, fullXRange };
+}
+
+/**
+ * The parts of the x layout the built chart cannot follow through `setData`:
+ * the tick mode, the scale's kind, the bar slot and the bar width band. Data
+ * that only moves the x extent keeps the chart, so a hovered tooltip survives
+ * a live poll.
+ */
+export function getRichTimeSeriesXLayoutKey(layout: RichTimeSeriesXLayout) {
+  const barBand = !layout.isBarChart ? '' : layout.xValues.length > 30 ? 'b2' : layout.xValues.length > 15 ? 'b1' : 'b0';
+  return [
+    layout.calendarBars ? 'calendar-bars' : '',
+    layout.usesCalendarDateSplits ? 'calendar-splits' : '',
+    layout.autoXRange ? 'auto-range' : '',
+    layout.isBarChart ? layout.barSlot : '',
+    barBand,
+  ].join(':');
+}
+
 /**
  * Tick positions for daily bars: the bars' own days, so each label sits under
  * the bar it names. When more bars are in view than labels fit, every n-th bar
@@ -538,6 +611,43 @@ export function getCalendarDateSplits(startSeconds: number, endSeconds: number, 
     splits.push(endSeconds);
   }
   return splits.length ? splits : undefined;
+}
+
+/**
+ * Keep the last date label inside the chart. A tick label is centered on its
+ * tick, so one within half a label of the right edge is cut off; that is
+ * common on a phone, where only two ticks fit and the second sits at the end
+ * of the range. Such a trailing tick is dropped, and when that leaves fewer
+ * than two, the latest midnight whose label fits (and clears the first label)
+ * takes its place. `edgeRoom` is the CSS width right of the plot.
+ */
+export function keepCalendarSplitsInside(
+  splits: number[],
+  scaleMin: number,
+  scaleMax: number,
+  plotWidth: number,
+  edgeRoom: number,
+  labelWidth: (seconds: number) => number,
+): number[] {
+  const span = scaleMax - scaleMin;
+  if (!(span > 0) || !(plotWidth > 0) || splits.length === 0) return splits;
+  const pxPerSecond = plotWidth / span;
+  // A few pixels of margin so a label never sits flush against the card's edge.
+  const fits = (seconds: number) => (scaleMax - seconds) * pxPerSecond + edgeRoom >= labelWidth(seconds) / 2 + 4;
+  const kept = [...splits];
+  while (kept.length > 0 && !fits(kept[kept.length - 1]!)) kept.pop();
+  if (kept.length >= 2 || kept.length === 0) return kept;
+  const first = kept[0]!;
+  const cursor = new Date(scaleMax * 1000);
+  cursor.setHours(0, 0, 0, 0);
+  while (cursor.getTime() / 1000 > first) {
+    const candidate = cursor.getTime() / 1000;
+    const gap = (candidate - first) * pxPerSecond;
+    if (gap < (labelWidth(first) + labelWidth(candidate)) / 2 + 8) break;
+    if (fits(candidate)) return [first, candidate];
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return kept;
 }
 
 export function formatAxisDateValuesForScale(
@@ -882,6 +992,7 @@ export function RichTimeSeriesChart({
   const yPrecisionRef = React.useRef(0);
   const yRightPrecisionRef = React.useRef(0);
   const alignedDataRef = React.useRef<AlignedData>([[], []]);
+  const xLayoutRef = React.useRef<RichTimeSeriesXLayout | null>(null);
   seriesRef.current = series;
   yUnitRef.current = yUnit;
   yRightUnitRef.current = yRightUnit;
@@ -926,6 +1037,15 @@ export function RichTimeSeriesChart({
   const legendVisible = showLegend && legendSeries.length > 0;
   const chartHeight = Math.max(120, height - (legendVisible ? 34 : 0));
   const hiddenKeySignature = React.useMemo(() => [...hiddenKeys].sort().join('|'), [hiddenKeys]);
+  // The x window, the zoom baseline and the date ticks follow the data through
+  // this ref, so data that only extends the window (a live poll) is drawn with
+  // `setData`. Only a change in the layout's kind rebuilds the chart.
+  const xLayout = React.useMemo(
+    () => getRichTimeSeriesXLayout(alignedData, series, { mode, xTime, xRange, xSplits, hiddenKeys }),
+    [alignedData, series, mode, xTime, xRange, xSplits, hiddenKeys],
+  );
+  xLayoutRef.current = xLayout;
+  const xLayoutKey = getRichTimeSeriesXLayoutKey(xLayout);
 
   const structureKey = React.useMemo(
     () =>
@@ -937,8 +1057,8 @@ export function RichTimeSeriesChart({
       `${packedIntervals.map((item) => `${item.id}:${item.start}:${item.end}:${item.lane}`).join('|')}|` +
       `${referenceLines.map((line) => `${line.value}:${line.color ?? ''}`).join('|')}|` +
       series.map((s) => `${s.key}:${s.label}:${s.mode ?? ''}:${s.color ?? ''}:${s.strokeWidth ?? ''}:${s.yScale ?? ''}:${s.stackId ?? ''}:${s.tooltipOnly ? 'tooltip' : ''}`).join('|') +
-      `|${hiddenKeySignature}|${isDark ? 'dark' : 'light'}|${palette}|${themeRevision}`,
-    [chartHeight, xTime, xUnit, mode, timeFilter, smoothness, stepInterpolation, xRange, yRange, yRightRange, xSplits, xSecondaryFormatter, yRightUnit, xAxisLabel, yAxisLabel, yRightAxisLabel, showLegend, showGrid, showTooltip, showPoints, cursorSyncKey, connectGaps, interactionMode, intervalBandRatio, series, hiddenKeySignature, packedIntervals, referenceLines, isDark, palette, themeRevision],
+      `|${hiddenKeySignature}|${xLayoutKey}|${isDark ? 'dark' : 'light'}|${palette}|${themeRevision}`,
+    [chartHeight, xTime, xUnit, mode, timeFilter, smoothness, stepInterpolation, xRange, yRange, yRightRange, xSplits, xSecondaryFormatter, yRightUnit, xAxisLabel, yAxisLabel, yRightAxisLabel, showLegend, showGrid, showTooltip, showPoints, cursorSyncKey, connectGaps, interactionMode, intervalBandRatio, series, hiddenKeySignature, xLayoutKey, packedIntervals, referenceLines, isDark, palette, themeRevision],
   );
 
   React.useEffect(() => {
@@ -958,27 +1078,12 @@ export function RichTimeSeriesChart({
     const chartGrid = resolveColor(CHART_COLORS.grid);
     const width = Math.max(MIN_CHART_WIDTH, root.clientWidth || 320);
 
-    const xValues = alignedDataRef.current[0] as number[];
-    const xSpan = xValues.length > 1 ? (xValues[xValues.length - 1]! - xValues[0]!) : 86400;
+    // Read at build time only for what the structure key covers; anything that
+    // moves with the data reads `xLayoutRef` when uPlot asks for it.
+    const builtLayout = xLayoutRef.current!;
+    const { isBarChart, calendarBars, usesCalendarDateSplits } = builtLayout;
+    const currentLayout = () => xLayoutRef.current ?? builtLayout;
     const hasRightDataAxis = seriesRef.current.some((s) => !s.tooltipOnly && s.yScale === 'y2');
-
-    const isBarChart = series.some((s) => (s.mode ?? mode) === 'bar');
-    // A bar fills a slot of the x scale centered on its value. Bars a day or
-    // more wide are calendar days: ticks name those days at any zoom.
-    const barSlot = isBarChart ? getBarSlotWidth(xValues, xTime) : 0;
-    const calendarBars = isBarChart && xTime && barSlot >= CALENDAR_BAR_SLOT_SECONDS;
-    const usesCalendarDateSplits = xTime && !xSplits && !calendarBars && xSpan > 24 * 3600;
-
-    // Lines run edge to edge: without an explicit range the x scale covers only
-    // where a drawn series has values. Bars get half a slot at each end, so the
-    // first and last are whole, and a lone bar gets its own day rather than
-    // the thousand days uPlot would invent for a single point.
-    const plottedXRange = !xRange && !isBarChart && xValues.length > 1
-      ? getPlottedXExtent(alignedDataRef.current, series, hiddenKeys)
-      : null;
-    const barXRange = !xRange && isBarChart ? getBarXExtent(xValues, barSlot) : null;
-    const autoXRange = plottedXRange ?? barXRange;
-    const fullXRange: [number, number] = xRange ?? autoXRange ?? [xValues[0]!, xValues[xValues.length - 1]!];
 
     const yScaleConfig: uPlot.Scale = yRange
       ? getExplicitScaleConfig(yRange)
@@ -986,20 +1091,25 @@ export function RichTimeSeriesChart({
         ? { auto: true, range: (_u: uPlot, dmin: number, dmax: number) => [Math.min(0, dmin), Math.max(0, dmax)] as [number, number] }
         : { auto: true };
 
-    const dataXMin = xValues[0];
-    const dataXMax = xValues[xValues.length - 1];
-    const xScaleConfig: uPlot.Scale = autoXRange
+    const xScaleConfig: uPlot.Scale = builtLayout.autoXRange
       ? {
           auto: true,
           time: xTime,
           // uPlot passes the whole data span when it autoscales and the
           // selected span when the user zooms; only the former is replaced.
-          range: (_u: uPlot, min: number, max: number) => (
-            min == null || max == null || !Number.isFinite(min) || !Number.isFinite(max)
-            || (dataXMin != null && dataXMax != null && min <= dataXMin && max >= dataXMax)
-              ? autoXRange
-              : [min, max]
-          ) as [number, number],
+          range: (_u: uPlot, min: number, max: number) => {
+            const { xValues, autoXRange } = currentLayout();
+            const dataXMin = xValues[0];
+            const dataXMax = xValues[xValues.length - 1];
+            return (
+              !autoXRange
+                ? [min, max]
+                : min == null || max == null || !Number.isFinite(min) || !Number.isFinite(max)
+                  || (dataXMin != null && dataXMax != null && min <= dataXMin && max >= dataXMax)
+                  ? autoXRange
+                  : [min, max]
+            ) as [number, number];
+          },
         }
       : getExplicitScaleConfig(xRange, { time: xTime });
 
@@ -1020,7 +1130,8 @@ export function RichTimeSeriesChart({
           ? {
               splits: (u, _axisIdx, scaleMin, scaleMax) =>
                 getBarDateSplits(
-                  xValues,
+                  // The current bars: data within the same extent arrives without a rebuild.
+                  alignedDataRef.current[0] as number[],
                   scaleMin,
                   scaleMax,
                   // The plot's width in CSS pixels; `bbox` is in device pixels.
@@ -1029,12 +1140,28 @@ export function RichTimeSeriesChart({
             }
         : usesCalendarDateSplits
           ? {
-              splits: (u, _axisIdx, scaleMin, scaleMax) =>
-                getCalendarDateSplits(
+              splits: (u, _axisIdx, scaleMin, scaleMax) => {
+                const splits = getCalendarDateSplits(
                   scaleMin,
                   scaleMax,
-                  getResponsiveCalendarTickMaximum(u.bbox.width)
-                ) ?? [],
+                  // The plot's width in CSS pixels; `bbox` is in device pixels.
+                  getResponsiveCalendarTickMaximum(u.bbox.width / (window.devicePixelRatio || 1))
+                ) ?? [];
+                // `bbox` is in device pixels; label widths are CSS pixels.
+                const ratio = window.devicePixelRatio || 1;
+                const plotRight = (u.bbox.left + u.bbox.width) / ratio;
+                const label = (seconds: number) => xValueFormatterRef.current
+                  ? xValueFormatterRef.current(seconds)
+                  : formatAxisDateValuesForScale([seconds], scaleMin, scaleMax, currentLayout().xSpan)[0]!;
+                return keepCalendarSplitsInside(
+                  splits,
+                  scaleMin,
+                  scaleMax,
+                  u.bbox.width / ratio,
+                  Math.max(0, u.width - plotRight),
+                  (seconds) => measureChartText(label(seconds)),
+                );
+              },
             }
         : {}),
       values: (u, vals) => {
@@ -1046,7 +1173,7 @@ export function RichTimeSeriesChart({
             vals,
             u.scales.x?.min,
             u.scales.x?.max,
-            xSpan,
+            currentLayout().xSpan,
             calendarBars
           );
         }
@@ -1137,15 +1264,20 @@ export function RichTimeSeriesChart({
     const topPadding = xSecondaryAxisConfig ? 44 : 10;
     // The last bar's date label is centered under that bar, which sits at the
     // plot's right edge, so half of it hangs past the plot. Leave room for it.
-    const lastBarLabel = calendarBars && barXRange
-      ? (xValueFormatterRef.current
-          ? xValueFormatterRef.current(xValues[xValues.length - 1]!)
-          : formatAxisDateValuesForScale([xValues[xValues.length - 1]!], barXRange[0], barXRange[1], xSpan, true)[0])
-      : undefined;
-    const rightPadding = Math.max(
-      hasRightDataAxis ? 10 : 14,
-      lastBarLabel ? Math.ceil(measureChartText(lastBarLabel) / 2) + 2 : 0
-    );
+    // Worked out on each layout pass, so a new last bar gets room for its label.
+    const rightPadding = () => {
+      const { xValues, barXRange, xSpan } = currentLayout();
+      const last = xValues[xValues.length - 1];
+      const lastBarLabel = calendarBars && barXRange && last != null
+        ? (xValueFormatterRef.current
+            ? xValueFormatterRef.current(last)
+            : formatAxisDateValuesForScale([last], barXRange[0], barXRange[1], xSpan, true)[0])
+        : undefined;
+      return Math.max(
+        hasRightDataAxis ? 10 : 14,
+        lastBarLabel ? Math.ceil(measureChartText(lastBarLabel) / 2) + 2 : 0
+      );
+    };
 
     const allAxes: uPlot.Axis[] = [xAxisConfig, yAxisConfig];
     if (xSecondaryAxisConfig) allAxes.push(xSecondaryAxisConfig);
@@ -1154,10 +1286,12 @@ export function RichTimeSeriesChart({
     const updateOverlay = () => {
       const chart = chartRef.current;
       if (!chart || !chart.bbox) return;
-      const plotLeft = chart.bbox.left;
-      const plotTop = chart.bbox.top;
-      const plotWidth = chart.bbox.width;
-      const plotHeight = chart.bbox.height;
+      // `bbox` is in device pixels; `valToPos` and the overlay are in CSS pixels.
+      const ratio = window.devicePixelRatio || 1;
+      const plotLeft = chart.bbox.left / ratio;
+      const plotTop = chart.bbox.top / ratio;
+      const plotWidth = chart.bbox.width / ratio;
+      const plotHeight = chart.bbox.height / ratio;
       const xPosition = (value: number) => plotLeft + chart.valToPos(value, 'x');
       const primaryYPosition = (value: number) => plotTop + chart.valToPos(value, 'y');
       const intervalBand = packedIntervals.length > 0
@@ -1216,7 +1350,8 @@ export function RichTimeSeriesChart({
       axes: allAxes,
       series: buildRichTimeSeriesUPlotSeries(seriesRef.current, {
         mode,
-        barCount: xValues.length,
+        // The bar width band is part of the structure key.
+        barCount: builtLayout.xValues.length,
         hiddenKeys,
         connectGaps,
         stepInterpolation,
@@ -1231,7 +1366,7 @@ export function RichTimeSeriesChart({
             if (key !== 'x') return;
             const scale = u.scales.x;
             if (scale?.min == null || scale.max == null) return;
-            const nextZoomed = isZoomedXRange([scale.min, scale.max], fullXRange);
+            const nextZoomed = isZoomedXRange([scale.min, scale.max], currentLayout().fullXRange);
             setIsZoomed((current) => current === nextZoomed ? current : nextZoomed);
             requestAnimationFrame(updateOverlay);
           },
@@ -1319,7 +1454,7 @@ export function RichTimeSeriesChart({
     });
     requestAnimationFrame(updateOverlay);
     const touchCleanup = interactionMode === 'touch-explore'
-      ? attachTouchExploration(root, chart, fullXRange)
+      ? attachTouchExploration(root, chart, () => currentLayout().fullXRange)
       : undefined;
 
     const observer =

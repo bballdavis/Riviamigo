@@ -187,13 +187,14 @@ export function presentVehicleStatusDefinition(
       };
     }
     case 'ota_progress': {
-      // A percent only while downloading or installing; otherwise a neutral
-      // empty value, with the stage underneath when one is reported.
+      // A percent while downloading or installing, with the phase underneath.
+      // Otherwise the stage's own words, like OTA Status ("No update"), as the
+      // value so the chip never needs a third line.
       const stage = readOtaStage(status?.ota_status);
       if (!stage) return unavailableBase;
       const progress = otaStageProgress(status?.ota_status, status?.ota_download_progress, status?.ota_install_progress);
       if (!progress) {
-        return { ...presentResolvedStatus('-', 'default', availability, tooltip), secondaryText: stage.label };
+        return presentResolvedStatus(stage.label, stage.tone, availability, tooltip);
       }
       return {
         ...presentResolvedStatus(`${progress.percent}%`, 'info', availability, tooltip),

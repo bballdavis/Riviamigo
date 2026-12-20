@@ -19,6 +19,8 @@ export interface EfficiencyTrendChartProps {
   loading?: boolean;
   height?: number;
   showBrush?: boolean;
+  /** Names the rolling average's window in the legend and tooltip, e.g. "24-hour avg". */
+  rollingLabel?: string;
 }
 
 export function EfficiencyTrendChart({
@@ -26,6 +28,7 @@ export function EfficiencyTrendChart({
   loading = false,
   height = 220,
   showBrush = false,
+  rollingLabel = '7-day avg',
 }: EfficiencyTrendChartProps) {
   if (loading) return <ChartSkeleton className={`h-[${height}px]`} />;
 
@@ -56,7 +59,7 @@ export function EfficiencyTrendChart({
             labelFormatter={(v: string) => formatAppDateTime(v)}
             formatter={(v, name) => [
               v !== undefined ? `${v.toFixed(0)} Wh/mi` : '—',
-              name === 'trip_efficiency_wh_mi' ? 'Trip efficiency' : '24-hour avg',
+              name === 'trip_efficiency_wh_mi' ? 'Trip efficiency' : rollingLabel,
             ]}
             multiLine
           />}
@@ -67,7 +70,7 @@ export function EfficiencyTrendChart({
           iconType="circle"
           iconSize={8}
           wrapperStyle={{ fontSize: 11, color: CHART_COLORS.muted, paddingTop: 8 }}
-          formatter={(v) => v === 'trip_efficiency_wh_mi' ? 'Trip efficiency' : '24-hour avg'}
+          formatter={(v) => v === 'trip_efficiency_wh_mi' ? 'Trip efficiency' : rollingLabel}
         />
 
         <Line

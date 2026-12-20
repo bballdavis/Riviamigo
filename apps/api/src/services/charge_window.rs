@@ -651,7 +651,7 @@ pub async fn trim_session_to_charging_window(pool: &PgPool, session_id: Uuid) ->
         None
     };
 
-    let updated = sqlx::query(
+    let updated = sqlx::query(concat!(
         r#"UPDATE riviamigo.charge_sessions
            SET detected_started_at = COALESCE(detected_started_at, started_at),
                detected_ended_at = COALESCE(detected_ended_at, ended_at),
@@ -679,6 +679,11 @@ pub async fn trim_session_to_charging_window(pool: &PgPool, session_id: Uuid) ->
                    ELSE avg_charge_rate_kw
                END,
                charger_type = CASE
+                   WHEN "#,
+        crate::evse_charger_type_sql!("parallax_charger_status"),
+        r#" IS NOT NULL THEN "#,
+        crate::evse_charger_type_sql!("parallax_charger_status"),
+        r#"
                    WHEN charger_type IN ('ac', 'ac_l2')
                         AND COALESCE(energy_used_wh, $12, energy_added_wh) / 1000.0 / $6 >= $7 THEN 'dc'
                    WHEN charger_type = 'ac'
@@ -686,14 +691,14 @@ pub async fn trim_session_to_charging_window(pool: &PgPool, session_id: Uuid) ->
                    ELSE charger_type
                END
            WHERE id = $1 AND started_at = $4 AND ended_at = $5"#,
-    )
+    ))
     .bind(session_id)
     .bind(window.started_at)
     .bind(window.ended_at)
     .bind(row.started_at)
     .bind(ended_at)
     .bind(hours)
-    .bind(crate::ingestion::charge_detector::AC_L2_MAX_KW)
+    .bind(crate::ingestion::charge_detector::DC_MIN_KW)
     .bind(crate::ingestion::charge_detector::AC_L1_MAX_KW)
     .bind(trimmed_soc_start)
     .bind(trimmed_soc_end)

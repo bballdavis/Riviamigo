@@ -190,18 +190,16 @@ function ChargeSessionContentInner() {
             {session ? <ChargeEnergyBreakdownCard session={session} /> : null}
 
             <Card>
-              <CardHeader>
-                <div className="min-w-0">
-                  <CardTitle>Session charging trace</CardTitle>
-                  <p className="mt-1 text-sm text-fg-tertiary">
-                    Power readings, charge rate (kW), and battery level (%) from when power started to when it stopped
-                  </p>
-                </div>
-              </CardHeader>
               <CardContent>
-                <div style={{ height: 400 }}>
+                <div style={{ minHeight: 400 }}>
                   {session && (
                     <ChargeSessionCurveDetail
+                      title={<CardTitle>Session charging trace</CardTitle>}
+                      subtitle={(
+                        <p className="mt-1 text-sm text-fg-tertiary">
+                          Power readings, charge rate (kW), and battery level (%) from when power started to when it stopped
+                        </p>
+                      )}
                       height={400}
                       ctx={{
                         vehicleId: effectiveVehicleId,

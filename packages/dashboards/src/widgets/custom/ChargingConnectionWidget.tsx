@@ -154,7 +154,9 @@ function ChargingConnectionWidget({
 
       <div className="pointer-events-none absolute inset-y-0 left-0 w-[62%] bg-gradient-to-r from-bg via-bg/88 to-transparent" />
 
-      <div className="absolute left-3 top-4 z-10 grid w-[40%] min-w-[180px] max-w-[260px] gap-2 pb-[12%]">
+      {/* In flow, not absolute, so the card grows to hold every row where its
+          cell grows to fit (the narrow tiers) instead of clipping the last. */}
+      <div className="relative z-10 ml-3 grid w-[40%] min-w-[180px] max-w-[260px] gap-2 pb-[max(12%,1.75rem)] pt-4">
         {rows.map((row) => (
           <ChargingSummaryRow key={row.label} label={row.label} value={row.value} accent={row.accent === true} />
         ))}

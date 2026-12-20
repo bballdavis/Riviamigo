@@ -22,13 +22,16 @@ exists, opens the release page, and does not install or apply an update.
 Optional release checks are disabled by default. An administrator or super user
 can enable them for the installation and choose hourly, daily, weekly, or
 monthly checks (every 30 days). While enabled, each browser checks on its first
-open and then at the selected interval while Riviamigo is open. The browser
+open and then at the selected interval while Riviamigo is open. After an
+upgrade or rollback it checks again on the next open instead of waiting for the
+interval, and right away it compares the release it last found with the
+running version, so a stale download icon goes away at once. The browser
 requests GitHub's [latest release endpoint](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
 directly; GitHub's endpoint selects the latest published stable release and
 excludes drafts and prereleases. The request adds no user, vehicle, or usage
 data. GitHub receives the ordinary network metadata needed to serve a browser
-request, while Riviamigo receives no check counts or results. The last attempt
-and release result stay in that browser.
+request, while Riviamigo receives no check counts or results. The last attempt,
+release result, and the version it ran under stay in that browser.
 
 ## Weather and outside temperature
 

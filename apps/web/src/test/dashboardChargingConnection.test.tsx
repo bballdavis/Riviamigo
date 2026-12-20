@@ -520,10 +520,11 @@ describe('charging connection custom widget', () => {
 
     expect(screen.getByText('Standby')).toBeInTheDocument();
     expect(screen.getByTestId('charging-connection-chip')).toHaveAttribute('data-image-mode', 'side-charging');
-    const summaryRows = screen.getByText('Status').closest('div.absolute');
+    // The rows sit in flow, so the card grows to hold them in the narrow tiers.
+    const summaryRows = screen.getByText('Status').closest('div.grid');
     expect(summaryRows).not.toBeNull();
-    expect(summaryRows).toHaveClass('left-3');
-    expect(summaryRows).not.toHaveClass('left-6');
+    expect(summaryRows).toHaveClass('relative', 'ml-3');
+    expect(summaryRows).not.toHaveClass('absolute');
     const statusRow = screen.getByText('Status').closest('div.flex');
     expect(statusRow).toHaveClass('bg-bg-elevated/90', 'backdrop-blur-sm');
     expect(screen.getAllByTestId('charging-side-image').map((image) => image.getAttribute('src'))).toEqual([

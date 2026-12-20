@@ -51,8 +51,8 @@ function firstBaselineMileageConfig({
 
 describe('managed chart contracts', () => {
   it('keeps every bundled chart slug stable and complete', () => {
-    expect(BUNDLED_CHART_SLUGS).toHaveLength(14);
-    expect(new Set(BUNDLED_CHART_SLUGS).size).toBe(14);
+    expect(BUNDLED_CHART_SLUGS).toHaveLength(16);
+    expect(new Set(BUNDLED_CHART_SLUGS).size).toBe(16);
     expect(BUNDLED_CHART_SLUGS).not.toContain('charge-session-curve');
     for (const chart of BUNDLED_CHART_DEFINITIONS) {
       const definition = ChartDefinitionV1Schema.parse(chart) as ChartRecord['config'];

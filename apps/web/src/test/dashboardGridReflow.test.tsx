@@ -63,6 +63,20 @@ describe('DashboardGrid', () => {
     expect(cells.map((cell) => cell.getAttribute('data-widget-id'))).toEqual(['top', 'left', 'right', 'chart']);
   });
 
+  it('puts a tall card ahead of the chips that start on its row', () => {
+    const chargingLike = [
+      widget('sessions', 'sensor', { x: 0, y: 0, w: 3, h: 2 }),
+      widget('energy', 'sensor', { x: 3, y: 0, w: 3, h: 2 }),
+      widget('cost', 'sensor', { x: 3, y: 2, w: 3, h: 2 }),
+      widget('cycles', 'sensor', { x: 0, y: 2, w: 3, h: 2 }),
+      widget('card', 'custom', { x: 6, y: 0, w: 6, h: 6 }),
+      widget('chart', 'chart', { x: 0, y: 6, w: 12, h: 11 }),
+    ];
+    expect(orderWidgetsForReading(chargingLike).map((item) => item.id)).toEqual([
+      'card', 'sessions', 'energy', 'cycles', 'cost', 'chart',
+    ]);
+  });
+
   it('gives every cell its saved placement, its reflow span and its heights', () => {
     const { container } = render(<DashboardGrid widgets={widgets} ctx={CTX} />);
     const grid = container.querySelector('[data-dashboard-grid="view"]') as HTMLElement;

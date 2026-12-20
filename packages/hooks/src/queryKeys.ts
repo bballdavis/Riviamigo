@@ -55,6 +55,11 @@ export const queryKeys = {
     catalog: ['history-imports', 'catalog'] as const,
     byVehicle: (vehicleId: string | null) => ['history-imports', 'vehicle', vehicleId] as const,
   },
+  efficiency: {
+    /** Speed or trip-length bands; the unit system is part of the key because it moves the band edges. */
+    bands: (vehicleId: string | null, dimension: string, units: string, from: string | null, to: string | null, lifetime: boolean, tagFilters: unknown) =>
+      ['efficiency', 'bands', dimension, units, vehicleId, from, to, lifetime, tagFilters] as const,
+  },
   charging: {
     detail: (sessionId: string | null, vehicleId: string | null) => ['charging', 'detail', sessionId, vehicleId] as const,
   },

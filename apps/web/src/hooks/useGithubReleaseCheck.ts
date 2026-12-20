@@ -4,10 +4,11 @@ import { api, queryKeys } from '@riviamigo/hooks';
 import type { UpdateCheckFrequency } from '@riviamigo/types';
 import {
   RELEASE_CHECK_STATUS_EVENT,
+  applyRunningVersion,
   UPDATE_CHECK_INTERVALS_MS,
   fetchLatestStableRelease,
   isNewerRelease,
-  isReleaseCheckDue,
+  isReleaseCheckDueFor,
   readReleaseCheckSnapshot,
   writeReleaseCheckSnapshot,
   type ReleaseCheckSnapshot,
@@ -16,14 +17,18 @@ import {
 
 let releaseCheckInProgress = false;
 
-export function readReleaseCheckStatus(): ReleaseCheckStatus {
-  return { ...readReleaseCheckSnapshot(), checking: releaseCheckInProgress };
+export function readReleaseCheckStatus(currentVersion?: string | null): ReleaseCheckStatus {
+  return applyRunningVersion({ ...readReleaseCheckSnapshot(), checking: releaseCheckInProgress }, currentVersion);
 }
 
-export function useReleaseCheckStatus(): ReleaseCheckStatus {
-  const [status, setStatus] = React.useState<ReleaseCheckStatus>(readReleaseCheckStatus);
+/**
+ * The stored release check, judged against the running version when it is
+ * given, so an upgrade clears a stale "available" result at once.
+ */
+export function useReleaseCheckStatus(currentVersion?: string | null): ReleaseCheckStatus {
+  const [stored, setStored] = React.useState<ReleaseCheckStatus>(() => readReleaseCheckStatus());
   React.useEffect(() => {
-    const refresh = () => setStatus(readReleaseCheckStatus());
+    const refresh = () => setStored(readReleaseCheckStatus());
     window.addEventListener(RELEASE_CHECK_STATUS_EVENT, refresh);
     window.addEventListener('storage', refresh);
     refresh();
@@ -32,7 +37,7 @@ export function useReleaseCheckStatus(): ReleaseCheckStatus {
       window.removeEventListener('storage', refresh);
     };
   }, []);
-  return status;
+  return React.useMemo(() => applyRunningVersion(stored, currentVersion), [stored, currentVersion]);
 }
 
 function snapshotForResult(
@@ -46,6 +51,7 @@ function snapshotForResult(
     latestVersion,
     updateAvailable: isNewerRelease(currentVersion, latestVersion),
     error: null,
+    checkedVersion: currentVersion,
   };
 }
 
@@ -54,7 +60,6 @@ function frequencyInterval(frequency: UpdateCheckFrequency) {
 }
 
 export function useGithubReleaseCheck() {
-  const status = useReleaseCheckStatus();
   const checkingRef = React.useRef(false);
   const settings = useQuery({
     queryKey: queryKeys.updateCheck.current,
@@ -73,6 +78,7 @@ export function useGithubReleaseCheck() {
   const enabled = settings.data?.enabled === true;
   const frequency = settings.data?.frequency ?? 'daily';
   const currentVersion = version.data?.version;
+  const status = useReleaseCheckStatus(currentVersion);
 
   React.useEffect(() => {
     if (!enabled || !currentVersion || currentVersion === 'unknown') return;
@@ -82,14 +88,16 @@ export function useGithubReleaseCheck() {
 
     const scheduleNext = (snapshot = readReleaseCheckSnapshot()) => {
       if (disposed) return;
-      const dueAt = snapshot.lastAttemptAt === null ? Date.now() : snapshot.lastAttemptAt + interval;
+      const dueAt = snapshot.lastAttemptAt === null || snapshot.checkedVersion !== currentVersion
+        ? Date.now()
+        : snapshot.lastAttemptAt + interval;
       timer = window.setTimeout(runIfDue, Math.max(250, dueAt - Date.now()));
     };
 
     const runIfDue = async () => {
       if (disposed || document.visibilityState === 'hidden') return;
       const previous = readReleaseCheckSnapshot();
-      if (!isReleaseCheckDue(previous.lastAttemptAt, frequency)) {
+      if (!isReleaseCheckDueFor(previous, frequency, currentVersion)) {
         scheduleNext(previous);
         return;
       }
@@ -98,7 +106,14 @@ export function useGithubReleaseCheck() {
       releaseCheckInProgress = true;
       window.dispatchEvent(new Event(RELEASE_CHECK_STATUS_EVENT));
       const attemptedAt = Date.now();
-      const attempted: ReleaseCheckSnapshot = { ...previous, lastAttemptAt: attemptedAt, error: null };
+      // Record the running version with the attempt, so a failed check after an
+      // upgrade waits out the interval instead of retrying on every load.
+      const attempted: ReleaseCheckSnapshot = {
+        ...previous,
+        lastAttemptAt: attemptedAt,
+        error: null,
+        checkedVersion: currentVersion,
+      };
       writeReleaseCheckSnapshot(attempted);
 
       try {
@@ -109,6 +124,7 @@ export function useGithubReleaseCheck() {
         const result: ReleaseCheckSnapshot = {
           ...previous,
           lastAttemptAt: attemptedAt,
+          checkedVersion: currentVersion,
           error: error instanceof Error ? error.message : 'The GitHub release check failed.',
         };
         writeReleaseCheckSnapshot(result);

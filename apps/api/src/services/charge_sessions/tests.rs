@@ -322,3 +322,169 @@ async fn alias_and_grouping_matches_prefer_priority_then_closest_start_not_lowes
 
     tx.rollback().await.expect("rollback test fixtures");
 }
+
+#[test]
+fn evse_type_names_the_charger_type() {
+    assert_eq!(charger_type_from_evse(Some(1)), Some("ac"));
+    assert_eq!(charger_type_from_evse(Some(2)), Some("dc"));
+    assert_eq!(charger_type_from_evse(Some(0)), None);
+    assert_eq!(charger_type_from_evse(Some(3)), None);
+    assert_eq!(charger_type_from_evse(None), None);
+    assert_eq!(
+        crate::evse_charger_type_sql!("cs.parallax_charger_status"),
+        "(CASE substring(cs.parallax_charger_status from 'evse=([0-9]+)') WHEN '1' THEN 'ac' WHEN '2' THEN 'dc' END)"
+    );
+}
+
+async fn insert_typed_session(
+    conn: &mut sqlx::PgConnection,
+    vehicle_id: Uuid,
+    started_at: DateTime<Utc>,
+    finished: bool,
+    charger_type: Option<&str>,
+    avg_charge_rate_kw: Option<f64>,
+    parallax_charger_status: Option<&str>,
+) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO riviamigo.charge_sessions
+         (id, vehicle_id, started_at, ended_at, charger_type, avg_charge_rate_kw, parallax_charger_status)
+         VALUES ($1, $2, $3, CASE WHEN $4 THEN $3 + interval '30 minutes' END, $5, $6, $7)",
+    )
+    .bind(id)
+    .bind(vehicle_id)
+    .bind(started_at)
+    .bind(finished)
+    .bind(charger_type)
+    .bind(avg_charge_rate_kw)
+    .bind(parallax_charger_status)
+    .execute(&mut *conn)
+    .await
+    .expect("charge session fixture");
+    id
+}
+
+#[tokio::test]
+#[ignore = "requires DATABASE_URL"]
+async fn reconcile_charger_types_prefers_evse_then_corrects_too_fast_ac() {
+    let pool = sqlx::PgPool::connect(&std::env::var("DATABASE_URL").expect("DATABASE_URL"))
+        .await
+        .expect("test database");
+    let mut tx = pool.begin().await.expect("test transaction");
+    let user_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO riviamigo.users (id, email, password_hash) VALUES ($1, $2, 'unused')")
+        .bind(user_id)
+        .bind(format!("charger-type-{user_id}@example.test"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let vehicle_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO riviamigo.vehicles (id, user_id, rivian_vehicle_id, model)
+         VALUES ($1, $2, $3, 'R1S')",
+    )
+    .bind(vehicle_id)
+    .bind(user_id)
+    .bind(format!("provider-{vehicle_id}"))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    let start = Utc.with_ymd_and_hms(2026, 12, 19, 15, 0, 0).unwrap();
+    let hour = chrono::Duration::hours(1);
+    // The Supercharger top-up: EVSE type 2, guessed AC from a 45 kW average.
+    let tapered_dc = insert_typed_session(
+        &mut tx,
+        vehicle_id,
+        start,
+        true,
+        Some("ac_l2"),
+        Some(45.2),
+        Some("plug=2;display=8;evse=2"),
+    )
+    .await;
+    let untyped_ac = insert_typed_session(
+        &mut tx,
+        vehicle_id,
+        start + hour,
+        true,
+        None,
+        None,
+        Some("plug=2;display=4;evse=1"),
+    )
+    .await;
+    // No EVSE type (before Parallax): the rate decides.
+    let legacy_fast = insert_typed_session(
+        &mut tx,
+        vehicle_id,
+        start + hour * 2,
+        true,
+        Some("ac_l2"),
+        Some(45.0),
+        None,
+    )
+    .await;
+    let legacy_home = insert_typed_session(
+        &mut tx,
+        vehicle_id,
+        start + hour * 3,
+        true,
+        Some("ac"),
+        Some(7.4),
+        None,
+    )
+    .await;
+    // An unknown EVSE value falls back to the rate as well.
+    let unknown_evse = insert_typed_session(
+        &mut tx,
+        vehicle_id,
+        start + hour * 4,
+        true,
+        Some("ac"),
+        Some(9.6),
+        Some("plug=2;display=4;evse=3"),
+    )
+    .await;
+    // An open session is left to the live writers.
+    let open = insert_typed_session(
+        &mut tx,
+        vehicle_id,
+        start + hour * 5,
+        false,
+        Some("ac_l2"),
+        Some(45.0),
+        Some("plug=2;display=3;evse=2"),
+    )
+    .await;
+
+    let changed = reconcile_charger_types(&mut *tx, Some(vehicle_id))
+        .await
+        .unwrap();
+    assert_eq!(changed, 3);
+    // Running again changes nothing.
+    assert_eq!(
+        reconcile_charger_types(&mut *tx, Some(vehicle_id))
+            .await
+            .unwrap(),
+        0
+    );
+
+    let expected = [
+        (tapered_dc, Some("dc")),
+        (untyped_ac, Some("ac")),
+        (legacy_fast, Some("dc")),
+        (legacy_home, Some("ac")),
+        (unknown_evse, Some("ac")),
+        (open, Some("ac_l2")),
+    ];
+    for (id, charger_type) in expected {
+        let stored: Option<String> =
+            sqlx::query_scalar("SELECT charger_type FROM riviamigo.charge_sessions WHERE id = $1")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        assert_eq!(stored.as_deref(), charger_type, "session {id}");
+    }
+    tx.rollback().await.unwrap();
+}

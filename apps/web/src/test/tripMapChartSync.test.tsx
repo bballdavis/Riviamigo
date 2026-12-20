@@ -1213,3 +1213,36 @@ describe('TripMapChart route beside a followed focus point', () => {
     expect(vehicle.remove).not.toHaveBeenCalled();
   });
 });
+
+describe('TripMapChart touch gestures', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  async function mapOptionsFor(coarsePointer: boolean) {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: query === '(pointer: coarse)' ? coarsePointer : false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }) as MediaQueryList);
+    const mockMap = new MockMap();
+    const MapConstructor = vi.fn(function Map() { return mockMap; });
+    const mapLoader = vi.fn(async () => ({ Map: MapConstructor }));
+    const { unmount } = render(<TripMapChart routes={buildRoutes(1)} track={[]} mapLoader={mapLoader as never} />);
+    await waitFor(() => expect(MapConstructor).toHaveBeenCalled());
+    const options = (MapConstructor.mock.calls[0] as unknown[])[0] as { cooperativeGestures?: boolean };
+    unmount();
+    return options;
+  }
+
+  it('needs two fingers to move the map on a touch screen, so one finger scrolls the page', async () => {
+    expect((await mapOptionsFor(true)).cooperativeGestures).toBe(true);
+  });
+
+  it('keeps the usual drag and wheel zoom with a mouse or trackpad', async () => {
+    expect((await mapOptionsFor(false)).cooperativeGestures).toBe(false);
+  });
+});

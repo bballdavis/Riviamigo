@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   EMPTY_RELEASE_CHECK,
+  applyRunningVersion,
   LATEST_RELEASE_API_URL,
   RELEASE_CHECK_STORAGE_KEY,
   UPDATE_CHECK_INTERVALS_MS,
   fetchLatestStableRelease,
   isNewerRelease,
   isReleaseCheckDue,
+  isReleaseCheckDueFor,
   readReleaseCheckSnapshot,
   writeReleaseCheckSnapshot,
 } from '../releaseCheck';
@@ -38,14 +40,24 @@ describe('GitHub release checks', () => {
       latestVersion: '2026.10.1',
       updateAvailable: true,
       error: null,
+      checkedVersion: '2026.09.4',
     };
     writeReleaseCheckSnapshot(result);
     expect(readReleaseCheckSnapshot()).toEqual(result);
     expect(Object.keys(JSON.parse(localStorage.getItem(RELEASE_CHECK_STORAGE_KEY) ?? '{}')).sort()).toEqual([
-      'error', 'lastAttemptAt', 'lastSuccessfulAt', 'latestVersion', 'updateAvailable',
+      'checkedVersion', 'error', 'lastAttemptAt', 'lastSuccessfulAt', 'latestVersion', 'updateAvailable',
     ]);
     localStorage.removeItem(RELEASE_CHECK_STORAGE_KEY);
     expect(readReleaseCheckSnapshot()).toEqual(EMPTY_RELEASE_CHECK);
+  });
+
+  it('treats a check as due once the running version changes', () => {
+    const now = 2_000_000;
+    const recent = { lastAttemptAt: now - 1000, checkedVersion: '2026.12.8' };
+    expect(isReleaseCheckDueFor(recent, 'weekly', '2026.12.8', now)).toBe(false);
+    expect(isReleaseCheckDueFor(recent, 'weekly', '2026.12.9', now)).toBe(true);
+    expect(isReleaseCheckDueFor(recent, 'weekly', '2026.12.7', now)).toBe(true);
+    expect(isReleaseCheckDueFor({ lastAttemptAt: now - 1000, checkedVersion: null }, 'weekly', '2026.12.8', now)).toBe(true);
   });
 
   it('calls GitHub directly without browser credentials or a referrer', async () => {
@@ -78,5 +90,33 @@ describe('candidate build versions', () => {
   it('treats +dev.N as its base release', () => {
     expect(isNewerRelease('2026.10.1+dev.7', '2026.10.1')).toBe(false);
     expect(isNewerRelease('2026.10.1+dev.7', '2026.10.2')).toBe(true);
+  });
+});
+
+describe('applyRunningVersion', () => {
+  const stored = {
+    lastAttemptAt: 1,
+    lastSuccessfulAt: 1,
+    latestVersion: '2026.12.8',
+    updateAvailable: true,
+    error: null,
+    checkedVersion: null,
+  };
+
+  it('clears a stored available flag once the running version reaches the latest', () => {
+    expect(applyRunningVersion(stored, '2026.12.8').updateAvailable).toBe(false);
+    expect(applyRunningVersion(stored, '2026.12.8+dev.3').updateAvailable).toBe(false);
+    expect(applyRunningVersion(stored, '2026.12.9').updateAvailable).toBe(false);
+  });
+
+  it('reports an update while the running version is older', () => {
+    expect(applyRunningVersion({ ...stored, updateAvailable: false }, '2026.12.7').updateAvailable).toBe(true);
+  });
+
+  it('keeps the stored result when the running version or latest is unknown', () => {
+    expect(applyRunningVersion(stored, 'unknown')).toBe(stored);
+    expect(applyRunningVersion(stored, undefined)).toBe(stored);
+    const empty = { ...stored, latestVersion: null, updateAvailable: null };
+    expect(applyRunningVersion(empty, '2026.12.8')).toBe(empty);
   });
 });

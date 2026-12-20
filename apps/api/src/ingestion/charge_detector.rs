@@ -12,7 +12,12 @@ const CHARGE_TIMEOUT_SECS: i64 = 1800; // 30 min
 
 /// Threshold for classifying charger type by peak power.
 pub const AC_L1_MAX_KW: f64 = 12.0;
+/// Ceiling for treating a high reading on an AC session as a sensor spike.
 pub const AC_L2_MAX_KW: f64 = 50.0;
+/// Lowest rate classified as DC when Rivian names no charger type. AC tops
+/// out near 19.2 kW (80 A at 240 V; the R1's own charger at 11.5 kW), while a
+/// DC session tapering at a high state of charge can average well under 50.
+pub const DC_MIN_KW: f64 = 20.0;
 
 /// Hard ceiling on any single power_kw telemetry reading during charging.
 /// The Rivian R1T/R1S peaks at ~220 kW DC (large pack). Values above this
@@ -468,7 +473,7 @@ fn end_reason(
 fn classify_charger(peak_kw: f64) -> String {
     if peak_kw < AC_L1_MAX_KW {
         "ac".to_string()
-    } else if peak_kw < AC_L2_MAX_KW {
+    } else if peak_kw < DC_MIN_KW {
         "ac_l2".to_string()
     } else {
         "dc".to_string()
@@ -504,6 +509,13 @@ mod tests {
     #[test]
     fn classify_dc() {
         assert_eq!(classify_charger(150.0), "dc");
+    }
+
+    #[test]
+    fn classify_tapering_dc_top_up_as_dc() {
+        // A Supercharger top-up from 67% to 91% averaged 45 kW.
+        assert_eq!(classify_charger(45.2), "dc");
+        assert_eq!(classify_charger(DC_MIN_KW), "dc");
     }
 
     #[test]
