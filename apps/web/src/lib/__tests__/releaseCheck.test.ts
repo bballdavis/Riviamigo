@@ -8,6 +8,7 @@ import {
   fetchLatestStableRelease,
   isNewerRelease,
   isReleaseCheckDue,
+  isReleaseCheckDueFor,
   readReleaseCheckSnapshot,
   writeReleaseCheckSnapshot,
 } from '../releaseCheck';
@@ -39,14 +40,24 @@ describe('GitHub release checks', () => {
       latestVersion: '2026.10.1',
       updateAvailable: true,
       error: null,
+      checkedVersion: '2026.09.4',
     };
     writeReleaseCheckSnapshot(result);
     expect(readReleaseCheckSnapshot()).toEqual(result);
     expect(Object.keys(JSON.parse(localStorage.getItem(RELEASE_CHECK_STORAGE_KEY) ?? '{}')).sort()).toEqual([
-      'error', 'lastAttemptAt', 'lastSuccessfulAt', 'latestVersion', 'updateAvailable',
+      'checkedVersion', 'error', 'lastAttemptAt', 'lastSuccessfulAt', 'latestVersion', 'updateAvailable',
     ]);
     localStorage.removeItem(RELEASE_CHECK_STORAGE_KEY);
     expect(readReleaseCheckSnapshot()).toEqual(EMPTY_RELEASE_CHECK);
+  });
+
+  it('treats a check as due once the running version changes', () => {
+    const now = 2_000_000;
+    const recent = { lastAttemptAt: now - 1000, checkedVersion: '2026.12.8' };
+    expect(isReleaseCheckDueFor(recent, 'weekly', '2026.12.8', now)).toBe(false);
+    expect(isReleaseCheckDueFor(recent, 'weekly', '2026.12.9', now)).toBe(true);
+    expect(isReleaseCheckDueFor(recent, 'weekly', '2026.12.7', now)).toBe(true);
+    expect(isReleaseCheckDueFor({ lastAttemptAt: now - 1000, checkedVersion: null }, 'weekly', '2026.12.8', now)).toBe(true);
   });
 
   it('calls GitHub directly without browser credentials or a referrer', async () => {
@@ -89,6 +100,7 @@ describe('applyRunningVersion', () => {
     latestVersion: '2026.12.8',
     updateAvailable: true,
     error: null,
+    checkedVersion: null,
   };
 
   it('clears a stored available flag once the running version reaches the latest', () => {

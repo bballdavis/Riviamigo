@@ -796,7 +796,7 @@ describe('Settings page', () => {
   it('shows up to date or the newer remote version as the version subtitle', async () => {
     settingsMocks.auth.accessToken = 'session-token';
     const snapshot = (latestVersion: string, updateAvailable: boolean) => JSON.stringify({
-      lastAttemptAt: 1, lastSuccessfulAt: 1, latestVersion, updateAvailable, error: null,
+      lastAttemptAt: 1, lastSuccessfulAt: 1, latestVersion, updateAvailable, error: null, checkedVersion: null,
     });
     localStorage.setItem('rm-github-release-check-v1', snapshot('2026.09.4', false));
     const { unmount } = renderSettings();
