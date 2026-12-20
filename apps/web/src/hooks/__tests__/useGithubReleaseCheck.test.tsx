@@ -54,6 +54,7 @@ describe('useGithubReleaseCheck', () => {
       latestVersion: '2026.10.1',
       updateAvailable: true,
       error: null,
+      checkedVersion: '2026.09.4+dev',
     });
     const { result } = renderHook(() => useGithubReleaseCheck(), { wrapper: createWrapper() });
 
@@ -89,6 +90,7 @@ describe('useGithubReleaseCheck', () => {
       latestVersion: '2026.10.1',
       updateAvailable: true,
       error: null,
+      checkedVersion: '2026.09.4+dev',
     });
     const { result } = renderHook(() => useGithubReleaseCheck(), { wrapper: createWrapper() });
 
@@ -108,6 +110,7 @@ describe('useGithubReleaseCheck', () => {
       latestVersion: '2026.12.8',
       updateAvailable: true,
       error: null,
+      checkedVersion: '2026.12.8',
     });
     const { result } = renderHook(() => useGithubReleaseCheck(), { wrapper: createWrapper() });
 
@@ -115,6 +118,54 @@ describe('useGithubReleaseCheck', () => {
     expect(result.current.updateAvailable).toBe(false);
     expect(result.current.status.updateAvailable).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('checks again after an upgrade instead of waiting out the interval', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ tag_name: '2026.12.9', draft: false, prerelease: false }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    hookMocks.getAppVersion.mockResolvedValue({ version: '2026.12.8' });
+    hookMocks.getUpdateCheckSettings.mockResolvedValue({ enabled: true, frequency: 'weekly' });
+    writeReleaseCheckSnapshot({
+      lastAttemptAt: Date.now() - 1000,
+      lastSuccessfulAt: Date.now() - 1000,
+      latestVersion: '2026.12.8',
+      updateAvailable: true,
+      error: null,
+      checkedVersion: '2026.12.7',
+    });
+    const { result } = renderHook(() => useGithubReleaseCheck(), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.status.latestVersion).toBe('2026.12.9'));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.current.updateAvailable).toBe(true);
+    expect(result.current.status.checkedVersion).toBe('2026.12.8');
+  });
+
+  it('waits out the interval after a failed check on a new version', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 403 });
+    vi.stubGlobal('fetch', fetchMock);
+    hookMocks.getAppVersion.mockResolvedValue({ version: '2026.12.8' });
+    hookMocks.getUpdateCheckSettings.mockResolvedValue({ enabled: true, frequency: 'daily' });
+    writeReleaseCheckSnapshot({
+      lastAttemptAt: Date.now() - 1000,
+      lastSuccessfulAt: Date.now() - 1000,
+      latestVersion: '2026.12.8',
+      updateAvailable: true,
+      error: null,
+      checkedVersion: '2026.12.7',
+    });
+    const first = renderHook(() => useGithubReleaseCheck(), { wrapper: createWrapper() });
+    await waitFor(() => expect(first.result.current.status.error).toContain('HTTP 403'));
+    first.unmount();
+
+    const second = renderHook(() => useGithubReleaseCheck(), { wrapper: createWrapper() });
+    await waitFor(() => expect(second.result.current.version.isSuccess).toBe(true));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(second.result.current.updateAvailable).toBe(false);
   });
 
   it('reports an update from the stored latest version while the running version is older', async () => {
@@ -127,6 +178,7 @@ describe('useGithubReleaseCheck', () => {
       latestVersion: '2026.12.8',
       updateAvailable: false,
       error: null,
+      checkedVersion: '2026.12.7',
     });
     const { result } = renderHook(() => useGithubReleaseCheck(), { wrapper: createWrapper() });
 

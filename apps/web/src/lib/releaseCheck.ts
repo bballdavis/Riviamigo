@@ -16,6 +16,12 @@ export interface ReleaseCheckSnapshot {
   latestVersion: string | null;
   updateAvailable: boolean | null;
   error: string | null;
+  /**
+   * The running version when the last check was attempted. A different
+   * running version means an upgrade or rollback, so the next load checks
+   * again instead of waiting out the interval.
+   */
+  checkedVersion: string | null;
 }
 
 export interface ReleaseCheckStatus extends ReleaseCheckSnapshot {
@@ -28,6 +34,7 @@ export const EMPTY_RELEASE_CHECK: ReleaseCheckSnapshot = {
   latestVersion: null,
   updateAvailable: null,
   error: null,
+  checkedVersion: null,
 };
 
 function parseVersion(value: string): [number, number, number] | null {
@@ -75,6 +82,19 @@ export function isReleaseCheckDue(
   return lastAttemptAt === null || now - lastAttemptAt >= UPDATE_CHECK_INTERVALS_MS[frequency];
 }
 
+/**
+ * Whether a check should run now: the interval has passed, or the running
+ * version differs from the one the last check ran under.
+ */
+export function isReleaseCheckDueFor(
+  snapshot: Pick<ReleaseCheckSnapshot, 'lastAttemptAt' | 'checkedVersion'>,
+  frequency: keyof typeof UPDATE_CHECK_INTERVALS_MS,
+  currentVersion: string,
+  now = Date.now(),
+): boolean {
+  return snapshot.checkedVersion !== currentVersion || isReleaseCheckDue(snapshot.lastAttemptAt, frequency, now);
+}
+
 export function readReleaseCheckSnapshot(storage?: Storage): ReleaseCheckSnapshot {
   try {
     const raw = (storage ?? window.localStorage).getItem(RELEASE_CHECK_STORAGE_KEY);
@@ -90,6 +110,7 @@ export function readReleaseCheckSnapshot(storage?: Storage): ReleaseCheckSnapsho
       latestVersion: typeof value.latestVersion === 'string' ? value.latestVersion : null,
       updateAvailable: typeof value.updateAvailable === 'boolean' ? value.updateAvailable : null,
       error: typeof value.error === 'string' ? value.error : null,
+      checkedVersion: typeof value.checkedVersion === 'string' ? value.checkedVersion : null,
     };
   } catch {
     return { ...EMPTY_RELEASE_CHECK };
