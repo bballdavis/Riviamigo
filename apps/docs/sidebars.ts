@@ -54,6 +54,7 @@ const sidebars: SidebarsConfig = {
         'guides/vehicle-overview',
         'guides/sensor-chips',
         'guides/chart-customization',
+        'guides/table-customization',
         'guides/dashboard-customization',
         'guides/themes',
       ],

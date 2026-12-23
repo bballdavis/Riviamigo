@@ -39,9 +39,12 @@ From top to bottom:
 ## Trip history
 
 Type in **Search start, destination, or tag** to filter by where a trip started
-or ended, or by a tag. **Rows** sets how many trips show per page. The column
-menu hides or shows columns, and on a narrow screen the table becomes a list of
-cards.
+or ended, or by a tag. **Rows** sets how many trips show per page. Press a column
+header to sort every trip in the period by it, not only the page you are viewing.
+Right-click the header row to hide or show columns until you leave the page. To
+choose the columns (including **Average Speed** and **Top Speed**), their order,
+and the default sort for good, see [Customize a table](./table-customization.md).
+On a narrow screen the table becomes a list of cards.
 
 Selecting a row selects that trip on the map too. The info button at the end of
 a row opens its details.

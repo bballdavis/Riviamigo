@@ -6,22 +6,31 @@ import { LuBadgeInfo } from 'react-icons/lu';
 import { PiArrowFatLinesRight } from 'react-icons/pi';
 import { api, queryKeys, useAuth, useBasemapConfig, useTrips, useTripMapRoutes, useUpdateTripTagAssignments, useUserPreferences } from '@riviamigo/hooks';
 import { useDocumentTheme, useTableFit } from '@riviamigo/ui/hooks';
-import { DataTable, createTripColumns, type TripRow } from '@riviamigo/ui/tables';
+import { DataTable, createTripColumns, getTableInfo, type TableSort, type TripRow } from '@riviamigo/ui/tables';
 import { Badge, Button, SelectPicker, Tooltip } from '@riviamigo/ui/primitives';
 import { TripMapChart, type TripMapRoute, type MapStyleMode } from '@riviamigo/ui/charts';
-import { formatMiles, formatDuration, formatPercent, formatEfficiency } from '@riviamigo/ui/lib/utils';
+import { formatMiles, formatDuration, formatPercent, formatEfficiency, getEfficiencyDisplay } from '@riviamigo/ui/lib/utils';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
+import type { ListSort, TripSortColumn } from '@riviamigo/types';
 import { formatDriveMode, getDriveModeBadgeClass } from '@riviamigo/ui/lib/driveMode';
 import { format, parseISO } from 'date-fns';
 import { registerWidget } from '../../registry';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
+import { usePageForSort, useTableView } from '../../tables/useTableView';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
 import { deriveCommonTagIds, TripTagBadges, TripTagPicker } from './TripTagPicker';
 
-// The trips table's fixed columns take about 45rem, plus 3.25rem for the Tags
-// column when any trip on the page has tags. Start and Destination share
-// what is left and need about 5.5rem each to show a place name.
-const TRIPS_TABLE_MIN_WIDTH_REM = 56;
-const TRIPS_TABLE_WITH_TAGS_MIN_WIDTH_REM = 59;
+// One array: a new one each render would restage the tags, and so render again, for as long as trips load.
+const NO_TRIPS: TripRow[] = [];
+const TAGS_COLUMN_WIDTH_REM = getTableInfo('trips').columns.find((column) => column.id === 'tags')?.widthRem ?? 0;
+
+/** The API's name for a sort. Efficiency sorts by the figure shown, which depends on Settings > Units. */
+function tripListSort(sort: TableSort): ListSort<TripSortColumn> {
+  const by = sort.columnId === 'efficiency_wh_mi' && getEfficiencyDisplay() === 'distance_per_energy'
+    ? 'efficiency_mi_kwh'
+    : sort.columnId as TripSortColumn;
+  return { by, direction: sort.desc ? 'desc' : 'asc' };
+}
 
 function TripCard({
   trip,
@@ -212,14 +221,20 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
   );
 }
 
-export function TripsTableWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetCtx }) {
+export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; ctx: WidgetCtx }) {
   const navigate = useNavigate();
-  const { page, pageSize, search } = useTripTableState();
+  const { page: storedPage, pageSize, search } = useTripTableState();
+  const view = useTableView('trips', instance.id);
+  const page = usePageForSort(storedPage, setTripTablePage, view.sortId);
+  // Cells and the efficiency sort follow the unit choice.
+  useUnitPreferencesVersion();
   const deferredSearch = React.useDeferredValue(search);
   const { selectedIds, tripRegistry } = useTripSelection();
   const [batchTagIds, setBatchTagIds] = React.useState<string[]>([]);
   const [pendingBatchAction, setPendingBatchAction] = React.useState<'clear' | 'add' | 'save' | null>(null);
-  const { data, isLoading } = useTrips(ctx.vehicleId, ctx.from, ctx.to, page, pageSize, deferredSearch.trim(), ctx.tripTagFilter);
+  const tripsQuery = useTrips(view.ready ? ctx.vehicleId : null, ctx.from, ctx.to, page, pageSize, deferredSearch.trim(), ctx.tripTagFilter, tripListSort(view.sort));
+  const { data } = tripsQuery;
+  const isLoading = tripsQuery.isLoading || !view.ready;
   const updateAssignments = useUpdateTripTagAssignments(ctx.vehicleId);
   const placesQuery = useQuery({
     queryKey: queryKeys.places.all,
@@ -227,19 +242,21 @@ export function TripsTableWidget({ ctx }: { instance: WidgetInstance; ctx: Widge
     staleTime: 5 * 60 * 1000,
   });
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 1;
-  const trips = (data?.items ?? []) as TripRow[];
+  const trips = (data?.items ?? NO_TRIPS) as TripRow[];
   const hasVisibleTags = trips.some((trip) => (trip.tags?.length ?? 0) > 0);
-  const { ref: layoutRef, showCards, phone } = useTableFit(
-    hasVisibleTags ? TRIPS_TABLE_WITH_TAGS_MIN_WIDTH_REM : TRIPS_TABLE_MIN_WIDTH_REM,
-  );
+  // The Tags column takes no room on a page without tags, unless it is all the user kept.
+  const includeTags = hasVisibleTags
+    || Object.entries(view.columnVisibility).every(([id, visible]) => id === 'tags' || !visible);
+  const absentTagsWidth = includeTags ? 0 : TAGS_COLUMN_WIDTH_REM;
+  const { ref: layoutRef, showCards, phone } = useTableFit(view.cardsBelowRem - absentTagsWidth);
   const columns = React.useMemo(
     () => createTripColumns(placesQuery.data ?? [], {
-      includeTags: hasVisibleTags,
+      includeTags,
       onInfoClick: (tripId) => {
         navigate({ to: '/trips/$tripId', params: { tripId } });
       },
     }),
-    [hasVisibleTags, navigate, placesQuery.data],
+    [includeTags, navigate, placesQuery.data],
   );
 
   React.useEffect(() => {
@@ -422,7 +439,8 @@ export function TripsTableWidget({ ctx }: { instance: WidgetInstance; ctx: Widge
           emptyDescription={deferredSearch.trim() ? 'No trips match that start, destination, or tag.' : 'Trips will appear here once your vehicle has been driven.'}
           fixedLayout
           columnVisibilityMenu
-          className="overflow-x-hidden"
+          {...view.tableProps}
+          minWidthRem={view.tableProps.minWidthRem - (view.columnVisibility.tags === false ? 0 : absentTagsWidth)}
         />
       )}
 

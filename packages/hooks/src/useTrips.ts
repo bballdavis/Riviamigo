@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { TripTagAssignmentRequest } from '@riviamigo/types';
+import type { ListSort, TripSortColumn, TripTagAssignmentRequest } from '@riviamigo/types';
 import { api } from './api';
 import { useAuthReady } from './useAuthState';
 
@@ -20,15 +20,15 @@ function normalizeTagFilters(filters?: TripTagFilters) {
   };
 }
 
-export function useTrips(vehicleId: string | null, from: string | null, to: string | null, page = 1, perPage = 25, search = '', filters?: TripTagFilters) {
+export function useTrips(vehicleId: string | null, from: string | null, to: string | null, page = 1, perPage = 25, search = '', filters?: TripTagFilters, sort?: ListSort<TripSortColumn>) {
   const normalizedSearch = search.trim();
   const authReady = useAuthReady();
   const lifetime = !from && !to;
   const tagFilters = normalizeTagFilters(filters);
   return useQuery({
     // Version the key to avoid hydrating stale list payloads from older app builds.
-    queryKey: ['trips', 'list', TRIPS_LIST_QUERY_VERSION, vehicleId, from, to, lifetime, page, perPage, normalizedSearch, tagFilters],
-    queryFn: () => api.listTrips(vehicleId!, from, to, page, perPage, normalizedSearch, lifetime, tagFilters),
+    queryKey: ['trips', 'list', TRIPS_LIST_QUERY_VERSION, vehicleId, from, to, lifetime, page, perPage, normalizedSearch, tagFilters, sort ?? null],
+    queryFn: () => api.listTrips(vehicleId!, from, to, page, perPage, normalizedSearch, lifetime, tagFilters, sort),
     enabled: authReady && !!vehicleId,
     staleTime: 60 * 1000,
     refetchOnWindowFocus: false,

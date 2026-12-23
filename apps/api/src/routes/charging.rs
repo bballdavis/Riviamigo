@@ -7,6 +7,7 @@ use crate::{
     middleware::auth::{require_vehicle_access, AppState, AuthUser},
     services::charge_curve,
     services::cost::recompute_charge_session_cost,
+    services::table_sort::{ChargeSortColumn, SortDirection, PEAK_KW},
 };
 use axum::{
     extract::{Path, Query, State},
@@ -74,6 +75,8 @@ struct SessionListParams {
     page: Option<i64>,
     per_page: Option<i64>,
     session_day_local: Option<String>,
+    sort_by: Option<ChargeSortColumn>,
+    sort_dir: Option<SortDirection>,
 }
 #[derive(Deserialize)]
 struct VehicleParam {
@@ -997,13 +1000,29 @@ async fn list_sessions_response(
     let page = p.page.unwrap_or(1).max(1);
     let offset = p.offset.unwrap_or((page - 1) * limit).max(0);
 
+    let sort_by = p.sort_by.unwrap_or_default();
+    // Rivian's running total for a session still charging is worked out here
+    // rather than stored, so a sort by it needs those figures up front.
+    let (open_ids, open_kwh) = if sort_by == ChargeSortColumn::DeliveredKwh {
+        open_delivered_energy(&state.pool, vehicle_id, from, to).await?
+    } else {
+        Default::default()
+    };
+
     let mut tx = state.pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         .execute(&mut *tx)
         .await?;
 
     let rows = sqlx::query_as::<_, SessionRow>(sqlx::AssertSqlSafe(format!(
-        "SELECT cs.id, cs.started_at, \
+        "WITH page AS ( \
+            SELECT cs.id, ROW_NUMBER() OVER (ORDER BY {}) AS position \
+            FROM riviamigo.charge_sessions cs \
+            LEFT JOIN UNNEST($7::uuid[], $8::float8[]) AS open_energy(id, delivered_kwh) ON open_energy.id = cs.id \
+            WHERE cs.vehicle_id=$1 AND cs.started_at>=$2 AND cs.started_at<=$3 \
+              AND ($6 IS NULL OR TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') = $6) \
+            ORDER BY position LIMIT $4 OFFSET $5) \
+         SELECT cs.id, cs.started_at, \
             TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local, \
             cs.ended_at, cs.location_lat, cs.location_lng, \
                 cs.source_location_lat, cs.source_location_lng, cs.location_override_mode, \
@@ -1021,18 +1040,17 @@ async fn list_sessions_response(
                     END \
                 ) AS charger_type, \
                 COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) AS kwh_added, cs.soc_start, cs.soc_end, \
-                COALESCE(cs.max_charge_rate_kw, cs.avg_charge_rate_kw, CASE WHEN cs.duration_minutes > 0 THEN COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) / (cs.duration_minutes::float8 / 60.0) END) AS max_charge_rate_kw, cs.duration_minutes, \
+                {} AS max_charge_rate_kw, cs.duration_minutes, \
                 {}, cs.network_vendor, cs.range_added_km, cs.is_free_session, \
                 cs.is_rivian_network, cs.rivian_paid_total, cs.source, \
                 cs.rivian_charger_type, cs.currency_code, cs.rivian_city, cs.is_public, cs.charger_id, \
                 {}, {} \
-         FROM riviamigo.charge_sessions cs \
+         FROM page JOIN riviamigo.charge_sessions cs ON cs.id = page.id \
          LEFT JOIN riviamigo.geofences g ON g.id = cs.geofence_id \
          LEFT JOIN riviamigo.addresses a ON a.id = cs.address_id \
          {} \
-            WHERE cs.vehicle_id=$1 AND cs.started_at>=$2 AND cs.started_at<=$3 \
-              AND ($6 IS NULL OR TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') = $6) \
-            ORDER BY cs.started_at DESC, cs.id DESC LIMIT $4 OFFSET $5",
+         ORDER BY page.position",
+        sort_by.order_by(p.sort_dir.unwrap_or_default()), PEAK_KW,
         c::COST, c::LIST, c::ENERGY, c::LATEST,
     )))
         .bind(vehicle_id)
@@ -1041,6 +1059,8 @@ async fn list_sessions_response(
         .bind(limit)
         .bind(offset)
         .bind(p.session_day_local.clone())
+        .bind(open_ids)
+        .bind(open_kwh)
         .fetch_all(&mut *tx)
         .await?;
 
@@ -1078,6 +1098,38 @@ async fn list_sessions_response(
         "page": (offset / limit) + 1,
         "per_page": limit
     })))
+}
+
+/// The energy delivered so far to each session in the range still charging.
+async fn open_delivered_energy(
+    pool: &sqlx::PgPool,
+    vehicle_id: Uuid,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Result<(Vec<Uuid>, Vec<f64>), AppError> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM riviamigo.charge_sessions \
+         WHERE vehicle_id=$1 AND started_at>=$2 AND started_at<=$3 AND ended_at IS NULL",
+    )
+    .bind(vehicle_id)
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await?;
+    let mut open = (Vec::new(), Vec::new());
+    for id in ids {
+        match crate::services::charge_energy::compute_session_energy(pool, id).await {
+            Ok(Some(energy)) => {
+                open.0.push(id);
+                open.1.push(energy.delivered_kwh);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(session_id = %id, error = %error, "open charge session energy lookup failed");
+            }
+        }
+    }
+    Ok(open)
 }
 
 async fn get_chart_series_response(

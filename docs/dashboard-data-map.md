@@ -74,6 +74,18 @@ first time. Only the notices the API lists (`rivian-driver-account` and
 `rivian-role-unknown`, the Charging page's account notes) and only vehicles the
 user can see are accepted: others get 422 and 403. The object lives in
 `user_preferences.dismissed_notices` (migration 0054).
+
+Table layouts (**Settings > Tables**) are account data as well.
+`PUT /v1/auth/preferences/table-layouts` takes
+`{ "table_id": "trips", "layout": { "columns": [{ "id", "visible" }], "sort": { "column_id", "desc" } } }`
+and `"layout": null` goes back to the app default. `GET /v1/auth/preferences`
+returns them in `table_layouts`, keyed by table id, from
+`user_preferences.table_layouts` (migration 0059). The API accepts only the
+tables it lists, needs at least one visible column, and checks column ids for
+shape only (422 otherwise); the web app ignores a saved column it no longer has
+and shows a new one at its default. The tables and their columns are defined
+once, in `packages/ui/src/tables/tableCatalog.ts`.
+
 Deleting a personal chart removes the account's favorites that name its slug
 unless a bundled chart with that slug remains, and migration 0052 pruned the
 favorites that earlier deletions left behind.

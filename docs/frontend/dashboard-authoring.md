@@ -75,6 +75,15 @@ narrower than the table needs. Use `useTableFit` from `@riviamigo/ui/hooks`
 with that width in rem, and put its `ref` on the widget's root; page tables
 outside dashboards use it the same way.
 
+A table the user can lay out is defined in `TABLE_CATALOG`
+(`packages/ui/src/tables/tableCatalog.ts`), which feeds the table, its
+right-click Columns menu, and Settings > Tables. Build its columns with
+`withCatalog`, read the saved layout with `useTableView`, and spread
+`tableProps` onto `DataTable`. Send the sort with a paged request, or run
+`sortTableRows` before slicing rows already in the browser, so a sort never
+covers only one page. `setTableSort(widgetInstanceId, { columnId, desc })` sorts
+a table from elsewhere on the page until the user leaves it.
+
 Do not use one widget to coordinate the rest of a page.
 
 ### Sensor Background Graphs

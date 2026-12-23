@@ -1,14 +1,13 @@
 import React from 'react';
-import { DashboardChartWidget, SensorChipSummary, type WidgetInstance } from '@riviamigo/dashboards';
+import { DashboardChartWidget, SensorChipSummary, usePageForSort, useTableView, type WidgetInstance } from '@riviamigo/dashboards';
 import { usePhantomDrainPeriods, useVehicleHealth } from '@riviamigo/hooks';
 import type { PhantomDrainPeriod } from '@riviamigo/types';
 import {
   DataTable,
-  PHANTOM_DRAIN_DEFAULT_HIDDEN_COLUMNS,
-  PHANTOM_DRAIN_TABLE_MIN_WIDTH_REM,
   PhantomDrainPeriodCard,
   TableControls,
   phantomDrainColumns,
+  sortTableRows,
 } from '@riviamigo/ui/tables';
 import { useTableFit } from '@riviamigo/ui/hooks';
 import { EmptyState } from '@riviamigo/ui/primitives';
@@ -63,15 +62,18 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
   // The search text includes formatted distances; re-filter when the units change.
   const unitsVersion = useUnitPreferencesVersion();
   const { data: health } = useVehicleHealth(vehicleId);
-  const { data, isLoading } = usePhantomDrainPeriods(vehicleId, ctx.from, ctx.to, 500, 6);
+  const view = useTableView('phantom-drain-periods');
+  const { data, isLoading: periodsLoading } = usePhantomDrainPeriods(vehicleId, ctx.from, ctx.to, 500, 6);
+  const isLoading = periodsLoading || !view.ready;
   const parallaxCollectorRunning =
     health?.vehicle_id === vehicleId && health.extended_telemetry.collector?.running === true;
   const periods = data?.periods ?? [];
   const [search, setSearch] = React.useState('');
-  const [page, setPage] = React.useState(1);
+  const [chosenPage, setPage] = React.useState(1);
+  const page = usePageForSort(chosenPage, setPage, view.sortId);
   const [pageSize, setPageSize] = React.useState(15);
   const deferredSearch = React.useDeferredValue(search);
-  const { ref: periodsRef, showCards } = useTableFit(PHANTOM_DRAIN_TABLE_MIN_WIDTH_REM);
+  const { ref: periodsRef, showCards } = useTableFit(view.cardsBelowRem);
 
   React.useEffect(() => {
     setPage(1);
@@ -89,10 +91,16 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
     setPage((current) => Math.min(current, totalPages));
   }, [totalPages]);
 
+  // Sort every period before taking a page, so the pages follow one order.
+  const sortedPeriods = React.useMemo(
+    () => sortTableRows(filteredPeriods, phantomDrainColumns, view.sort),
+    [filteredPeriods, view.sort],
+  );
+
   const pagedPeriods = React.useMemo(() => {
     const start = (page - 1) * pageSize;
-    return filteredPeriods.slice(start, start + pageSize);
-  }, [filteredPeriods, page, pageSize]);
+    return sortedPeriods.slice(start, start + pageSize);
+  }, [sortedPeriods, page, pageSize]);
 
   const summary = React.useMemo(() => summarizePhantomDrainPeriods(periods), [periods]);
   const summaryCards = React.useMemo(() => buildPhantomDrainSummaryCards(summary), [summary]);
@@ -177,7 +185,7 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
               emptyDescription={emptyDescription}
               columnVisibilityMenu
               fixedLayout
-              defaultHiddenColumns={PHANTOM_DRAIN_DEFAULT_HIDDEN_COLUMNS}
+              {...view.tableProps}
             />
           )}
         </div>

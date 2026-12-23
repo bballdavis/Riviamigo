@@ -58,7 +58,10 @@ card picker when you edit it, if you want the two figures as their own cards.
 ## Charging sessions
 
 The table has a **Search location** box and a **Rows** control for the page
-size. The column menu hides or shows columns. On a narrow screen the table
+size. Press a column header to sort every session in the period by it. Right-click
+the header row to hide or show columns until you leave the page, or choose the
+columns, their order, and the default sort for good in **Settings > Tables** (see
+[Customize a table](./table-customization.md)). On a narrow screen the table
 becomes a list of cards. Select a session to open it.
 
 **Delivered** is the energy Rivian reports the charger delivered. **Into

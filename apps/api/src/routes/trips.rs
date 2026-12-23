@@ -17,6 +17,7 @@ use crate::{
         parse_tag_filter as parse_shared_tag_filter, require_known_vehicle_tags, sql_predicate,
         TripTagFilter, TripTagMatch,
     },
+    services::table_sort::{SortDirection, TripSortColumn},
     services::trip_routes::{
         anchor_track_endpoints, build_route_preview, TrackEndpoints, TrackPoint,
     },
@@ -59,6 +60,8 @@ struct TripListParams {
     tag_ids: Option<String>,
     tag_match: Option<TripTagMatch>,
     untagged: Option<bool>,
+    sort_by: Option<TripSortColumn>,
+    sort_dir: Option<SortDirection>,
 }
 
 fn parse_tag_filter(params: &TripListParams) -> Result<TripTagFilter, AppError> {
@@ -110,6 +113,8 @@ mod timeframe_tests {
             tag_ids: Some(tag.to_string()),
             tag_match: None,
             untagged: None,
+            sort_by: None,
+            sort_dir: None,
         };
         let filter = super::parse_tag_filter(&params).unwrap();
         assert!(filter.match_all);
@@ -657,9 +662,10 @@ async fn list_trips(
          LEFT JOIN riviamigo.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3 \
          {} \
-         {} ORDER BY t.started_at DESC LIMIT $4 OFFSET $5",
+         {} ORDER BY {} LIMIT $4 OFFSET $5",
         trip_search_predicate(6),
         sql_predicate("t", 8, 9, 10),
+        p.sort_by.unwrap_or_default().order_by(p.sort_dir.unwrap_or_default()),
     );
     let rows = sqlx::query_as::<_, TripRow>(sqlx::AssertSqlSafe(rows_sql.as_str()))
         .bind(vid)
@@ -684,15 +690,9 @@ async fn list_trips(
          LEFT JOIN riviamigo.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
          LEFT JOIN riviamigo.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3 \
-         AND ($4::text IS NULL OR \
-              COALESCE(sg.name, '') ILIKE '%' || $4 || '%' ESCAPE '\\' OR \
-              COALESCE(eg.name, '') ILIKE '%' || $4 || '%' ESCAPE '\\' OR \
-              COALESCE(sa.display_name, '') ILIKE '%' || $4 || '%' ESCAPE '\\' OR \
-              COALESCE(ea.display_name, '') ILIKE '%' || $4 || '%' ESCAPE '\\' OR \
-              COALESCE(CONCAT_WS(', ', sa.road, sa.city), '') ILIKE '%' || $4 || '%' ESCAPE '\\' OR \
-              COALESCE(CONCAT_WS(', ', ea.road, ea.city), '') ILIKE '%' || $4 || '%' ESCAPE '\\' OR \
-              EXISTS (SELECT 1 FROM riviamigo.trip_tag_assignments tta JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id AND tt.name ILIKE '%' || $4 || '%' ESCAPE '\\'))
+         {} \
          {}",
+        trip_search_predicate(4),
         sql_predicate("t", 6, 7, 8),
     );
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(total_sql.as_str()))

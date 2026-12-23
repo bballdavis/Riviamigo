@@ -42,6 +42,7 @@ pub mod s3_backups;
 pub mod s3_transport;
 pub mod security_audit;
 pub mod sessions;
+pub(crate) mod table_sort;
 pub mod trip_energy;
 pub mod trip_enrichment;
 pub mod trip_routes;

@@ -1511,7 +1511,37 @@ export interface UserPreferencesResponse {
    * Missing on older servers means none.
    */
   dismissed_notices?: Record<string, string>;
+  /** Saved table layouts (Settings > Tables) by table id. A table without one uses the app default. */
+  table_layouts?: Record<string, TableLayout>;
 }
+
+/** A table's saved columns, order and default sort. Readers ignore columns the app no longer has. */
+export interface TableLayout {
+  /** Every column in the order shown, hidden ones included. */
+  columns: Array<{ id: string; visible: boolean }>;
+  sort?: { column_id: string; desc: boolean } | null;
+}
+
+export type SortDirection = 'asc' | 'desc';
+
+/** `sort_by` and `sort_dir` for a paged list endpoint; the server sorts every row, not just the page. */
+export interface ListSort<TColumn extends string = string> {
+  by: TColumn;
+  direction: SortDirection;
+}
+
+/** Columns `GET /v1/trips` can sort by. Keep in step with `TripSortColumn` in the API. */
+export type TripSortColumn =
+  | 'started_at'
+  | 'duration_min'
+  | 'distance_mi'
+  | 'efficiency_wh_mi'
+  | 'efficiency_mi_kwh'
+  | 'avg_speed_mph'
+  | 'max_speed_mph';
+
+/** Columns `GET /v1/charging` can sort by. Keep in step with `ChargeSortColumn` in the API. */
+export type ChargeSortColumn = 'started_at' | 'delivered_kwh' | 'peak_power_kw' | 'duration_min' | 'cost_usd';
 
 export type OverviewViewPreference = 'cluster' | 'map';
 

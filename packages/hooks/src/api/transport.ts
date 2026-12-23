@@ -108,6 +108,9 @@ import type {
   PurgeExternalConnectionCacheResponse,
   TripTag,
   TripTagAssignmentRequest,
+  ListSort,
+  TripSortColumn,
+  ChargeSortColumn,
   TripTagColorToken,
   ChargeSessionUpdate,
   ChargingNetworkPreference,
@@ -120,6 +123,7 @@ import {
   normalizeTrip,
   tripPowerSource,
 } from './normalizers';
+import { pagedListParams } from './pagedListParams';
 import { chargingEnergyTotals, type RawChargingSummary } from './chargingSessionFields';
 import { withSessionLock } from './sessionLock';
 import { hasPendingLogout, settlePendingLogout } from '../pendingLogout';
@@ -1454,20 +1458,15 @@ export class AuthenticatedTransport {
     search = '',
     lifetime = false,
     filters?: { tagIds?: string[]; tagMatch?: 'all' | 'any'; untagged?: boolean },
+    sort?: ListSort<TripSortColumn>,
   ) {
-    const offset = (page - 1) * perPage;
-    const trimmedSearch = search.trim();
     const tagIds = [...new Set(filters?.tagIds ?? [])].sort();
     const response = await this.request<
       PaginatedResponse<unknown> & { data?: unknown[]; limit?: number; offset?: number }
     >('GET', '/v1/trips', undefined, {
       vehicle_id: vehicleId,
       ...buildTimeframeParams(from, to, lifetime),
-      page,
-      per_page: perPage,
-      limit: perPage,
-      offset,
-      ...(trimmedSearch ? { search: trimmedSearch } : {}),
+      ...pagedListParams(page, perPage, search, sort),
       ...(tagIds.length ? { tag_ids: tagIds.join(','), tag_match: filters?.tagMatch ?? 'all' } : {}),
       ...(filters?.untagged ? { untagged: 1 } : {}),
     });
@@ -1647,20 +1646,15 @@ export class AuthenticatedTransport {
     perPage = 25,
     search = '',
     lifetime = false,
-    sessionDayLocal: string | null = null
+    sessionDayLocal: string | null = null,
+    sort?: ListSort<ChargeSortColumn>,
   ) {
-    const offset = (page - 1) * perPage;
-    const trimmedSearch = search.trim();
     const response = await this.request<
       PaginatedResponse<unknown> & { data?: unknown[]; limit?: number; offset?: number }
     >('GET', '/v1/charging', undefined, {
       vehicle_id: vehicleId,
       ...buildTimeframeParams(from, to, lifetime),
-      page,
-      per_page: perPage,
-      limit: perPage,
-      offset,
-      ...(trimmedSearch ? { search: trimmedSearch } : {}),
+      ...pagedListParams(page, perPage, search, sort),
       ...(sessionDayLocal ? { session_day_local: sessionDayLocal } : {}),
     });
     const normalized = normalizePaginated(response, page, perPage);
