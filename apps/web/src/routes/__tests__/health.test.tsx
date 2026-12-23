@@ -687,7 +687,7 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.getAllByTestId('sensor-chip')).toHaveLength(4);
     expect(screen.queryAllByTestId('sensor-sprite-layer')).toHaveLength(0);
     expect(screen.queryByText(/30-day history|observation|No history/)).not.toBeInTheDocument();
-    expect(screen.getAllByText('48 psi')).toHaveLength(2);
+    expect(screen.getAllByText('48.0 psi')).toHaveLength(2);
     expect(mockUseTelemetryLanes).not.toHaveBeenCalled();
   });
 
@@ -706,13 +706,13 @@ describe('/vehicle-health page cleanup', () => {
       render(<HealthContent />);
       expect(screen.getByTestId('health-tile-tires')).toHaveAccessibleName('Tires: Check');
       const badge = screen.getByRole('button', {
-        name: 'Check: All four tires are below the 48 psi target (43 psi).',
+        name: 'Check: All four tires are below the 48 psi target (43.0 psi).',
       });
       expect(badge).toBeInTheDocument();
       const note = screen.getByTestId('tire-target-note');
       expect(note).toHaveTextContent('Target pressure 48 psi');
-      expect(note).toHaveTextContent('Front Left: 43 psi, 5 psi below target');
-      expect(note).toHaveTextContent('Rear Right: 43 psi, 5 psi below target');
+      expect(note).toHaveTextContent('Front Left: 43.0 psi, 5.0 psi below target');
+      expect(note).toHaveTextContent('Rear Right: 43.0 psi, 5.0 psi below target');
       for (const id of [
         'health-signal-freshness',
         'health-12v-battery',

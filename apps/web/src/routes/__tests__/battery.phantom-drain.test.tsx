@@ -1,8 +1,11 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const mockParkedTotals = vi.hoisted(() => ({ kwh: 2.4, rangeKm: 8 }));
+
+const mockLayouts = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+const mockPeriods = vi.hoisted(() => ({ extra: [] as Array<Record<string, unknown>> }));
 
 const mockCollector = vi.hoisted(() => ({
   running: true,
@@ -57,6 +60,7 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
     }),
     useVehicles: () => ({ data: [{ id: 'vehicle-1', display_name: 'Demo R1T', model: 'R1T' }] }),
     useMe: () => ({ data: { role: 'user' } }),
+    useUserPreferences: () => ({ data: { table_layouts: mockLayouts.current }, fetchStatus: 'idle' }),
     useVehicleHealth: () => ({
       data: {
         vehicle_id: 'vehicle-1',
@@ -65,7 +69,7 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
         },
       },
     }),
-    usePhantomDrainPeriods: () => ({ data: { vehicle_id: 'vehicle-1', periods: [period] }, isLoading: false }),
+    usePhantomDrainPeriods: () => ({ data: { vehicle_id: 'vehicle-1', periods: [period, ...mockPeriods.extra.map((extra) => ({ ...period, ...extra }))] }, isLoading: false }),
     useParkedEnergy: () => ({
       data: {
         vehicle_id: 'vehicle-1',
@@ -94,7 +98,8 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
   };
 });
 
-vi.mock('@riviamigo/dashboards', () => ({
+vi.mock('@riviamigo/dashboards', async () => ({
+  ...(await import('../../../../../packages/dashboards/src/tables/useTableView')),
   dashboardKey: (config: { id?: string; slug?: string } | undefined, fallbackSlug: string) =>
     config ? `${config.id}:${config.slug}` : `pending:${fallbackSlug}`,
   findOwnedDashboardBySlug: () => undefined,
@@ -188,6 +193,8 @@ vi.mock('../../lib/dates', () => ({
 import { BatteryPhantomDrainPage } from '../../components/dashboard/BatteryPhantomDrainPage';
 
 afterEach(() => {
+  mockLayouts.current = {};
+  mockPeriods.extra = [];
   mockCollector.running = true;
   mockParkedTotals.kwh = 2.4;
   mockParkedTotals.rangeKm = 8;
@@ -232,6 +239,50 @@ describe('BatteryPhantomDrainPage', () => {
 
     fireEvent.change(screen.getByPlaceholderText('Search periods'), { target: { value: '999' } });
     expect(await screen.findByText('No matching phantom drain periods')).toBeInTheDocument();
+  });
+
+  it('sorts every period, not just the page on screen', () => {
+    // 20 more periods, the largest losses at the end of the API's order.
+    mockPeriods.extra = Array.from({ length: 20 }, (_, index) => ({
+      period_start: new Date(Date.UTC(2026, 3, 28 - index)).toISOString(),
+      energy_drained_kwh: index === 7 ? null : 10 + index,
+    }));
+    render(<BatteryPhantomDrainPage navKey="battery.phantom-drain" slug="battery" title="Phantom Drain" />);
+    const energies = () => {
+      const table = within(screen.getByRole('table'));
+      const column = table.getAllByRole('columnheader').findIndex((header) => header.textContent === 'kWh');
+      return table.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[column]?.textContent);
+    };
+
+    fireEvent.click(within(screen.getByRole('table')).getByRole('columnheader', { name: 'kWh' }));
+    const first = energies();
+    expect(first).toHaveLength(15);
+    expect(first[0]).toBe('29.0 kWh');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const second = energies();
+    expect(second).toHaveLength(6);
+    const values = [...first, ...second].map((text) => Number.parseFloat(text ?? ''));
+    expect(values.at(-1)).toBeNaN();
+    expect(values.slice(0, -1)).toEqual([...values.slice(0, -1)].sort((left, right) => right - left));
+
+    // Reversing goes back to page 1, and the period without a figure stays last.
+    fireEvent.click(within(screen.getByRole('table')).getByRole('columnheader', { name: 'kWh' }));
+    expect(screen.getByText('Page 1 of 2 | 21 periods')).toBeInTheDocument();
+    expect(energies()[0]).toBe('4.8 kWh');
+  });
+
+  it('shows the saved columns, order and default sort', () => {
+    mockLayouts.current = {
+      'phantom-drain-periods': {
+        columns: [{ id: 'energy_drained_kwh', visible: true }, { id: 'period_start', visible: true }, { id: 'has_reduced_range', visible: true }, { id: 'duration_hours', visible: false }],
+        sort: { column_id: 'energy_drained_kwh', desc: false },
+      },
+    };
+    render(<BatteryPhantomDrainPage navKey="battery.phantom-drain" slug="battery" title="Phantom Drain" />);
+    const headers = within(screen.getByRole('table')).getAllByRole('columnheader');
+    expect(headers.slice(0, 2).map((header) => header.textContent)).toEqual(['kWh', 'Start']);
+    expect(headers.map((header) => header.textContent)).not.toContain('Dur');
+    expect(headers[0]).toHaveAttribute('aria-sort', 'ascending');
   });
 
   it('rests as a thin strip when nothing was used, and opens and closes on click', () => {

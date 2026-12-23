@@ -61,7 +61,7 @@ export const telemetryClient = client(
 
 export const analyticsClient = client(
   'getStats', 'getEfficiencySummary', 'getEfficiencyByMode', 'getEfficiencyTrend',
-  'getEfficiencyVsTemp', 'getEfficiencyByTag', 'getEfficiencyBands',
+  'getEfficiencyVsTemp', 'getEfficiencyByTag', 'getEfficiencyBands', 'getDrivingDays',
 );
 
 export const systemClient = client(

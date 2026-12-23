@@ -54,6 +54,7 @@ export const CHART_SOURCE_ADAPTERS: Readonly<Record<string, ChartSourceAdapter>>
   'efficiency.speed': adapter('efficiency.speed', ({ context }) => context.vehicleId ? api.getEfficiencyBands(context.vehicleId, 'speed', efficiencyBandUnits('speed'), context.from, context.to, lifetimeOf(context), context.tripTagFilter) : Promise.resolve([])),
   'efficiency.trip-length': adapter('efficiency.trip-length', ({ context }) => context.vehicleId ? api.getEfficiencyBands(context.vehicleId, 'trip-length', efficiencyBandUnits('trip-length'), context.from, context.to, lifetimeOf(context), context.tripTagFilter) : Promise.resolve([])),
   'trips.tire-pressure-timeline': adapter('trips.tire-pressure-timeline', ({ context }) => context.vehicleId ? api.getTirePressureTimeline(context.vehicleId, context.from, context.to, lifetimeOf(context), context.tripTagFilter) : Promise.resolve({ samples: [], trips: [] })),
+  'trips.daily': adapter('trips.daily', ({ context }) => context.vehicleId ? api.getDrivingDays(context.vehicleId, context.from, context.to, lifetimeOf(context), context.tripTagFilter) : Promise.resolve([])),
 };
 
 function rowsFrom(raw: unknown): Array<Record<string, unknown>> {

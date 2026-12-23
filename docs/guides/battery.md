@@ -29,9 +29,9 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
 - **Battery Charts**, with a dropdown to switch between **Daily Phantom Drain**,
   **Battery Capacity by Mileage**, and **Projected Range by Mileage**.
 
-You can link a chip to a chart that **Battery Charts** offers, such as the
-**Battery Health** chip to the **Battery Health** chart, so clicking or tapping
-the chip shows its trend in **Battery Charts**. See [Link a card to a chart](./dashboard-editing.md#link-a-card-to-a-chart).
+**Battery Health**, **Estimated Degradation**, **Usable Capacity**, and **Max
+Range** are linked to their charts: click or tap one to show its trend in
+**Battery Charts**. You can change those links or add your own. See [Link a card to a chart](./dashboard-editing.md#link-a-card-to-a-chart).
 
 **Phantom Drain** is a separate page with its own guide: [Phantom Drain](./phantom-drain.md).
 Open it from the **Phantom Drain** button at the top right of the Battery page,

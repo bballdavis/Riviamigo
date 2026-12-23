@@ -3,6 +3,7 @@ import type {
   DismissibleNotice,
   MapStylePreference,
   OverviewViewPreference,
+  TableLayout,
   UserPreferencesResponse,
 } from '@riviamigo/types';
 import { api } from './api';
@@ -150,6 +151,24 @@ export function useDismissNotice() {
       if (context?.previous) queryClient.setQueryData(queryKeys.unitPreferences.current, context.previous);
     },
     onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.unitPreferences.current });
+    },
+  });
+}
+
+/** Save a table's columns, order and default sort for the signed-in user; a null layout goes back to the app default. */
+export function useUpdateTableLayout() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tableId, layout }: { tableId: string; layout: TableLayout | null }) =>
+      api.apiFetch<{ table_layouts: Record<string, TableLayout> }>('PUT', '/v1/auth/preferences/table-layouts', {
+        table_id: tableId,
+        layout,
+      }),
+    onSuccess: async ({ table_layouts }) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.unitPreferences.current });
+      queryClient.setQueryData<UserPreferencesResponse>(queryKeys.unitPreferences.current, (current) =>
+        current ? { ...current, table_layouts } : current);
       void queryClient.invalidateQueries({ queryKey: queryKeys.unitPreferences.current });
     },
   });

@@ -49,6 +49,7 @@ import {
 } from '../widgets/custom/overviewMap';
 import { IconPicker } from './IconPicker';
 import { LinkedChartField } from './LinkedChartField';
+import { LinkedTableField, offersLinkedTable } from './LinkedTableField';
 import { resolveIconId } from './iconMigration';
 
 const DEFAULT_WINDOW_DAYS = 30;
@@ -189,6 +190,15 @@ export function WidgetEditForm({
   function clearOption(key: string) {
     const next = { ...options };
     delete next[key];
+    onChange({ ...widget, options: next });
+  }
+
+  /** A card links to a chart or to a table, never both. */
+  function setLink(key: 'linkedChart' | 'linkedTable', link: unknown) {
+    const next: Record<string, unknown> = { ...options };
+    delete next.linkedChart;
+    delete next.linkedTable;
+    if (link) next[key] = link;
     onChange({ ...widget, options: next });
   }
 
@@ -604,7 +614,17 @@ export function WidgetEditForm({
               options={options}
               dashboardWidgets={dashboardWidgets}
               dashboardSlug={dashboardSlug}
-              onChange={(next) => (next ? patch({ linkedChart: next }) : clearOption('linkedChart'))}
+              onChange={(next) => setLink('linkedChart', next)}
+            />
+          </Section>
+        ) : null}
+
+        {sensorMode && offersLinkedTable(options, dashboardWidgets) ? (
+          <Section title="Linked table">
+            <LinkedTableField
+              options={options}
+              dashboardWidgets={dashboardWidgets}
+              onChange={(next) => setLink('linkedTable', next)}
             />
           </Section>
         ) : null}

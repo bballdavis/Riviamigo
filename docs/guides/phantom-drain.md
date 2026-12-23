@@ -103,11 +103,14 @@ count.
 
 The table lists each parked period in the date range. Columns include **Start**,
 **Dur**, **Sleep**, **SoC**, **SoC Diff**, **Drain / h**, **Range**, and
-**kWh**. The column menu adds **End**, **Power**, **Range / h**, **State Cov**,
-and **Reason**.
+**kWh**. Right-click the header row to add **End**, **Power**, **Range / h**,
+**State Coverage**, or **Reason** until you leave the page, or set the columns,
+their order, and the default sort for good in **Settings > Tables** (see
+[Customize a table](./table-customization.md)).
 
 Search the table, choose 15, 25, 50, or 100 rows per page, and page through
-with **Prev** and **Next**. Hover a column's info mark for what it means.
+with **Prev** and **Next**. Press a column header to sort every period in the
+range by it. Hover a column's info mark for what it means.
 
 On a narrow screen, the table becomes a list of cards, one per period.
 

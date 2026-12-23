@@ -235,7 +235,7 @@ describe('ExternalConnectionsSection', () => {
 
     const info = await screen.findByRole('button', { name: 'About the Weather location setting' });
     expect(info.tagName).toBe('BUTTON');
-    fireEvent.focus(info);
+    act(() => info.focus());
 
     const tip = await screen.findByRole('tooltip');
     expect(within(tip).getByText('Approximate (~1 km)')).toBeInTheDocument();

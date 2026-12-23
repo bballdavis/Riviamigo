@@ -16,6 +16,8 @@ export type LegacyBundledChartContract = {
     | 'rich-time-series'
     | 'daily-charge-sessions'
     | 'daily-energy-bars'
+    | 'charging-cost-bars'
+    | 'daily-driving-bars'
     | 'efficiency-pill-bars'
     | 'efficiency-band-combo'
     | 'phantom-drain'
@@ -34,6 +36,9 @@ export const LEGACY_BUNDLED_CHART_CONTRACTS: Readonly<Record<string, LegacyBundl
   'charging-curve-analysis': { source: 'charging_curve_analysis', renderer: 'rich-time-series', x: 'number:soc_pct', series: ['power_kw|Verified DC sessions|scatter|no-fill|y|accent'], axes: { yUnit: 'kW', yDomain: 'auto' }, display: { legend: 'hide', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No charging curve history is available for this period' },
   'charging-sessions-energy': { source: 'charging_sessions_energy', renderer: 'daily-charge-sessions', x: 'time:day_start', series: ['total_energy_kwh|Energy Charged|bar|no-fill|y|accent'], axes: { yUnit: 'kWh', yDomain: 'auto:includeZero' }, display: { legend: 'hide', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No charging sessions for this period' },
   'charging-weekly-energy': { source: 'charging_weekly_energy', renderer: 'daily-energy-bars', x: 'time:day_start', series: ['total_energy_kwh|Energy Charged|bar|no-fill|y|accent'], axes: { yUnit: 'kWh', yDomain: 'auto:includeZero' }, display: { legend: 'hide', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No charging energy for this period' },
+  // Added after the migration (issues 272 and 264); not part of the dbd7ae58 renderer.
+  'charging-cost': { source: 'charging_cost', renderer: 'charging-cost-bars', x: 'time:day_start', series: ['home_cost_usd|Home|bar|no-fill|y|emerald', 'away_ac_cost_usd|Away AC|bar|no-fill|y|sky', 'dc_cost_usd|DC fast|bar|no-fill|y|amber', 'unknown_cost_usd|Unknown|bar|no-fill|y|muted'], axes: { yUnit: 'USD', yDomain: 'auto:includeZero' }, display: { legend: 'auto', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No charging costs for this period' },
+  'daily-driving': { source: 'daily_driving', renderer: 'daily-driving-bars', x: 'time:day_start', series: ['distance_miles|Distance|bar|no-fill|y|accent'], axes: { yUnit: 'mi', yDomain: 'auto:includeZero' }, display: { legend: 'hide', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No trips for this period' },
   'efficiency-mode': { source: 'efficiency_mode', renderer: 'efficiency-pill-bars', x: 'category:drive_mode', series: ['avg_efficiency_wh_mi|Efficiency|bar|no-fill|y|accent'], axes: { yUnit: 'Wh/mi', yDomain: 'auto:includeZero' }, display: { legend: 'hide', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No drive mode efficiency data for this period' },
   'efficiency-tags': { source: 'efficiency_tags', renderer: 'efficiency-pill-bars', x: 'category:tag_name', series: ['avg_efficiency_wh_mi|Efficiency|bar|no-fill|y|accent'], axes: { yUnit: 'Wh/mi', yDomain: 'auto:includeZero' }, display: { legend: 'hide', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No tagged trip efficiency data for this period' },
   'efficiency-temperature': { source: 'efficiency_temperature', renderer: 'efficiency-pill-bars', x: 'number:temp_c_low', series: ['avg_efficiency_wh_mi|Efficiency|scatter|no-fill|y|accent'], axes: { yUnit: 'Wh/mi', yDomain: 'auto' }, display: { legend: 'hide', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No outside-temperature telemetry is available for this range yet' },

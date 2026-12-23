@@ -27,11 +27,14 @@ const sessions: ChargeSessionRow[] = Array.from({ length: 39 }, (_, index) => ({
   rivian_paid_total: null,
 }));
 
+const hooks = vi.hoisted(() => ({ request: vi.fn(), layouts: {} as Record<string, unknown> }));
+
 vi.mock('@riviamigo/hooks', () => ({
-  useChargeSessions: () => ({
-    data: { items: sessions, total: 39, page: 1, per_page: 100 },
-    isLoading: false,
-  }),
+  useChargeSessions: (...args: unknown[]) => {
+    hooks.request(...args);
+    return { data: { items: sessions, total: 39, page: 1, per_page: args[4] }, isLoading: false };
+  },
+  useUserPreferences: () => ({ data: { table_layouts: hooks.layouts }, fetchStatus: 'idle' }),
 }));
 
 vi.mock('@tanstack/react-router', () => ({
@@ -60,6 +63,48 @@ describe('ChargingTableWidget', () => {
     const table = screen.getByRole('table');
     expect(within(table).getAllByRole('row')).toHaveLength(40);
     expect(container.firstElementChild).toHaveClass('!h-auto');
+  });
+
+  it('sends the sort to the API and starts again from page 1', () => {
+    render(<ChargingTableWidget instance={{} as never} ctx={{ vehicleId: 'vehicle-1', from: null, to: null }} />);
+    const lastRequest = () => {
+      const args = hooks.request.mock.lastCall ?? [];
+      return { page: args[3], sort: args[7] };
+    };
+    expect(lastRequest()).toEqual({ page: 1, sort: { by: 'started_at', direction: 'desc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(lastRequest().page).toBe(2);
+
+    hooks.request.mockClear();
+    fireEvent.click(screen.getByRole('columnheader', { name: 'Delivered' }));
+    expect(lastRequest()).toEqual({ page: 1, sort: { by: 'delivered_kwh', direction: 'desc' } });
+    // Page 2 is never requested in the new order.
+    expect(hooks.request.mock.calls.every((args) => args[3] === 1)).toBe(true);
+    // The rows stay in the order the API sent them.
+    expect(within(screen.getAllByRole('row')[1]!).getByText('Home 1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('columnheader', { name: 'Location' }));
+    expect(lastRequest().sort).toEqual({ by: 'delivered_kwh', direction: 'desc' });
+  });
+
+  it('applies the saved layout and scrolls sideways when the columns need more room', async () => {
+    // The last table's sort goes a tick after it does.
+    await new Promise((done) => { window.setTimeout(done, 5); });
+    hooks.layouts = {
+      'charging-sessions': {
+        columns: [{ id: 'cost_usd', visible: true }, { id: 'started_at', visible: true }, { id: 'network_vendor', visible: true }],
+        sort: { column_id: 'cost_usd', desc: true },
+      },
+    };
+    render(<ChargingTableWidget instance={{} as never} ctx={{ vehicleId: 'vehicle-1', from: null, to: null }} />);
+    hooks.layouts = {};
+    expect(screen.getAllByRole('columnheader')[0]).toHaveTextContent('Cost');
+    expect(screen.getByRole('columnheader', { name: 'Network' })).toBeInTheDocument();
+    expect(hooks.request.mock.lastCall?.[7]).toEqual({ by: 'cost_usd', direction: 'desc' });
+    const table = screen.getByRole('table');
+    expect(table.style.minWidth).toBe('68rem');
+    expect(table.parentElement).toHaveClass('overflow-x-auto');
+    expect(table.parentElement).not.toHaveClass('overflow-x-hidden');
   });
 
   it('asks the dashboard grid to grow its rows to hold every row it shows', () => {

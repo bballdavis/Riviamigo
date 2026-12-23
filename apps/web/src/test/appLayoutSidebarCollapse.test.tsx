@@ -139,9 +139,8 @@ describe('AppLayout sidebar collapse', () => {
     expect(releases).toHaveClass('h-12', 'w-12');
     expect(releases.querySelector('svg')).toHaveClass('h-5', 'w-5');
     expect(releases).toHaveClass('text-status-warning');
-    releases.focus();
+    act(() => releases.focus());
     expect(releases).toHaveFocus();
-    fireEvent.focus(releases);
     expect(screen.getByRole('tooltip')).toHaveTextContent('2026.10.1+dev');
     expect(screen.getByRole('tooltip')).toHaveTextContent('Latest2026.10.1');
   });

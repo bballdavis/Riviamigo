@@ -14,7 +14,7 @@ import { DashboardChartLinkProvider } from './widgets/chart/chartLinks';
  *   widgets grow to fit their content.
  * - Reflow, from 34rem: widgets flow in reading order across 12 columns,
  *   each spanning a third, half or the full width by its saved size (see
- *   `reflowColumnSpan`). Every cell starts at its saved height, and widgets
+ *   `reflowColumnSpan`); a row they do not fill is shared equally. Every cell starts at its saved height, and widgets
  *   other than charts grow taller to fit, so content never clips. This is the tier for
  *   foldables, tablets, phones in landscape and narrow desktop windows.
  * - Layout, from 58rem: the saved 12-column layout with fixed row heights.
@@ -39,6 +39,30 @@ export function reflowColumnSpan({ w, h }: Pick<WidgetInstance['layout'], 'w' | 
   if (w <= 4) return 6;
   if (w <= 6 && h <= 3) return 6;
   return DASHBOARD_GRID_COLUMNS;
+}
+
+/**
+ * The span of each widget, in order, in the reflow tier. Widgets that end up on
+ * a row they do not fill share it equally, so one left by itself takes the
+ * full width instead of leaving a hole beside it.
+ */
+export function reflowColumnSpans(ordered: readonly WidgetInstance[]): number[] {
+  const spans = ordered.map((widget) => reflowColumnSpan(widget.layout));
+  const filled: number[] = [];
+  let row: number[] = [];
+  let used = 0;
+  const closeRow = () => {
+    filled.push(...(used < DASHBOARD_GRID_COLUMNS ? row.map(() => DASHBOARD_GRID_COLUMNS / row.length) : row));
+    row = [];
+    used = 0;
+  };
+  for (const span of spans) {
+    if (used + span > DASHBOARD_GRID_COLUMNS) closeRow();
+    row.push(span);
+    used += span;
+  }
+  if (row.length > 0) closeRow();
+  return filled;
 }
 
 /**
@@ -78,12 +102,12 @@ const CONTENT_CELL_SIZE_CLASS = 'min-h-[var(--dashboard-stack-height)] @min-[34r
 // that asked to.
 const FIXED_CELL_CLASS = '@min-[58rem]/dashboard:[contain:size]';
 
-function cellStyle(widget: WidgetInstance): React.CSSProperties {
+function cellStyle(widget: WidgetInstance, reflowSpan: number): React.CSSProperties {
   const { x, y, w, h } = widget.layout;
   return {
     '--dashboard-stack-height': `${Math.min(h * DASHBOARD_ROW_HEIGHT, STACK_CELL_MAX_HEIGHT)}px`,
     '--dashboard-cell-height': `${h * DASHBOARD_ROW_HEIGHT + (h - 1) * DASHBOARD_GRID_GAP}px`,
-    '--dashboard-reflow-span': String(reflowColumnSpan(widget.layout)),
+    '--dashboard-reflow-span': String(reflowSpan),
     '--dashboard-layout-column': `${x + 1} / span ${w}`,
     '--dashboard-layout-row': `${y + 1} / span ${h}`,
   } as React.CSSProperties;
@@ -152,6 +176,7 @@ export function DashboardGrid({ widgets, ctx }: DashboardGridProps) {
   // Reading order in the DOM is the flow order for the stack and reflow
   // tiers, and the keyboard order in every tier.
   const ordered = React.useMemo(() => orderWidgetsForReading(widgets), [widgets]);
+  const reflowSpans = React.useMemo(() => reflowColumnSpans(ordered), [ordered]);
   const gridRef = React.useRef<HTMLDivElement | null>(null);
 
   return (
@@ -163,7 +188,7 @@ export function DashboardGrid({ widgets, ctx }: DashboardGridProps) {
           data-dashboard-grid="view"
           style={{ '--dashboard-row-height': `${DASHBOARD_ROW_HEIGHT}px` } as React.CSSProperties}
         >
-          {ordered.map((widget) => (
+          {ordered.map((widget, index) => (
             <div
               key={widget.id}
               data-widget-id={widget.id}
@@ -175,7 +200,7 @@ export function DashboardGrid({ widgets, ctx }: DashboardGridProps) {
                 growsToFit(widget) ? '' : FIXED_CELL_CLASS,
               ].filter(Boolean).join(' ')}
               data-grows-to-fit={growsToFit(widget) ? 'true' : undefined}
-              style={cellStyle(widget)}
+              style={cellStyle(widget, reflowSpans[index]!)}
             >
               <DeferredWidget enabled={shouldDeferWidget(widget)}>
                 <WidgetChrome instance={widget} ctx={ctx} mode="view" />

@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ChartColorDefinition, ChartColorToken } from '@riviamigo/types';
+import type { ChartColorDefinition, ChartColorToken, EfficiencySummary } from '@riviamigo/types';
 import { CircleHelp } from 'lucide-react';
 import {
   useBatteryHealth,
@@ -21,7 +21,7 @@ import {
 } from '@riviamigo/ui/charts';
 import { Badge, Tooltip } from '@riviamigo/ui/primitives';
 import { useDocumentPalette, useDocumentTheme } from '@riviamigo/ui/hooks';
-import { formatMiles } from '@riviamigo/ui/lib/utils';
+import { formatKwh, formatMiles } from '@riviamigo/ui/lib/utils';
 import { presentVehicleStatusDefinition, type StatusTone } from '@riviamigo/ui/lib/vehicleStatus';
 import { registerWidget } from '../../registry';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
@@ -274,7 +274,7 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
   const valueToneStyle = !statusPresentation && options.valueColor === 'data'
     ? { color: metricValueColor }
     : undefined;
-  const helpContent = getHelpContent(options.helpText, metric, efficiencySummary);
+  const helpContent = getHelpContent(options, metric, efficiencySummary, hasTripTagFilter(ctx));
 
   const isDailyDelta = options.chartType === 'daily_delta';
   const sparklineType: MiniSparklineType = isDailyDelta
@@ -355,7 +355,7 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
         ) : null
       }
       secondary={lastUpdatedLabel ? null : secondary || null}
-      {...(chartLink ? { link: { label: chartLink.label, onActivate: chartLink.activate } } : {})}
+      {...(chartLink ? { link: { target: chartLink.target, label: chartLink.label, onActivate: chartLink.activate } } : {})}
     />
   );
 
@@ -373,12 +373,26 @@ function resolveSensorVisualColor(
   return getChartColor(automaticColor);
 }
 
+const OVERALL_EFFICIENCY_PATH = 'overall.wh_per_mi';
+
+function hasTripTagFilter(ctx: WidgetCtx) {
+  return Boolean(ctx.tripTagFilter?.tagIds?.length || ctx.tripTagFilter?.untagged);
+}
+
 function getHelpContent(
-  helpText: string,
+  { helpText, dataSource, valuePath }: Pick<Required<SensorChipOptions>, 'helpText' | 'dataSource' | 'valuePath'>,
   metric: string | null,
-  efficiencySummary: { efficiency_miles: number; total_miles: number } | null | undefined,
+  efficiencySummary: EfficiencySummary | null | undefined,
+  tagFiltered: boolean,
 ) {
   if (!helpText) return null;
+  if (dataSource === 'efficiencySummary' && valuePath === OVERALL_EFFICIENCY_PATH && efficiencySummary) {
+    if (tagFiltered) return `${helpText} Parked energy belongs to no trip, so there is no figure while a tag filter is on.`;
+    const overall = efficiencySummary.overall;
+    return overall
+      ? `${helpText} ${formatKwh(overall.energy_used_kwh)} used over ${formatMiles(overall.miles)}.`
+      : `${helpText} This range is too short, or has too little driving or battery data, for a figure that means anything.`;
+  }
   if (metric !== 'avg_efficiency' || !efficiencySummary || efficiencySummary.total_miles <= 0) {
     return helpText;
   }

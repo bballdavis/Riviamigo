@@ -1,0 +1,161 @@
+import React from 'react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ChargingChartSessionPoint, DrivingDay } from '@riviamigo/types';
+import { PeriodBarChart } from '@riviamigo/ui/charts';
+import { groupByPeriod, periodAxisLabel, periodLabel, periodStart } from '@riviamigo/ui/lib/chartPeriods';
+import { setUnitPreferences } from '@riviamigo/ui/lib/utils';
+import {
+  buildCostBars,
+  buildDrivingBars,
+  buildEnergyBars,
+} from '../../../../packages/dashboards/src/widgets/chart/PeriodBarSources';
+
+const ENERGY_COLORS = { battery: 'b', heating: 'h', vehicle: 'v', unsplit: 'u' };
+const COST_COLORS = { home: 'h', away_ac: 'a', dc: 'd', unknown: 'u' };
+
+function session(patch: Partial<ChargingChartSessionPoint>): ChargingChartSessionPoint {
+  return {
+    session_id: 's',
+    day_local: '2026-06-15',
+    day_start: '2026-06-15T00:00:00Z',
+    started_at: '2026-06-15T10:00:00Z',
+    energy_added_kwh: 10,
+    cost_usd: null,
+    charger_type: 'ac',
+    location_name: null,
+    delivered_kwh: null,
+    into_battery_kwh: null,
+    thermal_kwh: null,
+    vehicle_kwh: null,
+    cost_group: 'home',
+    ...patch,
+  };
+}
+
+const rows = (bar: { tooltip: { rows: Array<{ label: string; value: string; cells?: string[] }>; summary: Array<{ label: string; value: string }> } }) =>
+  Object.fromEntries([...bar.tooltip.rows, ...bar.tooltip.summary].map((row) => [row.label, row.value]));
+
+describe('chart periods', () => {
+  it('starts weeks on Sunday and months on the first, across a year end', () => {
+    expect(periodStart('2027-01-01', 'week')).toBe('2026-12-27');
+    expect(periodStart('2026-06-14', 'week')).toBe('2026-06-14');
+    expect(periodStart('2026-06-30', 'month')).toBe('2026-06-01');
+  });
+
+  it('keeps empty periods between the first and the last', () => {
+    const items = [{ day_local: '2026-03-07' }, { day_local: '2026-03-10' }];
+    expect(groupByPeriod(items, 'day').map((group) => [group.start, group.items.length])).toEqual([
+      ['2026-03-07', 1], ['2026-03-08', 0], ['2026-03-09', 0], ['2026-03-10', 1],
+    ]);
+    expect(groupByPeriod([{ day_local: '2026-11-30' }, { day_local: '2027-01-02' }], 'month').map((group) => group.start))
+      .toEqual(['2026-11-01', '2026-12-01', '2027-01-01']);
+    expect(groupByPeriod([], 'week')).toEqual([]);
+  });
+
+  it('names a period on the axis and in the tooltip', () => {
+    expect(periodAxisLabel('2026-06-14', 'week')).toBe('Jun 14');
+    expect(periodAxisLabel('2026-06-01', 'month')).toBe('Jun');
+    expect(periodAxisLabel('2026-06-01', 'month', true)).toBe('Jun ’26');
+    expect(periodLabel('2026-06-14', 'week')).toBe('Jun 14 – Jun 20, 2026');
+    expect(periodLabel('2026-06-01', 'month')).toBe('June 2026');
+  });
+});
+
+describe('Energy Charged bars', () => {
+  it('stacks the split and keeps unsplit energy whole, adding up to the total', () => {
+    const { data, segments } = buildEnergyBars(
+      [
+        session({ energy_added_kwh: 50, delivered_kwh: 50, into_battery_kwh: 44, thermal_kwh: 4, vehicle_kwh: 2 }),
+        session({ energy_added_kwh: 10, day_local: '2026-06-16' }),
+      ],
+      'week',
+      ENERGY_COLORS,
+    );
+    expect(data).toHaveLength(1);
+    expect(data[0]!.values).toEqual({ battery: 44, heating: 4, vehicle: 2, unsplit: 10 });
+    expect(data[0]!.total).toBe(60);
+    expect(segments.map((segment) => segment.label)).toEqual(['Into battery', 'Battery heating', 'Vehicle use', 'Not split']);
+    // Efficiency comes only from the session with both figures: 44 of 50.
+    expect(rows(data[0]!)).toMatchObject({ Delivered: '60.0 kWh', Sessions: '2', 'Charge efficiency': '88%', 'Not split': '10.0 kWh' });
+  });
+
+  it('leaves out parts nothing went to', () => {
+    const { data, segments } = buildEnergyBars([session({})], 'day', ENERGY_COLORS);
+    // With no split anywhere the bar is the total, in the chart's own color.
+    expect(segments).toEqual([{ key: 'unsplit', label: 'Energy charged', color: 'b' }]);
+    expect(rows(data[0]!)).not.toHaveProperty('Charge efficiency');
+  });
+});
+
+describe('Charging Cost bars', () => {
+  it('splits by group, averages only priced energy, and counts sessions without a cost', () => {
+    const { data, segments } = buildCostBars(
+      [
+        session({ cost_usd: 3, energy_added_kwh: 30 }),
+        session({ cost_usd: 17, energy_added_kwh: 20, cost_group: 'dc' }),
+        session({ energy_added_kwh: 100, cost_group: 'away_ac' }),
+      ],
+      'month',
+      COST_COLORS,
+    );
+    expect(data[0]!.total).toBe(20);
+    expect(data[0]!.totalLabel).toBe('$20.00');
+    expect(data[0]!.caption).toBe('$0.40/kWh');
+    expect(rows(data[0]!)).toMatchObject({ Home: '$3.00', 'DC fast': '$17.00', 'Away AC': '—' });
+    // Cost, then kWh, price per kWh, and sessions, each in its own column.
+    expect(data[0]!.tooltip.columns).toEqual(['Cost', 'kWh', 'Per kWh', 'Sessions']);
+    expect(data[0]!.tooltip.rows.map((row) => row.cells)).toEqual([
+      ['30.0', '$0.10', '1'], ['100.0', '—', '1'], ['20.0', '$0.85', '1'],
+    ]);
+    expect(data[0]!.tooltip.summary).toEqual([{ label: 'Total', value: '$20.00', cells: ['150.0', '$0.40', '3'] }]);
+    expect(data[0]!.tooltip.note).toBe('1 session with no cost recorded');
+    expect(segments.map((segment) => segment.label)).toEqual(['Home', 'Away AC', 'DC fast']);
+  });
+
+  it('shows a free session as a cost of zero, not as missing', () => {
+    const { data } = buildCostBars([session({ cost_usd: 0 })], 'day', COST_COLORS);
+    expect(data[0]!.totalLabel).toBe('$0.00');
+    expect(data[0]!.tooltip.note).toBeUndefined();
+  });
+});
+
+describe('Daily Driving bars', () => {
+  afterEach(() => localStorage.clear());
+  const days: DrivingDay[] = [
+    { day_local: '2026-06-15', day_start: '', trip_count: 2, distance_miles: 30, duration_seconds: 3600, max_speed_mph: 71 },
+    { day_local: '2026-06-17', day_start: '', trip_count: 1, distance_miles: 10, duration_seconds: 1200, max_speed_mph: null },
+  ];
+
+  it('derives the averages from the period totals and leaves a gap for a day off', () => {
+    const daily = buildDrivingBars(days, 'day', 'c').data;
+    expect(daily.map((bar) => bar.total)).toEqual([30, 0, 10]);
+    expect(daily[1]!.tooltip.note).toBe('No trips');
+    expect(rows(daily[2]!)['Top speed']).toBe('—');
+    expect(rows(buildDrivingBars(days, 'week', 'c').data[0]!)).toEqual({
+      Distance: '40 mi', Trips: '3', 'Time driving': '1h 20m', 'Avg trip length': '13.3 mi', 'Avg speed': '30 mph', 'Top speed': '71 mph',
+    });
+  });
+});
+
+describe('PeriodBarChart', () => {
+  const bar = (start: string, total: number) => ({ start, values: { a: total }, total, tooltip: { rows: [{ label: 'A', value: String(total) }], summary: [] } });
+
+  it('switches the period and names every bar for assistive technology', () => {
+    const onPeriodChange = vi.fn();
+    render(
+      <PeriodBarChart renderer="test" label="Energy" axisLabel="kWh" period="day" onPeriodChange={onPeriodChange}
+        segments={[{ key: 'a', label: 'A', color: 'red' }]} data={[bar('2026-06-15', 4), bar('2026-06-16', 6)]} />,
+    );
+    expect(screen.getByRole('group', { name: /Energy by day\. .*Jun 15.*: 4; .*Jun 16.*: 6/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Day' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Month' }));
+    expect(onPeriodChange).toHaveBeenCalledWith('month');
+  });
+
+  it('keeps the period control with nothing to show', () => {
+    render(<PeriodBarChart renderer="test" label="Energy" axisLabel="kWh" period="day" onPeriodChange={() => {}} segments={[]} data={[]} emptyTitle="Nothing here" />);
+    expect(screen.getByText('Nothing here')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Group by' })).toBeInTheDocument();
+  });
+});

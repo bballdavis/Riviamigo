@@ -57,12 +57,22 @@ revision changes. Literal custom light/dark colors do not change with the active
 theme. Existing definitions, defaults, slugs, and bundled renderer assignments
 remain unchanged.
 
+## Period bar charts
+
+Energy Charged, Charging Cost, and Daily Driving draw one bar per day, week, or
+month through the shared `PeriodBarChart`. The API always returns daily or
+per-session rows; `packages/ui/src/lib/chartPeriods.ts` groups them in the
+browser, so switching the period makes no request. The period a chart opens with
+is the `grouping` parameter of its source, allowed only for sources and
+renderers with the `periodGrouping` capability and validated by the API. A
+viewer's pick is kept in memory and never saved.
+
 ## Compatibility and verification
 
 The production renderer contract is tested against a hand-authored oracle from
-`dbd7ae58be996e6eb5a1b01582ab73f46fb388af`, never against the current seed. The matrix covers all 16 active
-bundled slugs (Efficiency by Speed and Efficiency by Trip Length were added
-after the migration and record their own contract), including renderer family, axes, domains, series semantics,
+`dbd7ae58be996e6eb5a1b01582ab73f46fb388af`, never against the current seed. The matrix covers all 18 active
+bundled slugs (Efficiency by Speed, Efficiency by Trip Length, Charging Cost,
+and Daily Driving were added after the migration and record their own contract), including renderer family, axes, domains, series semantics,
 units, legend, smoothing, connection gaps, and empty copy. The editor preview
 uses the same `ManagedChartRuntime` adapter as dashboard assignments, so a
 saved record and its unsaved draft follow the same production renderer and

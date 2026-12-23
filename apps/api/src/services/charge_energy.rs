@@ -353,6 +353,25 @@ pub async fn resettle_after_merge(pool: &PgPool, session_id: Uuid) {
     if let Err(error) = super::cost::recompute_charge_session_cost(pool, session_id).await {
         tracing::warn!(session_id = %session_id, error = %error, "charge session repricing after merge failed");
     }
+    // The merge deleted sessions and moved this one's window, which can take
+    // the next session off this plug-in.
+    let next = async {
+        let row = sqlx::query_as::<_, (Uuid, DateTime<Utc>)>(
+            "SELECT vehicle_id, started_at FROM riviamigo.charge_sessions WHERE id = $1",
+        )
+        .bind(session_id)
+        .fetch_optional(pool)
+        .await?;
+        match row {
+            Some((vehicle_id, started_at)) => {
+                super::cost::recompute_after_session_removed(pool, vehicle_id, started_at).await
+            }
+            None => Ok(()),
+        }
+    };
+    if let Err(error) = next.await {
+        tracing::warn!(session_id = %session_id, error = %error, "next charge session repricing after merge failed");
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

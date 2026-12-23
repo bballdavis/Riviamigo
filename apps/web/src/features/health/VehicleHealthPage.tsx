@@ -100,6 +100,8 @@ type HealthState = { label: string; variant: BadgeVariant };
 
 // Cards the status tiles lead to: reachable by script, no outline for a pointer user,
 // and clear of the mobile menu button when scrolled into view.
+/** Decimals for psi on the Tire Pressure card; the sensor's step is about 0.36 psi. */
+const TIRE_CARD_PSI_DIGITS = 1;
 const TILE_TARGET_CLASS = 'scroll-mt-16 outline-none focus-visible:ring-2 focus-visible:ring-accent lg:scroll-mt-4';
 
 export function VehicleHealthContent() {
@@ -173,13 +175,17 @@ export function VehicleHealthContent() {
       : null,
   }));
   const tireSummary = summarizeTires(tireWheels, targetTirePressurePsi);
-  const tireExplanation = explainTires(
-    tireWheels,
-    targetTirePressurePsi,
-    tireSummary.label,
-    tireSummary.variant === 'success',
-    data?.tires?.ts ?? null
-  );
+  const explainTiresAt = (psiDigits: number) =>
+    explainTires(
+      tireWheels,
+      targetTirePressurePsi,
+      tireSummary.label,
+      tireSummary.variant === 'success',
+      data?.tires?.ts ?? null,
+      psiDigits
+    );
+  // The card is for a closer look, so it shows which tire is lowest; the tile is a glance.
+  const tireExplanation = explainTiresAt(TIRE_CARD_PSI_DIGITS);
   const tileExplanations = {
     collector: explainCollectorTile(collector, data?.runtime, freshness),
     battery: explainTwelveVoltTile(twelveVolt, data?.latest?.twelve_volt_health, data?.latest?.ts),
@@ -189,7 +195,7 @@ export function VehicleHealthContent() {
       data?.thermal_events_30d ?? 0,
       data?.latest?.ts
     ),
-    tires: tireExplanation,
+    tires: explainTiresAt(0),
   };
   const software = buildSoftwareSummary(data);
   const resolvedHealthArtwork = resolveVehicleArtwork(
@@ -941,7 +947,7 @@ function TireGauge({
       ? 'Invalid Sensor'
       : availability?.availability === 'never_seen' && value === null
         ? 'Unavailable'
-        : formatTireLabel(value, status);
+        : formatTireLabel(value, status, TIRE_CARD_PSI_DIGITS);
   const tone = getTireHealthTone({ psi: value, status, targetPsi: targetPressurePsi });
   const valueTone =
     valid === false || availability?.availability === 'never_seen'

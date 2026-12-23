@@ -13,6 +13,7 @@ export const settingsRoute = createRoute({
         'vehicles',
         'dashboards',
         'charts',
+        'tables',
         'units',
         'places',
         'charging',

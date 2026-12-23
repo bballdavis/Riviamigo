@@ -152,6 +152,90 @@
     }
   },
   {
+    "slug": "charging-cost",
+    "name": "Charging Cost",
+    "description": "What charging cost per day, week, or month, by where you charged.",
+    "enabled": true,
+    "definition": {
+      "schemaVersion": 1,
+      "placements": [{ "dashboardSlug": "overview" }, { "dashboardSlug": "charging" }],
+      "timeframe": { "mode": "dashboard" },
+      "sources": [
+        {
+          "id": "main",
+          "sourceId": "charging.sessions",
+          "params": { "grouping": "week" },
+          "filters": [],
+          "inherit": { "vehicle": true, "timeframe": true }
+        }
+      ],
+      "x": { "field": { "sourceBindingId": "main", "field": "day_start" }, "kind": "time" },
+      "series": [
+        {
+          "id": "home_cost_usd",
+          "label": "Home",
+          "y": { "sourceBindingId": "main", "field": "home_cost_usd" },
+          "mark": "bar",
+          "yAxis": "y",
+          "color": { "mode": "token", "token": "emerald" },
+          "transforms": [],
+          "visibleInLegend": true,
+          "stackId": "period"
+        },
+        {
+          "id": "away_ac_cost_usd",
+          "label": "Away AC",
+          "y": { "sourceBindingId": "main", "field": "away_ac_cost_usd" },
+          "mark": "bar",
+          "yAxis": "y",
+          "color": { "mode": "token", "token": "sky" },
+          "transforms": [],
+          "visibleInLegend": true,
+          "stackId": "period"
+        },
+        {
+          "id": "dc_cost_usd",
+          "label": "DC fast",
+          "y": { "sourceBindingId": "main", "field": "dc_cost_usd" },
+          "mark": "bar",
+          "yAxis": "y",
+          "color": { "mode": "token", "token": "amber" },
+          "transforms": [],
+          "visibleInLegend": true,
+          "stackId": "period"
+        },
+        {
+          "id": "unknown_cost_usd",
+          "label": "Unknown",
+          "y": { "sourceBindingId": "main", "field": "unknown_cost_usd" },
+          "mark": "bar",
+          "yAxis": "y",
+          "color": { "mode": "token", "token": "muted" },
+          "transforms": [],
+          "visibleInLegend": true,
+          "stackId": "period"
+        }
+      ],
+      "axes": {
+        "x": { "scale": "linear", "domain": { "mode": "auto" } },
+        "y": {
+          "scale": "linear",
+          "unit": "USD",
+          "domain": { "mode": "auto", "includeZero": true }
+        }
+      },
+      "display": {
+        "legend": "auto",
+        "grid": true,
+        "tooltip": true,
+        "timeFilter": "raw",
+        "curveSmoothness": "straight",
+        "emptyTitle": "No charging costs for this period"
+      },
+      "interaction": { "panZoom": true, "touchExplore": true, "connectGaps": false }
+    }
+  },
+  {
     "slug": "charging-curve-analysis",
     "name": "DC Charging Curve Trend",
     "description": "Verified charge sessions by state of charge.",
@@ -247,7 +331,7 @@
   {
     "slug": "charging-weekly-energy",
     "name": "Energy Charged",
-    "description": "Daily total charging energy.",
+    "description": "Energy charged per day, week, or month, split by where it went.",
     "enabled": true,
     "definition": {
       "schemaVersion": 1,
@@ -286,6 +370,52 @@
         "timeFilter": "raw",
         "curveSmoothness": "straight",
         "emptyTitle": "No charging energy for this period"
+      },
+      "interaction": { "panZoom": true, "touchExplore": true, "connectGaps": false }
+    }
+  },
+  {
+    "slug": "daily-driving",
+    "name": "Daily Driving",
+    "description": "Distance driven per day, week, or month.",
+    "enabled": true,
+    "definition": {
+      "schemaVersion": 1,
+      "placements": [{ "dashboardSlug": "overview" }, { "dashboardSlug": "trips" }],
+      "timeframe": { "mode": "dashboard" },
+      "sources": [
+        {
+          "id": "main",
+          "sourceId": "trips.daily",
+          "params": { "grouping": "day" },
+          "filters": [],
+          "inherit": { "vehicle": true, "timeframe": true, "tripTags": true }
+        }
+      ],
+      "x": { "field": { "sourceBindingId": "main", "field": "day_start" }, "kind": "time" },
+      "series": [
+        {
+          "id": "distance_miles",
+          "label": "Distance",
+          "y": { "sourceBindingId": "main", "field": "distance_miles" },
+          "mark": "bar",
+          "yAxis": "y",
+          "color": { "mode": "token", "token": "accent" },
+          "transforms": [],
+          "visibleInLegend": true
+        }
+      ],
+      "axes": {
+        "x": { "scale": "linear", "domain": { "mode": "auto" } },
+        "y": { "scale": "linear", "unit": "mi", "domain": { "mode": "auto", "includeZero": true } }
+      },
+      "display": {
+        "legend": "hide",
+        "grid": true,
+        "tooltip": true,
+        "timeFilter": "raw",
+        "curveSmoothness": "straight",
+        "emptyTitle": "No trips for this period"
       },
       "interaction": { "panZoom": true, "touchExplore": true, "connectGaps": false }
     }

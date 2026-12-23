@@ -10,13 +10,12 @@ import { format, parseISO } from 'date-fns';
 import { registerWidget } from '../../registry';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
 import type { Row } from '@tanstack/react-table';
+import type { ChargeSortColumn } from '@riviamigo/types';
+import { usePageForSort, useTableView } from '../../tables/useTableView';
 
 const CHARGER_VARIANT: Record<string, 'accent' | 'info' | 'success' | 'warning'> = {
   dcfc: 'warning', dc: 'warning', ac: 'success', ac_l2: 'success',
 };
-
-// The charging table's columns need about 57rem before it scrolls sideways.
-const CHARGING_TABLE_MIN_WIDTH_REM = 59;
 
 function normalizeAcDcType(chargerType: string | null | undefined): 'ac' | 'dc' | null {
   if (!chargerType) return null;
@@ -123,23 +122,28 @@ function ChargeSessionCard({ session, onClick }: { session: ChargeSessionRow; on
   );
 }
 
-export function ChargingTableWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetCtx }) {
+export function ChargingTableWidget({ instance, ctx }: { instance: WidgetInstance; ctx: WidgetCtx }) {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const [chosenPage, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
+  const view = useTableView('charging-sessions', instance.id);
+  const page = usePageForSort(chosenPage, setPage, view.sortId);
   const deferredSearch = React.useDeferredValue(search);
   const normalizedSearch = deferredSearch.trim();
-  const { ref: layoutRef, showCards, phone } = useTableFit(CHARGING_TABLE_MIN_WIDTH_REM);
-  const { data, isLoading } = useChargeSessions(
-    ctx.vehicleId,
+  const { ref: layoutRef, showCards, phone } = useTableFit(view.cardsBelowRem);
+  const sessionsQuery = useChargeSessions(
+    view.ready ? ctx.vehicleId : null,
     ctx.from,
     ctx.to,
     page,
     pageSize,
     normalizedSearch,
     ctx.chargeSessionDayLocal ?? null,
+    { by: view.sort.columnId as ChargeSortColumn, direction: view.sort.desc ? 'desc' : 'asc' },
   );
+  const { data } = sessionsQuery;
+  const isLoading = sessionsQuery.isLoading || !view.ready;
   const sessions = (data?.items ?? []) as unknown as ChargeSessionRow[];
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 1;
   const totalSessions = data?.total ?? 0;
@@ -233,8 +237,7 @@ export function ChargingTableWidget({ ctx }: { instance: WidgetInstance; ctx: Wi
           emptyTitle="No charging sessions"
           emptyDescription={search ? 'No sessions match that location.' : 'Sessions will appear here after your vehicle has charged.'}
           columnVisibilityMenu
-          defaultHiddenColumns={['network_vendor']}
-          className="overflow-x-hidden"
+          {...view.tableProps}
         />
       )}
 

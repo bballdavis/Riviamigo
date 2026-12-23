@@ -34,6 +34,22 @@ export const LinkedChartOptionSchema = z.object({
   chartSlug: z.string().trim().min(1).max(200),
 });
 
+/**
+ * A card's `options.linkedTable`: a table widget on the same dashboard and,
+ * optionally, how to sort it when the card is activated. Without a sort the
+ * table keeps the one it has. Read the same way as `linkedChart`.
+ */
+export const LinkedTableOptionSchema = z.object({
+  tableWidgetId: z.guid(),
+  sort: z
+    .object({
+      columnId: z.string().trim().min(1).max(100),
+      /** Highest, newest, or longest first. For efficiency, by energy per distance whatever unit is shown. */
+      desc: z.boolean(),
+    })
+    .optional(),
+});
+
 export const WidgetInstanceSchema = z.object({
   id: z.guid(),
   componentType: ComponentTypeSchema,
@@ -81,3 +97,4 @@ export type DashboardExport = Omit<DashboardConfig, 'id' | 'ownerId' | 'isDefaul
 
 export const SCHEMA_VERSION = 2 as const;
 export type LinkedChartOption = z.infer<typeof LinkedChartOptionSchema>;
+export type LinkedTableOption = z.infer<typeof LinkedTableOptionSchema>;

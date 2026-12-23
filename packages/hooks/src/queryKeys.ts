@@ -49,6 +49,8 @@ export const queryKeys = {
     list: (vehicleId: string | null, from: string | null, to: string | null, lifetime: boolean, page: number, perPage: number, search: string) =>
       ['trips', 'list', 'v2', vehicleId, from, to, lifetime, page, perPage, search] as const,
     detail: (tripId: string | null, vehicleId: string | null) => ['trips', 'detail', tripId, vehicleId] as const,
+    daily: (vehicleId: string | null, from: string | null, to: string | null, lifetime: boolean, tagFilters: unknown) =>
+      ['trips', 'daily', vehicleId, from, to, lifetime, tagFilters] as const,
     detailData: (tripId: string | null, vehicleId: string | null) => ['trips', 'detail-data', 'v1', tripId, vehicleId] as const,
   },
   historyImports: {

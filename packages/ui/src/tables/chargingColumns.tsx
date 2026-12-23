@@ -4,6 +4,7 @@ import { Badge } from '../primitives/Badge';
 import { formatKwh, formatDuration, formatCurrency, formatPercent } from '../lib/utils';
 import { formatAppCalendarDate, formatAppDate, formatAppTime } from '../lib/dateTime';
 import { batteryEnergy, deliveredEnergy, ESTIMATE_HINT, formatEnergyFigure, type ChargeEnergyFields } from '../lib/chargeEnergy';
+import { withCatalog } from './columnModel';
 
 export interface ChargeSessionRow extends ChargeEnergyFields {
   id: string;
@@ -85,14 +86,22 @@ function formatSessionDayLabel(row: ChargeSessionRow): string {
   return formatAppDate(row.started_at);
 }
 
-export const chargingColumns = [
+/** A session still charging shows its present power, and a finished one its peak. */
+function shownPowerKw(row: ChargeSessionRow) {
+  return row.ended_at == null ? row.live_power_kw ?? row.peak_power_kw : row.peak_power_kw;
+}
+
+function shownDurationMin(row: ChargeSessionRow) {
+  return row.ended_at == null && row.live_time_elapsed_seconds != null ? row.live_time_elapsed_seconds / 60 : row.duration_min;
+}
+
+export const chargingColumns = withCatalog<ChargeSessionRow>('charging-sessions', [
   col.accessor('started_at', {
     header: 'Date / Time',
     cell: (info) => {
       const row = info.row.original;
       const start = new Date(info.getValue());
-      const duration = row.ended_at == null && row.live_time_elapsed_seconds != null
-        ? row.live_time_elapsed_seconds / 60 : row.duration_min;
+      const duration = shownDurationMin(row);
       const endDate =
         duration != null
           ? new Date(start.getTime() + duration * 60000)
@@ -110,7 +119,6 @@ export const chargingColumns = [
   }),
   col.accessor('location_name', {
     header: 'Location',
-    enableSorting: false,
     cell: (info) => (
       <span className="text-fg-secondary truncate max-w-[160px] block">
         {info.getValue() ?? '—'}
@@ -119,7 +127,6 @@ export const chargingColumns = [
   }),
   col.accessor('network_vendor', {
     header: 'Network',
-    enableSorting: false,
     cell: (info) => {
       const vendor = info.getValue();
       const isFree = info.row.original.is_free_session;
@@ -136,7 +143,6 @@ export const chargingColumns = [
   }),
   col.accessor('charger_type', {
     header: 'Type',
-    enableSorting: false,
     cell: (info) => {
       const row = info.row.original;
       const inferred = deriveAcDcType(row);
@@ -151,6 +157,7 @@ export const chargingColumns = [
   col.accessor('energy_added_kwh', {
     id: 'delivered_kwh',
     header: 'Delivered',
+    meta: { sortValue: (row: ChargeSessionRow) => deliveredEnergy(row).kwh },
     cell: (info) => {
       const delivered = deliveredEnergy(info.row.original);
       return delivered.kwh !== null ? (
@@ -160,7 +167,6 @@ export const chargingColumns = [
   }),
   col.accessor('into_battery_kwh', {
     header: 'Into Battery',
-    enableSorting: false,
     cell: (info) => {
       const battery = batteryEnergy(info.row.original);
       if (battery.kwh === null) return <span className="text-fg-tertiary">—</span>;
@@ -176,7 +182,6 @@ export const chargingColumns = [
   }),
   col.accessor('soc_start', {
     header: 'SoC',
-    enableSorting: false,
     cell: (info) => {
       const row = info.row.original;
       const start = row.soc_start;
@@ -191,9 +196,9 @@ export const chargingColumns = [
   }),
   col.accessor('peak_power_kw', {
     header: 'Peak',
+    meta: { sortValue: shownPowerKw },
     cell: (info) => {
-      const row = info.row.original;
-      const v = row.ended_at == null ? row.live_power_kw ?? info.getValue() : info.getValue();
+      const v = shownPowerKw(info.row.original);
       return v !== null ? (
         <span className="font-mono">{v.toFixed(1)} kW</span>
       ) : <span className="text-fg-tertiary">—</span>;
@@ -201,9 +206,10 @@ export const chargingColumns = [
   }),
   col.accessor('duration_min', {
     header: 'Duration',
+    meta: { sortValue: shownDurationMin },
     cell: (info) => {
       const row = info.row.original;
-      const v = row.ended_at == null && row.live_time_elapsed_seconds != null ? row.live_time_elapsed_seconds / 60 : info.getValue();
+      const v = shownDurationMin(row);
       return v !== null ? <>{formatDuration(v)}{row.ended_at == null && row.live_time_elapsed_seconds != null ? ' · Live' : ''}</> : <span className="text-fg-tertiary">—</span>;
     },
   }),
@@ -217,4 +223,4 @@ export const chargingColumns = [
       ) : row.ended_at == null ? <span className="text-fg-tertiary">Pending</span> : <span className="text-fg-tertiary">—</span>;
     },
   }),
-];
+]);

@@ -1,5 +1,7 @@
 import React from 'react';
 import { LinkedChartOptionSchema, type LinkedChartOption, type WidgetInstance } from '../../schema';
+import { setTableSort } from '../../tables/tableSortStore';
+import { linkableTableId, readLinkedTable, resolveLinkSort, tableLinkLabel } from '../table/tableLinks';
 import { isChartSectionWidget, useChartSectionCharts } from './chartSectionCatalog';
 
 /**
@@ -12,6 +14,10 @@ import { isChartSectionWidget, useChartSectionCharts } from './chartSectionCatal
  * switches its on-screen chart. The request only drives the section's
  * session selection, never its Default chart or the viewer's starred
  * favorite. Edit mode renders no channel, so cards there are not links.
+ *
+ * A card can link to a table instead: `options.linkedTable` names a table
+ * widget and, optionally, a sort. Activating it sorts that table on screen
+ * only, never its saved default, and brings it into view.
  */
 
 export type { LinkedChartOption };
@@ -34,6 +40,8 @@ interface DashboardChartLinkChannel {
   dashboardSlug: string | undefined;
   requests: Readonly<Record<string, ChartLinkRequest>>;
   open: (link: LinkedChartOption) => void;
+  /** Brings a widget on this dashboard into view. */
+  reveal: (widgetId: string) => void;
   settle: (sectionWidgetId: string, seq: number) => void;
 }
 
@@ -56,6 +64,14 @@ export function DashboardChartLinkProvider({
   const [requests, setRequests] = React.useState<Record<string, ChartLinkRequest>>({});
   const seqRef = React.useRef(0);
 
+  const reveal = React.useCallback(
+    (widgetId: string) => {
+      const cell = findSectionCell(rootRef.current, widgetId);
+      if (cell) scrollSectionIntoView(cell);
+    },
+    [rootRef]
+  );
+
   const open = React.useCallback(
     (link: LinkedChartOption) => {
       seqRef.current += 1;
@@ -64,10 +80,9 @@ export function DashboardChartLinkProvider({
         ...current,
         [link.sectionWidgetId]: { chartSlug: link.chartSlug, seq },
       }));
-      const cell = findSectionCell(rootRef.current, link.sectionWidgetId);
-      if (cell) scrollSectionIntoView(cell);
+      reveal(link.sectionWidgetId);
     },
-    [rootRef]
+    [reveal]
   );
 
   const settle = React.useCallback((sectionWidgetId: string, seq: number) => {
@@ -80,8 +95,8 @@ export function DashboardChartLinkProvider({
   }, []);
 
   const value = React.useMemo(
-    () => ({ widgets, dashboardSlug, requests, open, settle }),
-    [widgets, dashboardSlug, requests, open, settle]
+    () => ({ widgets, dashboardSlug, requests, open, reveal, settle }),
+    [widgets, dashboardSlug, requests, open, reveal, settle]
   );
 
   return (
@@ -118,6 +133,7 @@ export function useLinkedChartRequest({
 }
 
 export interface ResolvedChartLink {
+  target: 'chart' | 'table';
   /** Accessible name of the card's link, e.g. "Show Battery Health chart in Battery Charts". */
   label: string;
   activate: () => void;
@@ -126,7 +142,7 @@ export interface ResolvedChartLink {
 /**
  * Resolves a card's link in view mode and hands it to `children`, or null when
  * the card is not a link: no link stored, edit mode (no channel), or the
- * section or chart is gone, hidden, disabled, or unassigned. A stale link
+ * section, chart, or table is gone, hidden, disabled, or unassigned. A stale link
  * never errors. Cards without a link skip the section's chart lookup entirely.
  */
 export function ChartLinkResolver({
@@ -143,6 +159,24 @@ export function ChartLinkResolver({
         (widget) => widget.id === link.sectionWidgetId && isChartSectionWidget(widget)
       ) ?? null
     : null;
+  const tableLink = channel && !link ? readLinkedTable(instance.options) : null;
+  const table = tableLink ? channel?.widgets.find((widget) => widget.id === tableLink.tableWidgetId) : undefined;
+  const tableId = table ? linkableTableId(table) : null;
+  if (channel && tableLink && table && tableId) {
+    return (
+      <>
+        {children({
+          target: 'table',
+          label: tableLinkLabel(tableId, table.title, tableLink.sort),
+          activate: () => {
+            const sort = resolveLinkSort(tableId, tableLink.sort);
+            if (sort) setTableSort(table.id, sort);
+            channel.reveal(table.id);
+          },
+        })}
+      </>
+    );
+  }
   if (!channel || !link || !section) return <>{children(null)}</>;
   return (
     <SectionChartLink
@@ -176,7 +210,7 @@ function SectionChartLink({
     ? `Show ${chart.label} chart in ${section.title?.trim() || 'Charts'}`
     : null;
   const resolved = React.useMemo<ResolvedChartLink | null>(
-    () => (label ? { label, activate: () => open({ sectionWidgetId, chartSlug }) } : null),
+    () => (label ? { target: 'chart', label, activate: () => open({ sectionWidgetId, chartSlug }) } : null),
     [label, open, sectionWidgetId, chartSlug]
   );
   return <>{children(resolved)}</>;

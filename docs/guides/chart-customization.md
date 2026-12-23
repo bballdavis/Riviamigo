@@ -55,6 +55,15 @@ average also counts the trips in the window before the selected date range, so
 a 7-day or 30-day line starts at its full average instead of rising from the
 first few trips.
 
+### Default period
+
+**Energy Charged**, **Charging Cost**, and **Daily Driving** draw one bar per
+day, week, or month. In **Curves**, **Default period** sets which one the chart
+opens with. Anyone looking at the chart can still switch it there; that pick
+lasts until the page reloads and does not change the chart. It is saved as the
+`grouping` parameter of the chart's source (`day`, `week`, or `month`); any
+other value is rejected.
+
 ### Phantom drain park colors
 
 The Daily Phantom Drain draws each parked period of a day as its own segment and alternates two colors between neighbouring parks. In **Curves**, **Park color A** and **Park color B** use the same color field as every other chart: theme accents, semantic and status colors, or a custom color. Both start on their **Default** option, violet and sky, so a chart you never edited looks the same as before. Hover tooltips on the chart's Battery > Phantom Drain page show each park's swatch in its color.
