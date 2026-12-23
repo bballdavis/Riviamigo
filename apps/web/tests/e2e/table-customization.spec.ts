@@ -64,6 +64,16 @@ test('the editor and the page cards fit a phone', async ({ page }) => {
   await expect(page.getByText('Trip 1 start').first()).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0);
   await expectNoPageOverflow(page);
+  // The battery range shares the line with the distance, down to a small phone.
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 812 });
+    const soc = page.getByTestId('trip-card-soc').first();
+    await soc.scrollIntoViewIfNeeded();
+    const [range, distance] = await Promise.all([soc.boundingBox(), page.getByText('158 mi', { exact: true }).first().boundingBox()]);
+    expect(Math.abs(range!.y + range!.height / 2 - (distance!.y + distance!.height / 2))).toBeLessThan(4);
+    await expectNoPageOverflow(page);
+    if (process.env.E2E_SCREENSHOTS) await page.screenshot({ path: `${process.env.E2E_SCREENSHOTS}/trips-cards-${width}.png` });
+  }
 });
 
 /** Trip History is below the map and charts, and loads once it is near the screen. */
@@ -94,7 +104,7 @@ async function installMocks(page: Page) {
   const dashboards = ['dashboard', 'battery', 'charging', 'efficiency', 'trips'].map((slug) => readJson(`../../../../packages/dashboards/src/defaults/${slug}.json`));
   const trips = Array.from({ length: 15 }, (_, index) => ({
     id: `trip-${index + 1}`, vehicle_id: 'vehicle-1', started_at: `2026-08-${String(28 - index).padStart(2, '0')}T15:00:00Z`, ended_at: `2026-08-${String(28 - index).padStart(2, '0')}T15:40:00Z`,
-    distance_mi: 90 - index, duration_min: 40 + index, energy_used_kwh: 12, efficiency_wh_mi: 380 + index, max_speed_mph: index === 2 ? 0 : 70 + index, soc_start: 80, soc_end: 70,
+    distance_mi: 158 - index, duration_min: 290 - index, energy_used_kwh: 12, efficiency_wh_mi: 380 + index, max_speed_mph: index === 2 ? 0 : 70 + index, soc_start: 100, soc_end: 47,
     drive_mode: 'everyday', start_place: `Trip ${index + 1} start`, end_place: 'Office', tags: [],
   }));
 

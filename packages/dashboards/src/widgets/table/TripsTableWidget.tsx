@@ -62,8 +62,9 @@ function TripCard({
       >
         <LuBadgeInfo className="h-4 w-4" />
       </button>
-      <button type="button" onClick={onClick} className="w-full text-left pr-9">
-      <div className="flex items-center justify-between gap-2 mb-1.5">
+      <button type="button" onClick={onClick} className="w-full text-left">
+      {/* Only this line sits beside the details button, so only it leaves room. */}
+      <div className="mb-1.5 flex min-h-6 items-center justify-between gap-2 pr-9">
         <span className="text-xs text-fg-tertiary">
           {format(parseISO(trip.started_at), 'MMM d, h:mm a')}
         </span>
@@ -80,19 +81,23 @@ function TripCard({
           {endLabel && <span className="truncate">{endLabel}</span>}
         </div>
       )}
-      <div className="flex items-center gap-3 text-xs text-fg-secondary flex-wrap">
+      {/* The dots go on the smallest phones, so the battery range keeps its place here. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-fg-secondary">
         <span className="font-mono font-medium text-fg">{formatMiles(trip.distance_mi)}</span>
-        <span className="text-fg-tertiary">·</span>
+        <span className="text-fg-tertiary max-[359px]:hidden">·</span>
         <span>{formatDuration(trip.duration_min)}</span>
         {trip.efficiency_wh_mi != null && (
           <>
-            <span className="text-fg-tertiary">·</span>
+            <span className="text-fg-tertiary max-[359px]:hidden">·</span>
             <span className="font-mono">{formatEfficiency(trip.efficiency_wh_mi)}</span>
           </>
         )}
         {trip.soc_start != null && trip.soc_end != null && (
-          <span className="ml-auto font-mono text-fg-tertiary">
-            {formatPercent(trip.soc_start)} <PiArrowFatLinesRight className="inline h-3 w-3" /> {formatPercent(trip.soc_end)}
+          <span data-testid="trip-card-soc" className="ml-auto inline-flex items-center gap-0.5 min-[360px]:gap-1 whitespace-nowrap font-mono text-sm font-semibold text-accent">
+            {formatPercent(trip.soc_start)}
+            <PiArrowFatLinesRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+            <span className="sr-only"> to </span>
+            {formatPercent(trip.soc_end)}
           </span>
         )}
       </div>
