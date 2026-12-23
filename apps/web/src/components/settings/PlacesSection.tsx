@@ -5,7 +5,7 @@ import type { Place, PlaceAddress, PlaceChargingInput, PlaceSearchSuggestion, To
 import type { UnitSystem } from '@riviamigo/ui/lib/utils';
 import { getAppTimezone } from '@riviamigo/ui/lib/dateTime';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, SelectPicker } from '@riviamigo/ui/primitives';
-import { HelpCircle, Home, Loader2, Pencil, Plus, Search, Zap, Trash2 } from 'lucide-react';
+import { Home, Loader2, Pencil, Plus, Search, Zap, Trash2 } from 'lucide-react';
 import { useSettingsDraft, useSettingsLeaveGuard } from '../../features/settings/drafts/SettingsDraftProvider';
 import { useStagedValue } from '../../features/settings/drafts/useStagedValue';
 import { saveFailure } from '../../features/settings/drafts/saveFailure';
@@ -630,15 +630,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                         fallback: 'places-charging-rates',
                       })}
                       className="grid gap-1 sm:max-w-xs">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Session Fee</span>
-                        <div className="group relative">
-                          <HelpCircle className="h-3.5 w-3.5 cursor-help text-fg-tertiary" />
-                          <div className="absolute bottom-full right-0 z-10 mb-2 hidden whitespace-nowrap rounded-lg border border-border bg-bg-elevated px-2 py-1 text-xs text-fg group-hover:block">
-                            Charged once per plug-in
-                          </div>
-                        </div>
-                      </div>
+                      <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Session Fee</span>
                       <input
                         value={draft.sessionFee}
                         onChange={(event) => updateDraft('sessionFee', event.target.value)}
@@ -646,6 +638,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                         placeholder="0.00"
                         className="h-9 w-full min-w-0 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
                       />
+                      <span className="text-xs text-fg-tertiary">Charged once per plug-in</span>
                     </label>
                   )}
 
@@ -669,15 +662,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                         </label>
                         {/* Not searchable on its own: it is one field of the place editor, which the places entries already reach. */}
                         <label data-settings-search="skip" className="grid gap-1 min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Session Fee</span>
-                            <div className="group relative">
-                              <HelpCircle className="h-3.5 w-3.5 cursor-help text-fg-tertiary" />
-                              <div className="absolute bottom-full right-0 z-10 mb-2 hidden whitespace-nowrap rounded-lg border border-border bg-bg-elevated px-2 py-1 text-xs text-fg group-hover:block">
-                                Charged once per plug-in
-                              </div>
-                            </div>
-                          </div>
+                          <span className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Session Fee</span>
                           <input
                             value={draft.sessionFee}
                             onChange={(event) => updateDraft('sessionFee', event.target.value)}
@@ -685,6 +670,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                             placeholder="0.00"
                             className="h-9 w-full min-w-0 rounded-lg border border-border bg-bg-elevated px-3 text-sm text-fg outline-none focus:border-accent"
                           />
+                          <span className="text-xs text-fg-tertiary">Charged once per plug-in</span>
                         </label>
                       </div>
 
