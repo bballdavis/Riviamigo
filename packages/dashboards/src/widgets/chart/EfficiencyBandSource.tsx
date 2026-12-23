@@ -73,6 +73,8 @@ export function EfficiencyBandSource({
   const hasTagFilter = Boolean(ctx.tripTagFilter?.tagIds.length || ctx.tripTagFilter?.untagged);
   return (
     <EfficiencyBandChart
+      // A hover on one chart must not carry over to the other's bands.
+      key={dimension}
       data={toEfficiencyBandData(data, dimension, distanceDisplay.convert)}
       loading={isLoading}
       height={height}

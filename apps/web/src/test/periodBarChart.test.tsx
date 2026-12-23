@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChargingChartSessionPoint, DrivingDay } from '@riviamigo/types';
 import { PeriodBarChart } from '@riviamigo/ui/charts';
+import { labelHitsTallerBar } from '../../../../packages/ui/src/charts/PeriodBarChart';
 import { groupByPeriod, periodAxisLabel, periodLabel, periodStart } from '@riviamigo/ui/lib/chartPeriods';
 import { setUnitPreferences } from '@riviamigo/ui/lib/utils';
 import {
@@ -151,6 +152,15 @@ describe('PeriodBarChart', () => {
     expect(screen.getByRole('button', { name: 'Day' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Month' }));
     expect(onPeriodChange).toHaveBeenCalledWith('month');
+  });
+
+  it('leaves out a label only where it would run into a taller bar beside it', () => {
+    // 20 px slots hold 13 px bars, so a 40 px label reaches both neighbors.
+    expect(labelHitsTallerBar([5, 8, 200], 1, 40, 20)).toBe(true);
+    expect(labelHitsTallerBar([5, 8, 3], 1, 40, 20)).toBe(false);
+    expect(labelHitsTallerBar([5, 8, 200], 1, 40, 80)).toBe(false);
+    expect(labelHitsTallerBar([5, 8, 3, 200], 1, 40, 20)).toBe(false);
+    expect(labelHitsTallerBar([5, 8, 3, 200], 1, 80, 20)).toBe(true);
   });
 
   it('keeps the period control with nothing to show', () => {

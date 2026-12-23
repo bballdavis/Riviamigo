@@ -66,6 +66,8 @@ export function TableLayoutEditor({ table, layout, disabled, onChange }: {
         <h4 className="mb-2 text-xs font-medium uppercase tracking-wider text-fg-tertiary">Preview</h4>
         <div className="min-w-0 rounded-xl border border-border p-3">
           <DataTable
+            // Rows with a tag button would otherwise be taller than the rest.
+            className="[&_tbody_tr]:h-[2.875rem]"
             data={previewRows}
             columns={preview.columns}
             fixedLayout={preview.fixedLayout}

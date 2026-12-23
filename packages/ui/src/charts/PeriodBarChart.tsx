@@ -82,7 +82,11 @@ const PERIOD_OPTIONS = CHART_PERIODS.map((value) => ({
   value,
   label: { day: 'Day', week: 'Week', month: 'Month' }[value],
 }));
-const AXIS_WIDTH = 48;
+const MIN_AXIS_WIDTH = 48;
+// The rotated axis title, and the gap between the tick labels and the plot.
+const AXIS_TITLE_ROOM = 20;
+const AXIS_TICK_GAP = 8;
+const BAR_CATEGORY_GAP = 0.17;
 const MARGIN = { top: 22, right: 8, left: 4, bottom: 0 } as const;
 const FALLBACK_WIDTH = 640;
 const PINNED_TOOLTIP_WIDTH = 480;
@@ -90,6 +94,29 @@ const PINNED_TOOLTIP_WIDTH = 480;
 /** The segment that ends a bar at the top, which is the one with rounded corners. */
 function topSegmentKey(datum: PeriodBarDatum, segments: readonly PeriodBarSegment[]) {
   return segments.filter((segment) => (datum.values[segment.key] ?? 0) > 0).at(-1)?.key;
+}
+
+/** The next round number up, about where the top tick lands. */
+function roundUp(value: number) {
+  if (!(value > 0)) return 0;
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  return Math.ceil(value / magnitude) * magnitude;
+}
+
+/** Wide enough that the tick labels stay clear of the axis title. */
+function axisWidthFor(max: number, formatAxis: (value: number) => string) {
+  const widest = Math.max(...[roundUp(max), max / 2].map((value) => measureChartText(formatAxis(value))));
+  return Math.max(MIN_AXIS_WIDTH, Math.ceil(widest) + AXIS_TITLE_ROOM + AXIS_TICK_GAP);
+}
+
+/** Whether a label above this bar would run into a taller bar beside it. */
+export function labelHitsTallerBar(totals: readonly number[], index: number, labelWidth: number, slot: number) {
+  const barHalf = Math.min(CHART_BAR_STYLE.maxWidth, slot * (1 - 2 * BAR_CATEGORY_GAP)) / 2;
+  const total = totals[index] ?? 0;
+  for (let distance = 1; distance * slot - barHalf < labelWidth / 2; distance += 1) {
+    if ((totals[index - distance] ?? 0) > total || (totals[index + distance] ?? 0) > total) return true;
+  }
+  return false;
 }
 
 /**
@@ -145,7 +172,9 @@ export function PeriodBarChart({
   );
   const spansYears = new Set(visible.map((datum) => datum.start.slice(0, 4))).size > 1;
   const axisLabels = visible.map((datum) => periodAxisLabel(datum.start, period, spansYears));
-  const slot = Math.max(1, (width - AXIS_WIDTH - MARGIN.left - MARGIN.right) / Math.max(1, visible.length));
+  const totals = visible.map((datum) => datum.total);
+  const axisWidth = axisWidthFor(yRange?.[1] ?? Math.max(0, ...totals), formatAxis);
+  const slot = Math.max(1, (width - axisWidth - MARGIN.left - MARGIN.right) / Math.max(1, visible.length));
   const centers = visible.map((_, index) => slot * (index + 0.5));
   const widestLabels = visible.map((datum, index) => {
     const text = axisLabels[index] ?? '';
@@ -155,11 +184,12 @@ export function PeriodBarChart({
   const tickIndices = selectAdaptiveAxisLabelIndices(widestLabels, centers);
   const totalLabelIndices = new Set(
     selectValueLabelIndices(
-      visible.flatMap((datum, index) =>
-        datum.totalLabel
-          ? [{ index, value: datum.total, x: centers[index] ?? 0, y: 0, width: measureChartText(datum.totalLabel) }]
-          : [],
-      ),
+      visible.flatMap((datum, index) => {
+        if (!datum.totalLabel) return [];
+        const labelWidth = measureChartText(datum.totalLabel);
+        if (labelHitsTallerBar(totals, index, labelWidth, slot)) return [];
+        return [{ index, value: datum.total, x: centers[index] ?? 0, y: 0, width: labelWidth }];
+      }),
       3,
     ),
   );
@@ -246,7 +276,7 @@ export function PeriodBarChart({
           <ComposedChart
             data={visible}
             margin={MARGIN}
-            barCategoryGap="17%"
+            barCategoryGap={`${BAR_CATEGORY_GAP * 100}%`}
             onMouseDown={(state) => {
               const start = state?.activeLabel;
               if (typeof start === 'string') setDrag({ from: start, to: start });
@@ -284,7 +314,7 @@ export function PeriodBarChart({
               axisLine={false}
             />
             <YAxis
-              width={AXIS_WIDTH}
+              width={axisWidth}
               domain={yRange ?? [0, 'auto']}
               allowDataOverflow={yRange != null}
               tick={TICK_STYLE}

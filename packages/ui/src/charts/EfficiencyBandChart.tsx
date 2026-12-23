@@ -252,7 +252,7 @@ function BandTooltip({
       <p className="mb-1.5 font-medium text-fg-tertiary">{band.label} {bandUnit}</p>
       <TooltipRow color={efficiencyColor} label="Efficiency" value={band.efficiency != null ? formatEfficiency(band.efficiency, efficiencyUnit) : 'No trips'} />
       <TooltipRow color={distanceColor} label="Distance" value={formatDistance(band.distance, distanceUnit)} />
-      <div className="mt-1.5 flex items-center justify-between gap-4 border-t border-border pt-1.5">
+      <div className="mt-1 flex items-center justify-between gap-4 border-t border-border pb-0.5 pt-2">
         <span className="text-fg-secondary">Trips</span>
         <span className="font-mono font-medium tabular-nums text-fg-secondary">{band.trips}</span>
       </div>
@@ -262,7 +262,7 @@ function BandTooltip({
 
 function TooltipRow({ color, label, value }: { color: string; label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-4">
+    <div className="flex items-center justify-between gap-4 py-0.5">
       <span className="flex items-center gap-1.5">
         <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
         <span className="text-fg-secondary">{label}</span>
