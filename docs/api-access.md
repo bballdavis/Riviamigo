@@ -168,6 +168,15 @@ Owners and managers can record an ingestion capture for a vehicle. `GET /v1/vehi
 
 The history import routes under `/v1/vehicles/{id}/history-imports` are session-only and limited to vehicle owners and managers, so integration API keys are refused (the metric catalog at `GET /v1/history-imports/catalog` needs only a signed-in session); see [Importing history](./guides/importing-history.md).
 
+`GET /v1/trips` and `GET /v1/charging` (and its `/charging/sessions` and
+`/vehicles/{id}/charging-sessions` forms) sort the whole range before paging.
+`sort_by` is `started_at` (the default), `duration_min`, `distance_mi`,
+`efficiency_wh_mi`, `efficiency_mi_kwh`, `avg_speed_mph`, or `max_speed_mph` for
+trips, and `started_at`, `delivered_kwh`, `peak_power_kw`, `duration_min`, or
+`cost_usd` for charging. `sort_dir` is `desc` (the default) or `asc`. Rows
+without a value come last in both directions, ties are newest first, and any
+other value returns 400.
+
 All historical endpoints accept a bounded timeframe where applicable. Use UTC
 RFC 3339 timestamps and URL-encode query parameters.
 

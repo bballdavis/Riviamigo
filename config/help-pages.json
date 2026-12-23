@@ -23,6 +23,7 @@
     { "id": "settings.vehicles", "where": "Settings > Vehicles" },
     { "id": "settings.dashboards", "where": "Settings > Dashboards" },
     { "id": "settings.charts", "where": "Settings > Charts" },
+    { "id": "settings.tables", "where": "Settings > Tables" },
     { "id": "settings.units", "where": "Settings > Units" },
     { "id": "settings.places", "where": "Settings > Places" },
     { "id": "settings.charging", "where": "Settings > Charging" },

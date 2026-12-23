@@ -4,6 +4,7 @@ import { PiArrowFatLinesRight } from 'react-icons/pi';
 import { Tooltip } from '../primitives/Tooltip';
 import { formatKwh, formatMiles, formatPercent, formatSmartNumber } from '../lib/utils';
 import { formatAppDateTime } from '../lib/dateTime';
+import { withCatalog } from './columnModel';
 
 export interface PhantomDrainRow {
   period_start: string | null;
@@ -91,36 +92,18 @@ function reasonLabel(value: string | null) {
   return value.replaceAll('_', ' ');
 }
 
-/**
- * Width the default columns need, padding included: every column except the
- * ones `PHANTOM_DRAIN_DEFAULT_HIDDEN_COLUMNS` hides. Each column is as wide as
- * its header (label, info mark and sort arrow) or its widest value. Narrower
- * than this, show `PhantomDrainPeriodCard`s instead of scrolling the table
- * sideways.
- */
-export const PHANTOM_DRAIN_TABLE_MIN_WIDTH_REM = 56;
+/** Boundary times as numbers: the API's fractional seconds vary, so the text does not sort. */
+function timeValue(value: string | null) {
+  return value ? Date.parse(value) : null;
+}
 
-/**
- * Columns the table starts without, so the rest fit a desktop page beside the
- * sidebar. Start and Dur already give the end of a period, and Power follows
- * from kWh over Dur; the rest are detail most readers skip. All stay in the
- * column menu, and the cards show End and Power.
- */
-export const PHANTOM_DRAIN_DEFAULT_HIDDEN_COLUMNS = [
-  'period_end',
-  'avg_power_w',
-  'range_lost_per_hour_mi',
-  'state_coverage_pct',
-  'validation_reason',
-];
-
-export const phantomDrainColumns = [
+export const phantomDrainColumns = withCatalog<PhantomDrainRow>('phantom-drain-periods', [
   col.accessor('period_start', {
     header: 'Start',
     meta: {
+      sortValue: (row: PhantomDrainRow) => timeValue(row.period_start),
       headerClassName: 'w-[11.25rem] px-2',
       cellClassName: 'w-[11.25rem] px-2',
-      columnLabel: 'Start',
     },
     cell: (info) => {
       const value = info.getValue();
@@ -134,9 +117,9 @@ export const phantomDrainColumns = [
   col.accessor('period_end', {
     header: 'End',
     meta: {
+      sortValue: (row: PhantomDrainRow) => timeValue(row.period_end),
       headerClassName: 'w-[11.25rem] px-2',
       cellClassName: 'w-[11.25rem] px-2',
-      columnLabel: 'End',
     },
     cell: (info) => {
       const value = info.getValue();
@@ -153,7 +136,6 @@ export const phantomDrainColumns = [
       headerClassName: 'w-[4.75rem] px-2 text-center',
       cellClassName: 'w-[4.75rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
-      columnLabel: 'Duration',
     },
     cell: (info) => <span className="font-mono text-fg-secondary">{formatDurationHours(info.getValue())}</span>,
   }),
@@ -166,7 +148,6 @@ export const phantomDrainColumns = [
       headerClassName: 'w-[5.75rem] px-2 text-center',
       cellClassName: 'w-[5.75rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
-      columnLabel: 'Sleep',
     },
     cell: (info) => {
       const value = info.getValue();
@@ -183,7 +164,6 @@ export const phantomDrainColumns = [
       headerClassName: 'w-[7.75rem] px-2 text-center',
       cellClassName: 'w-[7.75rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
-      columnLabel: 'State Coverage',
     },
     cell: (info) => {
       const value = info.getValue();
@@ -194,12 +174,10 @@ export const phantomDrainColumns = [
   col.accessor('soc_start', {
     id: 'soc_range',
     header: 'SoC',
-    enableSorting: false,
     meta: {
       headerClassName: 'w-[6.5rem] px-2 text-center',
       cellClassName: 'w-[6.5rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
-      columnLabel: 'SoC',
     },
     cell: (info) => {
       const row = info.row.original;
@@ -219,7 +197,6 @@ export const phantomDrainColumns = [
       headerClassName: 'w-[7rem] px-2 text-center',
       cellClassName: 'w-[7rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
-      columnLabel: 'SoC Diff',
     },
     cell: (info) => {
       const value = info.getValue();
@@ -233,7 +210,6 @@ export const phantomDrainColumns = [
       headerClassName: 'w-[7.25rem] px-2 text-center',
       cellClassName: 'w-[7.25rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
-      columnLabel: 'Drain / h',
     },
     cell: (info) => {
       const value = info.getValue();
@@ -250,7 +226,6 @@ export const phantomDrainColumns = [
       headerClassName: 'w-[6.25rem] px-2 text-center',
       cellClassName: 'w-[6.25rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
-      columnLabel: 'Range',
     },
     cell: (info) => {
       const value = info.getValue();
@@ -264,7 +239,6 @@ export const phantomDrainColumns = [
       headerClassName: 'w-[7.5rem] px-2 text-center',
       cellClassName: 'w-[7.5rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
-      columnLabel: 'Range / h',
     },
     cell: (info) => {
       const value = info.getValue();
@@ -278,7 +252,6 @@ export const phantomDrainColumns = [
       headerClassName: 'w-[5.25rem] px-2 text-center',
       cellClassName: 'w-[5.25rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
-      columnLabel: 'kWh',
     },
     cell: (info) => <span className="font-mono text-fg">{formatKwh(info.getValue())}</span>,
   }),
@@ -291,7 +264,6 @@ export const phantomDrainColumns = [
       headerClassName: 'w-[6.25rem] px-2 text-center',
       cellClassName: 'w-[6.25rem] px-2 whitespace-nowrap text-center',
       headerContentClassName: 'w-full justify-center',
-      columnLabel: 'Power',
     },
     cell: (info) => <span className="font-mono text-fg-secondary">{formatPowerWatts(info.getValue())}</span>,
   }),
@@ -300,24 +272,23 @@ export const phantomDrainColumns = [
     meta: {
       headerClassName: 'w-[8rem] px-2',
       cellClassName: 'w-[8rem] px-2 whitespace-nowrap',
-      columnLabel: 'Reason',
     },
     cell: (info) => <span className="text-fg-secondary capitalize">{reasonLabel(info.getValue())}</span>,
   }),
   col.accessor('has_reduced_range', {
     header: ' ',
     meta: {
+      sortValue: (row: PhantomDrainRow) => row.has_reduced_range === true,
       headerClassName: 'w-8 px-2 text-center',
       cellClassName: 'w-8 px-2 text-center',
       headerContentClassName: 'w-full justify-center',
-      columnLabel: 'Reduced range',
     },
     cell: (info) => {
       if (!info.getValue()) return <span className="text-fg-tertiary"> </span>;
       return <ReducedRangeMark />;
     },
   }),
-];
+]);
 
 function PeriodStat({ label, children }: { label: string; children: React.ReactNode }) {
   return (

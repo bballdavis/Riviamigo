@@ -1,9 +1,9 @@
 import type React from 'react';
 import {
-  Car, ChartLine, CircleDollarSign, Clipboard, Database, DatabaseBackup, Globe2, History, KeyRound, ListChecks, Lock, LogOut, MapPin, Ruler, ShieldCheck, Zap,
+  Car, ChartLine, CircleDollarSign, Clipboard, Database, DatabaseBackup, Globe2, History, KeyRound, ListChecks, Lock, LogOut, MapPin, Ruler, ShieldCheck, Table2, Zap,
 } from 'lucide-react';
 
-export type SettingsSection = 'vehicles' | 'dashboards' | 'charts' | 'units' | 'places' | 'charging' | 'ownership' | 'external' | 'api' | 'jobs' | 'imports' | 'raw' | 'backup' | 'appearance' | 'account' | 'authentication';
+export type SettingsSection = 'vehicles' | 'dashboards' | 'charts' | 'tables' | 'units' | 'places' | 'charging' | 'ownership' | 'external' | 'api' | 'jobs' | 'imports' | 'raw' | 'backup' | 'appearance' | 'account' | 'authentication';
 
 export interface SettingsSectionInfo {
   id: SettingsSection;
@@ -16,6 +16,7 @@ export const baseSections: SettingsSectionInfo[] = [
   { id: 'vehicles', label: 'Vehicles', icon: Car },
   { id: 'dashboards', label: 'Dashboards', icon: Clipboard },
   { id: 'charts', label: 'Charts', icon: ChartLine },
+  { id: 'tables', label: 'Tables', icon: Table2 },
   { id: 'units', label: 'Units', icon: Ruler },
   { id: 'places', label: 'Places', icon: MapPin },
   { id: 'charging', label: 'Charging', icon: Zap },

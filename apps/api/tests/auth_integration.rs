@@ -4740,3 +4740,385 @@ async fn migration_0052_prunes_favorites_whose_chart_no_longer_exists() {
         json!({"b": "soc-history"})
     );
 }
+
+/// Reads every page of a list endpoint and returns the rows in order.
+async fn read_all_pages(app: &TestApp, token: &str, uri: &str, per_page: usize) -> Vec<Value> {
+    let mut rows = Vec::new();
+    for page in 1.. {
+        let response = app
+            .request(
+                Method::GET,
+                &format!("{uri}&per_page={per_page}&page={page}"),
+                None,
+                Some(token),
+                None,
+            )
+            .await;
+        assert_eq!(
+            response.status,
+            StatusCode::OK,
+            "response: {}",
+            response.body
+        );
+        rows.extend(response.body["items"].as_array().expect("items").clone());
+        if rows.len() as i64 >= response.body["total"].as_i64().expect("total") {
+            return rows;
+        }
+        assert!(page < 20, "paging never reached the total");
+    }
+    unreachable!()
+}
+
+/// Asserts the rows are ordered by `value`, with the rows it is missing from last.
+fn assert_ordered(rows: &[Value], desc: bool, label: &str, value: impl Fn(&Value) -> Option<f64>) {
+    let values: Vec<Option<f64>> = rows.iter().map(value).collect();
+    let present = values.iter().take_while(|value| value.is_some()).count();
+    assert!(
+        values[present..].iter().all(Option::is_none),
+        "{label}: rows without a value must come last: {values:?}"
+    );
+    for pair in values[..present].windows(2) {
+        let ordered = if desc {
+            pair[0] >= pair[1]
+        } else {
+            pair[0] <= pair[1]
+        };
+        assert!(ordered, "{label}: out of order: {values:?}");
+    }
+    let ids: std::collections::HashSet<_> = rows.iter().map(|row| row["id"].to_string()).collect();
+    assert_eq!(ids.len(), rows.len(), "{label}: a row appeared twice");
+}
+
+#[tokio::test]
+async fn sorting_trips_covers_every_page() {
+    let app = TestApp::new().await;
+    let token = register_and_login(&app, "trip-sort@example.com").await;
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email = $1")
+        .bind("trip-sort@example.com")
+        .fetch_one(&app.pool)
+        .await
+        .expect("user id");
+    let vehicle = insert_vehicle(&app.pool, user_id, "trip-sort-r1s", "Sort R1S").await;
+    // Distance (mi), duration (s), Wh/mi, top speed. Ties, zeros and gaps on purpose.
+    type TripFigures = (Option<f64>, Option<i32>, Option<f64>, Option<f64>);
+    let trips: [TripFigures; 8] = [
+        (Some(5.0), Some(600), Some(400.0), Some(45.0)),
+        (Some(60.0), Some(3600), Some(350.0), Some(78.0)),
+        (Some(5.0), Some(1200), Some(-20.0), Some(0.0)),
+        (None, None, None, None),
+        (Some(12.0), Some(900), Some(500.0), Some(66.0)),
+        (Some(5.0), Some(600), Some(400.0), Some(45.0)),
+        (Some(0.0), Some(60), None, Some(3.0)),
+        (Some(100.0), Some(5400), Some(300.0), None),
+    ];
+    for (index, (distance, duration, efficiency, top_speed)) in trips.into_iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO riviamigo.trips (vehicle_id, started_at, ended_at, distance_miles, duration_seconds, efficiency_wh_per_mile, max_speed_mph) \
+             VALUES ($1, now() - make_interval(hours => $2), now() - make_interval(hours => $2) + interval '30 minutes', $3, $4, $5, $6)",
+        )
+        .bind(vehicle)
+        .bind(index as i32 + 1)
+        .bind(distance)
+        .bind(duration)
+        .bind(efficiency)
+        .bind(top_speed)
+        .execute(&app.pool)
+        .await
+        .expect("insert trip");
+    }
+
+    let base = format!("/v1/trips?vehicle_id={vehicle}");
+    let default_order = read_all_pages(&app, &token, &base, 3).await;
+    let started: Vec<&str> = default_order
+        .iter()
+        .map(|row| row["started_at"].as_str().expect("started_at"))
+        .collect();
+    assert_eq!(started.len(), 8);
+    assert!(
+        started.windows(2).all(|pair| pair[0] > pair[1]),
+        "newest first"
+    );
+
+    let number = |row: &Value, key: &str| row[key].as_f64();
+    type Shown = Box<dyn Fn(&Value) -> Option<f64>>;
+    let columns: Vec<(&str, Shown)> = vec![
+        (
+            "distance_mi",
+            Box::new(move |row| Some(number(row, "distance_miles").unwrap_or(0.0))),
+        ),
+        (
+            "duration_min",
+            Box::new(move |row| Some(number(row, "duration_seconds").unwrap_or(0.0))),
+        ),
+        (
+            "efficiency_wh_mi",
+            Box::new(move |row| number(row, "efficiency_wh_per_mile")),
+        ),
+        (
+            "efficiency_mi_kwh",
+            Box::new(move |row| {
+                number(row, "efficiency_wh_per_mile")
+                    .filter(|value| *value > 0.0)
+                    .map(|value| 1000.0 / value)
+            }),
+        ),
+        (
+            "avg_speed_mph",
+            Box::new(move |row| {
+                let distance = number(row, "distance_miles").filter(|value| *value > 0.0)?;
+                Some(distance / (number(row, "duration_seconds")? / 3600.0))
+            }),
+        ),
+        (
+            "max_speed_mph",
+            Box::new(move |row| number(row, "max_speed_mph").filter(|value| *value > 0.0)),
+        ),
+    ];
+    for (column, shown) in &columns {
+        for desc in [true, false] {
+            let direction = if desc { "desc" } else { "asc" };
+            let label = format!("{column} {direction}");
+            let uri = format!("{base}&sort_by={column}&sort_dir={direction}");
+            let rows = read_all_pages(&app, &token, &uri, 3).await;
+            assert_eq!(rows.len(), 8, "{label}");
+            assert_ordered(&rows, desc, &label, shown);
+            // The same rows in the same order whatever the page size.
+            assert_eq!(
+                rows,
+                read_all_pages(&app, &token, &uri, 50).await,
+                "{label}"
+            );
+        }
+    }
+
+    // The longest trip leads page 1 and page 2 continues below it.
+    let longest = read_all_pages(
+        &app,
+        &token,
+        &format!("{base}&sort_by=distance_mi&sort_dir=desc"),
+        3,
+    )
+    .await;
+    let distances: Vec<f64> = longest
+        .iter()
+        .map(|row| row["distance_miles"].as_f64().unwrap_or(0.0))
+        .collect();
+    assert_eq!(distances, [100.0, 60.0, 12.0, 5.0, 5.0, 5.0, 0.0, 0.0]);
+
+    for query in [
+        "sort_by=vehicle_id",
+        "sort_by=distance_mi%20DESC",
+        "sort_by=distance_mi&sort_dir=sideways",
+    ] {
+        let response = app
+            .request(
+                Method::GET,
+                &format!("{base}&{query}"),
+                None,
+                Some(&token),
+                None,
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn sorting_charging_sessions_uses_the_values_shown() {
+    let app = TestApp::new().await;
+    let token = register_and_login(&app, "charge-sort@example.com").await;
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email = $1")
+        .bind("charge-sort@example.com")
+        .fetch_one(&app.pool)
+        .await
+        .expect("user id");
+    let vehicle = insert_vehicle(&app.pool, user_id, "charge-sort-r1s", "Sort R1S").await;
+    // kwh_added, delivered, peak kW, minutes, cost. A session with no Rivian
+    // figure shows no delivered energy, however large its estimate is.
+    type SessionFigures = (f64, Option<f64>, Option<f64>, i32, Option<f64>);
+    let sessions: [SessionFigures; 6] = [
+        (10.0, Some(10.0), Some(11.0), 60, Some(1.5)),
+        (90.0, None, Some(7.0), 600, Some(9.0)),
+        (40.0, Some(40.0), Some(180.0), 25, None),
+        (55.0, Some(55.0), None, 30, Some(22.0)),
+        (40.0, Some(40.0), Some(11.0), 200, Some(0.0)),
+        (5.0, None, Some(3.0), 100, None),
+    ];
+    for (index, (added, delivered, peak, minutes, cost)) in sessions.into_iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO riviamigo.charge_sessions \
+                (vehicle_id, started_at, ended_at, kwh_added, energy_added_wh, delivered_energy_kwh, delivered_energy_source, max_charge_rate_kw, duration_minutes, cost_usd) \
+             VALUES ($1, now() - make_interval(days => $2), now() - make_interval(days => $2) + interval '1 hour', $3, $3 * 1000, $4, \
+                     CASE WHEN $4::float8 IS NULL THEN NULL ELSE 'rivian_history' END, $5, $6, $7)",
+        )
+        .bind(vehicle)
+        .bind(index as i32 + 2)
+        .bind(added)
+        .bind(delivered)
+        .bind(peak)
+        .bind(minutes)
+        .bind(cost)
+        .execute(&app.pool)
+        .await
+        .expect("insert session");
+    }
+    // Still charging: 20 kWh and 48 kW so far, for about 90 minutes.
+    let open: Uuid = sqlx::query_scalar(
+        "INSERT INTO riviamigo.charge_sessions \
+            (vehicle_id, started_at, live_session_started_at, live_total_charged_kwh, live_power_kw, cost_usd) \
+         VALUES ($1, now() - interval '90 minutes', now() - interval '90 minutes', 20, 48, 99) RETURNING id",
+    )
+    .bind(vehicle)
+    .fetch_one(&app.pool)
+    .await
+    .expect("insert open session");
+
+    let base = format!("/v1/charging?vehicle_id={vehicle}");
+    let is_open = move |row: &Value| row["id"] == json!(open);
+    type Shown = Box<dyn Fn(&Value) -> Option<f64>>;
+    let columns: Vec<(&str, Shown)> = vec![
+        (
+            "delivered_kwh",
+            Box::new(|row| row["delivered_kwh"].as_f64()),
+        ),
+        (
+            "peak_power_kw",
+            Box::new(move |row| {
+                row["live_power_kw"]
+                    .as_f64()
+                    .filter(|_| is_open(row))
+                    .or(row["max_charge_rate_kw"].as_f64())
+            }),
+        ),
+        (
+            "duration_min",
+            Box::new(move |row| {
+                if is_open(row) {
+                    row["live_time_elapsed_seconds"]
+                        .as_f64()
+                        .map(|seconds| seconds / 60.0)
+                } else {
+                    row["duration_minutes"].as_f64()
+                }
+            }),
+        ),
+        ("cost_usd", Box::new(|row| row["cost_usd"].as_f64())),
+    ];
+    for (column, shown) in &columns {
+        for desc in [true, false] {
+            let direction = if desc { "desc" } else { "asc" };
+            let label = format!("{column} {direction}");
+            let uri = format!("{base}&sort_by={column}&sort_dir={direction}");
+            let rows = read_all_pages(&app, &token, &uri, 2).await;
+            assert_eq!(rows.len(), 7, "{label}");
+            assert_ordered(&rows, desc, &label, shown);
+        }
+    }
+
+    // The open session takes its place by its running total.
+    let delivered = read_all_pages(
+        &app,
+        &token,
+        &format!("{base}&sort_by=delivered_kwh&sort_dir=desc"),
+        2,
+    )
+    .await;
+    assert_eq!(
+        delivered[3]["id"],
+        json!(open),
+        "delivered order: {delivered:?}"
+    );
+
+    let default_order = read_all_pages(&app, &token, &base, 2).await;
+    assert_eq!(default_order[0]["id"], json!(open));
+
+    let invalid = app
+        .request(
+            Method::GET,
+            &format!("{base}&sort_by=location_name"),
+            None,
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn table_layouts_are_saved_per_user_and_reset() {
+    let app = TestApp::new().await;
+    let token = register_and_login(&app, "table-layout@example.com").await;
+    let other =
+        insert_user_and_login(&app, "table-layout-other@example.com", "correctpassword123").await;
+    let layouts = |token: String| {
+        let app = &app;
+        async move {
+            let response = app
+                .request(
+                    Method::GET,
+                    "/v1/auth/preferences",
+                    None,
+                    Some(&token),
+                    None,
+                )
+                .await;
+            assert_eq!(
+                response.status,
+                StatusCode::OK,
+                "response: {}",
+                response.body
+            );
+            response.body["table_layouts"].clone()
+        }
+    };
+    let save = |body: Value| {
+        let (app, token) = (&app, token.clone());
+        async move {
+            app.request(
+                Method::PUT,
+                "/v1/auth/preferences/table-layouts",
+                Some(body),
+                Some(&token),
+                None,
+            )
+            .await
+        }
+    };
+    assert_eq!(layouts(token.clone()).await, json!({}));
+
+    let trips = json!({
+        "columns": [{ "id": "distance_mi", "visible": true }, { "id": "started_at", "visible": false }],
+        "sort": { "column_id": "distance_mi", "desc": true },
+    });
+    let charging = json!({
+        "columns": [{ "id": "started_at", "visible": true }],
+        "sort": { "column_id": "started_at", "desc": false },
+    });
+    let saved = save(json!({ "table_id": "trips", "layout": trips })).await;
+    assert_eq!(saved.status, StatusCode::OK, "response: {}", saved.body);
+    save(json!({ "table_id": "charging-sessions", "layout": charging })).await;
+    assert_eq!(
+        layouts(token.clone()).await,
+        json!({ "trips": trips, "charging-sessions": charging })
+    );
+    assert_eq!(layouts(other).await, json!({}), "another user is untouched");
+
+    for body in [
+        json!({ "table_id": "users", "layout": trips }),
+        json!({ "table_id": "trips", "layout": { "columns": [{ "id": "started_at", "visible": false }], "sort": null } }),
+        json!({ "table_id": "trips", "layout": { "columns": "all" } }),
+    ] {
+        let response = save(body.clone()).await;
+        assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+
+    let reset = save(json!({ "table_id": "trips", "layout": null })).await;
+    assert_eq!(
+        reset.body["table_layouts"],
+        json!({ "charging-sessions": charging })
+    );
+    assert_eq!(
+        layouts(token.clone()).await,
+        json!({ "charging-sessions": charging })
+    );
+}

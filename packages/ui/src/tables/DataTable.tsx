@@ -7,19 +7,14 @@ import {
   type ColumnDef,
   type VisibilityState,
   type SortingState,
+  type OnChangeFn,
   type Row,
 } from '@tanstack/react-table';
 import { ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { Skeleton } from '../primitives/Skeleton';
 import { EmptyState } from '../primitives/EmptyState';
-
-type ColumnMeta = {
-  headerClassName?: string;
-  cellClassName?: string;
-  headerContentClassName?: string;
-  columnLabel?: string;
-};
+import type { TableColumnMeta } from './columnModel';
 
 export interface DataTableProps<TData> {
   data: TData[];
@@ -34,7 +29,22 @@ export interface DataTableProps<TData> {
   className?: string;
   fixedLayout?: boolean;
   columnVisibilityMenu?: boolean;
+  /** Columns to start without when the caller does not control `columnVisibility`. */
   defaultHiddenColumns?: string[];
+  /**
+   * The current sort, when the caller owns it. Clicking a header then switches
+   * between ascending and descending and never clears the sort.
+   */
+  sorting?: SortingState;
+  onSortingChange?: OnChangeFn<SortingState>;
+  /** `data` is already sorted, by the server or across every page, so show it as given. */
+  manualSorting?: boolean;
+  /** Column ids in the order to show them. Columns left out follow in their own order. */
+  columnOrder?: string[];
+  columnVisibility?: VisibilityState;
+  onColumnVisibilityChange?: OnChangeFn<VisibilityState>;
+  /** Room the shown columns need. In a narrower space the table scrolls sideways instead of squeezing them. */
+  minWidthRem?: number;
 }
 
 export function DataTable<TData>({
@@ -50,9 +60,16 @@ export function DataTable<TData>({
   fixedLayout = false,
   columnVisibilityMenu = false,
   defaultHiddenColumns,
+  sorting,
+  onSortingChange,
+  manualSorting = false,
+  columnOrder,
+  columnVisibility,
+  onColumnVisibilityChange,
+  minWidthRem,
 }: DataTableProps<TData>) {
-  const [sorting, setSorting] = React.useState<SortingState>([]);
-  const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>(() => {
+  const [ownSorting, setOwnSorting] = React.useState<SortingState>([]);
+  const [ownVisibility, setOwnVisibility] = React.useState<VisibilityState>(() => {
     const hidden = defaultHiddenColumns ?? [];
     return hidden.reduce<VisibilityState>((acc, id) => {
       acc[id] = false;
@@ -82,9 +99,16 @@ export function DataTable<TData>({
   const table = useReactTable({
     data,
     columns,
-    state: { sorting, columnVisibility },
-    onSortingChange: setSorting,
-    onColumnVisibilityChange: setColumnVisibility,
+    state: {
+      sorting: sorting ?? ownSorting,
+      columnVisibility: columnVisibility ?? ownVisibility,
+      ...(columnOrder ? { columnOrder } : {}),
+    },
+    onSortingChange: onSortingChange ?? setOwnSorting,
+    onColumnVisibilityChange: onColumnVisibilityChange ?? setOwnVisibility,
+    manualSorting,
+    enableMultiSort: false,
+    enableSortingRemoval: sorting === undefined,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
   });
@@ -94,9 +118,10 @@ export function DataTable<TData>({
     .getAllLeafColumns()
     .filter((column) => {
       const header = column.columnDef.header;
-      const meta = column.columnDef.meta as ColumnMeta | undefined;
-      return typeof header === 'string' || typeof meta?.columnLabel === 'string';
+      const meta = column.columnDef.meta as TableColumnMeta<TData> | undefined;
+      return column.getCanHide() && (typeof header === 'string' || typeof meta?.columnLabel === 'string');
     });
+  const shownMenuColumns = menuColumns.filter((column) => column.getIsVisible()).length;
 
   const openColumnMenu = (event: React.MouseEvent) => {
     if (!columnVisibilityMenu) return;
@@ -107,17 +132,21 @@ export function DataTable<TData>({
 
   return (
     <div className={cn('relative w-full overflow-x-auto', className)}>
-      <table className={cn('w-full text-sm', fixedLayout && 'table-fixed')}>
+      <table
+        className={cn('w-full text-sm', fixedLayout && 'table-fixed')}
+        style={minWidthRem ? { minWidth: `${minWidthRem}rem` } : undefined}
+      >
         <thead onContextMenu={openColumnMenu}>
           {table.getHeaderGroups().map((headerGroup) => (
             <tr key={headerGroup.id} className="border-b border-border">
               {headerGroup.headers.map((header) => {
                 const canSort = header.column.getCanSort();
                 const sorted = header.column.getIsSorted();
-                const meta = header.column.columnDef.meta as ColumnMeta | undefined;
+                const meta = header.column.columnDef.meta as TableColumnMeta<TData> | undefined;
                 return (
                   <th
                     key={header.id}
+                    aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined}
                     className={cn(
                       'py-2 px-3 text-left text-xs font-medium text-fg-tertiary uppercase tracking-wider whitespace-nowrap',
                       canSort && 'cursor-pointer select-none hover:text-fg-secondary',
@@ -183,7 +212,7 @@ export function DataTable<TData>({
                   )}
                 >
                   {row.getVisibleCells().map((cell) => {
-                    const meta = cell.column.columnDef.meta as ColumnMeta | undefined;
+                    const meta = cell.column.columnDef.meta as TableColumnMeta<TData> | undefined;
                     return (
                     <td key={cell.id} className={cn('py-2 px-3 text-fg-secondary', isSelected && 'text-fg', meta?.cellClassName)}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -205,10 +234,9 @@ export function DataTable<TData>({
         >
           <p className="px-2 pb-1 text-xs font-medium uppercase tracking-wide text-fg-tertiary">Columns</p>
           {menuColumns.map((column) => {
-            const meta = column.columnDef.meta as ColumnMeta | undefined;
-            const label = typeof column.columnDef.header === 'string'
-              ? column.columnDef.header
-              : meta?.columnLabel;
+            const meta = column.columnDef.meta as TableColumnMeta<TData> | undefined;
+            const header = column.columnDef.header;
+            const label = meta?.columnLabel ?? (typeof header === 'string' ? header : undefined);
             if (typeof label !== 'string') return null;
             return (
               <label
@@ -218,6 +246,8 @@ export function DataTable<TData>({
                 <input
                   type="checkbox"
                   checked={column.getIsVisible()}
+                  // A table with no columns left has nothing to right-click to bring one back.
+                  disabled={column.getIsVisible() && shownMenuColumns === 1}
                   onChange={column.getToggleVisibilityHandler()}
                   className="h-3.5 w-3.5 accent-accent"
                 />

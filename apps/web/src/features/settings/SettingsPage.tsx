@@ -51,6 +51,7 @@ import { saveFailure } from './drafts/saveFailure';
 import { IMPERIAL_UNITS, METRIC_UNITS, sameUnitPreferences } from './unitPreferenceDrafts';
 import { RawTelemetryExplorer } from '../../components/settings/RawTelemetryExplorer';
 import { ChartManagerSection } from './charts/ChartManagerSection';
+import { TableSettingsSection } from './tables/TableSettingsSection';
 import { DashboardSettingsList, dashboardActionId } from './DashboardSettingsList';
 import { IngestionDiagnosticsSection } from './IngestionCaptureSection';
 import { canManageSystemDashboards } from '../../components/dashboard/DashboardPage';
@@ -632,6 +633,8 @@ function SettingsContentInner({ initialSection, initialEditVehicleId, oidcFeedba
             )}
 
             {activeSection === 'charts' && <ChartManagerSection />}
+
+            {activeSection === 'tables' && <TableSettingsSection />}
 
             {activeSection === 'api' && (
               <ApiAccessSection

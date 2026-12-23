@@ -2,25 +2,29 @@ import React from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import { Button, ResponsiveDialog, Tooltip } from '@riviamigo/ui/primitives';
 
-/** What is being reset. The wording differs only by this noun. */
-export type AppDefaultResetKind = 'chart' | 'dashboard';
+/** What is being reset. A table is the user's own layout, so its wording names what goes back. */
+export type AppDefaultResetKind = 'chart' | 'dashboard' | 'table';
 
 /** The one glyph for this action on every Settings list: the circular undo arrow. */
 export const RESET_TO_APP_DEFAULT_ICON = RotateCcw;
 
 /**
- * Copy for "put a system chart or dashboard back to what ships with this version". Settings >
- * Charts and Settings > Dashboards both read from here so the label, hover popup, and dialog
+ * Copy for "put a system chart or dashboard, or your table, back to what ships with this version".
+ * Settings > Charts, Dashboards and Tables all read from here so the label, hover popup, and dialog
  * cannot drift apart.
  */
 export function appDefaultResetCopy(kind: AppDefaultResetKind, name: string) {
   return {
     label: 'Reset to app default',
     ariaLabel: `Reset ${name} to app default`,
-    description: `Replace any changes to this system ${kind} with the app default that ships with this version of Riviamigo. Your personal copies aren't changed.`,
+    description: kind === 'table'
+      ? 'Put this table\'s columns, order and default sort back to how they ship with this version of Riviamigo.'
+      : `Replace any changes to this system ${kind} with the app default that ships with this version of Riviamigo. Your personal copies aren't changed.`,
     note: 'Asks you to confirm first.',
     dialogTitle: `Reset ${name} to the app default?`,
-    dialogBody: `This replaces any changes to this system ${kind} with the app default. Your personal copies aren't changed.`,
+    dialogBody: kind === 'table'
+      ? 'Your columns, order and default sort for this table will be replaced with the app default. Other people\'s tables aren\'t changed.'
+      : `This replaces any changes to this system ${kind} with the app default. Your personal copies aren't changed.`,
     confirmLabel: 'Reset',
   };
 }
