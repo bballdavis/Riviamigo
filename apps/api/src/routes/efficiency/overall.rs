@@ -129,7 +129,26 @@ pub async fn load_overall_efficiency(
 
     // The level the range opened with was reported before it. It is dated to
     // the range's start: nothing changed in between, or it would have reported.
-    let start = match reading(from - START_READING_LOOKBACK, from, "DESC").await? {
+    // A charge or trip recorded since then means collection was down, so that
+    // reading is stale and the first one in the range opens it instead.
+    let mut before = reading(from - START_READING_LOOKBACK, from, "DESC").await?;
+    if let Some(last) = &before {
+        let stale: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM riviamigo.charge_sessions
+                            WHERE vehicle_id=$1 AND started_at>$2 AND started_at<$3)
+                 OR EXISTS (SELECT 1 FROM riviamigo.trips
+                            WHERE vehicle_id=$1 AND started_at>$2 AND started_at<$3)",
+        )
+        .bind(vehicle_id)
+        .bind(last.ts)
+        .bind(from)
+        .fetch_one(pool)
+        .await?;
+        if stale {
+            before = None;
+        }
+    }
+    let start = match before {
         Some(before) => Some(BatteryReading { ts: from, ..before }),
         None => reading(from, to, "ASC").await?,
     };

@@ -191,3 +191,22 @@ async fn overall_efficiency_balances_the_battery_against_charging() {
 
     assert_eq!(load(0, 24).await.unwrap(), None, "one day is too short");
 }
+
+#[tokio::test]
+async fn a_charge_after_the_last_reading_makes_it_stale() {
+    let (_database, pool) = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await.1;
+    // Collection stopped at 30%; a charge to 80% before the range was imported
+    // later, and readings resumed at 78%.
+    insert_level(&pool, vehicle_id, -72, 30.0).await;
+    insert_charge(&pool, vehicle_id, (-24, -20), (30.0, 80.0)).await;
+    insert_level(&pool, vehicle_id, 1, 78.0).await;
+    insert_level(&pool, vehicle_id, 160, 28.0).await;
+    insert_trip(&pool, vehicle_id, 20, 100.0, 60.0).await;
+
+    let result = load_overall_efficiency(&pool, vehicle_id, at(0), at(168))
+        .await
+        .unwrap()
+        .expect("overall efficiency");
+    assert!((result.energy_used_kwh - 50.0).abs() < 1e-6, "{result:?}");
+}

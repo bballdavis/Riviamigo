@@ -6,7 +6,7 @@ use crate::{
     errors::AppError,
     middleware::auth::{require_vehicle_access, AppState, AuthUser},
     services::charge_curve,
-    services::cost::recompute_charge_session_cost,
+    services::cost::{recompute_charge_session_cost, recompute_charge_session_costs},
     services::table_sort::{ChargeSortColumn, SortDirection, PEAK_KW},
 };
 use axum::{
@@ -891,9 +891,7 @@ async fn update_network_preference(
     .bind(&normalized)
     .fetch_all(&state.pool)
     .await?;
-    for id in sessions {
-        recompute_charge_session_cost(&state.pool, id).await?;
-    }
+    recompute_charge_session_costs(&state.pool, &sessions).await?;
     tracing::debug!(
         user_id = %auth.user_id,
         vehicle_id = %vehicle_id,

@@ -11,6 +11,7 @@ use support::TestDatabase;
 use uuid::Uuid;
 
 const PREVIOUS_BATTERY: &str = include_str!("../dashboards/baseline-9/battery.json");
+const CURRENT_TRIPS: &str = include_str!("../dashboards/trips.json");
 const PREVIOUS_CHARGING: &str = include_str!("../dashboards/baseline-9/charging.json");
 
 async fn test_pool() -> (TestDatabase, PgPool) {
@@ -113,4 +114,39 @@ async fn an_edited_built_in_dashboard_keeps_its_edits_and_gains_links() {
             .await
             .unwrap();
     assert_eq!(personal["widgets"], edited["widgets"]);
+}
+
+/// Startup removes retired widgets from personal dashboards by id, so a new
+/// built-in widget must never reuse one.
+#[tokio::test]
+async fn a_personal_copy_of_trips_survives_restarts() {
+    let (_database, pool) = test_pool().await;
+    let owner: Uuid =
+        sqlx::query_scalar("INSERT INTO riviamigo.users (email) VALUES ($1) RETURNING id")
+            .bind(format!("{}@example.test", Uuid::new_v4().simple()))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let mut copy: Value = serde_json::from_str(CURRENT_TRIPS).unwrap();
+    copy["widgets"][0]["layout"]["x"] = json!(9);
+    sqlx::query(
+        "INSERT INTO riviamigo.dashboards (id, owner_id, slug, name, is_default, is_locked, config)
+         VALUES (gen_random_uuid(), $1, 'trips', 'Trips', FALSE, FALSE, $2)",
+    )
+    .bind(owner)
+    .bind(&copy)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for _ in 0..2 {
+        seed_defaults(&pool).await.unwrap();
+        let saved: Value =
+            sqlx::query_scalar("SELECT config FROM riviamigo.dashboards WHERE owner_id = $1")
+                .bind(owner)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(saved["widgets"], copy["widgets"]);
+    }
 }

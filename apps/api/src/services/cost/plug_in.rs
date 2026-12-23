@@ -87,21 +87,27 @@ pub(super) async fn same_plug_in(
                     WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $3
                       AND starts_with(charger_status, 'chrgr_sts_connected')
                     ORDER BY ts LIMIT 1), $3) AS since
+           ),
+           unplug AS MATERIALIZED (
+               SELECT EXISTS (
+                   SELECT 1 FROM (
+                       SELECT ts FROM timeseries.telemetry
+                       WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $4
+                         AND ts >= (SELECT since FROM plugged)
+                         AND (charger_status = 'chrgr_sts_not_connected'
+                              OR lower(gear_status) IN ('drive', 'reverse'))
+                       ORDER BY ts LIMIT 1) found) AS seen
            )
-           SELECT EXISTS (
-                      SELECT 1 FROM (
-                          SELECT ts FROM timeseries.telemetry
-                          WHERE vehicle_id = $1 AND ts BETWEEN $2 AND $4
-                            AND ts >= (SELECT since FROM plugged)
-                            AND (charger_status = 'chrgr_sts_not_connected'
-                                 OR lower(gear_status) IN ('drive', 'reverse'))
-                          ORDER BY ts LIMIT 1) unplug),
-                  EXISTS (
+           -- Between two plug-ins the second search would read every row, so
+           -- it only runs when there was no unplug.
+           SELECT seen,
+                  CASE WHEN seen THEN FALSE ELSE EXISTS (
                       SELECT 1 FROM (
                           SELECT ts FROM timeseries.telemetry
                           WHERE vehicle_id = $1 AND ts >= $3 AND ts < $4
                             AND starts_with(charger_status, 'chrgr_sts_connected')
-                          ORDER BY ts LIMIT 1) connected)"#,
+                          ORDER BY ts LIMIT 1) connected) END
+           FROM unplug"#,
     )
     .bind(earlier.vehicle_id)
     .bind(earlier_started_at)

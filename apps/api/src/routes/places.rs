@@ -16,7 +16,7 @@ use crate::{
     errors::AppError,
     middleware::auth::{AppState, AuthUser},
     models::cost_profile::{validate_tou_periods, TouPeriod},
-    services::cost::recompute_charge_session_costs,
+    services::cost::{lock_owned_vehicle_costs, recompute_charge_session_costs},
 };
 
 const SYNC_LINKED_SESSION_COST_PROFILE_SQL: &str = "UPDATE riviamigo.charge_sessions
@@ -396,6 +396,7 @@ async fn create_place(
     validate_place_body(&body)?;
 
     let mut tx = state.pool.begin().await?;
+    lock_owned_vehicle_costs(&mut tx, auth.user_id).await?;
     let address_id = upsert_address(&mut tx, &body.address).await?;
     let cost_profile_id = upsert_cost_profile(
         &mut tx,
@@ -454,6 +455,7 @@ async fn update_place(
     .ok_or(AppError::NotFound)?;
 
     let mut tx = state.pool.begin().await?;
+    lock_owned_vehicle_costs(&mut tx, auth.user_id).await?;
     let address_id = upsert_address(&mut tx, &body.address).await?;
     let cost_profile_id = upsert_cost_profile(
         &mut tx,
@@ -535,6 +537,7 @@ async fn delete_place(
     }
 
     let mut tx = state.pool.begin().await?;
+    lock_owned_vehicle_costs(&mut tx, auth.user_id).await?;
     // Sessions reference the place without ON DELETE, so detach them first;
     // then give them the next-nearest place, if any, and its price.
     let detached = sqlx::query_scalar::<_, Uuid>(DETACH_PLACE_SESSIONS_SQL)

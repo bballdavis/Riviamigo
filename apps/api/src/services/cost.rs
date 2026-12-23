@@ -506,6 +506,26 @@ pub async fn recompute_after_session_removed(
     Ok(())
 }
 
+/// Wait for running repricings of the vehicles `user_id` owns, and hold off new
+/// ones until `tx` ends. A transaction that updates many of their sessions
+/// takes this first: repricing updates several too, in another order, and the
+/// two could deadlock.
+pub async fn lock_owned_vehicle_costs(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('charge-session-cost:' || vehicle_id::text, 0))
+           FROM (SELECT vehicle_id FROM riviamigo.vehicle_memberships
+                  WHERE user_id = $1 AND role = 'owner'
+                  ORDER BY vehicle_id) owned",
+    )
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Price every session on `session_id`'s plug-in, oldest first, and return the
 /// cost of each session priced.
 ///
