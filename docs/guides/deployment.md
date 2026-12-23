@@ -113,6 +113,16 @@ reprices any whose energy changed. It is forward-only: releases without it
 refuse to start against a database that has it. To go back, restore the backup
 taken before the upgrade with the previous image.
 
+Upgrading past 0057 applies migration 0058, which marks charging sessions whose
+session fee is charged per plug-in. It adds one nullable column and rewrites no
+data; after the upgrade the app reprices past sessions that have an automatic
+cost and a session fee once, when it starts collecting for each vehicle. Costs
+set by hand or marked free don't change. If collection is off for a vehicle, run
+**Recalculate charging costs** in **Settings > Jobs** instead. It is
+forward-only: releases without it refuse to start against a database that has
+it. To go back, restore the backup taken before the upgrade with the previous
+image.
+
 The PostgreSQL 18 image cannot reuse a PostgreSQL 16 data directory. Before upgrading an existing PostgreSQL 16 installation, create and verify a recovery package plus a raw `pg_dump`, stop the old stack, move its data directory aside, and restore into a newly initialized PostgreSQL 18 volume. Never point PostgreSQL 18 at the former PG16 directory. Follow the [backup and restore runbook](../runbooks/backup-restore.md) for the validation sequence.
 
 A new database image can ship a newer TimescaleDB extension than the one

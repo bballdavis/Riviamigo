@@ -154,7 +154,7 @@ pub async fn get_vehicle_battery_capacity(
 }
 
 pub async fn get_vehicle_owner_id(
-    pool: &PgPool,
+    executor: impl sqlx::PgExecutor<'_>,
     vehicle_id: Uuid,
 ) -> Result<Option<Uuid>, AppError> {
     let owner_id = sqlx::query_scalar::<_, Uuid>(
@@ -165,7 +165,7 @@ pub async fn get_vehicle_owner_id(
          LIMIT 1",
     )
     .bind(vehicle_id)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
 
     Ok(owner_id)

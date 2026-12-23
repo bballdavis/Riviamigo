@@ -939,6 +939,8 @@ pub async fn replay_charge_payload_summaries(
 #[derive(Debug, FromRow)]
 struct ReassignmentCandidateRow {
     id: Uuid,
+    vehicle_id: Uuid,
+    started_at: DateTime<Utc>,
     owner_vehicle_id: Uuid,
 }
 
@@ -970,7 +972,7 @@ pub async fn reassign_misattributed_api_sessions(
     let mut transaction = pool.begin().await?;
     let candidates = sqlx::query_as::<_, ReassignmentCandidateRow>(
         r#"
-        SELECT cs.id, owner.id AS owner_vehicle_id
+        SELECT cs.id, cs.vehicle_id, cs.started_at, owner.id AS owner_vehicle_id
         FROM riviamigo.charge_sessions cs
         JOIN riviamigo.vehicles current_vehicle ON current_vehicle.id = cs.vehicle_id
         JOIN riviamigo.vehicles owner
@@ -1031,7 +1033,7 @@ pub async fn reassign_misattributed_api_sessions(
         .await?
         .rows_affected();
         if moved > 0 {
-            reassigned.push(candidate.id);
+            reassigned.push(candidate);
         }
     }
     transaction.commit().await?;
@@ -1039,8 +1041,14 @@ pub async fn reassign_misattributed_api_sessions(
     // Cost resolution depends on the vehicle (profile and network
     // preferences), so price moved rows against their owner. Merging with the
     // owner's telemetry session happens during the owner's canonicalization.
-    for session_id in &reassigned {
-        crate::services::cost::recompute_charge_session_cost(pool, *session_id).await?;
+    for session in &reassigned {
+        crate::services::cost::recompute_charge_session_cost(pool, session.id).await?;
+        crate::services::cost::recompute_after_session_removed(
+            pool,
+            session.vehicle_id,
+            session.started_at,
+        )
+        .await?;
     }
 
     let reassigned = reassigned.len() as u64;
