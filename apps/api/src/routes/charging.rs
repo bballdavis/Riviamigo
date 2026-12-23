@@ -439,6 +439,14 @@ struct ChartSeriesSessionSourceRow {
     charger_type: Option<String>,
     network_vendor: Option<String>,
     peak_power_kw: Option<f64>,
+    #[sqlx(default)]
+    is_home: Option<bool>,
+    #[sqlx(default)]
+    delivered_kwh: Option<f64>,
+    #[sqlx(default)]
+    into_battery_kwh: Option<f64>,
+    #[sqlx(default)]
+    thermal_kwh: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -451,6 +459,34 @@ struct ChargeChartSeriesSession {
     cost_usd: Option<f64>,
     charger_type: Option<String>,
     location_name: Option<String>,
+    is_home: Option<bool>,
+    delivered_kwh: Option<f64>,
+    into_battery_kwh: Option<f64>,
+    thermal_kwh: Option<f64>,
+    vehicle_kwh: Option<f64>,
+    cost_group: ChargeCostGroup,
+}
+
+/// Where a session's cost belongs in the Charging Cost chart. Home comes
+/// first: a fast charger at home is still home charging.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ChargeCostGroup {
+    Home,
+    AwayAc,
+    Dc,
+    Unknown,
+}
+
+impl ChargeCostGroup {
+    fn of(is_home: Option<bool>, charger_type: Option<&str>) -> Self {
+        match (is_home, charger_type) {
+            (Some(true), _) => Self::Home,
+            (_, Some("DC")) => Self::Dc,
+            (_, Some(_)) => Self::AwayAc,
+            (_, None) => Self::Unknown,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -459,9 +495,28 @@ struct ChargeChartSeriesDay {
     day_start: DateTime<Utc>,
     total_energy_kwh: f64,
     session_count: i64,
+    /// Known costs only; a session without one adds nothing.
+    home_cost_usd: f64,
+    away_ac_cost_usd: f64,
+    dc_cost_usd: f64,
+    unknown_cost_usd: f64,
 }
 
-fn normalize_capacity_kwh(raw: f64) -> Option<f64> {
+impl ChargeChartSeriesDay {
+    fn add(&mut self, session: &ChargeChartSeriesSession) {
+        self.total_energy_kwh += session.energy_added_kwh.unwrap_or(0.0).max(0.0);
+        self.session_count += 1;
+        let cost = session.cost_usd.unwrap_or(0.0);
+        match session.cost_group {
+            ChargeCostGroup::Home => self.home_cost_usd += cost,
+            ChargeCostGroup::AwayAc => self.away_ac_cost_usd += cost,
+            ChargeCostGroup::Dc => self.dc_cost_usd += cost,
+            ChargeCostGroup::Unknown => self.unknown_cost_usd += cost,
+        }
+    }
+}
+
+pub(super) fn normalize_capacity_kwh(raw: f64) -> Option<f64> {
     if !raw.is_finite() || raw <= 0.0 {
         return None;
     }
@@ -1099,6 +1154,10 @@ async fn get_chart_series_response(
             COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', CASE WHEN cs.network_vendor ~ '_' AND cs.network_vendor !~ '[a-z]' THEN initcap(replace(TRIM(cs.network_vendor), '_', ' ')) ELSE NULLIF(TRIM(cs.network_vendor), '') END, NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name,
             cs.charger_type,
             cs.network_vendor,
+            cs.is_home,
+            cs.delivered_energy_kwh AS delivered_kwh,
+            cs.energy_into_battery_kwh AS into_battery_kwh,
+            cs.energy_into_thermal_kwh AS thermal_kwh,
             COALESCE(cs.max_charge_rate_kw, cs.avg_charge_rate_kw,
                 CASE
                     WHEN cs.duration_minutes > 0
@@ -1125,6 +1184,10 @@ async fn get_chart_series_response(
             "day_start": day.day_start,
             "total_energy_kwh": day.total_energy_kwh,
             "session_count": day.session_count,
+            "home_cost_usd": day.home_cost_usd,
+            "away_ac_cost_usd": day.away_ac_cost_usd,
+            "dc_cost_usd": day.dc_cost_usd,
+            "unknown_cost_usd": day.unknown_cost_usd,
         })).collect::<Vec<_>>(),
         "daily_sessions": daily_sessions.iter().map(|session| serde_json::json!({
             "session_id": session.session_id,
@@ -1135,6 +1198,12 @@ async fn get_chart_series_response(
             "cost_usd": session.cost_usd,
             "charger_type": session.charger_type,
             "location_name": session.location_name,
+            "is_home": session.is_home,
+            "delivered_kwh": session.delivered_kwh,
+            "into_battery_kwh": session.into_battery_kwh,
+            "thermal_kwh": session.thermal_kwh,
+            "vehicle_kwh": session.vehicle_kwh,
+            "cost_group": session.cost_group,
         })).collect::<Vec<_>>(),
     })))
 }
@@ -1148,6 +1217,11 @@ fn build_charge_chart_series(
             let day_local = row
                 .session_day_local
                 .unwrap_or_else(|| row.started_at.format("%Y-%m-%d").to_string());
+            let charger_type = normalize_chart_charger_type(
+                row.charger_type.as_deref(),
+                row.network_vendor.as_deref(),
+                row.peak_power_kw,
+            );
             ChargeChartSeriesSession {
                 session_id: row.session_id,
                 day_start: day_start_from_label(&day_local),
@@ -1155,12 +1229,20 @@ fn build_charge_chart_series(
                 started_at: row.started_at,
                 energy_added_kwh: row.energy_kwh,
                 cost_usd: row.cost_usd,
-                charger_type: normalize_chart_charger_type(
-                    row.charger_type.as_deref(),
-                    row.network_vendor.as_deref(),
-                    row.peak_power_kw,
-                ),
+                cost_group: ChargeCostGroup::of(row.is_home, charger_type.as_deref()),
+                charger_type,
                 location_name: row.location_name,
+                is_home: row.is_home,
+                vehicle_kwh: row.delivered_kwh.and_then(|delivered| {
+                    crate::services::charge_energy::vehicle_kwh(
+                        delivered,
+                        row.into_battery_kwh,
+                        row.thermal_kwh,
+                    )
+                }),
+                delivered_kwh: row.delivered_kwh,
+                into_battery_kwh: row.into_battery_kwh,
+                thermal_kwh: row.thermal_kwh,
             }
         })
         .collect::<Vec<_>>();
@@ -1174,27 +1256,30 @@ fn build_charge_chart_series(
 
     let mut daily = Vec::<ChargeChartSeriesDay>::new();
     for session in &sessions {
-        let energy = session.energy_added_kwh.unwrap_or(0.0).max(0.0);
-        if let Some(current) = daily.last_mut() {
-            if current.day_local == session.day_local {
-                current.total_energy_kwh += energy;
-                current.session_count += 1;
-                continue;
-            }
+        if daily
+            .last()
+            .is_none_or(|day| day.day_local != session.day_local)
+        {
+            daily.push(ChargeChartSeriesDay {
+                day_local: session.day_local.clone(),
+                day_start: session.day_start,
+                total_energy_kwh: 0.0,
+                session_count: 0,
+                home_cost_usd: 0.0,
+                away_ac_cost_usd: 0.0,
+                dc_cost_usd: 0.0,
+                unknown_cost_usd: 0.0,
+            });
         }
-
-        daily.push(ChargeChartSeriesDay {
-            day_local: session.day_local.clone(),
-            day_start: session.day_start,
-            total_energy_kwh: energy,
-            session_count: 1,
-        });
+        if let Some(day) = daily.last_mut() {
+            day.add(session);
+        }
     }
 
     (daily, sessions)
 }
 
-fn day_start_from_label(day_local: &str) -> DateTime<Utc> {
+pub(super) fn day_start_from_label(day_local: &str) -> DateTime<Utc> {
     NaiveDate::parse_from_str(day_local, "%Y-%m-%d")
         .ok()
         .and_then(|date| date.and_hms_opt(0, 0, 0))
@@ -1732,6 +1817,10 @@ mod tests {
                 charger_type: Some("ac".into()),
                 network_vendor: None,
                 peak_power_kw: Some(11.2),
+                is_home: None,
+                delivered_kwh: None,
+                into_battery_kwh: None,
+                thermal_kwh: None,
             },
             ChartSeriesSessionSourceRow {
                 session_id: second,
@@ -1743,6 +1832,10 @@ mod tests {
                 charger_type: Some("dc".into()),
                 network_vendor: None,
                 peak_power_kw: Some(105.0),
+                is_home: None,
+                delivered_kwh: None,
+                into_battery_kwh: None,
+                thermal_kwh: None,
             },
         ]);
 
@@ -1755,6 +1848,20 @@ mod tests {
         assert_eq!(sessions[1].session_id, second);
         assert_eq!(sessions[0].cost_usd, Some(2.25));
         assert_eq!(sessions[1].cost_usd, Some(6.50));
+        // Neither is marked as home, so the first is away AC despite its name.
+        assert_eq!(daily[0].home_cost_usd, 0.0);
+        assert_eq!(daily[0].away_ac_cost_usd, 2.25);
+        assert_eq!(daily[0].dc_cost_usd, 6.50);
+        assert_eq!(daily[0].unknown_cost_usd, 0.0);
+    }
+
+    #[test]
+    fn a_session_belongs_to_one_cost_group() {
+        use crate::routes::charging::ChargeCostGroup::{self, *};
+        assert_eq!(ChargeCostGroup::of(Some(true), Some("DC")), Home);
+        assert_eq!(ChargeCostGroup::of(Some(false), Some("DC")), Dc);
+        assert_eq!(ChargeCostGroup::of(None, Some("AC")), AwayAc);
+        assert_eq!(ChargeCostGroup::of(None, None), Unknown);
     }
 
     #[test]
@@ -1770,6 +1877,10 @@ mod tests {
             charger_type: None,
             network_vendor: Some("tesla".into()),
             peak_power_kw: Some(148.0),
+            is_home: None,
+            delivered_kwh: None,
+            into_battery_kwh: None,
+            thermal_kwh: None,
         }]);
 
         assert_eq!(daily[0].day_local, "2026-06-20");
@@ -1792,6 +1903,10 @@ mod tests {
                 charger_type: Some("ac".into()),
                 network_vendor: None,
                 peak_power_kw: Some(9.6),
+                is_home: None,
+                delivered_kwh: None,
+                into_battery_kwh: None,
+                thermal_kwh: None,
             })
             .collect::<Vec<_>>();
 

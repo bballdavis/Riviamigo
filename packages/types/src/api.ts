@@ -636,6 +636,10 @@ export interface ChargingChartDailyPoint {
   day_start: string;
   total_energy_kwh: number;
   session_count: number;
+  home_cost_usd: number;
+  away_ac_cost_usd: number;
+  dc_cost_usd: number;
+  unknown_cost_usd: number;
 }
 
 export interface ChargingChartSessionPoint {
@@ -647,6 +651,26 @@ export interface ChargingChartSessionPoint {
   cost_usd: number | null;
   charger_type: ChargerType | null;
   location_name: string | null;
+  /** Rivian's delivered energy and where it went; null where Rivian sent none. */
+  delivered_kwh: number | null;
+  into_battery_kwh: number | null;
+  thermal_kwh: number | null;
+  vehicle_kwh: number | null;
+  /** Where the session's cost belongs: home first, then the charger type. */
+  cost_group: ChargeCostGroup;
+}
+
+export type ChargeCostGroup = 'home' | 'away_ac' | 'dc' | 'unknown';
+
+/** Trips totalled for one local day. Days without a trip are not returned. */
+export interface DrivingDay {
+  /** `YYYY-MM-DD` in the app timezone. */
+  day_local: string;
+  day_start: string;
+  trip_count: number;
+  distance_miles: number;
+  duration_seconds: number;
+  max_speed_mph: number | null;
 }
 
 export interface ChargingChartSeries {
@@ -678,6 +702,11 @@ export interface EfficiencySummary {
   total_miles: number;
   efficiency_miles: number;
   coverage_percent: number;
+  /**
+   * Energy the battery gave up over the range, parked use included, per mile
+   * driven. Null for a short or sparse range, and with a trip tag filter.
+   */
+  overall: { wh_per_mi: number; energy_used_kwh: number; miles: number } | null;
 }
 
 export interface EfficiencyByTag {

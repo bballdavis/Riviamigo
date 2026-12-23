@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TripTagAssignmentRequest } from '@riviamigo/types';
 import { api } from './api';
+import { queryKeys } from './queryKeys';
 import { useAuthReady } from './useAuthState';
 
 const TRIPS_LIST_QUERY_VERSION = 'v2';
@@ -80,6 +81,26 @@ export function useTirePressureTimeline(
     refetchOnReconnect: false,
     refetchOnMount: 'always',
     meta: { persist: false },
+  });
+}
+
+/** Driving totals per local day, for the Daily Driving chart. */
+export function useDrivingDays(
+  vehicleId: string | null,
+  from: string | null,
+  to: string | null,
+  filters?: TripTagFilters,
+) {
+  const authReady = useAuthReady();
+  const lifetime = !from && !to;
+  const tagFilters = normalizeTagFilters(filters);
+  return useQuery({
+    queryKey: queryKeys.trips.daily(vehicleId, from, to, lifetime, tagFilters),
+    queryFn: () => api.getDrivingDays(vehicleId!, from, to, lifetime, tagFilters),
+    enabled: authReady && !!vehicleId,
+    staleTime: 5 * 60 * 1000,
+    refetchOnMount: 'always',
+    placeholderData: (previous) => previous,
   });
 }
 

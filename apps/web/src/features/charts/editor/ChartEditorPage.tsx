@@ -7,6 +7,10 @@ import {
   efficiencyTrendWindowOf,
   efficiencyTrendWindowOptionLabel,
   isEfficiencyTrendWindow,
+  isChartPeriod,
+  periodGroupingOf,
+  supportsPeriodGrouping,
+  withPeriodGrouping,
   withEfficiencyTrendWindow,
   ManagedChartRuntime,
   ChartDefinitionV1Schema,
@@ -637,6 +641,7 @@ function CurvesSection({
             </p>
           )}
           <EfficiencyTrendWindowField definition={definition} onChange={onChange} />
+          <PeriodGroupingField slug={chartSlug} definition={definition} onChange={onChange} />
           {mixed ? (
             <p className="rounded-lg border border-status-warning/30 bg-status-warning/10 p-3 text-xs text-status-warning">
               This chart uses mixed domains. Use Advanced to edit its exact field bindings.
@@ -1526,6 +1531,41 @@ function EfficiencyTrendWindowField({
             {window === DEFAULT_EFFICIENCY_TREND_WINDOW ? ' (default)' : ''}
           </option>
         ))}
+      </select>
+    </EditorField>
+  );
+}
+
+/**
+ * The period a day-totals chart opens with. Viewers can still switch it on the
+ * chart itself; that choice lasts until they reload and is not saved here.
+ */
+function PeriodGroupingField({
+  slug,
+  definition,
+  onChange,
+}: {
+  slug: string | null | undefined;
+  definition: ChartDefinitionV1;
+  onChange: (mutator: (definition: ChartDefinitionV1) => ChartDefinitionV1) => void;
+}) {
+  if (!supportsPeriodGrouping(slug)) return null;
+  return (
+    <EditorField
+      label="Default period"
+      hint="What each bar adds up when the chart opens. Day, Week, and Month can still be switched on the chart."
+    >
+      <select
+        value={periodGroupingOf(definition)}
+        onChange={(event) => {
+          const period = event.target.value;
+          if (isChartPeriod(period)) onChange((current) => withPeriodGrouping(current, period));
+        }}
+        className="editor-input"
+      >
+        <option value="day">Day</option>
+        <option value="week">Week</option>
+        <option value="month">Month</option>
       </select>
     </EditorField>
   );

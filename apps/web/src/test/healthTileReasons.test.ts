@@ -30,6 +30,19 @@ describe('health tile reasons', () => {
   });
 
   describe('tires', () => {
+    it('compares the range as shown, and shows a decimal only where asked', () => {
+      const uneven = wheels([42.06, 41.7, 42.42, 42.06]);
+      expect(explainTires(uneven, 48, 'Check', false).reasons[0]).toBe(
+        'All four tires are below the 48 psi target (42 psi).'
+      );
+      const precise = explainTires(uneven, 48, 'Check', false, null, 1);
+      expect(precise.reasons[0]).toBe(
+        'All four tires are below the 48 psi target (41.7 psi to 42.4 psi).'
+      );
+      expect(precise.findings[0]?.line).toBe('Front Left: 42.1 psi, 5.9 psi below target');
+      expect(precise.targetLabel).toBe('48 psi');
+    });
+
     it('says all four tires are below the target, with the readings', () => {
       const result = explainTires(wheels([43, 43, 43, 43]), 48, 'Check', false);
       expect(result.reasons).toEqual(['All four tires are below the 48 psi target (43 psi).']);

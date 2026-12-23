@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SensorChipValue, splitValueUnit, valueWidthEm } from '../../../../packages/dashboards/src/widgets/sensor/SensorChipCard';
 
@@ -67,6 +67,7 @@ const metricMocks = vi.hoisted(() => ({
     total_miles: number;
     efficiency_miles: number;
     coverage_percent: number;
+    overall?: { wh_per_mi: number; energy_used_kwh: number; miles: number } | null;
   },
   vehicleStatus: null as null | Record<string, unknown>,
 }));
@@ -596,8 +597,33 @@ describe('dashboard sensor chips', () => {
     expect(screen.getByText('99%')).toBeInTheDocument();
     expect(screen.getByText('1,200 mi / 1,211 mi')).toBeInTheDocument();
 
-    fireEvent.focus(screen.getByRole('button', { name: 'Consumption Data Coverage help' }));
+    act(() => screen.getByRole('button', { name: 'Consumption Data Coverage help' }).focus());
     expect(screen.getByRole('tooltip')).toHaveTextContent('Share of miles in this range');
+  });
+
+  it('shows overall efficiency with the energy used, and why it is missing otherwise', () => {
+    const summary = { avg: 400, p10: 300, p90: 500, total_miles: 100, efficiency_miles: 100, coverage_percent: 100 };
+    const renderOverall = (ctx: React.ComponentProps<typeof DashboardRenderer>['ctx'] = defaultCtx) =>
+      render(<DashboardRenderer config={config(false, false, {}, 'overall_efficiency', 'Overall')} ctx={ctx} />);
+    const help = () => {
+      act(() => screen.getByRole('button', { name: 'Overall help' }).focus());
+      return screen.getByRole('tooltip');
+    };
+
+    metricMocks.efficiencySummary = { ...summary, overall: { wh_per_mi: 500, energy_used_kwh: 50, miles: 100 } };
+    let view = renderOverall();
+    expect(screen.getByText('2.0 mi/kWh')).toBeInTheDocument();
+    expect(help()).toHaveTextContent('50.0 kWh used over 100 mi.');
+    view.unmount();
+
+    metricMocks.efficiencySummary = { ...summary, overall: null };
+    view = renderOverall();
+    expect(screen.getByText('-')).toBeInTheDocument();
+    expect(help()).toHaveTextContent('This range is too short');
+    view.unmount();
+
+    renderOverall({ ...defaultCtx, tripTagFilter: { tagIds: ['tag-1'], tagMatch: 'all', untagged: false } });
+    expect(help()).toHaveTextContent('no figure while a tag filter is on');
   });
 
   it('explains the distance-weighted average and its data coverage', () => {
@@ -619,7 +645,7 @@ describe('dashboard sensor chips', () => {
 
     render(<DashboardRenderer config={config(false, false, {}, 'avg_efficiency', 'Avg Consumption')} ctx={defaultCtx} />);
 
-    fireEvent.focus(screen.getByRole('button', { name: 'Avg Consumption help' }));
+    act(() => screen.getByRole('button', { name: 'Avg Consumption help' }).focus());
     expect(screen.getByRole('tooltip')).toHaveTextContent('Total estimated battery energy used ÷ miles driven');
     expect(screen.getByRole('tooltip')).toHaveTextContent('1,200 mi of 1,211 mi');
   });

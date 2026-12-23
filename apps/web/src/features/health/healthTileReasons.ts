@@ -1,7 +1,7 @@
 import type { VehicleHealthRuntime } from '@riviamigo/types';
 import type { TireWheel } from '@riviamigo/ui/lib/vehicleTires';
 import { getTireHealthTone } from '@riviamigo/ui/lib/vehicleTires';
-import { formatPressure } from '@riviamigo/ui/lib/utils';
+import { formatPressure, getUnitPreferences } from '@riviamigo/ui/lib/utils';
 import {
   readThermal,
   readTwelveVolt,
@@ -194,15 +194,21 @@ export type TireExplanation = HealthTileExplanation & {
 
 /**
  * `summaryLabel` is the tile's own label (Normal, Check, Partial, Unavailable),
- * so the reasons always explain the state that is shown.
+ * so the reasons always explain the state that is shown. `psiDigits` is the
+ * precision of the readings: the Tire Pressure card shows one decimal, the
+ * at-a-glance tile whole psi.
  */
 export function explainTires(
   wheels: TireWheel[],
   targetPsi: number,
   summaryLabel: string,
   isNormal: boolean,
-  updatedAt: string | null | undefined = null
+  updatedAt: string | null | undefined = null,
+  psiDigits = 0
 ): TireExplanation {
+  // kPa readings are always whole, so their gap comes from whole psi as well.
+  const gapDigits = getUnitPreferences().pressure_unit === 'kpa' ? 0 : psiDigits;
+  const roundPsi = (psi: number) => Number(psi.toFixed(gapDigits));
   const targetLabel = formatPressure(targetPsi);
   // Same rule as the badge: a tire 3 psi or more below target needs a look.
   const meaning = `Each tire compared with your ${targetLabel} target from Settings > Vehicles. A tire ${formatPressure(3)} or more below it shows Check.`;
@@ -226,24 +232,25 @@ export function explainTires(
       continue;
     }
     lowCount += 1;
-    const belowPsi = Math.round(targetPsi) - Math.round(wheel.psi);
+    const belowPsi = roundPsi(Math.round(targetPsi) - roundPsi(wheel.psi));
     findings.push({
       position: wheel.position,
       label: wheel.label,
       psi: wheel.psi,
       belowPsi,
-      line: `${wheel.label}: ${formatPressure(wheel.psi)}, ${formatPressure(belowPsi)} below target`,
+      line: `${wheel.label}: ${formatPressure(wheel.psi, psiDigits)}, ${formatPressure(belowPsi, psiDigits)} below target`,
     });
   }
 
   const lowFindings = findings.filter((finding) => finding.belowPsi !== null);
   if (lowCount > 0 && lowCount === wheels.length) {
     const readings = lowFindings.map((finding) => finding.psi as number);
-    const lowest = Math.min(...readings);
-    const highest = Math.max(...readings);
+    // Compared as shown: 41.8 and 42.2 are both "42 psi" when rounded.
+    const lowest = formatPressure(Math.min(...readings), psiDigits);
+    const highest = formatPressure(Math.max(...readings), psiDigits);
     reasons.unshift(
       `All four tires are below the ${targetLabel} target (${
-        lowest === highest ? formatPressure(lowest) : `${formatPressure(lowest)} to ${formatPressure(highest)}`
+        lowest === highest ? lowest : `${lowest} to ${highest}`
       }).`
     );
   } else {
@@ -270,7 +277,7 @@ export function explainTires(
         wheel.valid === false
           ? 'Invalid sensor'
           : typeof wheel.psi === 'number'
-            ? formatPressure(wheel.psi)
+            ? formatPressure(wheel.psi, psiDigits)
             : 'No reading',
       tone: flagged ? 'warning' : typeof wheel.psi === 'number' ? 'success' : undefined,
     });

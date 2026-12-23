@@ -54,6 +54,7 @@ export {
 	useTripPowerProfile,
 	useTripDetailSeries,
 	useTirePressureTimeline,
+	useDrivingDays,
 	useTripTags,
 	useCreateTripTag,
 	useUpdateTripTag,

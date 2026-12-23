@@ -73,6 +73,7 @@ export {
   withEfficiencyTrendWindow,
   type EfficiencyTrendWindow,
 } from './charts/efficiencyTrendWindow';
+export { isChartPeriod, periodGroupingOf, supportsPeriodGrouping, withPeriodGrouping } from './charts/periodGrouping';
 export {
   chartAxisStoredUnit,
   manifestFieldUnitLookup,

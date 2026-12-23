@@ -173,7 +173,7 @@ describe('dashboard component registry', () => {
     });
     expect(trips?.widgets.some((widget) => widget.managedKey === 'trips.tire-pressure-timeline')).toBe(false);
     expect(trips?.widgets.find((widget) => widget.definitionId === 'trips.map')?.layout).toEqual({ x: 0, y: 2, w: 12, h: 10 });
-    expect(trips?.widgets.find((widget) => widget.definitionId === 'trips.table')?.layout).toEqual({ x: 0, y: 12, w: 12, h: 14 });
+    expect(trips?.widgets.find((widget) => widget.definitionId === 'trips.table')?.layout).toEqual({ x: 0, y: 22, w: 12, h: 14 });
   });
 
   it('reshapes the charging summary around the connected charging custom chip', () => {

@@ -23,7 +23,9 @@ export type DashboardChartSource =
   | 'battery_degradation'
   | 'battery_capacity_mileage'
   | 'projected_range_mileage'
-  | 'tire_pressure_trips';
+  | 'tire_pressure_trips'
+  | 'charging_cost'
+  | 'daily_driving';
 
 export interface DashboardChartDefinition {
   id: string;
@@ -85,6 +87,11 @@ const CHART_ROUTING: Record<string, DashboardChartRouting> = {
     minSize: { w: 4, h: 3 },
   },
   'charge-level': { source: 'soc_history', defaultSize: { w: 12, h: 4 }, minSize: { w: 4, h: 3 } },
+  'charging-cost': {
+    source: 'charging_cost',
+    defaultSize: { w: 12, h: 4 },
+    minSize: { w: 4, h: 3 },
+  },
   'charging-curve-analysis': {
     source: 'charging_curve_analysis',
     defaultSize: { w: 12, h: 6 },
@@ -97,6 +104,11 @@ const CHART_ROUTING: Record<string, DashboardChartRouting> = {
   },
   'charging-weekly-energy': {
     source: 'charging_weekly_energy',
+    defaultSize: { w: 12, h: 4 },
+    minSize: { w: 4, h: 3 },
+  },
+  'daily-driving': {
+    source: 'daily_driving',
     defaultSize: { w: 12, h: 4 },
     minSize: { w: 4, h: 3 },
   },
@@ -161,6 +173,8 @@ export type BundledRendererCapability = {
   editing: 'rich' | 'color';
   /** The renderer alternates a second curve color (Daily Phantom Drain's parks). */
   alternateColor?: boolean;
+  /** The chart adds days up into weeks and months, with an editable default period. */
+  periodGrouping?: boolean;
   x: { sourceId: string; field: string; kind: ChartDefinitionV1['x']['kind'] };
   curves: readonly { sourceId: string; field: string }[];
 };
@@ -253,7 +267,11 @@ export function validateBundledRendererDefinition(
     }
   }
   if (canonical && capability.editing !== 'rich') {
-    if (!sameConfigValue(definition.sources, canonical.sources)) {
+    const comparableSources = (sources: ChartDefinitionV1['sources']) =>
+      capability.periodGrouping
+        ? sources.map(({ params: { grouping: _grouping, ...params }, ...source }) => ({ ...source, params }))
+        : sources;
+    if (!sameConfigValue(comparableSources(definition.sources), comparableSources(canonical.sources))) {
       errors.push({
         path: 'config.sources',
         message: 'This bundled renderer owns its data bindings; duplicate the chart to build a custom source configuration.',
@@ -278,6 +296,8 @@ export function validateBundledRendererDefinition(
     const supportsYDomain = [
       'daily-charge-sessions',
       'daily-energy-bars',
+      'charging-cost-bars',
+      'daily-driving-bars',
       'phantom-drain',
       'tire-pressure-timeline',
     ].includes(capability.renderer);
@@ -384,6 +404,22 @@ export function getChartSettingsCapabilities(
         timeFilter: false,
         axes: {
           y: axisCapability('Energy charged', definition.yUnit),
+        },
+        xDomainSource: 'dashboard-timeframe',
+      };
+    case 'charging_cost':
+      return {
+        timeFilter: false,
+        axes: {
+          y: axisCapability('Cost', definition.yUnit),
+        },
+        xDomainSource: 'dashboard-timeframe',
+      };
+    case 'daily_driving':
+      return {
+        timeFilter: false,
+        axes: {
+          y: axisCapability('Distance', definition.yUnit),
         },
         xDomainSource: 'dashboard-timeframe',
       };

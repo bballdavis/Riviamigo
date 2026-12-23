@@ -8,6 +8,8 @@ pub const BUNDLED_CHART_BASELINE_REVISION: i32 = 5;
 
 const BUNDLED_CHART_DEFAULTS: &str = include_str!("../../charts/defaults.json");
 const RETIRED_BUNDLED_CHART_SLUGS: &[&str] = &["charge-session-curve"];
+const RENAME_ENERGY_CHARGED_DESCRIPTION_SQL: &str =
+    "UPDATE riviamigo.charts SET description = 'Energy charged per day, week, or month, split by where it went.' WHERE owner_id IS NULL AND slug = 'charging-weekly-energy' AND description = 'Daily total charging energy.'";
 const DELETE_RETIRED_BUNDLED_CHART_SQL: &str =
     "DELETE FROM riviamigo.charts WHERE owner_id IS NULL AND slug = $1";
 const UPSERT_BUNDLED_CHART_SQL: &str =
@@ -43,6 +45,12 @@ pub async fn seed_defaults(pool: &PgPool) -> anyhow::Result<()> {
             .await?;
     }
 
+    // The chart itself is unchanged, so an administrator's edits to it stand;
+    // only the stock description still said the bars were daily totals.
+    sqlx::query(RENAME_ENERGY_CHARGED_DESCRIPTION_SQL)
+        .execute(pool)
+        .await?;
+
     tracing::debug!(count, "bundled chart defaults seeded");
     Ok(())
 }
@@ -67,7 +75,7 @@ mod tests {
     #[test]
     fn embedded_baseline_contains_the_complete_renderer_compatible_inventory() {
         let defaults: Vec<Value> = serde_json::from_str(BUNDLED_CHART_DEFAULTS).unwrap();
-        assert_eq!(defaults.len(), 16);
+        assert_eq!(defaults.len(), 18);
         let slugs = defaults
             .iter()
             .map(|chart| chart["slug"].as_str().unwrap())

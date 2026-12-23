@@ -32,6 +32,27 @@ function bandHelp(band: string): ChartHelp {
 }
 
 const CHART_HELP: Readonly<Record<string, ChartHelp>> = {
+  'charging-weekly-energy': {
+    paragraphs: [
+      'Each bar is the energy delivered while charging, split into what reached the battery, what heated it, and what the vehicle used meanwhile.',
+      'Rivian does not report that split for every session. Energy without one is shown whole, in gray, as Not split.',
+    ],
+    more: 'More in the Charging guide, under Charging charts.',
+  },
+  'charging-cost': {
+    paragraphs: [
+      'Each bar is what charging cost, with the average price per kWh below it. Home is any session at a place of type Home; the rest is split by charger type.',
+      'A session with no recorded cost adds nothing to the bar and is left out of the average. Hover over a bar to see how many there were.',
+    ],
+    more: 'More in the Charging guide, under Charging charts.',
+  },
+  'daily-driving': {
+    paragraphs: [
+      'Each bar is the distance of the trips that started in that day, week, or month. Hover over one for its trips, time, and speeds.',
+      'Average speed is distance over time driving, so stops during a trip count.',
+    ],
+    more: 'More in the Trips guide, under Daily Driving.',
+  },
   'efficiency-temperature': RELATIVE_BARS,
   'efficiency-mode': RELATIVE_BARS,
   'efficiency-tags': RELATIVE_BARS,

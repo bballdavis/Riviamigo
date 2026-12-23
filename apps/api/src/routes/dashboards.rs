@@ -13,9 +13,11 @@ use crate::{
     middleware::auth::{AppState, AuthUser},
 };
 
+mod baseline;
+
 // Advance this whenever a bundled system dashboard changes so existing
 // installations receive the new baseline on their next startup.
-const BUNDLED_DASHBOARD_BASELINE_REVISION: i32 = 9;
+const BUNDLED_DASHBOARD_BASELINE_REVISION: i32 = 10;
 
 const RETIRED_TRIPS_MANAGED_WIDGETS: &[(&str, &str)] = &[(
     "trips.tire-pressure-timeline",
@@ -612,6 +614,18 @@ pub async fn seed_defaults(pool: &sqlx::PgPool) -> anyhow::Result<()> {
         let config =
             dashboard_config_with_metadata(config, id, None, &slug, &name, None, true, true);
 
+        if baseline::upgrade_edited_dashboard(
+            pool,
+            id,
+            &slug,
+            &config,
+            BUNDLED_DASHBOARD_BASELINE_REVISION,
+        )
+        .await?
+        {
+            continue;
+        }
+
         let result = sqlx::query(UPSERT_SYSTEM_DEFAULT_SQL)
             .bind(id)
             .bind(slug)
@@ -897,7 +911,7 @@ mod tests {
             .and_then(|widget| widget["options"]["chartIds"].as_array())
             .expect("efficiency chart IDs");
 
-        assert_eq!(BUNDLED_DASHBOARD_BASELINE_REVISION, 9);
+        assert_eq!(BUNDLED_DASHBOARD_BASELINE_REVISION, 10);
         assert!(chart_ids.iter().any(|id| id == "efficiency-tags"));
         assert!(UPSERT_SYSTEM_DEFAULT_SQL.contains("dashboards.owner_id IS NULL"));
         assert!(UPSERT_SYSTEM_DEFAULT_SQL.contains("dashboards.is_default = TRUE"));

@@ -104,6 +104,8 @@ describe('Trip detail page', () => {
     expect(screen.getByText('Distance Driven')).toBeInTheDocument();
     expect(screen.getByText('Avg. Effic. (Wh/mi)')).toBeInTheDocument();
     expect(screen.getByText('Avg. Speed')).toBeInTheDocument();
+    expect(screen.getByText('Top Speed')).toBeInTheDocument();
+    expect(screen.getByText('72.0 mph')).toBeInTheDocument();
     expect(screen.getByText('Duration')).toBeInTheDocument();
     expect(screen.getByText('Drive Chart')).toBeInTheDocument();
     expect(screen.getByText('Speed Histogram')).toBeInTheDocument();

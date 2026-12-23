@@ -67,6 +67,36 @@
     "editing": "rich"
   },
   {
+    "slug": "charging-cost",
+    "source": "charging_cost",
+    "renderer": "charging-cost-bars",
+    "x": {
+      "sourceId": "charging.sessions",
+      "field": "day_start",
+      "kind": "time"
+    },
+    "curves": [
+      {
+        "sourceId": "charging.sessions",
+        "field": "home_cost_usd"
+      },
+      {
+        "sourceId": "charging.sessions",
+        "field": "away_ac_cost_usd"
+      },
+      {
+        "sourceId": "charging.sessions",
+        "field": "dc_cost_usd"
+      },
+      {
+        "sourceId": "charging.sessions",
+        "field": "unknown_cost_usd"
+      }
+    ],
+    "editing": "color",
+    "periodGrouping": true
+  },
+  {
     "slug": "charging-curve-analysis",
     "source": "charging_curve_analysis",
     "renderer": "rich-time-series",
@@ -115,7 +145,26 @@
         "field": "total_energy_kwh"
       }
     ],
-    "editing": "color"
+    "editing": "color",
+    "periodGrouping": true
+  },
+  {
+    "slug": "daily-driving",
+    "source": "daily_driving",
+    "renderer": "daily-driving-bars",
+    "x": {
+      "sourceId": "trips.daily",
+      "field": "day_start",
+      "kind": "time"
+    },
+    "curves": [
+      {
+        "sourceId": "trips.daily",
+        "field": "distance_miles"
+      }
+    ],
+    "editing": "color",
+    "periodGrouping": true
   },
   {
     "slug": "efficiency-mode",

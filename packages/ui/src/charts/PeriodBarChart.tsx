@@ -1,0 +1,390 @@
+import * as React from 'react';
+import { RotateCcw } from 'lucide-react';
+import {
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  LabelList,
+  Line,
+  ReferenceArea,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  CHART_BAR_STYLE,
+  CHART_COLORS,
+  TICK_STYLE,
+  TOOLTIP_CURSOR_STYLE,
+} from './ChartProvider';
+import { measureChartText, selectAdaptiveAxisLabelIndices, selectValueLabelIndices } from './chartLabelLayout';
+import { topRoundedBarPath } from './DailyChargeSessionsChart';
+import { ChartSkeleton } from '../primitives/Skeleton';
+import { SegmentedControl } from '../primitives/SegmentedControl';
+import { CHART_PERIODS, periodAxisLabel, periodLabel, type ChartPeriod } from '../lib/chartPeriods';
+import { cn, formatSmartNumber } from '../lib/utils';
+
+export interface PeriodBarSegment {
+  key: string;
+  label: string;
+  color: string;
+}
+
+export interface PeriodBarTooltipRow {
+  label: string;
+  value: string;
+  /** Quieter text after the value, such as a share or a session count. */
+  detail?: string;
+  color?: string;
+}
+
+/** One day, week, or month, already in display units. */
+export interface PeriodBarDatum {
+  /** First day of the period, `YYYY-MM-DD`. */
+  start: string;
+  /** Segment heights by segment key. */
+  values: Record<string, number>;
+  total: number;
+  /** Text above the bar; omitted for a period with nothing in it. */
+  totalLabel?: string | undefined;
+  /** A second line under the period's axis label. */
+  caption?: string | undefined;
+  tooltip: { rows: PeriodBarTooltipRow[]; summary: PeriodBarTooltipRow[]; note?: string | undefined };
+}
+
+export interface PeriodBarChartProps {
+  /** Renderer id, exposed for diagnostics and tests. */
+  renderer: string;
+  /** What the bars measure, for assistive technology. */
+  label: string;
+  data: PeriodBarDatum[];
+  segments: PeriodBarSegment[];
+  period: ChartPeriod;
+  onPeriodChange: (period: ChartPeriod) => void;
+  axisLabel: string;
+  formatAxis?: (value: number) => string;
+  height?: number;
+  loading?: boolean;
+  emptyTitle?: string | undefined;
+  yRange?: [number, number] | undefined;
+  /** Touch exploration in the expanded viewer: a drag moves the tooltip, not the page. */
+  interactionMode?: 'standard' | 'touch-explore' | undefined;
+}
+
+const PERIOD_OPTIONS = CHART_PERIODS.map((value) => ({
+  value,
+  label: { day: 'Day', week: 'Week', month: 'Month' }[value],
+}));
+const AXIS_WIDTH = 48;
+const MARGIN = { top: 22, right: 8, left: 4, bottom: 0 } as const;
+const FALLBACK_WIDTH = 640;
+
+/** The segment that ends a bar at the top, which is the one with rounded corners. */
+function topSegmentKey(datum: PeriodBarDatum, segments: readonly PeriodBarSegment[]) {
+  return segments.filter((segment) => (datum.values[segment.key] ?? 0) > 0).at(-1)?.key;
+}
+
+/**
+ * Totals per day, week, or month as bars, stacked when there is more than one
+ * segment. The period is switched on the chart; periods with nothing in them
+ * keep their place on the axis.
+ */
+export function PeriodBarChart({
+  renderer,
+  label,
+  data,
+  segments,
+  period,
+  onPeriodChange,
+  axisLabel,
+  formatAxis = (value) => formatSmartNumber(value, Math.abs(value) >= 10 ? 0 : 1),
+  height = 280,
+  loading = false,
+  emptyTitle = 'No data for this period',
+  yRange,
+  interactionMode = 'standard',
+}: PeriodBarChartProps) {
+  const plotRef = React.useRef<HTMLDivElement | null>(null);
+  const [width, setWidth] = React.useState(FALLBACK_WIDTH);
+  const [zoom, setZoom] = React.useState<{ from: string; to: string } | null>(null);
+  const [drag, setDrag] = React.useState<{ from: string; to: string } | null>(null);
+  const hasData = data.some((datum) => datum.total > 0 || datum.tooltip.rows.length > 0);
+  const showPlot = !loading && hasData;
+
+  React.useEffect(() => {
+    const element = plotRef.current;
+    if (!element) return undefined;
+    const update = () => {
+      if (element.clientWidth > 0) setWidth(element.clientWidth);
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [showPlot]);
+
+  // A selection names periods of one grouping and range; it means nothing in another.
+  const rangeKey = `${period}:${data[0]?.start ?? ''}:${data.at(-1)?.start ?? ''}`;
+  React.useEffect(() => {
+    setZoom(null);
+    setDrag(null);
+  }, [rangeKey]);
+
+  const visible = React.useMemo(
+    () => (zoom ? data.filter((datum) => datum.start >= zoom.from && datum.start <= zoom.to) : data),
+    [data, zoom],
+  );
+  const spansYears = new Set(visible.map((datum) => datum.start.slice(0, 4))).size > 1;
+  const axisLabels = visible.map((datum) => periodAxisLabel(datum.start, period, spansYears));
+  const slot = Math.max(1, (width - AXIS_WIDTH - MARGIN.left - MARGIN.right) / Math.max(1, visible.length));
+  const centers = visible.map((_, index) => slot * (index + 0.5));
+  const widestLabels = visible.map((datum, index) => {
+    const text = axisLabels[index] ?? '';
+    const caption = datum.caption ?? '';
+    return measureChartText(caption) > measureChartText(text) ? caption : text;
+  });
+  const tickIndices = selectAdaptiveAxisLabelIndices(widestLabels, centers);
+  const totalLabelIndices = new Set(
+    selectValueLabelIndices(
+      visible.flatMap((datum, index) =>
+        datum.totalLabel
+          ? [{ index, value: datum.total, x: centers[index] ?? 0, y: 0, width: measureChartText(datum.totalLabel) }]
+          : [],
+      ),
+      3,
+    ),
+  );
+  const hasCaptions = visible.some((datum) => datum.caption);
+  const legend = segments.length > 1 ? segments : [];
+
+  const controls = (
+    <div className="mb-1 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-fg-secondary">
+        {showPlot
+          ? legend.map((segment) => (
+              <span key={segment.key} className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: segment.color }} />
+                {segment.label}
+              </span>
+            ))
+          : null}
+      </div>
+      <div className="ml-auto flex items-center gap-2">
+        {zoom ? (
+          <button
+            type="button"
+            onClick={() => setZoom(null)}
+            className="flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-bg-surface text-fg-secondary transition-colors hover:border-border-strong hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-8 sm:w-8"
+            aria-label="Return to full chart view"
+            title="Return to full chart view"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+          </button>
+        ) : null}
+        <SegmentedControl
+          label="Group by"
+          value={period}
+          options={PERIOD_OPTIONS}
+          onChange={onPeriodChange}
+          optionClassName="sm:py-1"
+        />
+      </div>
+    </div>
+  );
+
+  if (!showPlot) {
+    return (
+      <div data-chart-renderer={renderer} className="flex h-full min-w-0 flex-col" style={{ maxHeight: height }}>
+        {controls}
+        {loading ? (
+          <ChartSkeleton height={Math.max(120, height - 48)} />
+        ) : (
+          <div
+            className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border px-4 text-center text-xs text-fg-tertiary"
+            style={{ minHeight: Math.max(120, height - 48) }}
+          >
+            {emptyTitle}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const summary = visible
+    .filter((datum) => datum.total > 0)
+    .map((datum) => `${periodLabel(datum.start, period)}: ${datum.totalLabel ?? formatAxis(datum.total)}`)
+    .join('; ');
+  const finishDrag = () => {
+    if (drag && drag.from !== drag.to) {
+      const [from, to] = [drag.from, drag.to].sort() as [string, string];
+      setZoom({ from, to });
+    }
+    setDrag(null);
+  };
+
+  return (
+    <div data-chart-renderer={renderer} className="flex h-full min-w-0 flex-col" style={{ maxHeight: height }}>
+      {controls}
+      <div
+        ref={plotRef}
+        className={cn('min-h-[120px] flex-1 select-none', interactionMode === 'touch-explore' && 'touch-none')}
+        role="group"
+        aria-label={`${label} by ${period}. ${summary}`}
+      >
+        <ResponsiveContainer width="100%" height="100%" minHeight={120} initialDimension={{ width: FALLBACK_WIDTH, height: Math.max(120, height - 48) }}>
+          <ComposedChart
+            data={visible}
+            margin={MARGIN}
+            barCategoryGap="17%"
+            onMouseDown={(state) => {
+              const start = state?.activeLabel;
+              if (typeof start === 'string') setDrag({ from: start, to: start });
+            }}
+            onMouseMove={(state) => {
+              const to = state?.activeLabel;
+              if (typeof to === 'string') setDrag((current) => (current && current.to !== to ? { ...current, to } : current));
+            }}
+            onMouseUp={finishDrag}
+            onMouseLeave={() => setDrag(null)}
+          >
+            <CartesianGrid stroke={CHART_COLORS.grid} strokeDasharray="3 3" vertical={false} />
+            <XAxis
+              dataKey="start"
+              ticks={tickIndices.map((index) => visible[index]!.start)}
+              interval={0}
+              height={hasCaptions ? 38 : 24}
+              tick={(props: { x?: number | string; y?: number | string; payload?: { value?: string } }) => {
+                const index = visible.findIndex((datum) => datum.start === props.payload?.value);
+                return (
+                  <text x={props.x} y={props.y} textAnchor="middle" {...TICK_STYLE}>
+                    <tspan x={props.x} dy="0.9em">{axisLabels[index]}</tspan>
+                    {visible[index]?.caption ? (
+                      <tspan x={props.x} dy="1.25em" fill="var(--rm-text-tertiary)" fontWeight={500} data-testid="period-caption">
+                        {visible[index].caption}
+                      </tspan>
+                    ) : null}
+                  </text>
+                );
+              }}
+              tickLine={false}
+              axisLine={false}
+            />
+            <YAxis
+              width={AXIS_WIDTH}
+              domain={yRange ?? [0, 'auto']}
+              allowDataOverflow={yRange != null}
+              tick={TICK_STYLE}
+              tickLine={false}
+              axisLine={false}
+              tickFormatter={formatAxis}
+              label={{ value: axisLabel, angle: -90, position: 'insideLeft', style: { ...TICK_STYLE, textAnchor: 'middle' } }}
+            />
+            <Tooltip
+              cursor={TOOLTIP_CURSOR_STYLE}
+              content={(props) => {
+                const datum = (props.payload?.[0]?.payload ?? undefined) as PeriodBarDatum | undefined;
+                return props.active && datum ? <PeriodTooltip datum={datum} period={period} /> : null;
+              }}
+            />
+            {segments.map((segment) => (
+              <Bar
+                key={segment.key}
+                dataKey={(datum: PeriodBarDatum) => datum.values[segment.key] ?? 0}
+                name={segment.label}
+                stackId="period"
+                fill={segment.color}
+                fillOpacity={CHART_BAR_STYLE.fillOpacity}
+                maxBarSize={CHART_BAR_STYLE.maxWidth}
+                isAnimationActive={false}
+                shape={(props: unknown) => <PeriodBarShape {...(props as PeriodBarShapeProps)} segment={segment} segments={segments} />}
+              />
+            ))}
+            <Line dataKey="total" stroke="none" dot={false} activeDot={false} isAnimationActive={false} legendType="none">
+              <LabelList
+                dataKey="totalLabel"
+                content={(props) => {
+                  const index = props.index ?? -1;
+                  if (!totalLabelIndices.has(index)) return null;
+                  return (
+                    <text
+                      data-testid="period-total-label"
+                      x={Number(props.x)}
+                      y={Math.max(12, Number(props.y) - 7)}
+                      textAnchor="middle"
+                      {...TICK_STYLE}
+                      fontWeight={700}
+                    >
+                      {visible[index]?.totalLabel}
+                    </text>
+                  );
+                }}
+              />
+            </Line>
+            {drag && drag.from !== drag.to ? (
+              <ReferenceArea x1={drag.from} x2={drag.to} fill="var(--rm-accent)" fillOpacity={0.14} stroke="var(--rm-accent)" strokeDasharray="4 4" />
+            ) : null}
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}
+
+interface PeriodBarShapeProps {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  fill?: string;
+  fillOpacity?: number;
+  payload?: PeriodBarDatum;
+  segment: PeriodBarSegment;
+  segments: readonly PeriodBarSegment[];
+}
+
+function PeriodBarShape({ x = 0, y = 0, width = 0, height = 0, fill, fillOpacity, payload, segment, segments }: PeriodBarShapeProps) {
+  if (!payload || !(height > 0) || !(width > 0)) return null;
+  const isTop = topSegmentKey(payload, segments) === segment.key;
+  return (
+    <path
+      data-testid="period-segment"
+      data-segment={segment.key}
+      d={topRoundedBarPath(x, y, width, height, isTop ? CHART_BAR_STYLE.radius : 0)}
+      fill={fill}
+      fillOpacity={fillOpacity}
+    />
+  );
+}
+
+function PeriodTooltip({ datum, period }: { datum: PeriodBarDatum; period: ChartPeriod }) {
+  const { rows, summary, note } = datum.tooltip;
+  return (
+    <div className="min-w-[180px] max-w-[280px] rounded-xl border border-border bg-bg-elevated/95 px-3 py-2.5 text-xs shadow-lg backdrop-blur-md">
+      <p className="mb-1.5 font-medium text-fg-tertiary">{periodLabel(datum.start, period)}</p>
+      {rows.map((row) => <TooltipRow key={row.label} row={row} />)}
+      {summary.length > 0 ? (
+        <div className={cn(rows.length > 0 && 'mt-1.5 border-t border-border pt-1.5')}>
+          {summary.map((row) => <TooltipRow key={row.label} row={row} />)}
+        </div>
+      ) : null}
+      {note ? <p className="mt-1.5 text-fg-tertiary">{note}</p> : null}
+    </div>
+  );
+}
+
+function TooltipRow({ row }: { row: PeriodBarTooltipRow }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-px">
+      <span className="flex items-center gap-1.5">
+        {row.color ? <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: row.color }} /> : null}
+        <span className="text-fg-secondary">{row.label}</span>
+      </span>
+      <span className="text-right font-mono font-medium tabular-nums text-fg">
+        {row.value}
+        {row.detail ? <span className="ml-1.5 font-normal text-fg-tertiary">{row.detail}</span> : null}
+      </span>
+    </div>
+  );
+}
