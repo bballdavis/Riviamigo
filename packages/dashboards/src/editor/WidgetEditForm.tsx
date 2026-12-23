@@ -195,8 +195,11 @@ export function WidgetEditForm({
 
   /** A card links to a chart or to a table, never both. */
   function setLink(key: 'linkedChart' | 'linkedTable', link: unknown) {
-    const { linkedChart: _chart, linkedTable: _table, ...rest } = options as Record<string, unknown>;
-    onChange({ ...widget, options: link ? { ...rest, [key]: link } : rest });
+    const next: Record<string, unknown> = { ...options };
+    delete next.linkedChart;
+    delete next.linkedTable;
+    if (link) next[key] = link;
+    onChange({ ...widget, options: next });
   }
 
   function patchTitle(next: string) {

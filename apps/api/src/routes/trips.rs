@@ -47,7 +47,7 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct TripListParams {
     vehicle_id: Option<Uuid>,
     from: Option<DateTime<Utc>>,
@@ -104,20 +104,8 @@ mod timeframe_tests {
     fn tag_filter_defaults_to_all_and_rejects_untagged_combination() {
         let tag = Uuid::new_v4();
         let params = super::TripListParams {
-            vehicle_id: None,
-            from: None,
-            to: None,
-            lifetime: None,
-            limit: None,
-            offset: None,
-            page: None,
-            per_page: None,
-            search: None,
             tag_ids: Some(tag.to_string()),
-            tag_match: None,
-            untagged: None,
-            sort_by: None,
-            sort_dir: None,
+            ..Default::default()
         };
         let filter = super::parse_tag_filter(&params).unwrap();
         assert!(filter.match_all);
