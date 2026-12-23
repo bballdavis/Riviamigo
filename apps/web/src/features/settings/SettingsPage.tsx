@@ -196,7 +196,7 @@ function DashboardEditButtonPreference({
         <span
           className={[
             'pointer-events-none absolute top-[2px] inline-block h-4 w-4 rounded-full shadow-sm transition-transform duration-200',
-            checked ? 'translate-x-[22px] bg-fg' : 'translate-x-[2px] bg-fg-tertiary',
+            checked ? 'translate-x-[22px] bg-bg-surface dark:bg-fg' : 'translate-x-[2px] bg-fg-tertiary',
           ].join(' ')}
         />
       </button>

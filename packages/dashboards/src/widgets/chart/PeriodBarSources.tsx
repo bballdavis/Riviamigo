@@ -149,16 +149,14 @@ export function EnergyChargedSource({ definition, chartDefinition, ctx, height, 
   const isDark = useDocumentTheme();
   const [period, setPeriod] = usePeriod(definition.id, chartDefinition);
   const { data, isLoading } = useChargingChartSeries(ctx.vehicleId, ctx.from, ctx.to);
-  const configured = chartDefinition.series[0]?.color;
-  const stock = !configured || (configured.mode === 'token' && configured.token === 'accent');
-  // The Energy breakdown card's colors, so a part looks the same in both places.
-  const battery = stock ? getChartColor('series-01') : seriesColor(chartDefinition, 'total_energy_kwh', isDark);
+  const battery = seriesColor(chartDefinition, 'total_energy_kwh', isDark);
   const bars = React.useMemo(
     () =>
       buildEnergyBars(data?.daily_sessions ?? [], period, {
+        // The Energy breakdown card's colors, so a part looks the same in both places.
         battery,
-        heating: getChartColor('series-02'),
-        vehicle: getChartColor('series-05'),
+        heating: CHART_COLORS.rose,
+        vehicle: CHART_COLORS.violet,
         unsplit: CHART_COLORS.muted,
       }),
     [battery, data, period],

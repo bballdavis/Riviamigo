@@ -35,7 +35,7 @@ export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
           'pointer-events-none absolute rounded-full shadow-sm transition-transform duration-150',
           size === 'sm' ? 'top-[2px] h-4 w-4' : 'top-1 h-4 w-4',
           checked
-            ? size === 'sm' ? 'translate-x-[22px] bg-fg' : 'translate-x-6 bg-fg'
+            ? size === 'sm' ? 'translate-x-[22px] bg-bg-surface dark:bg-fg' : 'translate-x-6 bg-bg-surface dark:bg-fg'
             : size === 'sm' ? 'translate-x-[2px] bg-fg-tertiary' : 'translate-x-1 bg-fg-tertiary',
         )}
       />

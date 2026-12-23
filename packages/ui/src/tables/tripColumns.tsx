@@ -73,8 +73,8 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
     col.accessor('duration_min', {
       header: 'Duration',
       meta: {
-        headerClassName: 'w-[5.25rem]',
-        cellClassName: 'w-[5.25rem] whitespace-nowrap text-center',
+        headerClassName: 'w-[5.75rem] px-1',
+        cellClassName: 'w-[5.75rem] whitespace-nowrap text-center',
         headerContentClassName: 'w-full justify-center',
       },
       cell: (info) => formatDuration(info.getValue()),
@@ -82,8 +82,8 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
     col.accessor('distance_mi', {
       header: 'Distance',
       meta: {
-        headerClassName: 'w-[5.25rem]',
-        cellClassName: 'w-[5.25rem] whitespace-nowrap text-center',
+        headerClassName: 'w-[5.5rem] px-1',
+        cellClassName: 'w-[5.5rem] whitespace-nowrap text-center',
         headerContentClassName: 'w-full justify-center',
       },
       cell: (info) => (
@@ -118,8 +118,8 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
         // Distance per energy runs the other way from the stored Wh/mi.
         sortValue: ({ efficiency_wh_mi: value }: TripRow) =>
           getEfficiencyDisplay() === 'distance_per_energy' ? whPerMileToMiPerKwh(value) : value,
-        headerClassName: 'w-[8.5rem]',
-        cellClassName: 'w-[8.5rem] whitespace-nowrap text-center',
+        headerClassName: 'w-[7.75rem]',
+        cellClassName: 'w-[7.75rem] whitespace-nowrap text-center',
         headerContentClassName: 'w-full justify-center',
       },
       cell: (info) => {
