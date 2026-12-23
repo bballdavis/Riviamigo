@@ -19,7 +19,7 @@ import {
   DashboardChartLinkProvider,
   readLinkedChart,
 } from '../../../../packages/dashboards/src/widgets/chart/chartLinks';
-import { useTableSort } from '../../../../packages/dashboards/src/tables/tableSortStore';
+import { setTableSort, useTableSort } from '../../../../packages/dashboards/src/tables/tableSortStore';
 import { mergeUnitPreferences } from '@riviamigo/ui/lib/utils';
 import {
   LinkedChartField,
@@ -576,6 +576,8 @@ describe('card linked to a table', () => {
     layout: { x: 0, y: 2, w: 12, h: 8 },
     options: {},
   };
+
+  beforeEach(() => setTableSort(TABLE_ID, null));
 
   function TableSortProbe() {
     const sort = useTableSort(TABLE_ID);
