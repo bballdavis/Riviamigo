@@ -257,11 +257,14 @@ export function PeriodBarChart({
               height={hasCaptions ? 38 : 24}
               tick={(props: { x?: number | string; y?: number | string; payload?: { value?: string } }) => {
                 const index = visible.findIndex((datum) => datum.start === props.payload?.value);
+                // Labels wider than their bar would run off the edge at either end.
+                const half = measureChartText(widestLabels[index] ?? '') / 2 + 1;
+                const x = Math.max(half, Math.min(width - half, Number(props.x)));
                 return (
-                  <text x={props.x} y={props.y} textAnchor="middle" {...TICK_STYLE}>
-                    <tspan x={props.x} dy="0.9em">{axisLabels[index]}</tspan>
+                  <text x={x} y={props.y} textAnchor="middle" {...TICK_STYLE}>
+                    <tspan x={x} dy="0.9em">{axisLabels[index]}</tspan>
                     {visible[index]?.caption ? (
-                      <tspan x={props.x} dy="1.25em" fill="var(--rm-text-tertiary)" fontWeight={500} data-testid="period-caption">
+                      <tspan x={x} dy="1.25em" fill="var(--rm-text-tertiary)" fontWeight={500} data-testid="period-caption">
                         {visible[index].caption}
                       </tspan>
                     ) : null}
@@ -379,11 +382,11 @@ function TooltipRow({ row }: { row: PeriodBarTooltipRow }) {
     <div className="flex items-baseline justify-between gap-4 py-px">
       <span className="flex items-center gap-1.5">
         {row.color ? <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: row.color }} /> : null}
-        <span className="text-fg-secondary">{row.label}</span>
+        <span className="whitespace-nowrap text-fg-secondary">{row.label}</span>
       </span>
-      <span className="text-right font-mono font-medium tabular-nums text-fg">
+      <span className="whitespace-nowrap text-right font-mono font-medium tabular-nums text-fg">
         {row.value}
-        {row.detail ? <span className="ml-1.5 font-normal text-fg-tertiary">{row.detail}</span> : null}
+        {row.detail ? <span className="ml-1.5 font-normal text-fg-tertiary max-sm:ml-0 max-sm:block">{row.detail}</span> : null}
       </span>
     </div>
   );
