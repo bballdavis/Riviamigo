@@ -31,6 +31,7 @@ test('a table laid out in Settings shows up on its page and survives a reload', 
   await expect(page.getByText('Customized')).toBeVisible();
 
   await page.goto('/trips');
+  await showTripHistory(page);
   const headers = page.getByRole('columnheader');
   await expect(headers.first()).toHaveText('Top Speed');
   await expect(page.getByRole('columnheader', { name: 'Avg. Speed' })).toBeAttached();
@@ -39,6 +40,7 @@ test('a table laid out in Settings shows up on its page and survives a reload', 
   await expectNothingCut(page, page.getByRole('table'));
   await snap(page, 'trips-customized-desktop');
   await page.reload();
+  await showTripHistory(page);
   await expect(headers.first()).toHaveText('Top Speed');
 });
 
@@ -58,10 +60,16 @@ test('the editor and the page cards fit a phone', async ({ page }) => {
   await snap(page, 'tables-editor-phone');
 
   await page.goto('/trips');
+  await showTripHistory(page);
   await expect(page.getByText('Trip 1 start').first()).toBeVisible();
   await expect(page.getByRole('table')).toHaveCount(0);
   await expectNoPageOverflow(page);
 });
+
+/** Trip History is below the map and charts, and loads once it is near the screen. */
+async function showTripHistory(page: Page) {
+  await page.locator('[data-widget-id="d5000005-0000-0000-0000-000000000006"]').scrollIntoViewIfNeeded();
+}
 
 async function expectNoPageOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
@@ -111,7 +119,7 @@ async function installMocks(page: Page) {
     }
     if (path === '/v1/trips/map') return json(route, { routes: [], total_trips: 0, missing_route_count: 0 });
     if (path.endsWith('/images')) return json(route, { all: [] });
-    if (/\/(places|charts|effective|series|trip-tags|chart-sources)$/.test(path)) return json(route, []);
+    if (/\/(places|charts|effective|series|trip-tags|chart-sources|daily)$/.test(path)) return json(route, []);
     return json(route, {});
   });
   return requests;
