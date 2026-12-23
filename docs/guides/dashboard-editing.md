@@ -189,9 +189,13 @@ use the chart editor in **Settings > Charts**. See
 ## Link a card to a chart
 
 A sensor chip can open the chart behind its number. For example, on the
-Battery dashboard you can link the **Battery Health** chip to the **Battery
-Health** chart in **Battery Charts**. Then clicking or tapping the chip shows
-that chart, without scrolling down and searching the dropdown.
+Battery dashboard the **Battery Health** chip is linked to the **Battery
+Health** chart in **Battery Charts**. Clicking or tapping the chip shows that
+chart, without scrolling down and searching the dropdown.
+
+The built-in dashboards come with these links set. If you customized one before
+upgrading, your copy keeps its own cards and links; reset it to pick up the new
+ones, or add links yourself:
 
 1. [Enter edit mode](#turn-on-edit-mode) and click the chip's pencil.
 2. In **Linked chart**, pick the **Charts section** that should show the chart.

@@ -4,9 +4,10 @@ Chart migration is a persistence change, not a visual redesign. The bundled
 charts' established rendering contract is the hard-coded renderer at revision
 `dbd7ae58be996e6eb5a1b01582ab73f46fb388af`; the current persisted baseline is revision 5. The immutable
 semantic oracle in `apps/web/src/test/fixtures/legacyBundledChartContracts.ts`
-records the recoverable contract for all 16 active bundled slugs; the two
+records the recoverable contract for all 18 active bundled slugs; the four
 added after the migration (Efficiency by Speed and Efficiency by Trip Length,
-renderer family `efficiency-band-combo`) record their contract as shipped. It is
+renderer family `efficiency-band-combo`; Charging Cost, `charging-cost-bars`; and
+Daily Driving, `daily-driving-bars`) record their contract as shipped. It is
 hand-authored and independent of `defaults.json`, the catalog, and the
 renderer under test.
 

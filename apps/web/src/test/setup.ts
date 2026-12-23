@@ -92,6 +92,6 @@ Object.defineProperty(window, 'matchMedia', {
 // wrong for programmatic and tabbed focus. Tests focus the way a keyboard
 // does unless they say otherwise, so focused means visibly focused.
 const nativeMatches = Element.prototype.matches;
-Element.prototype.matches = function matches(selector: string) {
+Element.prototype.matches = function matches(this: Element, selector: string) {
   return selector === ':focus-visible' ? this === document.activeElement : nativeMatches.call(this, selector);
-};
+} as typeof nativeMatches;

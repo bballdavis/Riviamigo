@@ -35,7 +35,7 @@ const CHART_HELP: Readonly<Record<string, ChartHelp>> = {
   'charging-weekly-energy': {
     paragraphs: [
       'Each bar is the energy delivered while charging, split into what reached the battery, what heated it, and what the vehicle used meanwhile.',
-      'Rivian does not report that split for every session. Energy without one is shown whole, in gray, as Not split.',
+      'Rivian does not report that split for every session. Energy without one is shown whole, as Not split.',
     ],
     more: 'More in the Charging guide, under Charging charts.',
   },

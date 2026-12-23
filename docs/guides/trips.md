@@ -34,7 +34,25 @@ From top to bottom:
   and moon button on the map switches it between light and dark. Trips with no
   recorded GPS route are counted below the map instead of drawn. On a phone or
   tablet, use two fingers to move or zoom the map; one finger scrolls the page.
+- **Trip Charts**, which opens on [Daily Driving](#daily-driving). Its dropdown
+  has the other charts assigned to **Trips**.
 - **Trip History**, the table of trips in the period.
+
+Selecting **Miles Driven** shows **Daily Driving**. You can change or remove
+that link: see [Link a card to a chart](./dashboard-editing.md#link-a-card-to-a-chart).
+
+## Daily Driving
+
+**Daily Driving** draws one bar per day, week, or month for the distance you
+drove. Switch the period with **Day**, **Week**, and **Month** at the top right
+of the chart. Weeks start on Sunday, and a trip counts on the day it started, in
+your time zone. Days without a trip keep their empty place, so gaps in your
+driving stay visible.
+
+Hover over a bar for its distance, trips, time driving, average trip length,
+average speed, and top speed. Average speed is distance over time driving, so
+stops during a trip count. The chart follows the page's tag filter when it has
+one. The chart is also in **Charts** on the Overview.
 
 ## Trip history
 
