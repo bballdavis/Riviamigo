@@ -71,7 +71,11 @@ function format(date: Date, options: Intl.DateTimeFormatOptions) {
 export function periodAxisLabel(start: string, period: ChartPeriod, spansYears = false): string {
   const date = toDate(start);
   if (!date) return start;
-  if (period === 'month') return format(date, spansYears ? { month: 'short', year: '2-digit' } : { month: 'short' });
+  if (period === 'month') {
+    const month = format(date, { month: 'short' });
+    // Browsers disagree on a two-digit year, and "Jun 26" reads as a day.
+    return spansYears ? `${month} \u2019${start.slice(2, 4)}` : month;
+  }
   return format(date, { month: 'short', day: 'numeric' });
 }
 

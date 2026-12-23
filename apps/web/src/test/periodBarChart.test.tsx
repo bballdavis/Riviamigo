@@ -33,7 +33,7 @@ function session(patch: Partial<ChargingChartSessionPoint>): ChargingChartSessio
   };
 }
 
-const rows = (bar: { tooltip: { rows: Array<{ label: string; value: string; detail?: string }>; summary: Array<{ label: string; value: string }> } }) =>
+const rows = (bar: { tooltip: { rows: Array<{ label: string; value: string; cells?: string[] }>; summary: Array<{ label: string; value: string }> } }) =>
   Object.fromEntries([...bar.tooltip.rows, ...bar.tooltip.summary].map((row) => [row.label, row.value]));
 
 describe('chart periods', () => {
@@ -77,7 +77,7 @@ describe('Energy Charged bars', () => {
     expect(data[0]!.total).toBe(60);
     expect(segments.map((segment) => segment.label)).toEqual(['Into battery', 'Battery heating', 'Vehicle use', 'Not split']);
     // Efficiency comes only from the session with both figures: 44 of 50.
-    expect(rows(data[0]!)).toMatchObject({ Delivered: '60.0 kWh', 'Charge efficiency': '88%', 'Not split': '10.0 kWh' });
+    expect(rows(data[0]!)).toMatchObject({ Delivered: '60.0 kWh', Sessions: '2', 'Charge efficiency': '88%', 'Not split': '10.0 kWh' });
   });
 
   it('leaves out parts nothing went to', () => {
@@ -103,6 +103,12 @@ describe('Charging Cost bars', () => {
     expect(data[0]!.totalLabel).toBe('$20.00');
     expect(data[0]!.caption).toBe('$0.40/kWh');
     expect(rows(data[0]!)).toMatchObject({ Home: '$3.00', 'DC fast': '$17.00', 'Away AC': '—' });
+    // Cost, then kWh, price per kWh, and sessions, each in its own column.
+    expect(data[0]!.tooltip.columns).toEqual(['Cost', 'kWh', 'Per kWh', 'Sessions']);
+    expect(data[0]!.tooltip.rows.map((row) => row.cells)).toEqual([
+      ['30.0', '$0.10', '1'], ['100.0', '—', '1'], ['20.0', '$0.85', '1'],
+    ]);
+    expect(data[0]!.tooltip.summary).toEqual([{ label: 'Total', value: '$20.00', cells: ['150.0', '$0.40', '3'] }]);
     expect(data[0]!.tooltip.note).toBe('1 session with no cost recorded');
     expect(segments.map((segment) => segment.label)).toEqual(['Home', 'Away AC', 'DC fast']);
   });

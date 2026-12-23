@@ -34,8 +34,8 @@ export interface PeriodBarSegment {
 export interface PeriodBarTooltipRow {
   label: string;
   value: string;
-  /** Quieter text after the value, such as a share or a session count. */
-  detail?: string;
+  /** The columns after the value, one per remaining tooltip column. A row without them spans the table. */
+  cells?: string[];
   color?: string;
 }
 
@@ -50,7 +50,13 @@ export interface PeriodBarDatum {
   totalLabel?: string | undefined;
   /** A second line under the period's axis label. */
   caption?: string | undefined;
-  tooltip: { rows: PeriodBarTooltipRow[]; summary: PeriodBarTooltipRow[]; note?: string | undefined };
+  tooltip: {
+    /** Headings for the value and its cells. */
+    columns?: string[];
+    rows: PeriodBarTooltipRow[];
+    summary: PeriodBarTooltipRow[];
+    note?: string | undefined;
+  };
 }
 
 export interface PeriodBarChartProps {
@@ -79,6 +85,7 @@ const PERIOD_OPTIONS = CHART_PERIODS.map((value) => ({
 const AXIS_WIDTH = 48;
 const MARGIN = { top: 22, right: 8, left: 4, bottom: 0 } as const;
 const FALLBACK_WIDTH = 640;
+const PINNED_TOOLTIP_WIDTH = 480;
 
 /** The segment that ends a bar at the top, which is the one with rounded corners. */
 function topSegmentKey(datum: PeriodBarDatum, segments: readonly PeriodBarSegment[]) {
@@ -156,6 +163,8 @@ export function PeriodBarChart({
       3,
     ),
   );
+  // On a phone a tooltip with several columns needs the whole width, the axis included.
+  const pinTooltip = width < PINNED_TOOLTIP_WIDTH && visible.some((datum) => (datum.tooltip.columns?.length ?? 0) > 2);
   const hasCaptions = visible.some((datum) => datum.caption);
   const legend = segments.length > 1 ? segments : [];
 
@@ -286,6 +295,7 @@ export function PeriodBarChart({
             />
             <Tooltip
               cursor={TOOLTIP_CURSOR_STYLE}
+              {...(pinTooltip ? { position: { x: 0 } } : {})}
               content={(props) => {
                 const datum = (props.payload?.[0]?.payload ?? undefined) as PeriodBarDatum | undefined;
                 return props.active && datum ? <PeriodTooltip datum={datum} period={period} /> : null;
@@ -361,33 +371,58 @@ function PeriodBarShape({ x = 0, y = 0, width = 0, height = 0, fill, fillOpacity
   );
 }
 
+/**
+ * A table, so like values line up under each other: the parts first, then their
+ * totals under a divider. Column headings only when a row has more than one value.
+ */
 function PeriodTooltip({ datum, period }: { datum: PeriodBarDatum; period: ChartPeriod }) {
-  const { rows, summary, note } = datum.tooltip;
+  const { columns, rows, summary, note } = datum.tooltip;
+  const valueColumns = Math.max(1, columns?.length ?? 1);
+  const hasRows = rows.length > 0 || summary.length > 0;
   return (
-    <div className="min-w-[180px] max-w-[280px] rounded-xl border border-border bg-bg-elevated/95 px-3 py-2.5 text-xs shadow-lg backdrop-blur-md">
+    <div data-testid="period-tooltip" className="min-w-[180px] rounded-xl border border-border bg-bg-elevated/95 px-2 py-2.5 min-[360px]:px-3 text-xs shadow-lg backdrop-blur-md">
       <p className="mb-1.5 font-medium text-fg-tertiary">{periodLabel(datum.start, period)}</p>
-      {rows.map((row) => <TooltipRow key={row.label} row={row} />)}
-      {summary.length > 0 ? (
-        <div className={cn(rows.length > 0 && 'mt-1.5 border-t border-border pt-1.5')}>
-          {summary.map((row) => <TooltipRow key={row.label} row={row} />)}
-        </div>
+      {hasRows ? (
+        <table className="w-full border-collapse whitespace-nowrap">
+          {columns && rows.length > 0 ? (
+            <thead>
+              <tr>
+                <td />
+                {columns.map((column) => (
+                  <th key={column} scope="col" className="pb-1 pl-1.5 min-[360px]:pl-2.5 text-right text-[11px] font-medium text-fg-tertiary sm:pl-4">{column}</th>
+                ))}
+              </tr>
+            </thead>
+          ) : null}
+          <tbody className={cn(summary.length > 0 && 'after:block after:h-1 after:content-[\'\']')}>
+            {rows.map((row) => <TooltipRow key={row.label} row={row} valueColumns={valueColumns} />)}
+          </tbody>
+          {summary.length > 0 ? (
+            <tbody className={cn(rows.length > 0 && 'border-t border-border before:block before:h-1.5 before:content-[\'\']')}>
+              {summary.map((row) => <TooltipRow key={row.label} row={row} valueColumns={valueColumns} />)}
+            </tbody>
+          ) : null}
+        </table>
       ) : null}
-      {note ? <p className="mt-1.5 text-fg-tertiary">{note}</p> : null}
+      {note ? <p className={cn('text-fg-tertiary', hasRows && 'mt-1.5')}>{note}</p> : null}
     </div>
   );
 }
 
-function TooltipRow({ row }: { row: PeriodBarTooltipRow }) {
+function TooltipRow({ row, valueColumns }: { row: PeriodBarTooltipRow; valueColumns: number }) {
+  const cells = row.cells ?? [];
   return (
-    <div className="flex items-baseline justify-between gap-4 py-px">
-      <span className="flex items-center gap-1.5">
-        {row.color ? <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: row.color }} /> : null}
-        <span className="whitespace-nowrap text-fg-secondary">{row.label}</span>
-      </span>
-      <span className="whitespace-nowrap text-right font-mono font-medium tabular-nums text-fg">
-        {row.value}
-        {row.detail ? <span className="ml-1.5 font-normal text-fg-tertiary max-sm:ml-0 max-sm:block">{row.detail}</span> : null}
-      </span>
-    </div>
+    <tr>
+      <th scope="row" className="py-0.5 text-left font-normal text-fg-secondary">
+        <span className="flex items-center gap-1.5">
+          {row.color ? <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: row.color }} /> : null}
+          {row.label}
+        </span>
+      </th>
+      <td colSpan={valueColumns - cells.length} className="py-0.5 pl-1.5 min-[360px]:pl-2.5 text-right font-mono font-medium tabular-nums text-fg sm:pl-4">{row.value}</td>
+      {cells.map((cell, index) => (
+        <td key={index} className="py-0.5 pl-1.5 min-[360px]:pl-2.5 text-right font-mono tabular-nums text-fg-secondary sm:pl-4">{cell}</td>
+      ))}
+    </tr>
   );
 }

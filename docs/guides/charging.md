@@ -78,8 +78,9 @@ charge efficiency over the sessions where Rivian reported both figures.
 **DC fast**, and **Unknown**. Home is any session at a place of type **Home**,
 whatever the charger. The total sits above each bar and the average price per
 kWh below it. A session with no recorded cost adds nothing to the bar and is
-left out of the average; hover over the bar to see how many there were. A free
-session counts as a cost of zero.
+left out of the average. A free session counts as a cost of zero. Hover over a
+bar for a small table with the cost, energy, price per kWh, and sessions of each
+group, and how many sessions had no cost.
 
 ## Charging sessions
 

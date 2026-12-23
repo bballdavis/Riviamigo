@@ -13,7 +13,7 @@ import { useDocumentTheme } from '@riviamigo/ui/hooks';
 import { groupByPeriod, type ChartPeriod } from '@riviamigo/ui/lib/chartPeriods';
 import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
-import { formatCurrency, formatDuration, formatKwh, formatMph, formatPercent, formatSmartNumber } from '@riviamigo/ui/lib/utils';
+import { formatCurrency, formatDuration, formatKwh, formatMph, formatNumber, formatPercent, formatSmartNumber } from '@riviamigo/ui/lib/utils';
 import type { DashboardChartDefinition } from '../../charts/catalog';
 import { periodGroupingOf } from '../../charts/periodGrouping';
 import type { WidgetCtx } from '../../registry';
@@ -121,16 +121,20 @@ export function buildEnergyBars(
       total,
       totalLabel: total > 0 ? formatSmartNumber(total, total >= 100 ? 0 : 1) : undefined,
       tooltip: {
+        columns: ['Energy', 'Share'],
         rows: present.map((key) => ({
           label: labels[key],
           color: colors[key],
           value: formatKwh(values[key]),
-          detail: formatPercent((values[key] / total) * 100, 0),
+          cells: [formatPercent((values[key] / total) * 100, 0)],
         })),
-        summary: [
-          { label: 'Delivered', value: formatKwh(total), detail: count(items.length, 'session') },
-          ...(efficiency != null ? [{ label: 'Charge efficiency', value: formatPercent(efficiency, 0) }] : []),
-        ],
+        summary: items.length > 0
+          ? [
+              { label: 'Delivered', value: formatKwh(total), cells: [total > 0 ? '100%' : '—'] },
+              { label: 'Sessions', value: String(items.length) },
+              ...(efficiency != null ? [{ label: 'Charge efficiency', value: formatPercent(efficiency, 0) }] : []),
+            ]
+          : [],
         ...(items.length === 0 ? { note: 'No charging' } : {}),
       },
     } satisfies PeriodBarDatum;
@@ -186,6 +190,23 @@ const COST_GROUPS = [
 ] as const;
 type CostGroupKey = (typeof COST_GROUPS)[number]['key'];
 
+/** Only priced energy counts: an unpriced session would make the rest look cheap. */
+function pricePerKwh(sessions: readonly ChargingChartSessionPoint[]) {
+  const priced = sessions.filter((session) => session.cost_usd != null);
+  const energy = sum(priced, (session) => session.energy_added_kwh);
+  return energy > 0 ? sum(priced, (session) => session.cost_usd) / energy : null;
+}
+
+/** The tooltip columns after the cost: energy, price per kWh, and sessions. */
+function costCells(sessions: readonly ChargingChartSessionPoint[]) {
+  const perKwh = pricePerKwh(sessions);
+  return [
+    formatNumber(sum(sessions, (session) => session.energy_added_kwh), 1),
+    perKwh != null ? formatCurrency(perKwh) : '—',
+    String(sessions.length),
+  ];
+}
+
 export function buildCostBars(
   sessions: readonly ChargingChartSessionPoint[],
   period: ChartPeriod,
@@ -195,9 +216,7 @@ export function buildCostBars(
   const data = groupByPeriod(sessions, period).map(({ start, items }) => {
     const priced = items.filter((item) => item.cost_usd != null);
     const total = sum(priced, (item) => item.cost_usd);
-    // Only priced energy: an unpriced session would make the rest look cheap.
-    const energy = sum(priced, (item) => item.energy_added_kwh);
-    const perKwh = priced.length > 0 && energy > 0 ? total / energy : null;
+    const perKwh = pricePerKwh(items);
     const missing = items.length - priced.length;
     const rows: PeriodBarTooltipRow[] = [];
     const values: Record<string, number> = {};
@@ -212,7 +231,7 @@ export function buildCostBars(
         label: group.label,
         color: colors[group.key],
         value: known ? formatCurrency(cost) : '—',
-        detail: `${formatKwh(sum(members, (item) => item.energy_added_kwh))} · ${count(members.length, 'session')}`,
+        cells: costCells(members),
       });
     }
     return {
@@ -222,13 +241,9 @@ export function buildCostBars(
       totalLabel: priced.length > 0 ? formatCurrency(total) : undefined,
       caption: perKwh != null ? `${formatCurrency(perKwh)}/kWh` : undefined,
       tooltip: {
+        columns: ['Cost', 'kWh', 'Per kWh', 'Sessions'],
         rows,
-        summary: priced.length > 0
-          ? [
-              { label: 'Total', value: formatCurrency(total) },
-              ...(perKwh != null ? [{ label: 'Average', value: `${formatCurrency(perKwh)}/kWh` }] : []),
-            ]
-          : [],
+        summary: priced.length > 0 ? [{ label: 'Total', value: formatCurrency(total), cells: costCells(items) }] : [],
         ...(items.length === 0
           ? { note: 'No charging' }
           : missing > 0
