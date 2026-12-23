@@ -115,6 +115,15 @@ describe('PlacesSection', () => {
     expect(screen.getByPlaceholderText('Home garage')).toHaveValue('');
   });
 
+  it('says the session fee is charged once per plug-in for both pricing types', () => {
+    renderSection();
+    fireEvent.click(screen.getByRole('button', { name: /Charging Rates/ }));
+    expect(screen.getByText('Charged once per plug-in')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Pricing type'), { target: { value: 'tou' } });
+    expect(screen.getByText('Charged once per plug-in')).toBeInTheDocument();
+    expect(screen.getByText('Timezone')).toBeInTheDocument();
+  });
+
   it('blocks a save without a name and keeps the bar open with the message', async () => {
     renderSection();
     fireEvent.change(screen.getByPlaceholderText('Enter an address'), { target: { value: '123 Main' } });

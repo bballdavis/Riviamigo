@@ -16,7 +16,7 @@ use crate::{
     errors::AppError,
     middleware::auth::{AppState, AuthUser},
     models::cost_profile::{validate_tou_periods, TouPeriod},
-    services::cost::recompute_charge_session_cost,
+    services::cost::recompute_charge_session_costs,
 };
 
 const SYNC_LINKED_SESSION_COST_PROFILE_SQL: &str = "UPDATE riviamigo.charge_sessions
@@ -118,14 +118,9 @@ async fn rematch_place_sessions(
 
 async fn recompute_session_costs(
     pool: &sqlx::PgPool,
-    mut session_ids: Vec<Uuid>,
+    session_ids: Vec<Uuid>,
 ) -> Result<(), AppError> {
-    session_ids.sort_unstable();
-    session_ids.dedup();
-    for session_id in session_ids {
-        recompute_charge_session_cost(pool, session_id).await?;
-    }
-    Ok(())
+    Ok(recompute_charge_session_costs(pool, &session_ids).await?)
 }
 
 pub fn router() -> Router<AppState> {

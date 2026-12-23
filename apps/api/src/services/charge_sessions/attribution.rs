@@ -287,8 +287,9 @@ pub async fn remove_other_vehicle_api_sessions(
     vehicle_id: Uuid,
 ) -> Result<OtherVehicleSessionRemoval> {
     let mut transaction = pool.begin().await?;
-    let removed = sqlx::query_as::<_, (Uuid, bool)>(sqlx::AssertSqlSafe(format!(
-        r#"
+    let removed = sqlx::query_as::<_, (Uuid, bool, chrono::DateTime<chrono::Utc>)>(
+        sqlx::AssertSqlSafe(format!(
+            r#"
         DELETE FROM riviamigo.charge_sessions cs
         USING riviamigo.vehicles v
         WHERE v.id = cs.vehicle_id
@@ -296,14 +297,16 @@ pub async fn remove_other_vehicle_api_sessions(
           AND {OTHER_VEHICLE_API_SESSION_CONDITION}
         RETURNING cs.id,
                   cs.cost_override_mode <> 'automatic'
-                      OR cs.location_override_mode <> 'automatic'
+                      OR cs.location_override_mode <> 'automatic',
+                  cs.started_at
         "#
-    )))
+        )),
+    )
     .bind(vehicle_id)
     .fetch_all(&mut *transaction)
     .await?;
 
-    let session_ids = removed.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+    let session_ids = removed.iter().map(|(id, _, _)| *id).collect::<Vec<_>>();
     if !session_ids.is_empty() {
         sqlx::query(
             "UPDATE riviamigo.rivian_charge_payloads
@@ -315,10 +318,17 @@ pub async fn remove_other_vehicle_api_sessions(
         .await?;
     }
     transaction.commit().await?;
+    for (_, _, started_at) in &removed {
+        crate::services::cost::recompute_after_session_removed(pool, vehicle_id, *started_at)
+            .await?;
+    }
 
     let removal = OtherVehicleSessionRemoval {
         removed: removed.len() as u64,
-        corrected: removed.iter().filter(|(_, corrected)| *corrected).count() as u64,
+        corrected: removed
+            .iter()
+            .filter(|(_, corrected, _)| *corrected)
+            .count() as u64,
     };
     if removal.removed > 0 {
         tracing::info!(

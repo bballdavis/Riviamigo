@@ -12,7 +12,7 @@ use crate::{
     errors::AppError,
     middleware::auth::{AppState, AuthUser},
     models::cost_profile::{validate_tou_periods, CostProfile, TouPeriod},
-    services::cost::recompute_charge_session_cost,
+    services::cost::recompute_charge_session_costs,
 };
 
 /// Sessions whose automatic cost can resolve to a profile: pinned to it, or
@@ -228,9 +228,7 @@ async fn update_profile(
         .fetch_all(&state.pool)
         .await?;
     let recomputed = sessions.len();
-    for session_id in sessions {
-        recompute_charge_session_cost(&state.pool, session_id).await?;
-    }
+    recompute_charge_session_costs(&state.pool, &sessions).await?;
     tracing::debug!(cost_profile_id = %id, user_id = %auth.user_id, count = recomputed, "cost profile updated");
 
     Ok(Json(row))

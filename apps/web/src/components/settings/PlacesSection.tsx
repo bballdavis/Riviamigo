@@ -625,7 +625,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                     <label
                       {...settingsTarget('places-session-fee', {
                         label: 'Session fee',
-                        description: 'A one-time charge for each charging session.',
+                        description: 'A one-time charge for each plug-in.',
                         keywords: ['fee', 'connection fee', 'flat fee'],
                         fallback: 'places-charging-rates',
                       })}
@@ -635,7 +635,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                         <div className="group relative">
                           <HelpCircle className="h-3.5 w-3.5 cursor-help text-fg-tertiary" />
                           <div className="absolute bottom-full right-0 z-10 mb-2 hidden whitespace-nowrap rounded-lg border border-border bg-bg-elevated px-2 py-1 text-xs text-fg group-hover:block">
-                            One-time charge per charging session
+                            Charged once per plug-in
                           </div>
                         </div>
                       </div>
@@ -674,7 +674,7 @@ export function PlacesSection({ unitSystem }: { unitSystem: UnitSystem }) {
                             <div className="group relative">
                               <HelpCircle className="h-3.5 w-3.5 cursor-help text-fg-tertiary" />
                               <div className="absolute bottom-full right-0 z-10 mb-2 hidden whitespace-nowrap rounded-lg border border-border bg-bg-elevated px-2 py-1 text-xs text-fg group-hover:block">
-                                One-time charge per charging session
+                                Charged once per plug-in
                               </div>
                             </div>
                           </div>

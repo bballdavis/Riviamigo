@@ -40,7 +40,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Energy added | kWh | Per session | |
 | SoC start → end | % | Per session | |
 | Duration | min | Per session | |
-| Charge cost | $ | Per session | Calculated from rate × kWh |
+| Charge cost | $ | Per session | Calculated from rate × kWh, plus the place's session fee on the first session of each plug-in |
 | Charge curve | kW @ SoC% | Time-series | For charge speed visualization |
 | Time to full | min | Live | |
 | Charge rate (avg) | kW | Per session | energy_added / duration |

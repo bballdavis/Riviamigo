@@ -151,4 +151,6 @@ page. Only the vehicle's owner or a manager can change a policy; other members
 see it read-only.
 
 Home sessions are priced from the electricity plan on your home place. Set it in
-[Places](./places.md).
+[Places](./places.md). A place's session fee is charged
+[once per plug-in](./places.md#charging-rates), so correcting the cost of the
+session that carries it moves the fee to the next session on that plug-in.

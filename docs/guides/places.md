@@ -36,9 +36,18 @@ Type**:
   rate. The periods must be contiguous and cover the whole day in the selected
   timezone.
 
-You can also set a **Session Fee**. Riviamigo prices charging sessions that
-happen at the place with these rates. A cost you set by hand on a session
-([Corrections](./charging.md#corrections)) always takes precedence.
+You can also set a **Session Fee**, charged once per plug-in. Riviamigo prices
+charging sessions that happen at the place with these rates. A cost you set by
+hand on a session ([Corrections](./charging.md#corrections)) always takes
+precedence.
+
+A vehicle left plugged in tops itself up, and each top-up is its own session.
+The fee goes to the first session of the plug-in that added energy and is priced
+from these rates; later top-ups are charged for energy only. Unplugging and
+plugging back in starts a new fee. Riviamigo tells the two apart from the
+vehicle's cable status and, if it missed the cable coming out, from Rivian's
+running energy total starting over. When it can't tell, each session gets the
+fee.
 
 ## Manage saved places
 
