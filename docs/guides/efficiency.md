@@ -55,6 +55,11 @@ card shows a dash when the period is shorter than two days, when too little was
 driven or used to say anything, and while a trip tag filter is on, because
 parked energy belongs to no trip.
 
+If Riviamigo was not collecting for a while and the vehicle was driven, those
+miles are missing, although Rivian still reports the charging. Riviamigo spots
+this from the odometer and leaves the whole gap out, its energy included, so the
+card describes only the time it recorded.
+
 ## Efficiency Trend
 
 **Efficiency Trend** shows each trip's efficiency as a point, with a line for

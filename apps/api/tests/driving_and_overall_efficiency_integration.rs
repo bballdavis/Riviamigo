@@ -210,3 +210,59 @@ async fn a_charge_after_the_last_reading_makes_it_stale() {
         .expect("overall efficiency");
     assert!((result.energy_used_kwh - 50.0).abs() < 1e-6, "{result:?}");
 }
+
+#[tokio::test]
+async fn driving_nobody_recorded_is_left_out_with_its_energy() {
+    let (_database, pool) = test_pool().await;
+    let vehicle_id = insert_vehicle(&pool).await.1;
+    insert_level(&pool, vehicle_id, 0, 80.0).await;
+    insert_trip(&pool, vehicle_id, 20, 100.0, 60.0).await;
+    insert_level(&pool, vehicle_id, 60, 40.0).await;
+    // Collection is down for a road trip; only Rivian's charge history remains.
+    sqlx::query(
+        "INSERT INTO riviamigo.charge_sessions (vehicle_id, started_at, ended_at, kwh_added)
+         VALUES ($1, $2, $3, 600)",
+    )
+    .bind(vehicle_id)
+    .bind(at(90))
+    .bind(at(100))
+    .execute(&pool)
+    .await
+    .unwrap();
+    insert_level(&pool, vehicle_id, 200, 70.0).await;
+    insert_level(&pool, vehicle_id, 260, 60.0).await;
+
+    let load = || load_overall_efficiency(&pool, vehicle_id, at(0), at(300));
+    let expect_recorded_only = |result: Option<_>, why: &str| {
+        let result: riviamigo_api::routes::efficiency::overall::OverallEfficiency =
+            result.expect(why);
+        // 40 + 10 kWh over the 100 recorded miles.
+        assert!(
+            (result.energy_used_kwh - 50.0).abs() < 1e-4,
+            "{why}: {result:?}"
+        );
+        assert_eq!(result.miles, 100.0, "{why}");
+    };
+    expect_recorded_only(load().await.unwrap(), "no odometer, an unseen charge");
+
+    let odometer = |hours: i64, miles: f64| {
+        sqlx::query(
+            "UPDATE timeseries.telemetry SET odometer_miles=$3 WHERE vehicle_id=$1 AND ts=$2",
+        )
+        .bind(vehicle_id)
+        .bind(at(hours))
+        .bind(miles)
+        .execute(&pool)
+    };
+    for (hours, miles) in [(0, 1000.0), (60, 1100.0), (200, 3100.0), (260, 3100.0)] {
+        odometer(hours, miles).await.unwrap();
+    }
+    expect_recorded_only(load().await.unwrap(), "the odometer moved");
+
+    // Parked throughout, the charge is real and so is everything it covered.
+    for (hours, miles) in [(200, 1100.0), (260, 1100.0)] {
+        odometer(hours, miles).await.unwrap();
+    }
+    let parked = load().await.unwrap().expect("overall efficiency");
+    assert!((parked.energy_used_kwh - 620.0).abs() < 1e-4, "{parked:?}");
+}
