@@ -218,6 +218,22 @@ tooltip on the chip's value still shows when you hover it; a tap on a phone
 opens the chart. Chips without a link work
 as before. While you are editing, chips never act as links.
 
+### Link a card to a table
+
+On a dashboard with **Trip History** or **Charging Sessions**, a card can bring
+up that table instead, sorted the way you want. In the card's **Linked table**
+setting, pick the **Table** and a **Sort**, such as **Duration: Longest first**.
+**Keep current sort** only scrolls to the table. A linked card shows a small
+table icon after its title.
+
+On the built-in **Trips** page, **Trips** opens **Trip History**, **Avg
+Efficiency** sorts it by the least efficient trip, and **Avg Duration** by the
+longest. The sort lasts until you change it or leave the page; the table's
+default sort from **Settings > Tables** stays as it was. A card links to a chart
+or to a table, so choosing one removes the other.
+
+### When a link stops working
+
 If the chart widget is later removed or hidden, or the chart is disabled or
 no longer assigned to the widget's group, the chip goes back to a plain chip
 with no link and no error. Your own charts are only on your account, so a

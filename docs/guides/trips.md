@@ -38,8 +38,10 @@ From top to bottom:
   has the other charts assigned to **Trips**.
 - **Trip History**, the table of trips in the period.
 
-Selecting **Miles Driven** shows **Daily Driving**. You can change or remove
-that link: see [Link a card to a chart](./dashboard-editing.md#link-a-card-to-a-chart).
+Selecting **Miles Driven** shows **Daily Driving**. **Trips** brings up the
+trip history, **Avg Efficiency** sorts it by the least efficient trip, and **Avg
+Duration** by the longest. You can change or remove those links: see
+[Link a card to a table](./dashboard-editing.md#link-a-card-to-a-table).
 
 ## Daily Driving
 

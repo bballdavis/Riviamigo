@@ -355,7 +355,7 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
         ) : null
       }
       secondary={lastUpdatedLabel ? null : secondary || null}
-      {...(chartLink ? { link: { label: chartLink.label, onActivate: chartLink.activate } } : {})}
+      {...(chartLink ? { link: { target: chartLink.target, label: chartLink.label, onActivate: chartLink.activate } } : {})}
     />
   );
 

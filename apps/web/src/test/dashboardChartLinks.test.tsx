@@ -7,14 +7,20 @@
  * the viewer's favorite), stale links, and edit-mode inertness.
  */
 import React from 'react';
-import { fireEvent, render as baseRender, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render as baseRender, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChartDefinitionV1, ChartRecord } from '@riviamigo/types';
 import chartSeeds from '../../../../packages/dashboards/src/charts/defaults/defaults.json';
 import { DashboardRenderer, type DashboardConfig, type WidgetInstance } from '@riviamigo/dashboards';
-import { readLinkedChart } from '../../../../packages/dashboards/src/widgets/chart/chartLinks';
+import {
+  ChartLinkResolver,
+  DashboardChartLinkProvider,
+  readLinkedChart,
+} from '../../../../packages/dashboards/src/widgets/chart/chartLinks';
+import { useTableSort } from '../../../../packages/dashboards/src/tables/tableSortStore';
+import { mergeUnitPreferences } from '@riviamigo/ui/lib/utils';
 import {
   LinkedChartField,
   NO_CHART_SECTION_NOTE,
@@ -557,5 +563,95 @@ describe('linked card in edit mode', () => {
     fireEvent.click(within(cardFrame).getByRole('button', { name: 'Edit widget settings' }));
     expect(screen.getByRole('button', { name: 'Linked chart section' })).toHaveTextContent('Battery Charts');
     expect(screen.getByRole('button', { name: 'Linked chart' })).toHaveTextContent('Battery Health');
+  });
+});
+
+describe('card linked to a table', () => {
+  const TABLE_ID = '66666666-6666-4666-8666-666666666666';
+  const table: WidgetInstance = {
+    id: TABLE_ID,
+    componentType: 'custom',
+    definitionId: 'trips.table',
+    title: 'Trip History',
+    layout: { x: 0, y: 2, w: 12, h: 8 },
+    options: {},
+  };
+
+  function TableSortProbe() {
+    const sort = useTableSort(TABLE_ID);
+    return <output data-testid="table-sort">{sort ? `${sort.columnId}:${sort.desc}` : 'default'}</output>;
+  }
+
+  function renderLinked(sort?: { columnId: string; desc: boolean }, widgets?: WidgetInstance[]) {
+    const card = sensorCard({ linkedTable: { tableWidgetId: TABLE_ID, ...(sort ? { sort } : {}) } });
+    render(
+      <DashboardChartLinkProvider widgets={widgets ?? [card, table]} dashboardSlug="trips" rootRef={{ current: document.body }}>
+        <TableSortProbe />
+        <ChartLinkResolver instance={card}>
+          {(link) => (link ? <button type="button" onClick={link.activate}>{link.label}</button> : <span>plain</span>)}
+        </ChartLinkResolver>
+      </DashboardChartLinkProvider>
+    );
+  }
+
+  it('sorts the table and says so', () => {
+    renderLinked({ columnId: 'duration_min', desc: true });
+    expect(screen.getByTestId('table-sort')).toHaveTextContent('default');
+    fireEvent.click(screen.getByRole('button', { name: 'Sort Trip History by Duration, longest first' }));
+    expect(screen.getByTestId('table-sort')).toHaveTextContent('duration_min:true');
+  });
+
+  it('puts the least efficient trips first in either efficiency unit', () => {
+    for (const [display, desc] of [['distance_per_energy', false], ['energy_per_distance', true]] as const) {
+      mergeUnitPreferences({ efficiency_display: display });
+      renderLinked({ columnId: 'efficiency_wh_mi', desc: true });
+      fireEvent.click(screen.getByRole('button', { name: 'Sort Trip History by Average Efficiency, least efficient first' }));
+      expect(screen.getByTestId('table-sort')).toHaveTextContent(`efficiency_wh_mi:${desc}`);
+      cleanup();
+    }
+    mergeUnitPreferences({ efficiency_display: 'distance_per_energy' });
+  });
+
+  it('keeps the current sort when the link has none, or names a column the table lacks', () => {
+    renderLinked();
+    fireEvent.click(screen.getByRole('button', { name: 'Show Trip History' }));
+    expect(screen.getByTestId('table-sort')).toHaveTextContent('default');
+    cleanup();
+    renderLinked({ columnId: 'gone', desc: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Show Trip History' }));
+    expect(screen.getByTestId('table-sort')).toHaveTextContent('default');
+  });
+
+  it('is a plain card when the table is gone or is not a table', () => {
+    renderLinked(undefined, []);
+    expect(screen.getByText('plain')).toBeInTheDocument();
+    cleanup();
+    renderLinked(undefined, [{ ...table, definitionId: 'trips.map' }]);
+    expect(screen.getByText('plain')).toBeInTheDocument();
+  });
+
+  it('replaces a chart link in the card settings, and offers a sort', () => {
+    const onChange = vi.fn();
+    const card = sensorCard({ color: 'kept', linkedChart: { sectionWidgetId: BATTERY_SECTION_ID, chartSlug: 'soc-history' } });
+    const form = (widget: WidgetInstance) => (
+      <WidgetEditForm widget={widget} onChange={onChange} onClose={() => undefined} dashboardWidgets={[widget, table]} dashboardSlug="trips" />
+    );
+    render(form(card));
+    fireEvent.click(screen.getByRole('button', { name: 'Linked table' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Trip History' }));
+    expect(onChange.mock.lastCall?.[0].options).toEqual({ color: 'kept', linkedTable: { tableWidgetId: TABLE_ID } });
+    cleanup();
+    render(form(onChange.mock.lastCall![0]));
+    fireEvent.click(screen.getByRole('button', { name: 'Linked table sort' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Average Efficiency: Least efficient first' }));
+    expect(onChange.mock.lastCall?.[0].options.linkedTable).toEqual({
+      tableWidgetId: TABLE_ID,
+      sort: { columnId: 'efficiency_wh_mi', desc: true },
+    });
+  });
+
+  it('is not offered on a dashboard without a table', () => {
+    render(<WidgetEditForm widget={sensorCard()} onChange={vi.fn()} onClose={() => undefined} dashboardWidgets={[sensorCard()]} dashboardSlug="battery" />);
+    expect(screen.queryByText('Linked table')).not.toBeInTheDocument();
   });
 });
