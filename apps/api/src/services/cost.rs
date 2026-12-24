@@ -2,10 +2,19 @@
 //!
 //! Resolution priority is explicit session correction, configured network,
 //! upstream Rivian amount/free status, then the normal profile resolution.
+//!
+//! A profile's session fee is charged once per plug-in ([`plug_in`]): to its
+//! first session, at that profile, with energy and a profile cost. Pricing a
+//! session therefore prices every session on its plug-in, oldest first, in one
+//! transaction.
+
+mod plug_in;
+
+use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use sqlx::PgPool;
+use sqlx::{Connection, PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -30,6 +39,7 @@ struct ChargeSessionCostRow {
     cost_profile_id: Option<Uuid>,
     started_at: DateTime<Utc>,
     ended_at: Option<DateTime<Utc>>,
+    detected_started_at: Option<DateTime<Utc>>,
     duration_minutes: Option<i32>,
     kwh_added: Option<f64>,
     energy_added_wh: Option<f64>,
@@ -43,7 +53,25 @@ struct ChargeSessionCostRow {
     cost_override_mode: String,
     cost_override_usd: Option<f64>,
     currency_code: Option<String>,
+    cost_method: Option<String>,
 }
+
+/// The columns of [`ChargeSessionCostRow`], up to the `WHERE`.
+macro_rules! charge_session_cost_select {
+    () => {
+        r#"SELECT cs.id, cs.vehicle_id, cs.geofence_id, cs.cost_profile_id, cs.started_at, cs.ended_at,
+                  cs.detected_started_at, cs.duration_minutes, cs.kwh_added, cs.energy_added_wh,
+                  cs.energy_used_wh, cs.delivered_energy_kwh, cs.rivian_paid_total,
+                  cs.is_rivian_network, cs.is_home, cs.is_free_session,
+                  COALESCE(pref.cost_mode, 'automatic') AS network_cost_mode,
+                  cs.cost_override_mode, cs.cost_override_usd, cs.currency_code, cs.cost_method
+           FROM riviamigo.charge_sessions cs
+           LEFT JOIN riviamigo.vehicle_charging_network_preferences pref
+             ON pref.vehicle_id = cs.vehicle_id
+            AND pref.vendor_normalized = lower(trim(COALESCE(cs.network_vendor, '')))"#
+    };
+}
+use charge_session_cost_select;
 
 /// The currency a session's cost is in. Rivian bills in the charger's local
 /// currency, so its billed total keeps the currency Rivian reported; every
@@ -77,6 +105,16 @@ pub struct CostInputs {
     /// time-weighting the session window. An empty vec falls back to
     /// the time-weighted method (used when telemetry is unavailable).
     pub timed_kwh_readings: Vec<TimedEnergyPoint>,
+    /// Whether this session carries its plug-in's session fee.
+    pub charges_session_fee: bool,
+}
+
+impl CostInputs {
+    fn has_energy(&self) -> bool {
+        self.energy_added_kwh.is_some_and(|kwh| kwh > 0.0)
+            || self.energy_used_kwh.is_some_and(|kwh| kwh > 0.0)
+            || self.timed_kwh_readings.iter().any(|r| r.kwh > 0.0)
+    }
 }
 
 /// Pure computation: given session inputs and an optional cost profile, return
@@ -131,6 +169,14 @@ pub fn apply_cost_inputs(
         .then_some(inputs.rivian_paid_total)
         .flatten();
 
+    let without_fee = profile
+        .filter(|_| !inputs.charges_session_fee)
+        .map(|p| CostProfile {
+            session_fee: 0.0,
+            ..p.clone()
+        });
+    let profile = without_fee.as_ref().or(profile);
+
     let cost_usd = authoritative_paid_total.or_else(|| {
         profile.and_then(|p| {
             // For TOU billing, prefer actual measured readings over time-weighting.
@@ -184,9 +230,20 @@ pub async fn resolve_profile(
     vehicle_id: Uuid,
     started_at: DateTime<Utc>,
 ) -> Result<Option<CostProfile>> {
+    let mut conn = pool.acquire().await?;
+    resolve_profile_on(&mut conn, explicit_id, geofence_id, vehicle_id, started_at).await
+}
+
+async fn resolve_profile_on(
+    conn: &mut PgConnection,
+    explicit_id: Option<Uuid>,
+    geofence_id: Option<Uuid>,
+    vehicle_id: Uuid,
+    started_at: DateTime<Utc>,
+) -> Result<Option<CostProfile>> {
     // Tier 1: explicit override
     if let Some(id) = explicit_id {
-        if let Some(p) = fetch_profile(pool, id).await? {
+        if let Some(p) = fetch_profile(&mut *conn, id).await? {
             if p.is_effective_at(started_at) {
                 return Ok(Some(p));
             }
@@ -198,12 +255,12 @@ pub async fn resolve_profile(
         let profile_id: Option<Uuid> =
             sqlx::query_scalar("SELECT cost_profile_id FROM riviamigo.geofences WHERE id = $1")
                 .bind(gf_id)
-                .fetch_optional(pool)
+                .fetch_optional(&mut *conn)
                 .await?
                 .flatten();
 
         if let Some(id) = profile_id {
-            if let Some(p) = fetch_profile(pool, id).await? {
+            if let Some(p) = fetch_profile(&mut *conn, id).await? {
                 if p.is_effective_at(started_at) {
                     return Ok(Some(p));
                 }
@@ -212,7 +269,7 @@ pub async fn resolve_profile(
     }
 
     // Tier 3: vehicle default
-    let owner_id = get_vehicle_owner_id(pool, vehicle_id).await?;
+    let owner_id = get_vehicle_owner_id(&mut *conn, vehicle_id).await?;
     let profile_id: Option<Uuid> = if let Some(owner_id) = owner_id {
         sqlx::query_scalar(
             "SELECT default_cost_profile_id
@@ -221,7 +278,7 @@ pub async fn resolve_profile(
         )
         .bind(vehicle_id)
         .bind(owner_id)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *conn)
         .await?
         .flatten()
     } else {
@@ -229,7 +286,7 @@ pub async fn resolve_profile(
     };
 
     if let Some(id) = profile_id {
-        if let Some(p) = fetch_profile(pool, id).await? {
+        if let Some(p) = fetch_profile(&mut *conn, id).await? {
             if p.is_effective_at(started_at) {
                 return Ok(Some(p));
             }
@@ -333,7 +390,7 @@ fn soc_samples_to_energy_readings(samples: &[SocSample]) -> Vec<TimedEnergyPoint
 /// Returns an empty vec when no useful data is found; callers fall back to
 /// the time-weighted TOU method in that case.
 async fn fetch_session_energy_readings(
-    pool: &PgPool,
+    conn: &mut PgConnection,
     vehicle_id: Uuid,
     started_at: DateTime<Utc>,
     ended_at: DateTime<Utc>,
@@ -353,7 +410,7 @@ async fn fetch_session_energy_readings(
     .bind(vehicle_id)
     .bind(started_at)
     .bind(ended_at)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     let readings = soc_samples_to_energy_readings(&samples);
@@ -374,7 +431,7 @@ async fn fetch_session_energy_readings(
            ORDER BY ts"#,
     )
     .bind(session_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
 
     Ok(fallback
@@ -405,32 +462,154 @@ fn scale_readings_to_total(
     }
 }
 
+/// Re-price a session, and with it every other session on its plug-in, since
+/// which of them carries the session fee depends on them all. Returns the
+/// session's own cost, or `None` when it no longer exists.
 pub async fn recompute_charge_session_cost(
     pool: &PgPool,
     session_id: Uuid,
 ) -> Result<Option<ChargeCostComputation>> {
-    let session = sqlx::query_as::<_, ChargeSessionCostRow>(
-        r#"SELECT cs.id, cs.vehicle_id, cs.geofence_id, cs.cost_profile_id, cs.started_at, cs.ended_at,
-                  duration_minutes, kwh_added, energy_added_wh, energy_used_wh, delivered_energy_kwh,
-                  rivian_paid_total, is_rivian_network, is_home, is_free_session,
-                  COALESCE(pref.cost_mode, 'automatic') AS network_cost_mode,
-                  cs.cost_override_mode, cs.cost_override_usd, cs.currency_code
-           FROM riviamigo.charge_sessions cs
-           LEFT JOIN riviamigo.vehicle_charging_network_preferences pref
-             ON pref.vehicle_id = cs.vehicle_id
-            AND pref.vendor_normalized = lower(trim(COALESCE(cs.network_vendor, '')))
-           WHERE cs.id = $1"#,
+    Ok(reprice_plug_in(pool, session_id).await?.remove(&session_id))
+}
+
+/// Re-price a set of sessions, each plug-in once.
+pub async fn recompute_charge_session_costs(pool: &PgPool, session_ids: &[Uuid]) -> Result<()> {
+    let mut priced = HashSet::new();
+    for session_id in session_ids {
+        if !priced.contains(session_id) {
+            priced.extend(reprice_plug_in(pool, *session_id).await?.into_keys());
+        }
+    }
+    Ok(())
+}
+
+/// Re-price the plug-in of the vehicle's first session after `started_at`.
+/// Call it when a session starting then was deleted or left the vehicle: a
+/// later top-up may now carry the session fee. Earlier ones never change.
+pub async fn recompute_after_session_removed(
+    pool: &PgPool,
+    vehicle_id: Uuid,
+    started_at: DateTime<Utc>,
+) -> Result<()> {
+    let next = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM riviamigo.charge_sessions
+         WHERE vehicle_id = $1 AND started_at > $2
+         ORDER BY started_at, id LIMIT 1",
     )
-    .bind(session_id)
+    .bind(vehicle_id)
+    .bind(started_at)
     .fetch_optional(pool)
     .await?;
+    if let Some(next) = next {
+        reprice_plug_in(pool, next).await?;
+    }
+    Ok(())
+}
 
+/// Wait for running repricings of the vehicles `user_id` owns, and hold off new
+/// ones until `tx` ends. A transaction that updates many of their sessions
+/// takes this first: repricing updates several too, in another order, and the
+/// two could deadlock.
+pub async fn lock_owned_vehicle_costs(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('charge-session-cost:' || vehicle_id::text, 0))
+           FROM (SELECT vehicle_id FROM riviamigo.vehicle_memberships
+                  WHERE user_id = $1 AND role = 'owner'
+                  ORDER BY vehicle_id) owned",
+    )
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Price every session on `session_id`'s plug-in, oldest first, and return the
+/// cost of each session priced.
+///
+/// One transaction holds a per-vehicle lock, so two repricings cannot each
+/// see the other's session as the one carrying the fee. Everything runs on
+/// that one connection; taking a second from the pool while holding the lock
+/// could deadlock a small pool.
+///
+/// Other sessions on the plug-in are left out when the user set their cost,
+/// or when they were never priced: the path that records a session prices it
+/// once its place is known, and that reprices the plug-in again.
+async fn reprice_plug_in(
+    pool: &PgPool,
+    session_id: Uuid,
+) -> Result<HashMap<Uuid, ChargeCostComputation>> {
+    let mut priced = HashMap::new();
+    let mut tx = pool.begin().await?;
+    let vehicle_id = sqlx::query_scalar::<_, Uuid>(
+        "SELECT vehicle_id FROM riviamigo.charge_sessions WHERE id = $1",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(vehicle_id) = vehicle_id else {
+        return Ok(priced);
+    };
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("charge-session-cost:{vehicle_id}"))
+        .execute(&mut *tx)
+        .await?;
+    // Read after the lock, so it sees what the previous holder wrote.
+    let session = sqlx::query_as::<_, ChargeSessionCostRow>(concat!(
+        charge_session_cost_select!(),
+        " WHERE cs.id = $1"
+    ))
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     let Some(session) = session else {
-        return Ok(None);
+        return Ok(priced);
     };
 
-    let profile = resolve_profile(
-        pool,
+    let any_fee: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM riviamigo.cost_profiles WHERE session_fee <> 0)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let sessions = if any_fee {
+        plug_in::sessions_on_plug_in(&mut tx, session).await?
+    } else {
+        vec![session]
+    };
+
+    let mut fee_charged = HashSet::new();
+    for session in sessions {
+        if session.id != session_id
+            && (session.cost_override_mode != "automatic" || session.cost_method.is_none())
+        {
+            continue;
+        }
+        let (profile, mut inputs) = load_cost_inputs(&mut tx, &session).await?;
+        inputs.charges_session_fee = inputs.has_energy()
+            && profile
+                .as_ref()
+                .is_some_and(|profile| !fee_charged.contains(&profile.id));
+        let result = apply_cost_inputs(&inputs, profile.as_ref());
+        if inputs.charges_session_fee && result.cost_method == "profile" {
+            fee_charged.extend(result.cost_profile_id);
+        }
+        store_session_cost(&mut tx, &session, &result).await?;
+        priced.insert(session.id, result);
+    }
+    tx.commit().await?;
+    Ok(priced)
+}
+
+/// The profile and figures a session is priced on. The caller decides whether
+/// it carries the session fee.
+async fn load_cost_inputs(
+    conn: &mut PgConnection,
+    session: &ChargeSessionCostRow,
+) -> Result<(Option<CostProfile>, CostInputs)> {
+    let profile = resolve_profile_on(
+        &mut *conn,
         session.cost_profile_id,
         session.geofence_id,
         session.vehicle_id,
@@ -449,17 +628,23 @@ pub async fn recompute_charge_session_cost(
     // Fetch per-interval telemetry readings so TOU cost reflects actual
     // charging activity rather than the session window as a whole.
     let timed_kwh_readings = if let Some(ended_at) = session.ended_at {
-        match fetch_session_energy_readings(
-            pool,
+        // A savepoint, so a failed read leaves the transaction usable.
+        let mut savepoint = conn.begin().await?;
+        let readings = fetch_session_energy_readings(
+            &mut savepoint,
             session.vehicle_id,
             session.started_at,
             ended_at,
             session.id,
         )
-        .await
-        {
-            Ok(readings) => readings,
+        .await;
+        match readings {
+            Ok(readings) => {
+                savepoint.commit().await?;
+                readings
+            }
             Err(error) => {
+                savepoint.rollback().await?;
                 tracing::warn!(
                     error = ?error,
                     session_id = %session.id,
@@ -481,8 +666,8 @@ pub async fn recompute_charge_session_cost(
         is_rivian_network: session.is_rivian_network,
         is_home: session.is_home,
         is_free_session: session.is_free_session,
-        network_cost_mode: session.network_cost_mode,
-        cost_override_mode: session.cost_override_mode,
+        network_cost_mode: session.network_cost_mode.clone(),
+        cost_override_mode: session.cost_override_mode.clone(),
         cost_override_usd: session.cost_override_usd,
         rivian_paid_total: session.rivian_paid_total,
         // Priced on what Rivian reports was delivered, the energy a meter
@@ -498,10 +683,16 @@ pub async fn recompute_charge_session_cost(
         started_at: session.started_at,
         ended_at: session.ended_at,
         timed_kwh_readings,
+        charges_session_fee: true,
     };
+    Ok((profile, inputs))
+}
 
-    let result = apply_cost_inputs(&inputs, profile.as_ref());
-
+async fn store_session_cost(
+    conn: &mut PgConnection,
+    session: &ChargeSessionCostRow,
+    result: &ChargeCostComputation,
+) -> Result<()> {
     sqlx::query(
         r#"UPDATE riviamigo.charge_sessions
            SET cost_profile_id = $2,
@@ -516,10 +707,10 @@ pub async fn recompute_charge_session_cost(
     .bind(result.cost_profile_id)
     .bind(&result.cost_method)
     .bind(result.cost_usd)
-    .execute(pool)
+    .execute(&mut *conn)
     .await?;
 
-    if let Some(owner_id) = get_vehicle_owner_id(pool, session.vehicle_id).await? {
+    if let Some(owner_id) = get_vehicle_owner_id(&mut *conn, session.vehicle_id).await? {
         sqlx::query(
             r#"INSERT INTO riviamigo.charge_session_user_annotations
                (charge_session_id, user_id, geofence_id, is_home, cost_profile_id, cost_method, cost_usd, currency_code, computed_at)
@@ -553,11 +744,11 @@ pub async fn recompute_charge_session_cost(
             &result.cost_method,
             session.currency_code.as_deref(),
         ))
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
     }
 
-    Ok(Some(result))
+    Ok(())
 }
 
 /// Reprice network sessions whose Rivian-billed total is not yet their cost,
@@ -576,10 +767,59 @@ pub async fn reprice_unapplied_paid_totals(pool: &PgPool, vehicle_id: Uuid) -> R
     .bind(vehicle_id)
     .fetch_all(pool)
     .await?;
-    for id in &ids {
-        recompute_charge_session_cost(pool, *id).await?;
-    }
+    recompute_charge_session_costs(pool, &ids).await?;
     Ok(ids.len())
+}
+
+/// Reprice, once, the vehicle's sessions priced before the session fee was
+/// charged per plug-in (migration 0058), so top-ups lose the fee they each
+/// got. Only automatic profile costs with a fee are picked up. A session that
+/// fails stays unmarked and is retried next time. Returns how many costs
+/// changed.
+pub async fn reprice_session_fees_per_plug_in(pool: &PgPool, vehicle_id: Uuid) -> Result<usize> {
+    let sessions = sqlx::query_as::<_, (Uuid, Option<f64>)>(
+        r#"SELECT cs.id, cs.cost_usd FROM riviamigo.charge_sessions cs
+           JOIN riviamigo.cost_profiles profile ON profile.id = cs.cost_profile_id
+           WHERE cs.vehicle_id = $1
+             AND cs.session_fee_per_plug_in_at IS NULL
+             AND cs.cost_override_mode = 'automatic'
+             AND cs.cost_method = 'profile'
+             AND profile.session_fee <> 0
+           ORDER BY cs.started_at, cs.id"#,
+    )
+    .bind(vehicle_id)
+    .fetch_all(pool)
+    .await?;
+    let mut priced = HashMap::new();
+    let mut changed = 0;
+    for (id, cost_usd) in sessions {
+        if !priced.contains_key(&id) {
+            match reprice_plug_in(pool, id).await {
+                Ok(costs) => {
+                    let ids: Vec<Uuid> = costs.keys().copied().collect();
+                    sqlx::query(
+                        "UPDATE riviamigo.charge_sessions SET session_fee_per_plug_in_at = now()
+                         WHERE id = ANY($1) AND session_fee_per_plug_in_at IS NULL",
+                    )
+                    .bind(&ids)
+                    .execute(pool)
+                    .await?;
+                    priced.extend(costs);
+                }
+                Err(error) => {
+                    tracing::warn!(session_id = %id, error = %error, "charge session fee repricing failed");
+                    continue;
+                }
+            }
+        }
+        if priced
+            .get(&id)
+            .is_some_and(|cost| cost.cost_usd != cost_usd)
+        {
+            changed += 1;
+        }
+    }
+    Ok(changed)
 }
 
 /// Totals from re-pricing a set of charging sessions.
@@ -617,8 +857,12 @@ pub async fn recompute_charging_costs(
     .await?;
 
     let mut summary = ChargeCostRecomputeSummary::default();
+    let mut priced = HashMap::new();
     for session in sessions {
-        let Some(result) = recompute_charge_session_cost(pool, session.id).await? else {
+        if !priced.contains_key(&session.id) {
+            priced.extend(reprice_plug_in(pool, session.id).await?);
+        }
+        let Some(result) = priced.get(&session.id) else {
             // Deleted between the listing and the re-price.
             continue;
         };
@@ -639,7 +883,7 @@ pub async fn recompute_charging_costs(
     Ok(summary)
 }
 
-async fn fetch_profile(pool: &PgPool, id: Uuid) -> Result<Option<CostProfile>> {
+async fn fetch_profile(executor: impl PgExecutor<'_>, id: Uuid) -> Result<Option<CostProfile>> {
     let row = sqlx::query_as!(
         CostProfile,
         r#"SELECT id, user_id, name, billing_type, rate, session_fee, currency,
@@ -648,7 +892,7 @@ async fn fetch_profile(pool: &PgPool, id: Uuid) -> Result<Option<CostProfile>> {
            FROM riviamigo.cost_profiles WHERE id = $1"#,
         id
     )
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
     Ok(row)
 }
@@ -721,6 +965,7 @@ mod tests {
             started_at: Utc::now(),
             ended_at: None,
             timed_kwh_readings: vec![],
+            charges_session_fee: true,
         }
     }
 
@@ -756,6 +1001,7 @@ mod tests {
             started_at: Utc::now(),
             ended_at: None,
             timed_kwh_readings: vec![],
+            charges_session_fee: true,
         };
         let result = apply_cost_inputs(&inputs, Some(&profile));
         assert_eq!(result.cost_method, "rivian_paid_total");
@@ -826,6 +1072,7 @@ mod tests {
             started_at: Utc::now(),
             ended_at: None,
             timed_kwh_readings: vec![],
+            charges_session_fee: true,
         };
         let result = apply_cost_inputs(&inputs, Some(&profile));
         assert_eq!(result.cost_method, "profile_pending");
@@ -849,6 +1096,7 @@ mod tests {
             started_at: Utc::now(),
             ended_at: None,
             timed_kwh_readings: vec![],
+            charges_session_fee: true,
         };
         let result = apply_cost_inputs(&inputs, Some(&profile));
         assert_eq!(result.cost_method, "profile");
@@ -880,6 +1128,7 @@ mod tests {
             started_at: Utc::now(),
             ended_at: None,
             timed_kwh_readings: vec![],
+            charges_session_fee: true,
         };
         let result = apply_cost_inputs(&inputs, Some(&profile));
         // Must use profile (50.4 × 0.12 = $6.048), NOT $508.88.
@@ -917,6 +1166,7 @@ mod tests {
             started_at: start,
             ended_at: Some(end),
             timed_kwh_readings: vec![],
+            charges_session_fee: true,
         };
         let result = apply_cost_inputs(&inputs, Some(&profile));
         assert_eq!(result.cost_method, "profile");
@@ -1000,6 +1250,7 @@ mod tests {
             started_at: start,
             ended_at: Some(end),
             timed_kwh_readings: readings,
+            charges_session_fee: true,
         };
         let result = apply_cost_inputs(&inputs, Some(&profile));
         assert_eq!(result.cost_method, "profile");
@@ -1112,5 +1363,20 @@ mod tests {
         samples = vec![soc_sample(4, 0, 60.0), soc_sample(4, 1, 61.0)];
         samples.iter_mut().for_each(|s| s.cap_wh = None);
         assert!(soc_samples_to_energy_readings(&samples).is_empty());
+    }
+
+    #[test]
+    fn a_session_without_the_plug_in_fee_pays_for_energy_only() {
+        let mut inputs = home_inputs(10.0, 60);
+        for (billing_type, rate) in [("per_kwh", 0.2), ("per_minute", 0.05), ("flat", 3.0)] {
+            let profile = make_profile(billing_type, rate, 0.99);
+            inputs.charges_session_fee = true;
+            let with_fee = apply_cost_inputs(&inputs, Some(&profile)).cost_usd.unwrap();
+            inputs.charges_session_fee = false;
+            let result = apply_cost_inputs(&inputs, Some(&profile));
+            assert_eq!(result.cost_profile_id, Some(profile.id));
+            assert_eq!(result.cost_method, "profile");
+            assert!((with_fee - result.cost_usd.unwrap() - 0.99).abs() < 1e-9);
+        }
     }
 }

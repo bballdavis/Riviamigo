@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const overviewMocks = vi.hoisted(() => ({
@@ -372,7 +372,7 @@ describe('overview vehicle anchors', () => {
     expect(badge).toHaveClass('text-accent');
     expect(screen.queryByTestId('overview-lock-tooltip')).not.toBeInTheDocument();
 
-    fireEvent.focus(badge);
+    act(() => badge.focus());
     const tooltip = screen.getByTestId('overview-lock-tooltip');
     expect(within(tooltip).getAllByTestId('overview-lock-row').map((row) => row.textContent)).toEqual([
       'Front left doorLocked',
@@ -395,7 +395,7 @@ describe('overview vehicle anchors', () => {
     const badge = screen.getByTestId('overview-lock-badge');
     expect(badge).toHaveAttribute('data-lock-state', 'locked');
     expect(badge).toHaveClass('text-status-positive');
-    fireEvent.focus(badge);
+    act(() => badge.focus());
     expect(within(screen.getByTestId('overview-lock-tooltip')).getAllByTestId('overview-lock-row').map((row) => row.textContent)).toEqual([
       'Front left doorLocked',
       'Front right doorLocked',

@@ -32,8 +32,8 @@ From top to bottom:
   **DC Fast Charging** widen to share the whole row. If you put another card
   in that space, they keep the widths you gave them instead.
 - **Charging Charts**, with a dropdown to switch between **Daily Charge
-  Sessions**, **Charge Level**, **Energy Charged**, and **DC Charging Curve
-  Trend**.
+  Sessions**, **Charge Level**, **Energy Charged**, **Charging Cost**, and
+  **DC Charging Curve Trend**. See [Charging charts](#charging-charts).
 - **Charging Sessions**, the table of sessions in the period.
 
 Select a day in **Daily Charge Sessions** to limit the table to that day.
@@ -55,10 +55,40 @@ both, it shows a dash rather than a guess.
 The cards **Energy Delivered** and **Into Battery** are also in a dashboard's
 card picker when you edit it, if you want the two figures as their own cards.
 
+**Sessions**, **Total Energy**, and **Total Cost** open the matching chart in
+**Charging Charts** when you select them. You can change or remove those links:
+see [Link a card to a chart](./dashboard-editing.md#link-a-card-to-a-chart).
+
+## Charging charts
+
+**Energy Charged** and **Charging Cost** each draw one bar per day, week, or
+month. Pick the period with **Day**, **Week**, and **Month** at the top right of
+the chart. The pick lasts until you reload the page. To change the period a
+chart opens with, edit the chart: see
+[Default period](./chart-customization.md#default-period). Weeks start on
+Sunday, and a session counts on the day it started.
+
+**Energy Charged** shows the energy delivered, split into what went **Into
+battery**, **Battery heating**, and **Vehicle use** while charging. Rivian does
+not report that split for every session, so energy without one is shown whole as
+**Not split**. Hover over a bar for each part, the number of sessions, and the
+charge efficiency over the sessions where Rivian reported both figures.
+
+**Charging Cost** shows what charging cost, split into **Home**, **Away AC**,
+**DC fast**, and **Unknown**. Home is any session at a place of type **Home**,
+whatever the charger. The total sits above each bar and the average price per
+kWh below it. A session with no recorded cost adds nothing to the bar and is
+left out of the average. A free session counts as a cost of zero. Hover over a
+bar for a small table with the cost, energy, price per kWh, and sessions of each
+group, and how many sessions had no cost.
+
 ## Charging sessions
 
 The table has a **Search location** box and a **Rows** control for the page
-size. The column menu hides or shows columns. On a narrow screen the table
+size. Press a column header to sort every session in the period by it. Right-click
+the header row to hide or show columns until you leave the page, or choose the
+columns, their order, and the default sort for good in **Settings > Tables** (see
+[Customize a table](./table-customization.md)). On a narrow screen the table
 becomes a list of cards. Select a session to open it.
 
 **Delivered** is the energy Rivian reports the charger delivered. **Into
@@ -151,4 +181,6 @@ page. Only the vehicle's owner or a manager can change a policy; other members
 see it read-only.
 
 Home sessions are priced from the electricity plan on your home place. Set it in
-[Places](./places.md).
+[Places](./places.md). A place's session fee is charged
+[once per plug-in](./places.md#charging-rates), so correcting the cost of the
+session that carries it moves the fee to the next session on that plug-in.

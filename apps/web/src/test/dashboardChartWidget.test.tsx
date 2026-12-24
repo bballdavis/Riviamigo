@@ -8,7 +8,7 @@
  *   data is present, and shows the empty state when data is absent.
  */
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { formatTemp } from '@riviamigo/ui/lib/utils';
 import {
@@ -197,7 +197,8 @@ describe('DashboardChartWidget - smoothing controls', () => {
           expected.source === 'battery_degradation' ? 'battery.degradation' :
             expected.source === 'soc_history' ? 'metrics.series' :
               expected.source === 'charging_curve_analysis' ? 'charging.curve-analysis' :
-                expected.source === 'charging_sessions_energy' || expected.source === 'charging_weekly_energy' ? 'charging.sessions' :
+                expected.source === 'charging_sessions_energy' || expected.source === 'charging_weekly_energy' || expected.source === 'charging_cost' ? 'charging.sessions' :
+                  expected.source === 'daily_driving' ? 'trips.daily' :
                   expected.source === 'efficiency_mode' ? 'efficiency.drive-mode' :
                     expected.source === 'efficiency_tags' ? 'efficiency.trip-tags' :
                     expected.source === 'efficiency_speed' ? 'efficiency.speed' :
@@ -1353,6 +1354,7 @@ const mockChargingChartSeries = vi.fn(() => ({
         cost_usd: 2.4,
         charger_type: 'AC',
         location_name: 'Home',
+        cost_group: 'home',
       },
       {
         session_id: 's2',
@@ -1363,6 +1365,7 @@ const mockChargingChartSeries = vi.fn(() => ({
         cost_usd: 5.6,
         charger_type: 'DC',
         location_name: 'Office',
+        cost_group: 'dc',
       },
       {
         session_id: 's3',
@@ -1373,9 +1376,17 @@ const mockChargingChartSeries = vi.fn(() => ({
         cost_usd: 1.5,
         charger_type: 'AC',
         location_name: 'Home',
+        cost_group: 'home',
       },
     ],
   },
+  isLoading: false,
+}));
+const mockDrivingDays = vi.fn((..._args: unknown[]) => ({
+  data: [
+    { day_local: '2024-01-01', day_start: '2024-01-01T00:00:00Z', trip_count: 2, distance_miles: 30, duration_seconds: 3600, max_speed_mph: 70 },
+    { day_local: '2024-01-03', day_start: '2024-01-03T00:00:00Z', trip_count: 1, distance_miles: 5, duration_seconds: 900, max_speed_mph: null },
+  ],
   isLoading: false,
 }));
 const mockChargeCurve = vi.fn(() => ({
@@ -1625,6 +1636,7 @@ vi.mock('@riviamigo/hooks', () => ({
   useEfficiencyByMode: () => mockEfficiencyByMode(),
   useEfficiencyByTag: (...args: unknown[]) => mockEfficiencyByTag(...args),
   useEfficiencyBands: (...args: unknown[]) => mockEfficiencyBands(...args),
+  useDrivingDays: (...args: unknown[]) => mockDrivingDays(...args),
   efficiencyBandUnits: (dimension: string) => mockEfficiencyBandUnits(dimension),
   useEfficiencyVsTemp: () => mockEfficiencyVsTemp(),
   useTripTags: (...args: unknown[]) => mockTripTags(...args),
@@ -1679,28 +1691,30 @@ vi.mock('@riviamigo/ui/charts', async (importOriginal) => {
       ) : (
         <div>{emptyTitle}</div>
       ),
-    DailyEnergyBarChart: ({
-      daily,
+    PeriodBarChart: ({
+      renderer,
+      data,
+      segments,
+      period,
       emptyTitle,
-      seriesColor,
       yRange,
     }: {
-      daily: Array<{ day_local: string; total_energy_kwh: number }>;
+      renderer: string;
+      data: Array<{ start: string }>;
+      segments: Array<{ key: string; color: string }>;
+      period: string;
       emptyTitle: string;
-      seriesColor?: string;
       yRange?: [number, number];
     }) =>
-      daily.length > 0 ? (
-        <div data-chart-renderer="daily-energy-bars">
-          {daily.map((day) => (
-            <div
-              key={day.day_local}
-              data-testid="daily-energy-bar"
-              data-series-color={seriesColor ?? ''}
-              data-y-range={yRange?.join('|') ?? ''}
-            />
-          ))}
-        </div>
+      data.length > 0 ? (
+        <div
+          data-testid="period-bar-chart"
+          data-chart-renderer={renderer}
+          data-period={period}
+          data-bar-count={String(data.length)}
+          data-segments={segments.map((segment) => `${segment.key}:${segment.color}`).join('|')}
+          data-y-range={yRange?.join('|') ?? ''}
+        />
       ) : (
         <div>{emptyTitle}</div>
       ),
@@ -2034,7 +2048,9 @@ describe('DashboardChartWidget — charging_weekly_energy', () => {
   it('renders chart when daily data is present', () => {
     renderChart('charging-weekly-energy');
     expectChartHasData('No charging energy for this period');
-    expect(screen.getAllByTestId('daily-energy-bar')).toHaveLength(2);
+    const chart = screen.getByTestId('period-bar-chart');
+    expect(chart).toHaveAttribute('data-bar-count', '2');
+    expect(chart).toHaveAttribute('data-period', 'day');
   });
 
   it('forwards edited color and fixed range through the established energy renderer', () => {
@@ -2049,9 +2065,9 @@ describe('DashboardChartWidget — charging_weekly_energy', () => {
         height={320}
       />
     );
-    const bars = screen.getAllByTestId('daily-energy-bar');
-    expect(bars[0]).toHaveAttribute('data-series-color', 'var(--rm-chart-emerald)');
-    expect(bars[0]).toHaveAttribute('data-y-range', '1|81');
+    const chart = screen.getByTestId('period-bar-chart');
+    expect(chart.getAttribute('data-segments')).toBe('unsplit:var(--rm-chart-emerald)');
+    expect(chart).toHaveAttribute('data-y-range', '1|81');
   });
 
   it('shows empty state when no daily data', () => {
@@ -2061,6 +2077,34 @@ describe('DashboardChartWidget — charging_weekly_energy', () => {
     });
     renderChart('charging-weekly-energy');
     expectChartEmpty('No charging energy for this period');
+  });
+});
+
+describe('DashboardChartWidget — charging_cost and daily_driving', () => {
+  it('opens Charging Cost by week and follows an edited default period', () => {
+    renderChart('charging-cost');
+    expect(screen.getByTestId('period-bar-chart')).toHaveAttribute('data-period', 'week');
+    cleanup();
+    const definition = structuredClone(getBundledChartDefinition('charging-cost')!);
+    definition.sources[0]!.params = { grouping: 'month' };
+    render(<DashboardChartRenderer chartId="charging-cost" managedDefinition={definition} ctx={CTX} height={320} />);
+    expect(screen.getByTestId('period-bar-chart')).toHaveAttribute('data-period', 'month');
+  });
+
+  it('shows the empty state when no session has a cost', () => {
+    const { data } = mockChargingChartSeries();
+    mockChargingChartSeries.mockReturnValueOnce({
+      data: { ...data, daily_sessions: data.daily_sessions.map((session) => ({ ...session, cost_usd: null as unknown as number })) },
+      isLoading: false,
+    });
+    renderChart('charging-cost');
+    expectChartEmpty('No charging costs for this period');
+  });
+
+  it('asks for driving days with the page tag filter', () => {
+    render(<DashboardChartRenderer chartId="daily-driving" ctx={{ ...CTX, tripTagFilter: { tagIds: ['tag-1'], tagMatch: 'all', untagged: false } }} height={320} />);
+    expect(mockDrivingDays).toHaveBeenLastCalledWith(CTX.vehicleId, CTX.from, CTX.to, expect.objectContaining({ tagIds: ['tag-1'] }));
+    expect(screen.getByTestId('period-bar-chart')).toHaveAttribute('data-bar-count', '3');
   });
 });
 
@@ -2675,7 +2719,7 @@ describe('DashboardChartWidget — chart help', () => {
     renderChart(chartId);
     const trigger = screen.getByRole('button', { name: /^How to read / });
     fireEvent.mouseEnter(trigger);
-    fireEvent.focus(trigger);
+    act(() => trigger.focus());
     expect(await screen.findByText(copy)).toBeTruthy();
   });
 

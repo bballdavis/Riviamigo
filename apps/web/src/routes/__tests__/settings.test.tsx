@@ -567,7 +567,10 @@ vi.mock('lucide-react', () => ({
   AlertCircle: () => <svg data-testid="icon-alert-circle" />,
   Braces: () => <svg data-testid="icon-braces" />,
   Car: () => <svg data-testid="icon-car" />,
+  ArrowLeft: () => <svg data-testid="icon-arrow-left" />,
   ChartLine: () => <svg data-testid="icon-chart-line" />,
+  GripVertical: () => <svg data-testid="icon-grip-vertical" />,
+  Table2: () => <svg data-testid="icon-table" />,
   CircleHelp: () => <svg data-testid="icon-help" />,
   Circle: () => <svg data-testid="icon-circle" />,
   Clipboard: () => <svg data-testid="icon-clipboard" />,
@@ -842,6 +845,7 @@ describe('Settings page', () => {
       'ownership',
       'places',
       'raw',
+      'tables',
       'units',
       'vehicles',
     ]);

@@ -225,6 +225,7 @@ const SOURCE_IDS: &[&str] = &[
     "efficiency.speed",
     "efficiency.trip-length",
     "trips.tire-pressure-timeline",
+    "trips.daily",
 ];
 const FORBIDDEN_KEYS: &[&str] = &[
     "url",
@@ -246,6 +247,9 @@ struct BundledRendererCapability {
     editing: String,
     #[serde(default)]
     alternate_color: bool,
+    /// The chart can add its days up into weeks or months.
+    #[serde(default)]
+    period_grouping: bool,
     x: BundledRendererX,
     curves: Vec<BundledRendererCurve>,
 }
@@ -409,6 +413,19 @@ pub fn parse_and_validate(value: &Value) -> Result<ChartDefinitionV1, Vec<ChartV
                     errors.push(error(
                         &format!("config.sources.{}.params.window", source.id),
                         "Efficiency trend window must be 24h, 7d, or 30d",
+                    ));
+                }
+            }
+        }
+        if matches!(
+            source.source_id.as_str(),
+            "charging.sessions" | "trips.daily"
+        ) {
+            if let Some(grouping) = source.params.get("grouping") {
+                if !matches!(grouping.as_str(), Some("day" | "week" | "month")) {
+                    errors.push(error(
+                        &format!("config.sources.{}.params.grouping", source.id),
+                        "Period grouping must be day, week, or month",
                     ));
                 }
             }
@@ -654,7 +671,12 @@ fn validate_bundled_renderer_definition(
         ));
     }
     if capability.editing != "rich" {
-        if value.get("sources") != canonical.get("sources") {
+        let same_sources = if capability.period_grouping {
+            sources_without_grouping(value) == sources_without_grouping(canonical)
+        } else {
+            value.get("sources") == canonical.get("sources")
+        };
+        if !same_sources {
             errors.push(error(
                 "config.sources",
                 "This bundled renderer owns its data bindings; duplicate the chart to build a custom source configuration.",
@@ -678,6 +700,8 @@ fn validate_bundled_renderer_definition(
             capability.renderer.as_str(),
             "daily-charge-sessions"
                 | "daily-energy-bars"
+                | "charging-cost-bars"
+                | "daily-driving-bars"
                 | "phantom-drain"
                 | "tire-pressure-timeline"
         ) {
@@ -830,6 +854,17 @@ fn validate_chart_color(
     }
 }
 
+/// The default period is the one source setting these charts let an owner edit.
+fn sources_without_grouping(value: &Value) -> Value {
+    let mut sources = value.get("sources").cloned().unwrap_or(Value::Null);
+    for source in sources.as_array_mut().into_iter().flatten() {
+        if let Some(params) = source.get_mut("params").and_then(Value::as_object_mut) {
+            params.remove("grouping");
+        }
+    }
+    sources
+}
+
 fn series_without_colors(value: &Value) -> Value {
     let mut series = value.get("series").cloned().unwrap_or(Value::Null);
     if let Some(items) = series.as_array_mut() {
@@ -916,6 +951,17 @@ fn source_fields(source_id: &str) -> &'static [&'static str] {
             "session_count",
             "ac_energy_kwh",
             "dc_energy_kwh",
+            "home_cost_usd",
+            "away_ac_cost_usd",
+            "dc_cost_usd",
+            "unknown_cost_usd",
+        ],
+        "trips.daily" => &[
+            "day_start",
+            "distance_miles",
+            "trip_count",
+            "duration_seconds",
+            "max_speed_mph",
         ],
         "charging.charge-curve" => &[
             "timestamp",
@@ -986,6 +1032,7 @@ fn marks_for_source(source_id: &str) -> &'static [&'static str] {
         "efficiency.drive-mode" | "efficiency.trip-tags" => &["bar"],
         "efficiency.speed" | "efficiency.trip-length" => &["bar", "line", "scatter"],
         "trips.tire-pressure-timeline" => &["line", "area", "step", "scatter"],
+        "trips.daily" => &["bar", "line", "area", "scatter"],
         _ => &[],
     }
 }
@@ -1252,6 +1299,31 @@ mod tests {
             .any(|error| error.path == "config.series.0.transforms"));
 
         assert!(parse_and_validate_for_slug("independent-custom-chart", &config).is_ok());
+    }
+
+    #[test]
+    fn a_period_chart_can_change_only_its_default_period() {
+        let defaults: Vec<Value> = serde_json::from_str(BUNDLED_CHART_DEFAULTS).unwrap();
+        let definition_of = |slug: &str| {
+            defaults.iter().find(|chart| chart["slug"] == slug).unwrap()["definition"].clone()
+        };
+        for slug in ["charging-weekly-energy", "charging-cost", "daily-driving"] {
+            let mut config = definition_of(slug);
+            for grouping in ["day", "week", "month"] {
+                config["sources"][0]["params"]["grouping"] = grouping.into();
+                assert!(
+                    parse_and_validate_for_slug(slug, &config).is_ok(),
+                    "{slug} {grouping}"
+                );
+            }
+            config["sources"][0]["params"]["grouping"] = "fortnight".into();
+            assert!(parse_and_validate_for_slug(slug, &config).is_err());
+            config["sources"][0]["params"] = serde_json::json!({ "other": 1 });
+            assert!(parse_and_validate_for_slug(slug, &config).is_err());
+        }
+        let mut other = definition_of("charging-sessions-energy");
+        other["sources"][0]["params"]["grouping"] = "week".into();
+        assert!(parse_and_validate_for_slug("charging-sessions-energy", &other).is_err());
     }
 
     #[test]

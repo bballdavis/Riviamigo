@@ -81,9 +81,9 @@ routes.
 | Vehicle | `GET /v1/vehicles`; `/v1/vehicles/{id}/status`, `/images`, `/raw-data`, `/telemetry/lanes`, `/health`, `/idle-drain`, `/parked-energy`, `/state-timeline`, `/locations`, `/live-session`, `/charging-schedule`, `/departure-schedules`, `/wallboxes`, `/ota-details`, and `/backfill-status` |
 | Battery | `GET /v1/battery/soc`, `/range`, `/capacity`, `/health`, `/mileage`, `/phantom-drain`, `/degradation` |
 | Metrics | `GET /v1/metrics/catalog`, `/value`, `/series`; `POST /v1/metrics/batch` |
-| Trips | `GET /v1/trips`, `/trips/map`, and `/trips/{id}` with `/detail`, `/track`, `/speed`, `/elevation`, `/power`, or `/series`; `GET /v1/vehicles/{id}/drives/{trip_id}/power` is the path-scoped power alias. Vehicle members may read `/v1/vehicles/{id}/trip-tags`; owners and managers may create, update, delete, and batch-assign those shared tags. |
+| Trips | `GET /v1/trips`, `/trips/daily` (trips, distance, driving time, and top speed per local day, with the same tag filters as the list), `/trips/map`, and `/trips/{id}` with `/detail`, `/track`, `/speed`, `/elevation`, `/power`, or `/series`; `GET /v1/vehicles/{id}/drives/{trip_id}/power` is the path-scoped power alias. Vehicle members may read `/v1/vehicles/{id}/trip-tags`; owners and managers may create, update, delete, and batch-assign those shared tags. |
 | Charging | `GET /v1/charging`, `/summary`, `/chart-series`, `/curve-analysis`, and individual session/curve routes, including `/charging/sessions/{id}/readings`, which returns the session's measured power readings (from one source, named in `power_source`) and battery readings for plotting, each thinned evenly to at most 5,000; path-scoped aliases are available below `/v1/vehicles/{id}/charging-sessions` and `/costs`. Managers may patch a session with additive `location_mode` (`automatic`, `saved_place`, `none`) and `cost_mode` (`automatic`, `free`, `manual`); legacy `{ place_id }` requests remain supported. `GET/PATCH /v1/vehicles/{id}/charging-networks` exposes only networks already observed for that vehicle and lets managers mark their automatic cost as Free. |
-| Efficiency | `GET /v1/efficiency/summary`, `/by-mode`, `/by-tag`, `/by-speed`, `/by-trip-length`, `/trend`, `/vs-temp`, `/range-vs-temp` |
+| Efficiency | `GET /v1/efficiency/summary`, `/by-mode`, `/by-tag`, `/by-speed`, `/by-trip-length`, `/trend`, `/vs-temp`, `/range-vs-temp`. The summary's `overall` (`wh_per_mi`, `energy_used_kwh`, `miles`) covers all battery energy used, parked included; it is `null` with a tag filter or when the range has too little data |
 | Overview | `GET /v1/dashboard/overview/{vehicle_id}` and `GET /v1/vehicles/{id}/live-session` |
 | Grafana compatibility | `GET /v1/grafana`; `POST /v1/grafana/search`, `/query`, `/annotations`, `/tag-keys`, `/tag-values` |
 
@@ -167,6 +167,15 @@ The exact inbound Rivian websocket stream is intentionally separate: signed-in v
 Owners and managers can record an ingestion capture for a vehicle. `GET /v1/vehicles/{id}/ingestion-diagnostics` returns the latest capture's `state` (`idle`, `capturing`, or `stopped`), `started_at`, `ends_at`, `stopped_at`, `stop_reason` (`user` or `expired`), `event_count`, `last_event_at`, and `truncated`. `POST /v1/vehicles/{id}/ingestion-diagnostics/start` starts a capture for a non-demo vehicle linked to a Rivian account, replacing the previous one; it stops on its own after one hour. `POST /v1/vehicles/{id}/ingestion-diagnostics/stop` ends it early. `GET /v1/vehicles/{id}/ingestion-diagnostics/export` downloads the latest capture as `application/x-ndjson`: a header line, then one line per event. Each vehicle keeps only its latest capture, which is deleted 24 hours after it stops, and exports never contain the vehicle ID, VIN, names, coordinates, or credentials. These session-only routes are unavailable to integration keys.
 
 The history import routes under `/v1/vehicles/{id}/history-imports` are session-only and limited to vehicle owners and managers, so integration API keys are refused (the metric catalog at `GET /v1/history-imports/catalog` needs only a signed-in session); see [Importing history](./guides/importing-history.md).
+
+`GET /v1/trips` and `GET /v1/charging` (and its `/charging/sessions` and
+`/vehicles/{id}/charging-sessions` forms) sort the whole range before paging.
+`sort_by` is `started_at` (the default), `duration_min`, `distance_mi`,
+`efficiency_wh_mi`, `efficiency_mi_kwh`, `avg_speed_mph`, or `max_speed_mph` for
+trips, and `started_at`, `delivered_kwh`, `peak_power_kw`, `duration_min`, or
+`cost_usd` for charging. `sort_dir` is `desc` (the default) or `asc`. Rows
+without a value come last in both directions, ties are newest first, and any
+other value returns 400.
 
 All historical endpoints accept a bounded timeframe where applicable. Use UTC
 RFC 3339 timestamps and URL-encode query parameters.

@@ -107,6 +107,9 @@ export function TripDetailContent() {
     return (trip.distance_mi / durationMin) * 60;
   }, [trip, durationMin]);
 
+  // A trip saved without speed readings stores 0, which is not a top speed.
+  const topSpeed = trip?.max_speed_mph != null && trip.max_speed_mph > 0 ? trip.max_speed_mph : null;
+
   const timeline = React.useMemo(
     () => buildTimeline(trip?.started_at, samples),
     [trip?.started_at, samples],
@@ -338,7 +341,7 @@ export function TripDetailContent() {
           />
         ) : (
           <>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
               <SensorChipSummary title="Distance Driven" value={trip ? formatMiles(trip.distance_mi) : '—'} icon="lucide:map-pin" dataAccent="series-03" valueColor="data" />
               <SensorChipSummary
                 title={`Avg. Effic. (${getEfficiencyUnitLabel()})`}
@@ -348,6 +351,7 @@ export function TripDetailContent() {
                 valueColor="data"
               />
               <SensorChipSummary title="Avg. Speed" value={avgSpeed != null ? formatMph(avgSpeed) : '—'} icon="lucide:car" />
+              <SensorChipSummary title="Top Speed" value={topSpeed != null ? formatMph(topSpeed) : '—'} icon="lucide:zap" />
               <SensorChipSummary title="Duration" value={durationMin !== undefined ? formatDuration(durationMin) : '—'} icon="lucide:clock-3" />
             </div>
 

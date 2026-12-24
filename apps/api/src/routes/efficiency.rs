@@ -19,6 +19,7 @@ use crate::{
 };
 
 pub mod bands;
+pub mod overall;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -323,6 +324,7 @@ async fn get_summary(
     require_vehicle_access(&auth, vid)?;
     require_vehicle_read_access(&state.pool, &auth, vid).await?;
     let tag_filter = resolve_tag_filter(&state, vid, &p).await?;
+    let tag_filter_active = tag_filter.is_active();
     let (from, to) = resolve_time_bounds(p.from, p.to, p.lifetime.unwrap_or(false), 90);
 
     let sql = format!("SELECT COALESCE(SUM(t.distance_miles) FILTER (WHERE t.efficiency_wh_per_mile IS NOT NULL), 0)::float8 AS total_distance_miles,
@@ -346,8 +348,15 @@ async fn get_summary(
 
     let avg_wh_per_mi =
         weighted_average_from_totals(row.total_distance_miles, row.weighted_efficiency_wh_mi);
+    // Parked use belongs to no trip, so there is no overall figure for a tag.
+    let overall = if tag_filter_active {
+        None
+    } else {
+        overall::load_overall_efficiency(&state.pool, vid, from, to).await?
+    };
 
     Ok(Json(serde_json::json!({
+        "overall": overall,
         "avg_wh_per_mi":  avg_wh_per_mi,
         "total_miles":    row.total_miles,
         "efficiency_miles": row.efficiency_miles,

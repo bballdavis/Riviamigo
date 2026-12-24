@@ -189,9 +189,13 @@ use the chart editor in **Settings > Charts**. See
 ## Link a card to a chart
 
 A sensor chip can open the chart behind its number. For example, on the
-Battery dashboard you can link the **Battery Health** chip to the **Battery
-Health** chart in **Battery Charts**. Then clicking or tapping the chip shows
-that chart, without scrolling down and searching the dropdown.
+Battery dashboard the **Battery Health** chip is linked to the **Battery
+Health** chart in **Battery Charts**. Clicking or tapping the chip shows that
+chart, without scrolling down and searching the dropdown.
+
+The built-in dashboards come with these links set. If you customized one before
+upgrading, your copy keeps its own cards and links; reset it to pick up the new
+ones, or add links yourself:
 
 1. [Enter edit mode](#turn-on-edit-mode) and click the chip's pencil.
 2. In **Linked chart**, pick the **Charts section** that should show the chart.
@@ -213,6 +217,22 @@ they were, and the next visit opens on them again. With a mouse, a
 tooltip on the chip's value still shows when you hover it; a tap on a phone
 opens the chart. Chips without a link work
 as before. While you are editing, chips never act as links.
+
+### Link a card to a table
+
+On a dashboard with **Trip History** or **Charging Sessions**, a card can bring
+up that table instead, sorted the way you want. In the card's **Linked table**
+setting, pick the **Table** and a **Sort**, such as **Duration: Longest first**.
+**Keep current sort** only scrolls to the table. A linked card shows a small
+table icon after its title.
+
+On the built-in **Trips** page, **Trips** opens **Trip History**, **Avg
+Efficiency** sorts it by the least efficient trip, and **Avg Duration** by the
+longest. The sort lasts until you change it or leave the page; the table's
+default sort from **Settings > Tables** stays as it was. A card links to a chart
+or to a table, so choosing one removes the other.
+
+### When a link stops working
 
 If the chart widget is later removed or hidden, or the chart is disabled or
 no longer assigned to the widget's group, the chip goes back to a plain chip

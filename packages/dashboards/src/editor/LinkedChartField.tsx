@@ -1,6 +1,7 @@
 import React from 'react';
 import { SelectPicker } from '@riviamigo/ui/primitives';
 import type { LinkedChartOption, WidgetInstance } from '../schema';
+import { Labeled, MissingNote, widgetLabels } from './linkFieldParts';
 import { readLinkedChart } from '../widgets/chart/chartLinks';
 import {
   isChartSectionWidget,
@@ -40,7 +41,7 @@ export function LinkedChartField({
   const sections = [...dashboardWidgets]
     .filter(isChartSectionWidget)
     .sort((a, b) => a.layout.y - b.layout.y || a.layout.x - b.layout.x);
-  const sectionLabels = chartSectionLabels(sections);
+  const sectionLabels = widgetLabels(sections, () => 'Charts');
   const linkedSection = link ? sections.find((section) => section.id === link.sectionWidgetId) : undefined;
   const sectionMissing = Boolean(link && !linkedSection);
   // A section picked before any chart is chosen lives here until a chart completes the link.
@@ -233,48 +234,4 @@ function LinkedChartFieldBody({
       )}
     </div>
   );
-}
-
-function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="grid gap-1 text-xs font-medium text-fg-secondary">
-      <span>{label}</span>
-      {children}
-    </div>
-  );
-}
-
-function MissingNote({ children, onClear }: { children: React.ReactNode; onClear: () => void }) {
-  return (
-    <div className="flex items-start justify-between gap-2" data-testid="linked-chart-missing">
-      <p className="text-[11px] text-status-warning">{children}</p>
-      <button
-        type="button"
-        onClick={onClear}
-        className="-my-1 shrink-0 py-1 text-[11px] font-medium text-fg-tertiary underline-offset-2 hover:text-fg hover:underline"
-      >
-        Remove link
-      </button>
-    </div>
-  );
-}
-
-/** Section names for the picker; untitled or same-named sections get a number. */
-function chartSectionLabels(sections: readonly WidgetInstance[]) {
-  const base = sections.map((section) => section.title?.trim() || 'Charts');
-  const counts = new Map<string, number>();
-  for (const name of base) counts.set(name, (counts.get(name) ?? 0) + 1);
-  const seen = new Map<string, number>();
-  const labels = new Map<string, string>();
-  sections.forEach((section, index) => {
-    const name = base[index]!;
-    if ((counts.get(name) ?? 0) > 1) {
-      const nth = (seen.get(name) ?? 0) + 1;
-      seen.set(name, nth);
-      labels.set(section.id, `${name} (${nth})`);
-    } else {
-      labels.set(section.id, name);
-    }
-  });
-  return labels;
 }

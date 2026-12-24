@@ -54,8 +54,12 @@ export function normalizeTireWheels(
   }));
 }
 
-export function formatTireLabel(psi: number | null | undefined, status?: string | null | undefined) {
-  if (psi !== null && psi !== undefined) return formatPressure(psi);
+export function formatTireLabel(
+  psi: number | null | undefined,
+  status?: string | null | undefined,
+  psiDigits = 0
+) {
+  if (psi !== null && psi !== undefined) return formatPressure(psi, psiDigits);
   return status ? prettifyTireStatus(status) : '-';
 }
 

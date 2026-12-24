@@ -18,6 +18,15 @@ export interface TooltipProps {
   contentClassName?: string;
 }
 
+function isFocusVisible(element: Element) {
+  try {
+    return element.matches(':focus-visible');
+  } catch {
+    // Browsers without :focus-visible keep the tooltip available to keyboards.
+    return true;
+  }
+}
+
 export function Tooltip({
   content,
   children,
@@ -157,7 +166,12 @@ export function Tooltip({
       onPointerDown={(event) => {
         if (event.pointerType === 'touch') setOpen(true);
       }}
-      onFocus={() => setOpen(true)}
+      onFocus={(event) => {
+        // Only focus the user can see opens the tooltip. A dialog returns focus
+        // to its trigger when it closes; after a mouse click that would reopen
+        // the tooltip with no pointer or blur left to close it.
+        if (isFocusVisible(event.target)) setOpen(true);
+      }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
           setOpen(false);

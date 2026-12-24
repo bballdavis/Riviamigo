@@ -25,9 +25,9 @@ Sources:
 | --- | --- | --- | --- |
 | Dashboard | total miles, trips, energy, efficiency, SoC chart, efficiency trend | latest telemetry, trips, charges | Total miles now uses live odometer; efficiency waits for completed trips. |
 | Battery | current SoC, estimated range, phantom drain, capacity health, SoC/range/drain/degradation charts | latest telemetry plus validated parked periods from the idle-drain route | Phantom Drain rate is duration-weighted from validated parked periods; current SoC/range use latest vehicle status; capacity falls back to latest usable kWh. |
-| Efficiency | avg Wh/mi, best/worst bands, efficiency by mode, trend, temp bins, average-speed and trip-length bands, average outside temperature | completed trips plus route-aware trip weather samples | Outside temperature is a time-weighted vehicle/Open-Meteo summary shared with the trip timeline. |
-| Charging | energy, cost, sessions, charge mix, daily energy, charging curve trend | charge session detector and charging curve samples | Charging charts use a dedicated daily chart-series endpoint and a session-aware curve-analysis path; daily totals and stacked session composition share the filled charging-bar visual; session and cross-session curves share `services::charge_curve`, which takes measured Parallax charging power first and estimates power from the energy total or battery level only where no measured reading covers a point. |
-| Trips | trip list, route map, tire-pressure/trip timeline, synchronized detail charts, speed, elevation, signed net power | completed trip detector, persisted route previews, full-density tire-pressure telemetry, adaptive telemetry samples, SoC/capacity telemetry | Map requests use one bounded route dataset; the tire-pressure timeline uses `GET /v1/trips/tire-pressure-timeline` for raw nullable PSI samples plus every overlapping trip interval. Interval lanes are spatial only and clicking a bar opens the trip. Detail requests use one columnar sample payload and canvas charts. Drive power uses direct fields when available, otherwise a bounded SoC-derived estimate with provenance and coverage metadata. |
+| Efficiency | avg Wh/mi, best/worst bands, efficiency by mode, trend, temp bins, average-speed and trip-length bands, average outside temperature, overall efficiency including parked energy | completed trips plus route-aware trip weather samples | Overall efficiency is the battery-level change over the range plus the energy charged into the battery, over trip miles. Outside temperature is a time-weighted vehicle/Open-Meteo summary shared with the trip timeline. |
+| Charging | energy, cost, sessions, charge mix, energy and cost by day/week/month, charging curve trend | charge session detector and charging curve samples | Charging charts use a dedicated daily chart-series endpoint and a session-aware curve-analysis path; daily totals and stacked session composition share the filled charging-bar visual; session and cross-session curves share `services::charge_curve`, which takes measured Parallax charging power first and estimates power from the energy total or battery level only where no measured reading covers a point. |
+| Trips | trip list, route map, distance by day/week/month, tire-pressure/trip timeline, synchronized detail charts, speed, elevation, signed net power | completed trip detector, persisted route previews, full-density tire-pressure telemetry, adaptive telemetry samples, SoC/capacity telemetry | Map requests use one bounded route dataset; the tire-pressure timeline uses `GET /v1/trips/tire-pressure-timeline` for raw nullable PSI samples plus every overlapping trip interval. Interval lanes are spatial only and clicking a bar opens the trip. Detail requests use one columnar sample payload and canvas charts. Drive power uses direct fields when available, otherwise a bounded SoC-derived estimate with provenance and coverage metadata. |
 | Settings Raw Data | bounded telemetry lanes, searchable normalized records, per-field coverage, selected-record inspection, and owner/manager-only retained inbound events | bucketed Timescale telemetry for dense views, compatibility raw records for detail, plus short-lived Rivian websocket payload retention | Use lanes for history visualization and the normalized record path for search/detail; original payloads are troubleshooting evidence, not a stable dashboard contract. |
 
 ## Full-density dashboard time-series rule
@@ -74,6 +74,18 @@ first time. Only the notices the API lists (`rivian-driver-account` and
 `rivian-role-unknown`, the Charging page's account notes) and only vehicles the
 user can see are accepted: others get 422 and 403. The object lives in
 `user_preferences.dismissed_notices` (migration 0054).
+
+Table layouts (**Settings > Tables**) are account data as well.
+`PUT /v1/auth/preferences/table-layouts` takes
+`{ "table_id": "trips", "layout": { "columns": [{ "id", "visible" }], "sort": { "column_id", "desc" } } }`
+and `"layout": null` goes back to the app default. `GET /v1/auth/preferences`
+returns them in `table_layouts`, keyed by table id, from
+`user_preferences.table_layouts` (migration 0059). The API accepts only the
+tables it lists, needs at least one visible column, and checks column ids for
+shape only (422 otherwise); the web app ignores a saved column it no longer has
+and shows a new one at its default. The tables and their columns are defined
+once, in `packages/ui/src/tables/tableCatalog.ts`.
+
 Deleting a personal chart removes the account's favorites that name its slug
 unless a bundled chart with that slug remains, and migration 0052 pruned the
 favorites that earlier deletions left behind.
@@ -116,10 +128,12 @@ favorites that earlier deletions left behind.
 
 ### Charging chart semantics
 
-- `Energy Charged` (`charging-weekly-energy`) is a daily total-energy bar chart. Each bar is the local calendar date on which the session started and hover shows the day plus total kWh.
+- `Energy Charged` (`charging-weekly-energy`) draws one bar per local day, week (from Sunday), or month of session starts, stacked into battery, battery heating, and vehicle use where Rivian reported the split and `Not split` elsewhere. Its charge efficiency covers only sessions with both figures, as the Charge Efficiency card does.
+- `Charging Cost` (`charging-cost`) uses the same bars for the stored session cost, grouped `home` (`is_home`, whatever the charger), `away_ac`, `dc`, or `unknown`. The average per kWh divides by the energy of priced sessions only, and the tooltip counts sessions with no cost. Both charts read `daily_sessions` from the chart-series endpoint, so one request serves both.
+- `Daily Driving` (`daily-driving`, source `trips.daily`) reads `GET /v1/trips/daily`: completed trips summed per local start day. Averages for a week or month are derived from its totals, never averaged from daily averages.
 - `Daily Charge Sessions` (`charging-sessions-energy`) is a daily stacked bar chart. Each local start-date bar is composed of AC, DC, and Unknown session groups, with legend, grouped hover details including the sum of recorded USD costs per charger type, and optional day selection for the charging table.
 - `DC Charging Curve Trend` uses only completed, non-home sessions canonically classified as DC. It shows every telemetry-backed session/SoC point, collapsing only duplicate readings from the same session at the same exact SoC. Evidence points fade from accent orange at lower power to green at higher power. The in-chart trend control can show a smooth local observed regression or a local upper-quartile best-observed regression, or hide that line entirely. Direct Rivian kW is preferred; when unavailable, power is derived from observed SoC change and elapsed time. Saved Rivian curve points with interpolated SoC remain visibly marked as estimated history and never affect either summary.
-- Both charts use the shared filled-bar treatment; the stacked chart retains its segmentation because it answers a different question from the daily total chart.
+- The period charts share `PeriodBarChart`; `Daily Charge Sessions` keeps its own per-session segments because it answers a different question and filters the table.
 
 TeslaMate-style dashboards generally cover these data families:
 

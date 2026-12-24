@@ -509,6 +509,20 @@ pub async fn run_vehicle_worker(
                     }
                 }
             }
+            // Last, with energy settled: sessions priced when every top-up
+            // got the session fee are repriced once.
+            match crate::services::cost::reprice_session_fees_per_plug_in(&pool2, vehicle_id).await
+            {
+                Ok(0) => {}
+                Ok(repriced) => tracing::info!(
+                    vehicle_id=%vehicle_id,
+                    repriced,
+                    "charge sessions repriced with one session fee per plug-in"
+                ),
+                Err(error) => {
+                    tracing::warn!(vehicle_id=%vehicle_id, error=%error, "session-fee repricing failed");
+                }
+            }
         });
     }
 

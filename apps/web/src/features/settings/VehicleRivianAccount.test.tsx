@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Vehicle } from '@riviamigo/types';
 import { VehicleRivianAccountControl, isAuthorizedDriverAccount, rivianDriverControlNeeded } from './VehicleRivianAccount';
@@ -60,7 +60,7 @@ describe('VehicleRivianAccountControl', () => {
     expect(screen.queryByText(/Rivian didn’t say which role this account has/)).not.toBeInTheDocument();
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
 
-    fireEvent.focus(screen.getByRole('button', { name: 'About the Authorized Driver setting' }));
+    act(() => screen.getByRole('button', { name: 'About the Authorized Driver setting' }).focus());
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip).toHaveTextContent('Authorized Driver account');
     expect(tooltip).toHaveTextContent('Rivian didn’t say which role this account has.');

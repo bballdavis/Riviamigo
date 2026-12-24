@@ -4,7 +4,8 @@ import type { DashboardConfig } from '../../../../packages/dashboards/src/schema
 
 /**
  * Linked charts (issue #219) in a browser: a Battery Health card linked to the
- * Battery Health chart in Battery Charts, at phone and desktop widths.
+ * Battery Health chart in Battery Charts, at phone and desktop widths. The other
+ * cards lose their default links, so this one is the only link on the page.
  */
 
 const HEALTH_CARD_ID = 'd2000002-0000-0000-0000-000000000001';
@@ -22,7 +23,7 @@ const battery: DashboardConfig = {
             linkedChart: { sectionWidgetId: SECTION_ID, chartSlug: 'battery-degradation' },
           },
         }
-      : widget
+      : { ...widget, options: { ...widget.options, linkedChart: undefined } }
   ),
 };
 const chartSeeds = readJson<Array<{

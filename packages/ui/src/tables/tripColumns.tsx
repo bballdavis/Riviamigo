@@ -11,12 +11,16 @@ import {
   formatDuration,
   formatPercent,
   formatEfficiencyValue,
+  formatMph,
+  getEfficiencyDisplay,
   getEfficiencyUnitLabel,
+  whPerMileToMiPerKwh,
 } from '../lib/utils';
 import { formatDriveMode, getDriveModeBadgeClass } from '../lib/driveMode';
 import { resolveTripLocation } from '../lib/tripPresentation';
 import { formatAppDateTime } from '../lib/dateTime';
 import type { Place, TripTag } from '@riviamigo/types';
+import { withCatalog } from './columnModel';
 
 export interface TripRow {
   id: string;
@@ -26,6 +30,7 @@ export interface TripRow {
   duration_min: number;
   energy_used_kwh: number | null;
   efficiency_wh_mi: number | null;
+  max_speed_mph?: number | null;
   soc_start: number | null;
   soc_end: number | null;
   drive_mode?: string | null;
@@ -68,8 +73,8 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
     col.accessor('duration_min', {
       header: 'Duration',
       meta: {
-        headerClassName: 'w-[5.25rem]',
-        cellClassName: 'w-[5.25rem] whitespace-nowrap text-center',
+        headerClassName: 'w-[5.75rem] px-1',
+        cellClassName: 'w-[5.75rem] whitespace-nowrap text-center',
         headerContentClassName: 'w-full justify-center',
       },
       cell: (info) => formatDuration(info.getValue()),
@@ -77,18 +82,19 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
     col.accessor('distance_mi', {
       header: 'Distance',
       meta: {
-        headerClassName: 'w-[5.25rem]',
-        cellClassName: 'w-[5.25rem] whitespace-nowrap text-center',
+        headerClassName: 'w-[5.5rem] px-1',
+        cellClassName: 'w-[5.5rem] whitespace-nowrap text-center',
         headerContentClassName: 'w-full justify-center',
       },
       cell: (info) => (
         <span className="font-mono text-fg">{formatMiles(info.getValue())}</span>
       ),
     }),
+    speedColumn('avg_speed_mph', 'Avg. Speed', 'w-[8.25rem]', tripAverageSpeedMph),
+    speedColumn('max_speed_mph', 'Top Speed', 'w-[7.75rem]', (trip) => recordedSpeed(trip.max_speed_mph)),
     col.accessor('soc_start', {
       id: 'soc_range',
       header: 'SoC',
-      enableSorting: false,
       meta: {
         headerClassName: 'w-[5.25rem]',
         cellClassName: 'w-[5.25rem] whitespace-nowrap text-center',
@@ -109,8 +115,11 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
     col.accessor('efficiency_wh_mi', {
       header: () => <span className="whitespace-nowrap">Avg. Eff.</span>,
       meta: {
-        headerClassName: 'w-[8.5rem]',
-        cellClassName: 'w-[8.5rem] whitespace-nowrap text-center',
+        // Distance per energy runs the other way from the stored Wh/mi.
+        sortValue: ({ efficiency_wh_mi: value }: TripRow) =>
+          getEfficiencyDisplay() === 'distance_per_energy' ? whPerMileToMiPerKwh(value) : value,
+        headerClassName: 'w-[7.75rem]',
+        cellClassName: 'w-[7.75rem] whitespace-nowrap text-center',
         headerContentClassName: 'w-full justify-center',
       },
       cell: (info) => {
@@ -127,7 +136,6 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
     }),
     col.accessor('drive_mode', {
       header: 'Mode',
-      enableSorting: false,
       meta: {
         headerClassName: 'w-[6.5rem]',
         cellClassName: 'w-[6.5rem] text-center',
@@ -149,7 +157,6 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
     columns.push(
       col.accessor('tags', {
         header: 'Tags',
-        enableSorting: false,
         meta: {
           headerClassName: 'w-[3.25rem] text-center',
           cellClassName: 'w-[3.25rem] text-center',
@@ -192,7 +199,6 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
       col.display({
         id: 'details',
         header: '',
-        enableSorting: false,
         meta: {
           headerClassName: 'w-[3.25rem] text-center',
           cellClassName: 'w-[3.25rem] text-center',
@@ -218,7 +224,7 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
     );
   }
 
-  return columns;
+  return withCatalog('trips', columns);
 }
 
 export function TripTagBadge({ tag }: { tag: Pick<TripTag, 'name' | 'color_token'> }) {
@@ -239,11 +245,38 @@ export function formatTripTagName(value: string) {
 
 export const tripColumns = createTripColumns();
 
+/** A speed of zero means none was recorded. */
+function recordedSpeed(value: number | null | undefined) {
+  return value != null && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** Distance over duration, as on the trip's own page. */
+export function tripAverageSpeedMph(trip: Pick<TripRow, 'distance_mi' | 'duration_min'>) {
+  return trip.duration_min > 0 ? recordedSpeed(trip.distance_mi / (trip.duration_min / 60)) : null;
+}
+
+function speedColumn(id: string, header: string, width: string, speed: (trip: TripRow) => number | null) {
+  return col.accessor(speed, {
+    id,
+    header,
+    meta: {
+      headerClassName: width,
+      cellClassName: `${width} whitespace-nowrap text-center`,
+      headerContentClassName: 'w-full justify-center',
+    },
+    cell: (info) => {
+      const value = info.getValue();
+      return value === null
+        ? <span className="text-fg-tertiary">—</span>
+        : <span className="font-mono text-fg">{formatMph(value)}</span>;
+    },
+  });
+}
+
 function locationColumn(kind: 'start' | 'end', header: string, places: Place[]) {
   return col.accessor(kind === 'start' ? 'started_at' : 'ended_at', {
     id: kind,
     header,
-    enableSorting: false,
     meta: {
       // Start/Destination are the flexible columns and absorb width pressure.
       // The header clips to its column so a squeezed one never paints over

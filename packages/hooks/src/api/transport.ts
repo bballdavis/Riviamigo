@@ -11,6 +11,7 @@ import type {
   TripMapResponse,
   TripDetailResponse,
   TirePressureTimelineResponse,
+  DrivingDay,
   ChargeSession,
   ChargeCurvePoint,
   ChargeSessionReadings,
@@ -23,7 +24,6 @@ import type {
   EfficiencyByTag,
   EfficiencySummary,
   ChargingSummary,
-  ChargingChartSeries,
   PaginatedResponse,
   AuthTokens,
   AuthMeResponse,
@@ -108,6 +108,9 @@ import type {
   PurgeExternalConnectionCacheResponse,
   TripTag,
   TripTagAssignmentRequest,
+  ListSort,
+  TripSortColumn,
+  ChargeSortColumn,
   TripTagColorToken,
   ChargeSessionUpdate,
   ChargingNetworkPreference,
@@ -120,6 +123,8 @@ import {
   normalizeTrip,
   tripPowerSource,
 } from './normalizers';
+import { pagedListParams } from './pagedListParams';
+import { normalizeChargingChartSeries, type RawChargingChartSeries } from './chargingChartSeries';
 import { chargingEnergyTotals, type RawChargingSummary } from './chargingSessionFields';
 import { withSessionLock } from './sessionLock';
 import { hasPendingLogout, settlePendingLogout } from '../pendingLogout';
@@ -1454,20 +1459,15 @@ export class AuthenticatedTransport {
     search = '',
     lifetime = false,
     filters?: { tagIds?: string[]; tagMatch?: 'all' | 'any'; untagged?: boolean },
+    sort?: ListSort<TripSortColumn>,
   ) {
-    const offset = (page - 1) * perPage;
-    const trimmedSearch = search.trim();
     const tagIds = [...new Set(filters?.tagIds ?? [])].sort();
     const response = await this.request<
       PaginatedResponse<unknown> & { data?: unknown[]; limit?: number; offset?: number }
     >('GET', '/v1/trips', undefined, {
       vehicle_id: vehicleId,
       ...buildTimeframeParams(from, to, lifetime),
-      page,
-      per_page: perPage,
-      limit: perPage,
-      offset,
-      ...(trimmedSearch ? { search: trimmedSearch } : {}),
+      ...pagedListParams(page, perPage, search, sort),
       ...(tagIds.length ? { tag_ids: tagIds.join(','), tag_match: filters?.tagMatch ?? 'all' } : {}),
       ...(filters?.untagged ? { untagged: 1 } : {}),
     });
@@ -1509,6 +1509,20 @@ export class AuthenticatedTransport {
       ...buildTimeframeParams(from, to, lifetime),
       ...(tagIds.length ? { tag_ids: tagIds.join(','), tag_match: filters?.tagMatch ?? 'all' } : {}),
       ...(filters?.untagged ? { untagged: 1 } : {}),
+    });
+  }
+
+  async getDrivingDays(
+    vehicleId: string,
+    from: string | null,
+    to: string | null,
+    lifetime = false,
+    filters?: { tagIds?: string[]; tagMatch?: 'all' | 'any'; untagged?: boolean },
+  ) {
+    return this.request<DrivingDay[]>('GET', '/v1/trips/daily', undefined, {
+      vehicle_id: vehicleId,
+      ...buildTimeframeParams(from, to, lifetime),
+      ...buildTripTagFilterParams(filters),
     });
   }
 
@@ -1647,20 +1661,15 @@ export class AuthenticatedTransport {
     perPage = 25,
     search = '',
     lifetime = false,
-    sessionDayLocal: string | null = null
+    sessionDayLocal: string | null = null,
+    sort?: ListSort<ChargeSortColumn>,
   ) {
-    const offset = (page - 1) * perPage;
-    const trimmedSearch = search.trim();
     const response = await this.request<
       PaginatedResponse<unknown> & { data?: unknown[]; limit?: number; offset?: number }
     >('GET', '/v1/charging', undefined, {
       vehicle_id: vehicleId,
       ...buildTimeframeParams(from, to, lifetime),
-      page,
-      per_page: perPage,
-      limit: perPage,
-      offset,
-      ...(trimmedSearch ? { search: trimmedSearch } : {}),
+      ...pagedListParams(page, perPage, search, sort),
       ...(sessionDayLocal ? { session_day_local: sessionDayLocal } : {}),
     });
     const normalized = normalizePaginated(response, page, perPage);
@@ -1829,40 +1838,11 @@ export class AuthenticatedTransport {
     to: string | null,
     lifetime = false
   ) {
-    const response = await this.request<{
-      daily?: Array<{
-        day_local?: string;
-        day_start?: string;
-        total_energy_kwh?: number | null;
-        session_count?: number | null;
-      }>;
-      daily_sessions?: Array<Record<string, unknown>>;
-    }>('GET', '/v1/charging/chart-series', undefined, {
+    const response = await this.request<RawChargingChartSeries>('GET', '/v1/charging/chart-series', undefined, {
       vehicle_id: vehicleId,
       ...buildTimeframeParams(from, to, lifetime),
     });
-
-    return {
-      daily: (response.daily ?? []).map((point) => ({
-        day_local: typeof point.day_local === 'string' ? point.day_local : '',
-        day_start: typeof point.day_start === 'string' ? point.day_start : new Date().toISOString(),
-        total_energy_kwh: finiteNumber(point.total_energy_kwh) ?? 0,
-        session_count: finiteNumber(point.session_count) ?? 0,
-      })),
-      daily_sessions: (response.daily_sessions ?? []).map((row) => ({
-        session_id: typeof row.session_id === 'string' ? row.session_id : '',
-        day_local: typeof row.day_local === 'string' ? row.day_local : '',
-        day_start: typeof row.day_start === 'string' ? row.day_start : new Date().toISOString(),
-        started_at: typeof row.started_at === 'string' ? row.started_at : new Date().toISOString(),
-        energy_added_kwh: finiteNumber(row.energy_added_kwh) ?? null,
-        cost_usd: finiteNumber(row.cost_usd) ?? null,
-        charger_type:
-          typeof row.charger_type === 'string'
-            ? (row.charger_type as ChargingChartSeries['daily_sessions'][number]['charger_type'])
-            : null,
-        location_name: typeof row.location_name === 'string' ? row.location_name : null,
-      })),
-    } satisfies ChargingChartSeries;
+    return normalizeChargingChartSeries(response);
   }
 
   async getVehicleHealth(vehicleId: string): Promise<VehicleHealth> {
@@ -1984,6 +1964,7 @@ export class AuthenticatedTransport {
       total_miles: number;
       efficiency_miles: number;
       coverage_percent: number;
+      overall?: EfficiencySummary['overall'];
     }>('GET', '/v1/efficiency/summary', undefined, {
       vehicle_id: vehicleId,
       ...buildTimeframeParams(from, to, lifetime),
@@ -1997,6 +1978,7 @@ export class AuthenticatedTransport {
       total_miles: summary.total_miles,
       efficiency_miles: summary.efficiency_miles,
       coverage_percent: summary.coverage_percent,
+      overall: summary.overall ?? null,
     } satisfies EfficiencySummary;
   }
 

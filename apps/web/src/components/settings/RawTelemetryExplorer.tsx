@@ -26,6 +26,7 @@ const FIELD_DEFINITIONS: FieldDefinition[] = [
   { key: 'battery_capacity_wh', label: 'Battery capacity', group: 'Battery & charging', unit: 'Wh' },
   { key: 'distance_to_empty_mi', label: 'Estimated range', group: 'Battery & charging', unit: 'mi' },
   { key: 'battery_limit', label: 'Charge limit', group: 'Battery & charging', unit: '%' },
+  { key: 'power_state', label: 'Power state', group: 'Battery & charging' },
   { key: 'charger_state', label: 'Charger state', group: 'Battery & charging' },
   { key: 'charger_status', label: 'Charger status', group: 'Battery & charging' },
   { key: 'time_to_end_of_charge_min', label: 'Time to limit', group: 'Battery & charging', unit: 'min' },

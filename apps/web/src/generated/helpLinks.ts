@@ -31,6 +31,7 @@ export const HELP_LINKS = {
   'settings.vehicles': { path: '/getting-started/rivian-account/' },
   'settings.dashboards': { path: '/using-riviamigo/dashboard-customization/' },
   'settings.charts': { path: '/guides/chart-customization/' },
+  'settings.tables': { path: '/using-riviamigo/table-customization/' },
   'settings.units': { path: '/overview/features/', anchor: 'units' },
   'settings.places': { path: '/using-riviamigo/places/' },
   'settings.charging': { path: '/using-riviamigo/charging/', anchor: 'charging-network-costs' },

@@ -51,6 +51,7 @@ import { saveFailure } from './drafts/saveFailure';
 import { IMPERIAL_UNITS, METRIC_UNITS, sameUnitPreferences } from './unitPreferenceDrafts';
 import { RawTelemetryExplorer } from '../../components/settings/RawTelemetryExplorer';
 import { ChartManagerSection } from './charts/ChartManagerSection';
+import { TableSettingsSection } from './tables/TableSettingsSection';
 import { DashboardSettingsList, dashboardActionId } from './DashboardSettingsList';
 import { IngestionDiagnosticsSection } from './IngestionCaptureSection';
 import { canManageSystemDashboards } from '../../components/dashboard/DashboardPage';
@@ -195,7 +196,7 @@ function DashboardEditButtonPreference({
         <span
           className={[
             'pointer-events-none absolute top-[2px] inline-block h-4 w-4 rounded-full shadow-sm transition-transform duration-200',
-            checked ? 'translate-x-[22px] bg-fg' : 'translate-x-[2px] bg-fg-tertiary',
+            checked ? 'translate-x-[22px] bg-bg-surface dark:bg-fg' : 'translate-x-[2px] bg-fg-tertiary',
           ].join(' ')}
         />
       </button>
@@ -632,6 +633,8 @@ function SettingsContentInner({ initialSection, initialEditVehicleId, oidcFeedba
             )}
 
             {activeSection === 'charts' && <ChartManagerSection />}
+
+            {activeSection === 'tables' && <TableSettingsSection />}
 
             {activeSection === 'api' && (
               <ApiAccessSection

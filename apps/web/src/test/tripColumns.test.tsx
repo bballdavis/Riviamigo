@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { DataTable, createTripColumns, type TripRow } from '@riviamigo/ui/tables';
 
@@ -85,7 +85,7 @@ describe('trip columns', () => {
 
     render(<DataTable data={[trip]} columns={createTripColumns([], { includeTags: true })} />);
     const trigger = screen.getByRole('button', { name: 'Show 1 tag for trip' });
-    fireEvent.focus(trigger);
+    act(() => trigger.focus());
 
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip).toHaveTextContent('School');

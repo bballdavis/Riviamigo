@@ -49,7 +49,7 @@ describe('HealthStatusTile', () => {
     expect(tooltip).not.toHaveTextContent('Tap again');
     fireEvent.mouseLeave(tile);
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    fireEvent.focus(tile);
+    act(() => tile.focus());
     expect(screen.getByRole('tooltip')).toBeInTheDocument();
   });
 

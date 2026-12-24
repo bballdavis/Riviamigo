@@ -59,9 +59,9 @@ export function ChargeSessionEnergyChip({ session }: { session: ChargeSession })
 }
 
 const PART_COLOR: Record<ChargeEnergyBreakdownPart['key'], string> = {
-  battery: 'var(--rm-series-01)',
-  thermal: 'var(--rm-series-02)',
-  vehicle: 'var(--rm-series-05)',
+  battery: 'var(--rm-chart-accent)',
+  thermal: 'var(--rm-chart-rose)',
+  vehicle: 'var(--rm-chart-violet)',
 };
 
 const PART_DESCRIPTION: Record<ChargeEnergyBreakdownPart['key'], string> = {

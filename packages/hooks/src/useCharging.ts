@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from './api';
 import type { DepartureScheduleInput, ChargingScheduleInput } from './api';
-import type { ChargeSession, ChargeSessionUpdate, ChargingNetworkPreference, Place } from '@riviamigo/types';
+import type { ChargeSession, ChargeSessionUpdate, ChargeSortColumn, ChargingNetworkPreference, ListSort, Place } from '@riviamigo/types';
 import { useAuthReady } from './useAuthState';
 import { queryKeys } from './queryKeys';
 
@@ -43,12 +43,13 @@ export function useChargeSessions(
   perPage = 25,
   search = '',
   chargeSessionDayLocal: string | null = null,
+  sort?: ListSort<ChargeSortColumn>,
 ) {
   const normalizedSearch = search.trim();
   const authReady = useAuthReady();
   const lifetime = !from && !to;
   return useQuery({
-    queryKey: ['charging', 'list', vehicleId, from, to, lifetime, page, perPage, normalizedSearch, chargeSessionDayLocal],
+    queryKey: ['charging', 'list', vehicleId, from, to, lifetime, page, perPage, normalizedSearch, chargeSessionDayLocal, sort ?? null],
     queryFn: () => api.listChargeSessions(
       vehicleId!,
       from,
@@ -58,6 +59,7 @@ export function useChargeSessions(
       normalizedSearch,
       lifetime,
       chargeSessionDayLocal,
+      sort,
     ),
     enabled: authReady && !!vehicleId,
     staleTime: 60 * 1000,

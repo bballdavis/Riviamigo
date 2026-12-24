@@ -40,7 +40,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Energy added | kWh | Per session | |
 | SoC start → end | % | Per session | |
 | Duration | min | Per session | |
-| Charge cost | $ | Per session | Calculated from rate × kWh |
+| Charge cost | $ | Per session | Calculated from rate × kWh, plus the place's session fee on the first session of each plug-in |
 | Charge curve | kW @ SoC% | Time-series | For charge speed visualization |
 | Time to full | min | Live | |
 | Charge rate (avg) | kW | Per session | energy_added / duration |
@@ -114,13 +114,14 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Metric | Unit | Source | Notes |
 |--------|------|--------|-------|
 | Avg efficiency (period) | Wh/mi | Aggregate | Configurable window |
+| Overall efficiency (incl. parked) | Wh/mi | Aggregate | (Usable energy at the start − at the end + energy charged into the battery) ÷ trip miles; empty under 48 h, 1 mi, or 5% of the pack, and with a tag filter |
 | P10 / P90 efficiency | Wh/mi | Aggregate | Distribution percentiles |
 | Efficiency by drive mode | Wh/mi | Aggregate | Grouped bar chart |
 | Efficiency vs temperature | Wh/mi | Aggregate | Cold/warm correction insight |
 | Avg outside temperature | °C | Trip weather timeline | Time-weighted merged vehicle/Open-Meteo samples; estimated provenance is shown in the UI |
 | Efficiency trend (rolling) | Wh/mi | Per trip time-series | Distance-weighted rolling average over the chart's window: 24 hours, 7 days (default), or 30 days |
 | Cost per mile | $/mi | Derived | From kWh rate setting |
-| Energy cost total (period) | $ | Aggregate | |
+| Energy cost total (period) | $ | Aggregate | By day, week, or month in Charging Cost, split home / away AC / DC fast / unknown |
 | Regen recovered (period) | kWh | Aggregate | |
 | Regen as % of consumption | % | Derived | |
 

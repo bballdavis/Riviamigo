@@ -20,8 +20,9 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
 
 ## What the page shows
 
-- **Summary chips** for the period: **Avg Consumption (net)**, **Miles
-  Driven**, **Avg Consumption (gross)**, and **Avg Outside Temp**. Net
+- **Summary chips** for the period: **Avg Consumption (net)**, **Overall
+  Efficiency (incl. parked)**, **Avg Consumption (gross)**, **Miles Driven**,
+  and **Avg Outside Temp**. Net
   consumption is the battery energy a drive used per distance, after
   regenerative braking put some back. Gross consumption adds that regenerated
   energy back, so it shows what the driving itself took. The outside
@@ -36,6 +37,28 @@ without an estimate is left out of the averages.
 
 Every chart follows the page's date range, trip tag filter, and units. The info
 icon beside the chart dropdown explains how to read the chart you have open.
+
+## Overall Efficiency
+
+The other figures on this page count driving only. **Overall Efficiency (incl.
+parked)** counts all the energy that left the battery in the period: driving,
+heating or cooling before a drive, Gear Guard, and the slow drain while parked.
+It is the number to use for what your miles really took.
+
+It looks worse than **Avg Consumption (net)**, and the less you drive the bigger
+the gap, because parked energy is spread over fewer miles. Hover over the info
+icon for the energy used and the miles behind the figure.
+
+Riviamigo works it out from the energy that went into the battery while charging
+and the change in battery level from the start of the period to the end. The
+card shows a dash when the period is shorter than two days, when too little was
+driven or used to say anything, and while a trip tag filter is on, because
+parked energy belongs to no trip.
+
+If Riviamigo was not collecting for a while and the vehicle was driven, those
+miles are missing, although Rivian still reports the charging. Riviamigo spots
+this from the odometer and leaves the whole gap out, its energy included, so the
+card describes only the time it recorded.
 
 ## Efficiency Trend
 

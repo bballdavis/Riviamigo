@@ -29,7 +29,6 @@ import {
   DEFAULT_CHART_TIME_FILTER,
   DEFAULT_CURVE_SMOOTHNESS,
   DailyChargeSessionsChart,
-  DailyEnergyBarChart,
   EfficiencyPillBarChart,
   formatChartNumber,
   getAdaptiveDecimalPrecision,
@@ -88,6 +87,7 @@ import {
 import { useLinkedChartRequest } from './chartLinks';
 import { convertEfficiency, getEfficiencyUnit } from './efficiencyDisplay';
 import { EfficiencyBandSource } from './EfficiencyBandSource';
+import { ChargingCostSource, DailyDrivingSource, EnergyChargedSource } from './PeriodBarSources';
 import { ChartHelpInfo } from './ChartHelpInfo';
 
 export { buildPhantomDrainDailySeries } from './PhantomDrainChart';
@@ -1083,9 +1083,13 @@ function ActiveDashboardChartSource(props: ActiveDashboardChartSourceProps) {
     case 'soc_history':
       return <SocHistorySource {...props} />;
     case 'charging_sessions_energy':
-      return <ChargingSeriesSource {...props} sessions />;
-    case 'charging_weekly_energy':
       return <ChargingSeriesSource {...props} />;
+    case 'charging_weekly_energy':
+      return <EnergyChargedSource {...periodBarProps(props)} />;
+    case 'charging_cost':
+      return <ChargingCostSource {...periodBarProps(props)} />;
+    case 'daily_driving':
+      return <DailyDrivingSource {...periodBarProps(props)} />;
     case 'charge_session_curve':
       return <ChargeSessionCurveSource {...props} />;
     case 'charging_curve_analysis':
@@ -1166,41 +1170,39 @@ function ChargingSeriesSource({
   height,
   settings,
   presentation,
-  sessions,
-}: ActiveDashboardChartSourceProps & { sessions?: boolean }) {
+}: ActiveDashboardChartSourceProps) {
   const isDark = useDocumentTheme();
   const { data, isLoading } = useChargingChartSeries(ctx.vehicleId, ctx.from, ctx.to);
   const daily = data?.daily ?? [];
   const seriesColor = editedSeriesColor(chartDefinition, 'accent', isDark);
   const configuredYRange =
     sourceAxisRanges(settings).yRange ?? fixedDefinitionRange(chartDefinition.axes.y);
-  if (sessions) {
-    return (
-      <ChargingSessionsChart
-        definition={definition}
-        daily={daily}
-        dailySessions={data?.daily_sessions ?? []}
-        loading={isLoading}
-        height={height}
-        interactionMode={chartInteractionMode(presentation)}
-        selectedDayLocal={ctx.chargeSessionDayLocal ?? null}
-        {...(ctx.setChargeSessionDayLocal ? { onDayClick: ctx.setChargeSessionDayLocal } : {})}
-        {...(seriesColor ? { seriesColor } : {})}
-        {...(configuredYRange ? { yRange: configuredYRange } : {})}
-      />
-    );
-  }
   return (
-    <DailyEnergyChart
+    <ChargingSessionsChart
       definition={definition}
       daily={daily}
+      dailySessions={data?.daily_sessions ?? []}
       loading={isLoading}
       height={height}
       interactionMode={chartInteractionMode(presentation)}
-      {...(configuredYRange ? { yRange: configuredYRange } : {})}
+      selectedDayLocal={ctx.chargeSessionDayLocal ?? null}
+      {...(ctx.setChargeSessionDayLocal ? { onDayClick: ctx.setChargeSessionDayLocal } : {})}
       {...(seriesColor ? { seriesColor } : {})}
+      {...(configuredYRange ? { yRange: configuredYRange } : {})}
     />
   );
+}
+
+/** What the period bar charts take from the shared chart props. */
+function periodBarProps({ definition, chartDefinition, ctx, height, settings, presentation }: ActiveDashboardChartSourceProps) {
+  return {
+    definition,
+    chartDefinition,
+    ctx,
+    height,
+    yRange: sourceAxisRanges(settings).yRange ?? fixedDefinitionRange(chartDefinition.axes.y),
+    interactionMode: chartInteractionMode(presentation),
+  };
 }
 
 function ChargeSessionCurveSource({
@@ -2158,41 +2160,6 @@ function normalizeChargeCurveType(chargerType: ChargeCurveAnalysisPoint['charger
   if (normalized === 'dc' || normalized === 'dcfc') return 'dc';
   if (normalized === 'ac' || normalized === 'ac_l2') return 'ac';
   return 'unknown';
-}
-
-function DailyEnergyChart({
-  definition,
-  daily,
-  loading,
-  height,
-  yRange,
-  interactionMode,
-  seriesColor,
-}: {
-  definition: DashboardChartDefinition;
-  daily: Array<{
-    day_local: string;
-    day_start: string;
-    total_energy_kwh: number;
-    session_count: number;
-  }>;
-  loading: boolean;
-  height: number;
-  yRange?: [number, number];
-  interactionMode: 'standard' | 'touch-explore';
-  seriesColor?: string;
-}) {
-  return (
-    <DailyEnergyBarChart
-      daily={daily}
-      loading={loading}
-      emptyTitle={definition.emptyTitle}
-      height={height}
-      yRange={yRange}
-      interactionMode={interactionMode}
-      {...(seriesColor ? { seriesColor } : {})}
-    />
-  );
 }
 
 function EfficiencyTrendChart({

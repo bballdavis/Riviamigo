@@ -5,6 +5,7 @@ import {
   DashboardGrid,
   orderWidgetsForReading,
   reflowColumnSpan,
+  reflowColumnSpans,
 } from '../../../../packages/dashboards/src/DashboardGrid';
 import { useTableFit } from '@riviamigo/ui/hooks';
 import type { WidgetInstance } from '@riviamigo/dashboards';
@@ -44,6 +45,20 @@ describe('reflowColumnSpan', () => {
     [{ w: 12, h: 7 }, 12],
   ])('gives a %o widget %i of 12 columns', (size, span) => {
     expect(reflowColumnSpan(size)).toBe(span);
+  });
+});
+
+describe('reflowColumnSpans', () => {
+  const row = (...widths: number[]) => widths.map((w, index) => widget(String(index), 'sensor', { x: 0, y: index, w, h: 2 }));
+
+  it.each([
+    ['five half-width chips leave the last one the whole row', row(4, 4, 6, 4, 6), [6, 6, 6, 6, 12]],
+    ['a lone chip above a full-width widget fills its row', row(4, 12, 4, 4), [12, 12, 6, 6]],
+    ['an uneven row is shared equally', row(2, 2, 12, 2, 4), [6, 6, 12, 6, 6]],
+    ['full rows stay as they are', row(2, 2, 2, 4, 4), [4, 4, 4, 6, 6]],
+    ['nothing to lay out', [], []],
+  ])('%s', (_name, widgets, spans) => {
+    expect(reflowColumnSpans(widgets)).toEqual(spans);
   });
 });
 

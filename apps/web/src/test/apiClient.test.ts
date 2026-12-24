@@ -166,7 +166,7 @@ describe('api client dashboard contracts', () => {
       '2026-04-29T23:59:59Z'
     );
 
-    expect(result).toEqual({ avg: 0, p10: 0, p90: 0, total_miles: 0 });
+    expect(result).toEqual({ avg: 0, p10: 0, p90: 0, total_miles: 0, overall: null });
   });
 
   it('reads raw telemetry diagnostics for the settings data viewer', async () => {

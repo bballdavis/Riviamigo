@@ -275,11 +275,15 @@ export function whPerMileToWhPerKm(value: number | null | undefined): number | n
   return value / MILES_TO_KM;
 }
 
-export function formatPressure(value: number | null | undefined): string {
+/**
+ * `psiDigits` adds decimals to psi where the difference between tires matters.
+ * kPa stays whole: 1 kPa is already finer than the sensor's step.
+ */
+export function formatPressure(value: number | null | undefined, psiDigits = 0): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '-';
   const prefs = getUnitPreferences();
   if (prefs.pressure_unit === 'kpa') return `${formatNumber(value * PSI_TO_KPA, 0)} kPa`;
-  return `${formatNumber(value, 0)} psi`;
+  return `${formatNumber(value, psiDigits)} psi`;
 }
 
 export function formatAltitude(valueMeters: number | null | undefined): string {

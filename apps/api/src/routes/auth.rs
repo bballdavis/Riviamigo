@@ -19,6 +19,8 @@ use crate::{
     services::{authentication_settings, oidc},
 };
 
+mod table_layouts;
+
 const MIN_PASSWORD_LEN: usize = 12;
 
 pub fn router() -> Router<AppState> {
@@ -73,6 +75,10 @@ pub fn metadata_router() -> Router<AppState> {
         .route(
             "/auth/preferences/dismissed-notices",
             axum::routing::put(update_dismissed_notice),
+        )
+        .route(
+            "/auth/preferences/table-layouts",
+            axum::routing::put(table_layouts::update_table_layout),
         )
         .route(
             "/auth/preferences/chart-favorites",
@@ -1054,6 +1060,9 @@ struct PreferencesResponse {
     /// Notices hidden for good, keyed `<notice>:<vehicle id>`, each with when
     /// it was hidden.
     dismissed_notices: serde_json::Value,
+    /// Saved table layouts by table id; a table without one uses the app
+    /// default.
+    table_layouts: serde_json::Value,
 }
 
 #[derive(Deserialize)]
@@ -1779,7 +1788,7 @@ async fn get_preferences(
                 custom_pressure_unit, custom_altitude_unit, custom_place_radius_unit, \
                 custom_efficiency_display, theme_mode, theme_palette, map_style, \
                 ownership_enabled, overview_view, overview_map_expanded, \
-                dismissed_notices \
+                dismissed_notices, table_layouts \
          FROM riviamigo.user_preferences WHERE user_id = $1",
     )
     .bind(auth.user_id)
@@ -1811,6 +1820,11 @@ async fn get_preferences(
             row.try_get::<serde_json::Value, _>("dismissed_notices")
                 .ok()
         })
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    let table_layouts = row
+        .as_ref()
+        .and_then(|row| row.try_get::<serde_json::Value, _>("table_layouts").ok())
         .filter(serde_json::Value::is_object)
         .unwrap_or_else(|| serde_json::json!({}));
 
@@ -1893,6 +1907,7 @@ async fn get_preferences(
         overview_view,
         overview_map_expanded,
         dismissed_notices,
+        table_layouts,
     }))
 }
 

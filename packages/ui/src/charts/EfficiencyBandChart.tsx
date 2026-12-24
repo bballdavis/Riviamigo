@@ -65,6 +65,35 @@ function formatAxis(value: number) {
   return formatSmartNumber(value, Math.abs(value) >= 10 ? 0 : 1);
 }
 
+const EFFICIENCY_TICK_INTERVALS = 5;
+
+/**
+ * Right-axis ticks one label can tell apart. `formatAxis` prints one decimal
+ * below 10 and none above, so the step never drops under what it can show and
+ * a narrow range cannot repeat a label (1.1, 1.1, 1.2, ...).
+ */
+export function efficiencyAxisTicks(values: ReadonlyArray<number | null>): number[] {
+  const readings = values.filter((value): value is number => value != null && Number.isFinite(value));
+  if (readings.length === 0) return [];
+  const min = Math.min(...readings);
+  const max = Math.max(...readings);
+  // Tenths as integers while labels have a decimal, so steps stay exact.
+  const scale = max >= 10 ? 1 : 10;
+  const low = min * scale;
+  const high = max * scale;
+  const rough = Math.max(1, (high - low) / EFFICIENCY_TICK_INTERVALS);
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 5, 10].map((factor) => factor * magnitude).find((candidate) => candidate >= rough) ?? rough;
+  const epsilon = 1e-9;
+  let first = Math.floor(low / step + epsilon);
+  let last = Math.ceil(high / step - epsilon);
+  if (first === last) {
+    first = Math.max(0, first - 1);
+    last += 1;
+  }
+  return Array.from({ length: last - first + 1 }, (_, index) => ((first + index) * step) / scale);
+}
+
 /**
  * Distance driven per band as bars, with distance-weighted efficiency as a
  * line on the right axis. Empty bands keep their slot: a zero bar and a gap in
@@ -103,6 +132,7 @@ export function EfficiencyBandChart({
   }
 
   const plotHeight = Math.max(120, height - 48);
+  const efficiencyTicks = efficiencyAxisTicks(data.map((band) => band.efficiency));
   const summary = data
     .filter((band) => band.trips > 0)
     .map((band) => `${band.label} ${bandUnit}: ${band.efficiency != null ? formatEfficiency(band.efficiency, efficiencyUnit) : 'no reading'}, ${formatDistance(band.distance, distanceUnit)}, ${band.trips} ${band.trips === 1 ? 'trip' : 'trips'}`)
@@ -145,7 +175,9 @@ export function EfficiencyBandChart({
               yAxisId="efficiency"
               orientation="right"
               width={AXIS_WIDTH}
-              domain={['auto', 'auto']}
+              domain={[efficiencyTicks[0] ?? 'auto', efficiencyTicks.at(-1) ?? 'auto']}
+              ticks={efficiencyTicks}
+              interval={0}
               tick={{ ...TICK_STYLE, fill: efficiencyColor }}
               tickLine={false}
               axisLine={false}
@@ -220,7 +252,7 @@ function BandTooltip({
       <p className="mb-1.5 font-medium text-fg-tertiary">{band.label} {bandUnit}</p>
       <TooltipRow color={efficiencyColor} label="Efficiency" value={band.efficiency != null ? formatEfficiency(band.efficiency, efficiencyUnit) : 'No trips'} />
       <TooltipRow color={distanceColor} label="Distance" value={formatDistance(band.distance, distanceUnit)} />
-      <div className="mt-1.5 flex items-center justify-between gap-4 border-t border-border pt-1.5">
+      <div className="mt-1 flex items-center justify-between gap-4 border-t border-border pb-0.5 pt-2">
         <span className="text-fg-secondary">Trips</span>
         <span className="font-mono font-medium tabular-nums text-fg-secondary">{band.trips}</span>
       </div>
@@ -230,7 +262,7 @@ function BandTooltip({
 
 function TooltipRow({ color, label, value }: { color: string; label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-4">
+    <div className="flex items-center justify-between gap-4 py-0.5">
       <span className="flex items-center gap-1.5">
         <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
         <span className="text-fg-secondary">{label}</span>

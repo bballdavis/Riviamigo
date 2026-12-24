@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChartLine } from 'lucide-react';
+import { ChartLine, Table2 } from 'lucide-react';
 import { cn } from '@riviamigo/ui/lib/utils';
 import { Card } from '@riviamigo/ui/primitives';
 import {
@@ -47,8 +47,8 @@ export interface SensorChipCardProps {
   /** Vertically centre the content; chips with a sprite keep it at the top. */
   centered?: boolean;
   /**
-   * Makes the whole chip a button that opens a linked chart. The chip gets a
-   * pointer cursor, a hover border, a small chart glyph after the title, and
+   * Makes the whole chip a button that opens a linked chart or table. The chip
+   * gets a pointer cursor, a hover border, a small glyph after the title, and
    * a focus ring; controls in `titleAddons` stay usable above it.
    */
   link?: SensorChipLink;
@@ -58,6 +58,8 @@ export interface SensorChipLink {
   /** Accessible name of the chip's button, e.g. "Show Battery Health chart in Battery Charts". */
   label: string;
   onActivate: () => void;
+  /** What opens, which picks the glyph. A chart unless set. */
+  target?: 'chart' | 'table';
 }
 
 /**
@@ -83,6 +85,7 @@ export function SensorChipCard({
   centered = !sprite,
   link,
 }: SensorChipCardProps) {
+  const LinkIcon = link?.target === 'table' ? Table2 : ChartLine;
   const fullTitle = labelSuffix ? `${title} (${labelSuffix})` : title;
   return (
     <Card
@@ -95,7 +98,8 @@ export function SensorChipCard({
       )}
       style={accentBorder && accentColor ? { borderColor: accentColor } : undefined}
       data-testid="sensor-chip"
-      data-linked-chart={link ? 'true' : undefined}
+      data-linked-chart={link && link.target !== 'table' ? 'true' : undefined}
+      data-linked-table={link?.target === 'table' ? 'true' : undefined}
     >
       {link ? (
         // A real button across the whole chip. The content above it lets the
@@ -168,7 +172,7 @@ export function SensorChipCard({
                 <span className="pointer-events-auto flex shrink-0 items-center gap-1.5">{titleAddons}</span>
               ) : titleAddons}
               {link ? (
-                <ChartLine
+                <LinkIcon
                   className="h-3 w-3 shrink-0 text-fg-tertiary"
                   aria-hidden="true"
                   data-testid="sensor-chip-link-icon"

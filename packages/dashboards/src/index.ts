@@ -12,6 +12,8 @@ export {
   ManagedChartRuntime,
 } from './widgets/chart/DashboardChartWidget';
 export { ChartDefinitionRenderer } from './widgets/chart/ChartDefinitionRenderer';
+export { setTableSort } from './tables/tableSortStore';
+export { usePageForSort, useTableView } from './tables/useTableView';
 export { TripTagPicker } from './widgets/table/TripTagPicker';
 export {
   PHANTOM_DRAIN_DEFAULT_PARK_COLORS,
@@ -73,6 +75,7 @@ export {
   withEfficiencyTrendWindow,
   type EfficiencyTrendWindow,
 } from './charts/efficiencyTrendWindow';
+export { isChartPeriod, periodGroupingOf, supportsPeriodGrouping, withPeriodGrouping } from './charts/periodGrouping';
 export {
   chartAxisStoredUnit,
   manifestFieldUnitLookup,

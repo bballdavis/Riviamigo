@@ -636,6 +636,10 @@ export interface ChargingChartDailyPoint {
   day_start: string;
   total_energy_kwh: number;
   session_count: number;
+  home_cost_usd: number;
+  away_ac_cost_usd: number;
+  dc_cost_usd: number;
+  unknown_cost_usd: number;
 }
 
 export interface ChargingChartSessionPoint {
@@ -647,6 +651,26 @@ export interface ChargingChartSessionPoint {
   cost_usd: number | null;
   charger_type: ChargerType | null;
   location_name: string | null;
+  /** Rivian's delivered energy and where it went; null where Rivian sent none. */
+  delivered_kwh: number | null;
+  into_battery_kwh: number | null;
+  thermal_kwh: number | null;
+  vehicle_kwh: number | null;
+  /** Where the session's cost belongs: home first, then the charger type. */
+  cost_group: ChargeCostGroup;
+}
+
+export type ChargeCostGroup = 'home' | 'away_ac' | 'dc' | 'unknown';
+
+/** Trips totalled for one local day. Days without a trip are not returned. */
+export interface DrivingDay {
+  /** `YYYY-MM-DD` in the app timezone. */
+  day_local: string;
+  day_start: string;
+  trip_count: number;
+  distance_miles: number;
+  duration_seconds: number;
+  max_speed_mph: number | null;
 }
 
 export interface ChargingChartSeries {
@@ -678,6 +702,11 @@ export interface EfficiencySummary {
   total_miles: number;
   efficiency_miles: number;
   coverage_percent: number;
+  /**
+   * Energy the battery gave up over the range, parked use included, per mile
+   * driven. Null for a short or sparse range, and with a trip tag filter.
+   */
+  overall: { wh_per_mi: number; energy_used_kwh: number; miles: number } | null;
 }
 
 export interface EfficiencyByTag {
@@ -1511,7 +1540,37 @@ export interface UserPreferencesResponse {
    * Missing on older servers means none.
    */
   dismissed_notices?: Record<string, string>;
+  /** Saved table layouts (Settings > Tables) by table id. A table without one uses the app default. */
+  table_layouts?: Record<string, TableLayout>;
 }
+
+/** A table's saved columns, order and default sort. Readers ignore columns the app no longer has. */
+export interface TableLayout {
+  /** Every column in the order shown, hidden ones included. */
+  columns: Array<{ id: string; visible: boolean }>;
+  sort?: { column_id: string; desc: boolean } | null;
+}
+
+export type SortDirection = 'asc' | 'desc';
+
+/** `sort_by` and `sort_dir` for a paged list endpoint; the server sorts every row, not just the page. */
+export interface ListSort<TColumn extends string = string> {
+  by: TColumn;
+  direction: SortDirection;
+}
+
+/** Columns `GET /v1/trips` can sort by. Keep in step with `TripSortColumn` in the API. */
+export type TripSortColumn =
+  | 'started_at'
+  | 'duration_min'
+  | 'distance_mi'
+  | 'efficiency_wh_mi'
+  | 'efficiency_mi_kwh'
+  | 'avg_speed_mph'
+  | 'max_speed_mph';
+
+/** Columns `GET /v1/charging` can sort by. Keep in step with `ChargeSortColumn` in the API. */
+export type ChargeSortColumn = 'started_at' | 'delivered_kwh' | 'peak_power_kw' | 'duration_min' | 'cost_usd';
 
 export type OverviewViewPreference = 'cluster' | 'map';
 
