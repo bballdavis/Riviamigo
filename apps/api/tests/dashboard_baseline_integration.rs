@@ -1,6 +1,7 @@
-//! Upgrading the built-in dashboards to the revision that links cards: an
-//! untouched one is replaced, an edited one keeps its edits and gains links,
-//! and a personal copy is left alone. Needs the local TimescaleDB.
+//! Upgrading the built-in dashboards from revision 9 (2026.12.9) and 10
+//! (2026.12.10): an untouched one is replaced, an edited one keeps its edits
+//! and gains only the links new since its revision, and a personal copy is
+//! left alone. Needs the local TimescaleDB.
 
 mod support;
 
@@ -13,6 +14,10 @@ use uuid::Uuid;
 const PREVIOUS_BATTERY: &str = include_str!("../dashboards/baseline-9/battery.json");
 const CURRENT_TRIPS: &str = include_str!("../dashboards/trips.json");
 const PREVIOUS_CHARGING: &str = include_str!("../dashboards/baseline-9/charging.json");
+const RELEASED_CHARGING: &str = include_str!("../dashboards/baseline-10/charging.json");
+const RELEASED_TRIPS: &str = include_str!("../dashboards/baseline-10/trips.json");
+const DC_CARD: &str = "d4000004-0000-0000-0000-000000000010";
+const ENERGY_CARD: &str = "d4000004-0000-0000-0000-000000000002";
 
 async fn test_pool() -> (TestDatabase, PgPool) {
     let database = TestDatabase::create("riviamigo_dashboard_baseline_test").await;
@@ -28,16 +33,37 @@ async fn test_pool() -> (TestDatabase, PgPool) {
     (database, pool)
 }
 
-async fn set_revision_nine(pool: &PgPool, slug: &str, config: &Value) {
+async fn set_revision(pool: &PgPool, revision: i32, slug: &str, config: &Value) {
     sqlx::query(
-        "UPDATE riviamigo.dashboards SET config = $2, baseline_revision = 9
+        "UPDATE riviamigo.dashboards SET config = $2, baseline_revision = $3
          WHERE slug = $1 AND owner_id IS NULL",
     )
     .bind(slug)
     .bind(config)
+    .bind(revision)
     .execute(pool)
     .await
     .unwrap();
+}
+
+fn widget<'a>(config: &'a Value, id: &str) -> &'a Value {
+    config["widgets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|widget| widget["id"] == id)
+        .unwrap()
+}
+
+/// Widget definitions from the top of the page down.
+fn page_order(config: &Value) -> Vec<String> {
+    let mut widgets = config["widgets"].as_array().unwrap().clone();
+    widgets.sort_by_key(|widget| widget["layout"]["y"].as_i64());
+    widgets
+        .iter()
+        .map(|widget| widget["definitionId"].as_str().unwrap().to_owned())
+        .filter(|definition| definition.starts_with("trips.") || definition == "catalog")
+        .collect()
 }
 
 async fn system_dashboard(pool: &PgPool, slug: &str) -> (Value, i32) {
@@ -57,11 +83,12 @@ async fn an_edited_built_in_dashboard_keeps_its_edits_and_gains_links() {
     seed_defaults(&pool).await.unwrap();
     let (fresh_battery, revision) = system_dashboard(&pool, "battery").await;
     let (fresh_charging, _) = system_dashboard(&pool, "charging").await;
-    assert_eq!(revision, 10);
+    assert_eq!(revision, 11);
 
     // Battery exactly as revision 9 shipped it, Charging with a moved card.
-    set_revision_nine(
+    set_revision(
         &pool,
+        9,
         "battery",
         &serde_json::from_str(PREVIOUS_BATTERY).unwrap(),
     )
@@ -69,7 +96,7 @@ async fn an_edited_built_in_dashboard_keeps_its_edits_and_gains_links() {
     let mut edited: Value = serde_json::from_str(PREVIOUS_CHARGING).unwrap();
     edited["widgets"][0]["layout"]["x"] = json!(11);
     edited["widgets"][0]["title"] = json!("My sessions");
-    set_revision_nine(&pool, "charging", &edited).await;
+    set_revision(&pool, 9, "charging", &edited).await;
 
     let owner: Uuid =
         sqlx::query_scalar("INSERT INTO riviamigo.users (email) VALUES ($1) RETURNING id")
@@ -90,10 +117,10 @@ async fn an_edited_built_in_dashboard_keeps_its_edits_and_gains_links() {
     seed_defaults(&pool).await.unwrap();
 
     let (battery, revision) = system_dashboard(&pool, "battery").await;
-    assert_eq!((&battery, revision), (&fresh_battery, 10));
+    assert_eq!((&battery, revision), (&fresh_battery, 11));
 
     let (charging, revision) = system_dashboard(&pool, "charging").await;
-    assert_eq!(revision, 10);
+    assert_eq!(revision, 11);
     assert_eq!(charging["widgets"][0]["layout"]["x"], 11);
     assert_eq!(charging["widgets"][0]["title"], "My sessions");
     let links = |config: &Value| {
@@ -114,6 +141,68 @@ async fn an_edited_built_in_dashboard_keeps_its_edits_and_gains_links() {
             .await
             .unwrap();
     assert_eq!(personal["widgets"], edited["widgets"]);
+}
+
+#[tokio::test]
+async fn an_upgrade_from_revision_ten_adds_only_what_is_new() {
+    let (_database, pool) = test_pool().await;
+    seed_defaults(&pool).await.unwrap();
+    let (fresh_charging, _) = system_dashboard(&pool, "charging").await;
+    let (fresh_trips, _) = system_dashboard(&pool, "trips").await;
+    assert_eq!(
+        page_order(&fresh_trips),
+        ["catalog", "trips.map", "trips.table"]
+    );
+    assert_eq!(
+        widget(&fresh_charging, DC_CARD)["options"]["linkedChart"]["chartSlug"],
+        "charging-curve-analysis"
+    );
+    let released_charging: Value = serde_json::from_str(RELEASED_CHARGING).unwrap();
+    let released_trips: Value = serde_json::from_str(RELEASED_TRIPS).unwrap();
+
+    // Untouched rows take the new default.
+    set_revision(&pool, 10, "charging", &released_charging).await;
+    set_revision(&pool, 10, "trips", &released_trips).await;
+    seed_defaults(&pool).await.unwrap();
+    assert_eq!(
+        system_dashboard(&pool, "charging").await,
+        (fresh_charging.clone(), 11)
+    );
+    assert_eq!(
+        system_dashboard(&pool, "trips").await,
+        (fresh_trips.clone(), 11)
+    );
+
+    // Edited rows: a removed link stays removed, and Trips keeps its order.
+    let mut edited_charging = released_charging.clone();
+    for card in edited_charging["widgets"].as_array_mut().unwrap() {
+        if card["id"] == ENERGY_CARD {
+            card["options"]
+                .as_object_mut()
+                .unwrap()
+                .remove("linkedChart");
+        }
+    }
+    let mut edited_trips = released_trips.clone();
+    edited_trips["widgets"][0]["title"] = json!("My miles");
+    set_revision(&pool, 10, "charging", &edited_charging).await;
+    set_revision(&pool, 10, "trips", &edited_trips).await;
+    seed_defaults(&pool).await.unwrap();
+
+    let (charging, revision) = system_dashboard(&pool, "charging").await;
+    assert_eq!(revision, 11);
+    let mut expected = edited_charging.clone();
+    for card in expected["widgets"].as_array_mut().unwrap() {
+        if card["id"] == DC_CARD {
+            card["options"]["linkedChart"] =
+                widget(&fresh_charging, DC_CARD)["options"]["linkedChart"].clone();
+        }
+    }
+    assert_eq!(charging["widgets"], expected["widgets"]);
+
+    let (trips, revision) = system_dashboard(&pool, "trips").await;
+    assert_eq!(revision, 11);
+    assert_eq!(trips["widgets"], edited_trips["widgets"]);
 }
 
 /// Startup removes retired widgets from personal dashboards by id, so a new

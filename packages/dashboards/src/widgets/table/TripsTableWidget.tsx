@@ -1,7 +1,7 @@
 import React from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { Eraser, Moon, Plus, Save, Sun } from 'lucide-react';
+import { Eraser, Moon, Plus, Save, Sun, X } from 'lucide-react';
 import { LuBadgeInfo } from 'react-icons/lu';
 import { PiArrowFatLinesRight } from 'react-icons/pi';
 import { api, queryKeys, useAuth, useBasemapConfig, useTrips, useTripMapRoutes, useUpdateTripTagAssignments, useUserPreferences } from '@riviamigo/hooks';
@@ -19,6 +19,7 @@ import type { WidgetInstance, WidgetCtx } from '../../registry';
 import { usePageForSort, useTableView } from '../../tables/useTableView';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
 import { deriveCommonTagIds, TripTagBadges, TripTagPicker } from './TripTagPicker';
+import { tripPeriodLabel, tripPeriodRange } from './tripPeriodFilter';
 
 // One array: a new one each render would restage the tags, and so render again, for as long as trips load.
 const NO_TRIPS: TripRow[] = [];
@@ -133,7 +134,8 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
   const [mapStyleOverride, setMapStyleOverride] = React.useState<MapStyleMode | null>(null);
   const effectiveMapStyle: MapStyleMode = mapStyleOverride ?? mapStyle;
   const deferredSearch = React.useDeferredValue(search);
-  const mapQuery = useTripMapRoutes(ctx.vehicleId, ctx.from, ctx.to, deferredSearch, ctx.tripTagFilter);
+  const shown = tripPeriodRange(ctx.tripPeriodSelection, ctx.from, ctx.to);
+  const mapQuery = useTripMapRoutes(ctx.vehicleId, shown.from, shown.to, deferredSearch, ctx.tripTagFilter);
   const routes = React.useMemo(
     () => (mapQuery.data?.routes ?? []).map((route) => ({
       id: route.trip_id,
@@ -237,7 +239,10 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
   const { selectedIds, tripRegistry } = useTripSelection();
   const [batchTagIds, setBatchTagIds] = React.useState<string[]>([]);
   const [pendingBatchAction, setPendingBatchAction] = React.useState<'clear' | 'add' | 'save' | null>(null);
-  const tripsQuery = useTrips(view.ready ? ctx.vehicleId : null, ctx.from, ctx.to, page, pageSize, deferredSearch.trim(), ctx.tripTagFilter, tripListSort(view.sort));
+  const periodSelection = ctx.tripPeriodSelection ?? null;
+  const periodText = periodSelection ? tripPeriodLabel(periodSelection) : null;
+  const shown = tripPeriodRange(periodSelection, ctx.from, ctx.to);
+  const tripsQuery = useTrips(view.ready ? ctx.vehicleId : null, shown.from, shown.to, page, pageSize, deferredSearch.trim(), ctx.tripTagFilter, tripListSort(view.sort));
   const { data } = tripsQuery;
   const isLoading = tripsQuery.isLoading || !view.ready;
   const updateAssignments = useUpdateTripTagAssignments(ctx.vehicleId);
@@ -267,6 +272,11 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
   React.useEffect(() => {
     resetTripTableState(`${ctx.vehicleId}::${ctx.from}::${ctx.to}`, { force: true });
   }, [ctx.from, ctx.to, ctx.vehicleId]);
+
+  // Picking or clearing a bar starts at the first page, keeping search and checked trips.
+  React.useEffect(() => {
+    setTripTablePage(1);
+  }, [periodSelection?.period, periodSelection?.start]);
 
   const selectedTrips = React.useMemo(
     () => selectedIds
@@ -343,7 +353,21 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
             className="h-9 w-full rounded-lg border border-border bg-bg-surface px-3 text-sm text-fg outline-none placeholder:text-fg-tertiary focus:border-accent focus:ring-0"
           />
         </label>
-        <div className="flex h-9 items-center gap-3">
+        <div className="flex min-h-9 flex-wrap items-center gap-3">
+          {periodText ? (
+            <div className="inline-flex h-9 items-center gap-1 rounded-lg border border-accent/30 bg-accent/10 pl-3 text-xs text-fg-secondary">
+              <span>{periodText}</span>
+              <button
+                type="button"
+                onClick={() => ctx.setTripPeriodSelection?.(null)}
+                aria-label={`Clear ${periodText} filter`}
+                title="Show all trips in the date range"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-accent transition-colors hover:bg-accent/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
           {selectedIds.length > 0 ? (
             <div className="inline-flex h-9 items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 text-xs text-fg-secondary">
               <span>{selectedIds.length} selected</span>

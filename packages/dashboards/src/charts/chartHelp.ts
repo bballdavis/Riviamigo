@@ -48,7 +48,7 @@ const CHART_HELP: Readonly<Record<string, ChartHelp>> = {
   },
   'daily-driving': {
     paragraphs: [
-      'Each bar is the distance of the trips that started in that day, week, or month. Hover over one for its trips, time, and speeds.',
+      'Each bar is the distance of the trips that started in that day, week, or month. Hover over one for its trips, time, and speeds. On Trips, select one to list just those trips.',
       'Average speed is distance over time driving, so stops during a trip count.',
     ],
     more: 'More in the Trips guide, under Daily Driving.',

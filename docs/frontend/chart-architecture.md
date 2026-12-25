@@ -67,6 +67,17 @@ is the `grouping` parameter of its source, allowed only for sources and
 renderers with the `periodGrouping` capability and validated by the API. A
 viewer's pick is kept in memory and never saved.
 
+A source can make bars selectable with `selectedStart` and `onSelectPeriod`, as
+Daily Driving does on a dashboard with Trip History or Trip Map. The pick lives
+in `DashboardPageShell` as `WidgetCtx.tripPeriodSelection`; the two widgets
+narrow their own `from`/`to` with `tripPeriodRange`, so the cards and chart keep
+the page's range.
+
+Recharts 3 remounts every rectangle whenever a `Bar` renders again, which drops
+the click or keyboard focus on a bar. In `PeriodBarChart` keep the `Bar`
+elements and axis props memoized, use a path string for `dataKey`, and pass
+anything that changes per render to the shapes through context.
+
 ## Compatibility and verification
 
 The production renderer contract is tested against a hand-authored oracle from

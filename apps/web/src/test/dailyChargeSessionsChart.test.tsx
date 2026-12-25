@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { DailyChargeSessionsChart, DailyEnergyBarChart, topRoundedBarPath } from '../../../../packages/ui/src/charts/DailyChargeSessionsChart';
 
 function makeDays(count: number) {
@@ -275,6 +275,60 @@ describe('DailyChargeSessionsChart', () => {
     expect(reset.querySelector('svg')).toBeTruthy();
     fireEvent.click(reset);
     expect(screen.queryByRole('button', { name: 'Return to full chart view' })).toBeNull();
+  });
+
+  it('leaves a press uncaptured until the drag reaches a second day, so a click reaches its bar', () => {
+    const onDayClick = vi.fn();
+    const daily = makeDays(4);
+    render(
+      <DailyChargeSessionsChart
+        daily={daily}
+        dailySessions={daily.map((day) => ({
+          session_id: day.day_local,
+          day_local: day.day_local,
+          day_start: day.day_start,
+          started_at: `${day.day_local}T12:00:00Z`,
+          energy_added_kwh: day.total_energy_kwh,
+          cost_usd: null,
+          charger_type: 'ac',
+          location_name: 'Home',
+        }))}
+        onDayClick={onDayClick}
+      />,
+    );
+    const chart = screen.getByTestId('daily-charge-sessions-chart');
+    const capture = vi.fn();
+    Object.defineProperty(chart, 'getBoundingClientRect', { value: () => ({ left: 0, width: 960 }) });
+    Object.defineProperty(chart, 'setPointerCapture', { value: capture });
+    // jsdom does not retarget a captured click, so the capture itself is what is checked.
+    const bar = screen.getByRole('button', { name: /^Jan 1:/ });
+    const pointerEvent = (type: string, clientX: number, target: Element = chart) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX });
+      Object.defineProperty(event, 'pointerId', { value: 3 });
+      fireEvent(target, event);
+    };
+
+    pointerEvent('pointerdown', 90, bar);
+    pointerEvent('pointermove', 100, bar);
+    pointerEvent('pointerup', 100, bar);
+    fireEvent.click(bar);
+    expect(capture).not.toHaveBeenCalled();
+    expect(onDayClick).toHaveBeenLastCalledWith('2024-01-01');
+
+    onDayClick.mockClear();
+    pointerEvent('pointerdown', 90, bar);
+    pointerEvent('pointermove', 700);
+    expect(capture).toHaveBeenCalledWith(3);
+    pointerEvent('pointerup', 700);
+    expect(onDayClick).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Return to full chart view' })).toBeTruthy();
+
+    // The drag's click went to the svg; the next click on a bar still counts.
+    const zoomedBar = screen.getByRole('button', { name: /^Jan 2:/ });
+    pointerEvent('pointerdown', 200, zoomedBar);
+    pointerEvent('pointerup', 200, zoomedBar);
+    fireEvent.click(zoomedBar);
+    expect(onDayClick).toHaveBeenLastCalledWith('2024-01-02');
   });
 
   it('keeps every sparse label and adaptively bounds dense labels without removing bars or details', () => {

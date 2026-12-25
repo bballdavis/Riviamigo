@@ -25,6 +25,8 @@ From top to bottom:
 - **Summary chips** for the period: **Miles Driven**, **Trips**, **Avg
   Efficiency**, and **Avg Duration**. Select trips on the map or in the history
   and the chips total just those trips.
+- **Trip Charts**, which opens on [Daily Driving](#daily-driving). Its dropdown
+  has the other charts assigned to **Trips**.
 - **Trip Map**, with every route in the period drawn on one map. Select a route
   to highlight it, and select a second to compare. Each selected route keeps
   its color until you deselect it: a new selection takes the first color no
@@ -34,8 +36,6 @@ From top to bottom:
   and moon button on the map switches it between light and dark. Trips with no
   recorded GPS route are counted below the map instead of drawn. On a phone or
   tablet, use two fingers to move or zoom the map; one finger scrolls the page.
-- **Trip Charts**, which opens on [Daily Driving](#daily-driving). Its dropdown
-  has the other charts assigned to **Trips**.
 - **Trip History**, the table of trips in the period.
 
 Selecting **Miles Driven** shows **Daily Driving**. **Trips** brings up the
@@ -55,6 +55,20 @@ Hover over a bar for its distance, trips, time driving, average trip length,
 average speed, and top speed. Average speed is distance over time driving, so
 stops during a trip count. The chart follows the page's tag filter when it has
 one. The chart is also in **Charts** on the Overview.
+
+### Show the trips behind a bar
+
+Click or tap a bar to see where you drove that day, week, or month. **Trip
+History** lists only those trips, on every page, and **Trip Map** draws only
+their routes. The picked bar stands out from the rest, and a label such as
+**Dec 19** appears above the table. With a keyboard, move to a bar with Tab and
+press Enter or Space.
+
+To see the whole date range again, select the label's **×** or the same bar.
+Selecting another bar switches to it. The filter also clears when you change the
+date range, the vehicle, or **Day**, **Week**, or **Month**. Search, sorting,
+and tag filters still apply while it is on. The date range, the summary chips,
+and the chart do not change. Trips you have selected stay selected.
 
 ## Trip history
 

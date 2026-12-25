@@ -55,8 +55,9 @@ both, it shows a dash rather than a guess.
 The cards **Energy Delivered** and **Into Battery** are also in a dashboard's
 card picker when you edit it, if you want the two figures as their own cards.
 
-**Sessions**, **Total Energy**, and **Total Cost** open the matching chart in
-**Charging Charts** when you select them. You can change or remove those links:
+**Sessions**, **Total Energy**, **Total Cost**, and **DC Fast Charging** open
+a matching chart in **Charging Charts** when you select them. **DC Fast
+Charging** opens **DC Charging Curve Trend**. You can change or remove those links:
 see [Link a card to a chart](./dashboard-editing.md#link-a-card-to-a-chart).
 
 ## Charging charts

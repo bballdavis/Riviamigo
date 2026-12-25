@@ -333,6 +333,15 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
   const unitsVersion = useUnitPreferencesVersion();
   const isDark = useDocumentTheme();
   const [period, setPeriod] = usePeriod(definition.id, chartDefinition);
+  const select = ctx.setTripPeriodSelection;
+  const selectedStart = ctx.tripPeriodSelection?.period === period ? ctx.tripPeriodSelection.start : null;
+  // Another grouping has other bars, so the picked one no longer applies.
+  const previousPeriod = React.useRef(period);
+  React.useEffect(() => {
+    if (previousPeriod.current === period) return;
+    previousPeriod.current = period;
+    select?.(null);
+  }, [period, select]);
   const { data, isLoading } = useDrivingDays(ctx.vehicleId, ctx.from, ctx.to, ctx.tripTagFilter);
   const color = seriesColor(chartDefinition, 'distance_miles', isDark);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- unit preferences are read while building
@@ -346,6 +355,8 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
       {...bars}
       period={period}
       onPeriodChange={setPeriod}
+      selectedStart={selectedStart}
+      onSelectPeriod={select ? (start) => select(start === selectedStart ? null : { period, start }) : undefined}
       axisLabel={distance.unit ?? 'mi'}
       height={height}
       loading={isLoading}

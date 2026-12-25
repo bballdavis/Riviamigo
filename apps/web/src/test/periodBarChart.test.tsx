@@ -1,6 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChargingChartSessionPoint, DrivingDay } from '@riviamigo/types';
 import { PeriodBarChart } from '@riviamigo/ui/charts';
 import { labelHitsTallerBar } from '../../../../packages/ui/src/charts/PeriodBarChart';
@@ -136,6 +136,68 @@ describe('Daily Driving bars', () => {
     expect(rows(buildDrivingBars(days, 'week', 'c').data[0]!)).toEqual({
       Distance: '40 mi', Trips: '3', 'Time driving': '1h 20m', 'Avg trip length': '13.3 mi', 'Avg speed': '30 mph', 'Top speed': '71 mph',
     });
+  });
+});
+
+describe('PeriodBarChart bar selection', () => {
+  const data = ['2026-06-14', '2026-06-15', '2026-06-16'].map((start, index) => ({
+    start,
+    values: { a: 10 + index },
+    total: index === 1 ? 0 : 10 + index,
+    totalLabel: String(10 + index),
+    tooltip: { rows: index === 1 ? [] : [{ label: 'A', value: '1' }], summary: [] },
+  }));
+  const segments = [{ key: 'a', label: 'A', color: 'red' }];
+  const chart = (selectedStart: string | null, onSelectPeriod: (start: string) => void) => (
+    <PeriodBarChart renderer="test" label="Distance" axisLabel="mi" period="day" onPeriodChange={() => {}}
+      segments={segments} data={data} selectedStart={selectedStart} onSelectPeriod={onSelectPeriod} />
+  );
+  let restore: () => void;
+  beforeEach(() => {
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ left: 0, top: 0, width: 640, height: 240, right: 640, bottom: 240, x: 0, y: 0, toJSON: () => ({}) });
+    restore = () => spy.mockRestore();
+  });
+  afterEach(() => restore());
+
+  const bars = () => [...document.querySelectorAll<SVGPathElement>('[data-testid="period-segment"]')];
+
+  it('keeps each bar in place when the selection changes, so focus and clicks are not lost', async () => {
+    const onSelect = vi.fn();
+    const view = render(chart(null, onSelect));
+    await waitFor(() => expect(bars()).toHaveLength(3));
+    const before = bars();
+    before[0]!.focus();
+    view.rerender(chart('2026-06-14', onSelect));
+
+    expect(bars()).toEqual(before);
+    expect(bars()[0]).toBe(before[0]);
+    expect(document.activeElement).toBe(before[0]);
+    expect(before[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(before[2]).toHaveAttribute('aria-pressed', 'false');
+    expect(Number(before[2]!.getAttribute('fill-opacity'))).toBeLessThan(Number(before[0]!.getAttribute('fill-opacity')));
+  });
+
+  it('selects from a bar by click or keyboard, and from anywhere in its column', async () => {
+    const onSelect = vi.fn();
+    render(chart(null, onSelect));
+    await waitFor(() => expect(bars()).toHaveLength(3));
+    fireEvent.click(bars()[2]!);
+    fireEvent.keyDown(bars()[0]!, { key: 'Enter' });
+    fireEvent.keyDown(bars()[0]!, { key: ' ' });
+    expect(onSelect.mock.calls.map(([start]) => start)).toEqual(['2026-06-16', '2026-06-14', '2026-06-14']);
+
+    onSelect.mockClear();
+    const plot = screen.getByRole('group', { name: / by day\./ });
+    fireEvent.click(plot, { clientX: 620 });
+    expect(onSelect).toHaveBeenLastCalledWith('2026-06-16');
+    onSelect.mockClear();
+    // A period with nothing in it, the axis, and the end of a drag select nothing.
+    fireEvent.click(plot, { clientX: 345 });
+    fireEvent.click(plot, { clientX: 5 });
+    fireEvent(plot, new MouseEvent('pointerdown', { bubbles: true, clientX: 100 }));
+    fireEvent.click(plot, { clientX: 620 });
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });
 
