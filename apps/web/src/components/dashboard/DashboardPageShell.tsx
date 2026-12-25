@@ -18,6 +18,7 @@ import {
   useUpdateDashboard,
 } from '@riviamigo/dashboards';
 import type { DashboardConfig, WidgetCtx } from '@riviamigo/dashboards';
+import { useChartBarFilters } from './useChartBarFilters';
 import { Edit2, Save, Trash2 } from 'lucide-react';
 import { AppLayout } from '../layout/AppLayout';
 import { NoVehicleState } from '../layout/NoVehicleState';
@@ -224,7 +225,6 @@ function DashboardPageShellContent({
   const [timeframe, setTimeframe] = useState<DashboardTimeframe>(
     () => storedTimeframe ?? DEFAULT_TIMEFRAME,
   );
-  const [chargeSessionDayLocal, setChargeSessionDayLocal] = useState<string | null>(null);
   const [unitMode, setUnitMode] = useState(() => getUnitPreferences().mode);
   // Widgets format numbers at render time; re-render on any unit change.
   const unitsVersion = useUnitPreferencesVersion();
@@ -261,10 +261,6 @@ function DashboardPageShellContent({
     controlledEditMode,
     onEditModeChange,
   });
-
-  const setChargeSessionDayFilter = React.useCallback((next: string | null) => {
-    setChargeSessionDayLocal(next);
-  }, []);
 
   const updateWidgetLayout = useCallback((widgetId: string, nextHeight: number) => {
     const normalizedHeight = Number.isFinite(nextHeight)
@@ -313,11 +309,9 @@ function DashboardPageShellContent({
     };
   }, []);
 
-  useEffect(() => {
-    setChargeSessionDayLocal(null);
-  }, [effectiveVehicleId, timeframe]);
-
   const dashboardConfigId = activeConfig?.id ?? savedConfig?.id;
+  const barFilters = useChartBarFilters(effectiveVehicleId, timeframe, slug, activeConfig?.widgets);
+  const { chargeSessionDayLocal, setChargeSessionDayLocal } = barFilters;
   const ctx = useMemo<WidgetCtx>(
     () => ({
       vehicleId: effectiveVehicleId,
@@ -326,8 +320,7 @@ function DashboardPageShellContent({
       timeframe,
       from,
       to,
-      chargeSessionDayLocal,
-      setChargeSessionDayLocal: setChargeSessionDayFilter,
+      ...barFilters,
       updateWidgetLayout,
       ...widgetCtx,
     }),
@@ -340,8 +333,7 @@ function DashboardPageShellContent({
       savedConfig?.id,
       from,
       to,
-      chargeSessionDayLocal,
-      setChargeSessionDayFilter,
+      barFilters,
       updateWidgetLayout,
       widgetCtx,
     ],
@@ -366,7 +358,7 @@ function DashboardPageShellContent({
     timeframe,
     range,
     chargeSessionDayLocal,
-    setChargeSessionDayLocal: setChargeSessionDayFilter,
+    setChargeSessionDayLocal,
     setTimeframe,
     enterEdit,
     exitEdit,

@@ -2,7 +2,7 @@ import React from 'react';
 import { AppIcon as Icon } from '../../icons/AppIcon';
 import type { BatteryHealthSummary, VehicleStatus } from '@riviamigo/types';
 import { getChartColor } from '@riviamigo/ui/charts';
-import { presentVehicleStatusDefinition } from '@riviamigo/ui/lib/vehicleStatus';
+import { getStatusDefinitionFields, presentVehicleStatusDefinition } from '@riviamigo/ui/lib/vehicleStatus';
 import type { DashboardDataRequirements } from '../../registry';
 import { resolveIconId } from '../../editor/iconMigration';
 import { getSensorDataAccent, type SensorDefinition } from '../sensor/sensorDefinitions';
@@ -11,6 +11,7 @@ import {
   formatMetricValue,
   resolveConfiguredValue,
 } from '../sensor/sensorValueResolution';
+import { batteryHealthReason, loadReason, statusReason } from '../sensor/missingValueReasons';
 import { getOverviewSensorDefinition, getOverviewStatDefinition } from './overviewStats';
 
 /**
@@ -27,6 +28,8 @@ export interface PresentedOverviewStat {
   label: string;
   value: React.ReactNode;
   icon: React.ReactElement;
+  /** Why the value is missing or old, or null when it is current. */
+  reason: string | null;
 }
 
 /** Whether any chosen row reads the battery health summary. */
@@ -72,6 +75,34 @@ function presentSensor(
   );
 }
 
+/** The tracked readings behind a live row; rows without any are known only by having a value or not. */
+const ROW_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  twelve_volt: ['twelve_volt_health'],
+  tire_fl: ['tire_fl_psi', 'tire_fl_valid'],
+  tire_fr: ['tire_fr_psi', 'tire_fr_valid'],
+  tire_rl: ['tire_rl_psi', 'tire_rl_valid'],
+  tire_rr: ['tire_rr_psi', 'tire_rr_valid'],
+};
+
+function sensorReason(
+  sensor: SensorDefinition,
+  status: VehicleStatus | null | undefined,
+  data: OverviewStatData,
+  value: React.ReactNode,
+): string | null {
+  if (sensor.dataSource === 'vehicleStatus') {
+    const missing = presentVehicleStatusDefinition(sensor.id, status).renderUnavailableChip;
+    return statusReason(sensor.title, status, getStatusDefinitionFields(sensor.id), !missing);
+  }
+  if (value !== '-') return null;
+  if (!data.batteryHealth) return loadReason('absent');
+  return batteryHealthReason(
+    `${sensor.valuePath ?? ''} ${sensor.fallbackValuePath ?? ''} ${sensor.valueFormula ?? ''}`,
+    data.batteryHealth,
+    status,
+  );
+}
+
 /** Resolve one overview row id to the label, value and icon it displays. */
 export function presentOverviewStat(
   id: string,
@@ -81,9 +112,16 @@ export function presentOverviewStat(
   const legacy = getOverviewStatDefinition(id);
   if (legacy) {
     const StatIcon = legacy.icon;
-    return { label: legacy.label, value: legacy.format(status), icon: <StatIcon /> };
+    const value = legacy.format(status);
+    return {
+      label: legacy.label,
+      value,
+      icon: <StatIcon />,
+      reason: statusReason(legacy.description, status, ROW_FIELDS[id] ?? [], value !== '-'),
+    };
   }
 
   const sensor = getOverviewSensorDefinition(id)!;
-  return { label: sensor.title, value: presentSensor(sensor, status, data), icon: sensorIcon(sensor) };
+  const value = presentSensor(sensor, status, data);
+  return { label: sensor.title, value, icon: sensorIcon(sensor), reason: sensorReason(sensor, status, data, value) };
 }

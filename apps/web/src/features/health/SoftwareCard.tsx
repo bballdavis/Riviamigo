@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, ChevronDown, Clock3, Cpu, Download, ExternalLink, Hourglass } from 'lucide-react';
 import { formatAppDate, formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { cn } from '@riviamigo/ui/lib/utils';
-import { Badge, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@riviamigo/ui/primitives';
+import { Badge, Card, CardContent, CardHeader, CardTitle, InfoTip, Skeleton } from '@riviamigo/ui/primitives';
 import type { HealthTileVariant } from './healthTypes';
 import { SoftwareProgressBar } from './SoftwareProgressBar';
 import type { SoftwareHistoryItem, SoftwareSummary } from './softwareSummary';
@@ -148,6 +148,23 @@ function HashChip({ hash }: { hash: string }) {
   );
 }
 
+/** The exact times behind a version's dates. */
+function SeenTip({ label, first, last }: { label: string; first: string; last: string | null | undefined }) {
+  return (
+    <InfoTip
+      label={label}
+      size="inline"
+      surfaceClassName="w-64"
+      content={
+        <span className="grid gap-1 leading-[1.125rem] text-fg-secondary">
+          <span>First seen {formatAppDateTime(first)}{last ? `, last seen ${formatAppDateTime(last)}` : ''}.</span>
+          <span className="text-fg-tertiary">When Riviamigo saw this version, which can be later than the install.</span>
+        </span>
+      }
+    />
+  );
+}
+
 function InstalledPanel({
   summary,
   releaseNotesUrl,
@@ -176,10 +193,13 @@ function InstalledPanel({
             {summary.currentShortHash ? <HashChip hash={summary.currentShortHash} /> : null}
           </p>
           {summary.currentSince ? (
-            <p className="mt-1 text-xs text-fg-secondary" title={formatAppDateTime(summary.currentSince)}>
-              Seen since {formatAppDate(summary.currentSince)}
-              {current?.duration ? <span className="text-fg-tertiary"> · {current.duration}</span> : null}
-            </p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-fg-secondary">
+              <span>
+                Seen since {formatAppDate(summary.currentSince)}
+                {current?.duration ? <span className="text-fg-tertiary"> · {current.duration}</span> : null}
+              </span>
+              <SeenTip label={`About when ${summary.currentVersion} was first seen`} first={summary.currentSince} last={null} />
+            </div>
           ) : null}
           {footer.length > 0 ? (
             <div className="mt-2">
@@ -340,17 +360,18 @@ function HistoryRow({ item, last }: { item: SoftwareHistoryItem; last: boolean }
             </Badge>
           ) : null}
         </p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-1 text-xs text-fg-secondary">
-          <span title={formatAppDateTime(item.installed_at)}>{formatAppDate(item.installed_at)}</span>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-1 text-xs text-fg-secondary">
+          <span>{formatAppDate(item.installed_at)}</span>
           <ArrowRight aria-hidden className="h-3 w-3 text-fg-tertiary" />
           <span className="sr-only">to</span>
           {item.observed_until ? (
-            <span title={formatAppDateTime(item.observed_until)}>{formatAppDate(item.observed_until)}</span>
+            <span>{formatAppDate(item.observed_until)}</span>
           ) : (
             <span>now</span>
           )}
           {item.duration ? <span className="text-fg-tertiary">· {item.duration}</span> : null}
-        </p>
+          <SeenTip label={`About when ${item.version} was seen`} first={item.installed_at} last={item.observed_until} />
+        </div>
       </div>
     </li>
   );

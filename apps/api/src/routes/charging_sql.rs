@@ -10,6 +10,7 @@ pub(super) const LIST: &str = r#"
 /// dollars otherwise (as `services::cost::cost_currency` records it).
 pub(super) const COST: &str =
     "CASE WHEN cs.ended_at IS NULL THEN NULL ELSE cs.cost_usd END AS cost_usd, \
+     CASE WHEN cs.ended_at IS NULL THEN NULL ELSE cs.session_fee_usd END AS session_fee_usd, \
      CASE WHEN cs.cost_method = 'rivian_paid_total' AND upper(TRIM(cs.currency_code)) ~ '^[A-Z]{3}$' \
           THEN upper(TRIM(cs.currency_code)) ELSE 'USD' END AS cost_currency";
 
@@ -45,3 +46,48 @@ pub(super) const ENERGY: &str = r#"
                      WHEN cs.source = 'rivian_api' AND cs.kwh_added IS NOT NULL THEN 'rivian_history'
                      WHEN cs.energy_added_wh IS NOT NULL THEN 'soc_estimate'
                 END AS energy_source"#;
+
+/// The sessions behind the charging summary, as `typed`: one row per session
+/// started in the range (`$1` vehicle, `$2` from, `$3` to) with its energy,
+/// peak rate and charger type. The summary's cards and the sessions named
+/// behind them read the same rows, so they cannot disagree.
+pub(super) const SUMMARY_SESSIONS: &str = r#"
+        WITH normalized AS (
+            SELECT
+                id,
+                started_at,
+                COALESCE(kwh_added, energy_added_wh / 1000.0) AS energy_kwh,
+                is_home,
+                charger_type,
+                network_vendor,
+                charge_limit,
+                cost_usd,
+                energy_used_wh,
+                delivered_energy_kwh,
+                energy_into_battery_kwh,
+                energy_added_wh / 1000.0 AS estimate_kwh,
+                is_free_session,
+                range_added_km,
+                rivian_paid_total,
+                COALESCE(max_charge_rate_kw, avg_charge_rate_kw,
+                    CASE WHEN duration_minutes > 0 THEN COALESCE(kwh_added, energy_added_wh / 1000.0) / (duration_minutes::float8 / 60.0) END
+                ) AS rate_kw
+            FROM riviamigo.charge_sessions
+            WHERE vehicle_id=$1 AND started_at>=$2 AND started_at<=$3
+        ),
+        typed AS (
+            SELECT *,
+                COALESCE(charger_type, CASE
+                    WHEN lower(COALESCE(network_vendor, '')) = ANY(ARRAY['tesla','rivian','electrify america','evgo']) THEN 'dc'
+                    WHEN rate_kw < 12 THEN 'ac'
+                    WHEN rate_kw < 20 THEN 'ac_l2'
+                    WHEN rate_kw IS NOT NULL THEN 'dc'
+                END) AS derived_type
+            FROM normalized
+        )"#;
+
+/// Where a session took place: its saved place (`g`), its address (`a`), or
+/// what Rivian recorded about the charger.
+pub(super) const LOCATION_NAME: &str = r#"COALESCE(g.name, a.display_name,
+    CASE WHEN cs.is_home THEN 'Home' END,
+    CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', CASE WHEN cs.network_vendor ~ '_' AND cs.network_vendor !~ '[a-z]' THEN initcap(replace(TRIM(cs.network_vendor), '_', ' ')) ELSE NULLIF(TRIM(cs.network_vendor), '') END, NULLIF(TRIM(cs.rivian_city), '')), '') END)"#;

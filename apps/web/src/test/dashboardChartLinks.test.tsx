@@ -28,7 +28,6 @@ import {
 import { WidgetEditForm } from '../../../../packages/dashboards/src/editor/WidgetEditForm';
 import GridEditor from '../../../../packages/dashboards/src/GridEditor';
 import { SensorChipCard } from '../../../../packages/dashboards/src/widgets/sensor/SensorChipCard';
-import { Tooltip } from '@riviamigo/ui/primitives';
 
 const mocks = vi.hoisted(() => ({
   effectiveCalls: [] as Array<string | null>,
@@ -515,32 +514,43 @@ describe('linked card in view mode', () => {
   });
 });
 
-describe('linked card value tooltip', () => {
-  it('still shows the value tooltip on hover, and a click on the value opens the chart', () => {
+describe('linked card info popup', () => {
+  it('opens on hover anywhere, says where a click goes, and a click follows the link', () => {
     const onActivate = vi.fn();
     render(
       <SensorChipCard
         title="Battery Health"
         icon="battery"
         accentBorder={false}
-        value={<Tooltip content="Estimated from charging sessions"><span>94%</span></Tooltip>}
-        link={{ label: 'Show Battery Health chart in Battery Charts', onActivate }}
+        value={<span>94%</span>}
+        info={{ value: '94%', meaning: 'Estimated from charging sessions' }}
+        link={{ label: 'Show Battery Health chart in Battery Charts', openLabel: 'Open Battery Health chart', onActivate }}
       />
     );
-    const value = screen.getByText('94%');
-    // The value row takes the pointer back from the chip's full-size button.
-    expect(value.closest('.pointer-events-auto')).not.toBeNull();
+    const link = screen.getByTestId('sensor-chip-link');
+    // The popup says it, so the browser's own label would only repeat it.
+    expect(link).not.toHaveAttribute('title');
 
-    fireEvent.mouseEnter(value);
+    fireEvent.pointerEnter(screen.getByText('94%'), { pointerType: 'mouse' });
     expect(screen.getByRole('tooltip')).toHaveTextContent('Estimated from charging sessions');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Click to show Battery Health chart in Battery Charts');
 
-    fireEvent.click(value);
+    fireEvent.click(link, { detail: 1 });
     expect(onActivate).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves an unlinked card value as it was', () => {
-    render(<SensorChipCard title="Battery Health" icon="battery" accentBorder={false} value={<span>94%</span>} />);
-    expect(screen.getByText('94%').closest('.pointer-events-auto')).toBeNull();
+  it('keeps the browser label on a linked card without a popup', () => {
+    render(
+      <SensorChipCard
+        title="Battery Health"
+        icon="battery"
+        accentBorder={false}
+        value={<span>94%</span>}
+        link={{ label: 'Show Battery Health chart in Battery Charts', onActivate: vi.fn() }}
+      />
+    );
+    expect(screen.getByTestId('sensor-chip-link')).toHaveAttribute('title', 'Show Battery Health chart in Battery Charts');
+    expect(screen.queryByTestId('info-mark')).not.toBeInTheDocument();
   });
 });
 

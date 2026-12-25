@@ -34,6 +34,7 @@ export function normalizeChargingChartSeries(response: RawChargingChartSeries): 
       started_at: typeof row.started_at === 'string' ? row.started_at : new Date().toISOString(),
       energy_added_kwh: finiteNumber(row.energy_added_kwh) ?? null,
       cost_usd: finiteNumber(row.cost_usd) ?? null,
+      session_fee_usd: finiteNumber(row.session_fee_usd) ?? null,
       charger_type:
         typeof row.charger_type === 'string'
           ? (row.charger_type as ChargingChartSeries['daily_sessions'][number]['charger_type'])

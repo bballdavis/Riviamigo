@@ -14,6 +14,8 @@ interface MobileChartViewerProps {
   onSetDefault: (chartId: string) => void;
   onClearDefault: () => void;
   onClose: () => void;
+  /** Shown beside the chart picker, such as a chart's view switch. */
+  accessory?: React.ReactNode;
   children: (height: number) => React.ReactNode;
 }
 
@@ -27,6 +29,7 @@ export function MobileChartViewer({
   onSetDefault,
   onClearDefault,
   onClose,
+  accessory,
   children,
 }: MobileChartViewerProps) {
   const rootRef = React.useRef<HTMLDivElement | null>(null);
@@ -215,7 +218,7 @@ export function MobileChartViewer({
           showControls ? 'opacity-100' : 'pointer-events-none opacity-0',
         )}
       >
-        <div className="absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))]">
+        <div className="absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] flex items-center gap-2">
           {chartOptions.length > 1 ? (
             <ChartPicker
               variant="compact"
@@ -233,6 +236,7 @@ export function MobileChartViewer({
           ) : (
             <p className="max-w-[min(16rem,calc(100vw-8rem))] truncate rounded-lg border border-border bg-bg-surface px-3 py-2 text-sm font-semibold text-fg shadow-sm">{chartTitle}</p>
           )}
+          {accessory}
         </div>
         <button
           ref={closeRef}

@@ -126,6 +126,18 @@ image.
 Migration 0059 adds the column that holds each user's saved table layouts. It
 changes no existing data and is forward-only in the same way.
 
+Upgrading past 2026.12.10 applies three migrations. Migration 0060 lets the
+vehicle state timeline store **Standby**. It replaces one check constraint,
+locking that table briefly at startup while existing rows are checked, and
+changes no existing data. Migration 0061 adds the session fee inside each
+charging cost, as one nullable column. When the app starts collecting for each
+vehicle it fills in the fee of past sessions whose stored cost it can work out
+again exactly; it changes no cost. Migration 0062 adds one empty table for the
+sidebar page order, so the sidebar keeps the app default order until an
+administrator saves another. All three are forward-only: releases without them
+refuse to start against a database that has them. To go back, restore the backup
+taken before the upgrade with the previous image.
+
 The PostgreSQL 18 image cannot reuse a PostgreSQL 16 data directory. Before upgrading an existing PostgreSQL 16 installation, create and verify a recovery package plus a raw `pg_dump`, stop the old stack, move its data directory aside, and restore into a newly initialized PostgreSQL 18 volume. Never point PostgreSQL 18 at the former PG16 directory. Follow the [backup and restore runbook](../runbooks/backup-restore.md) for the validation sequence.
 
 A new database image can ship a newer TimescaleDB extension than the one

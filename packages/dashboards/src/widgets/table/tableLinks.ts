@@ -49,9 +49,14 @@ export function resolveLinkSort(tableId: TableId, sort: LinkedTableOption['sort'
   return { columnId: sort.columnId, desc: flipped ? !sort.desc : sort.desc };
 }
 
+/** The table as the page names it. */
+export function linkedTableName(tableId: TableId, title: string | undefined): string {
+  return title?.trim() || getTableInfo(tableId).label;
+}
+
 /** Accessible name of a card linked to a table. */
 export function tableLinkLabel(tableId: TableId, title: string | undefined, sort: LinkedTableOption['sort']): string {
-  const name = title?.trim() || getTableInfo(tableId).label;
+  const name = linkedTableName(tableId, title);
   const column = sort ? sortableColumns(tableId).find((entry) => entry.id === sort.columnId) : undefined;
   if (!sort || !column) return `Show ${name}`;
   const direction = linkSortLabels(column)[sort.desc ? 'desc' : 'asc'];

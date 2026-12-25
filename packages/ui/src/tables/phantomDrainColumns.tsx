@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createColumnHelper } from '@tanstack/react-table';
 import { PiArrowFatLinesRight } from 'react-icons/pi';
-import { Tooltip } from '../primitives/Tooltip';
+import { InfoMark, InfoPopup, InfoTip } from '../primitives/InfoPopup';
 import { formatKwh, formatMiles, formatPercent, formatSmartNumber } from '../lib/utils';
 import { formatAppDateTime } from '../lib/dateTime';
 import { withCatalog } from './columnModel';
@@ -62,28 +62,27 @@ function infoHeader(label: string, description: string) {
   return (
     <span className="inline-flex items-center gap-1">
       <span>{label}</span>
-      <Tooltip content={description}>
-        <span
-          aria-label={`${label} info`}
-          className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-border text-[10px] text-fg-tertiary"
-        >
-          i
-        </span>
-      </Tooltip>
+      <InfoTip
+        label={`About ${label}`}
+        size="inline"
+        surfaceClassName="w-56 px-3 py-2 text-[11px] font-normal"
+        content={description}
+      />
     </span>
   );
 }
 
 function ReducedRangeMark() {
   return (
-    <span
-      role="img"
-      aria-label="Reduced range conditions"
-      title="Estimated range loss may be impacted by reduced-range conditions."
-      className="text-accent"
+    <InfoPopup
+      label="Reduced range conditions"
+      surfaceClassName="w-56 px-3 py-2 text-[11px] font-normal"
+      content="Estimated range loss may be impacted by reduced-range conditions."
+      className="inline-flex items-center gap-1"
     >
-      {'\u2744'}
-    </span>
+      <span role="img" aria-label="Reduced range conditions" className="text-accent">{'\u2744'}</span>
+      <InfoMark />
+    </InfoPopup>
   );
 }
 

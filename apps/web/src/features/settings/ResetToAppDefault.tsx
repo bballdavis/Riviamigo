@@ -2,31 +2,46 @@ import React from 'react';
 import { RotateCcw, X } from 'lucide-react';
 import { Button, ResponsiveDialog, Tooltip } from '@riviamigo/ui/primitives';
 
-/** What is being reset. A table is the user's own layout, so its wording names what goes back. */
-export type AppDefaultResetKind = 'chart' | 'dashboard' | 'table';
+/** What is being reset. A table or the page order is a layout, so its wording names what goes back. */
+export type AppDefaultResetKind = 'chart' | 'dashboard' | 'table' | 'page-order';
 
 /** The one glyph for this action on every Settings list: the circular undo arrow. */
 export const RESET_TO_APP_DEFAULT_ICON = RotateCcw;
 
 /**
- * Copy for "put a system chart or dashboard, or your table, back to what ships with this version".
- * Settings > Charts, Dashboards and Tables all read from here so the label, hover popup, and dialog
- * cannot drift apart.
+ * Copy for "put a system chart or dashboard, your table, or the sidebar's page order back to what
+ * ships with this version". Settings > Charts, Dashboards and Tables all read from here so the label,
+ * hover popup, and dialog cannot drift apart.
  */
 export function appDefaultResetCopy(kind: AppDefaultResetKind, name: string) {
   return {
     label: 'Reset to app default',
     ariaLabel: `Reset ${name} to app default`,
-    description: kind === 'table'
-      ? 'Put this table\'s columns, order and default sort back to how they ship with this version of Riviamigo.'
-      : `Replace any changes to this system ${kind} with the app default that ships with this version of Riviamigo. Your personal copies aren't changed.`,
+    ...appDefaultResetWording(kind),
     note: 'Asks you to confirm first.',
     dialogTitle: `Reset ${name} to the app default?`,
-    dialogBody: kind === 'table'
-      ? 'Your columns, order and default sort for this table will be replaced with the app default. Other people\'s tables aren\'t changed.'
-      : `This replaces any changes to this system ${kind} with the app default. Your personal copies aren't changed.`,
     confirmLabel: 'Reset',
   };
+}
+
+function appDefaultResetWording(kind: AppDefaultResetKind) {
+  switch (kind) {
+    case 'table':
+      return {
+        description: 'Put this table\'s columns, order and default sort back to how they ship with this version of Riviamigo.',
+        dialogBody: 'Your columns, order and default sort for this table will be replaced with the app default. Other people\'s tables aren\'t changed.',
+      };
+    case 'page-order':
+      return {
+        description: 'Put the sidebar\'s pages back in the order that ships with this version of Riviamigo.',
+        dialogBody: 'The sidebar and phone menu go back to the app default order for everyone on this installation. Dashboards aren\'t changed.',
+      };
+    default:
+      return {
+        description: `Replace any changes to this system ${kind} with the app default that ships with this version of Riviamigo. Your personal copies aren't changed.`,
+        dialogBody: `This replaces any changes to this system ${kind} with the app default. Your personal copies aren't changed.`,
+      };
+  }
 }
 
 /** The rich hover popup shared by the row buttons: an icon tile, the action name, what it does, and a confirm note. */

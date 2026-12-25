@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT battery_level, distance_to_empty_mi, power_state, odometer_miles,\n                  outside_temp_c, ts\n           FROM timeseries.telemetry\n           WHERE vehicle_id = $1 AND import_id IS NULL\n             -- The newest collected row is never below where an import\n             -- started or ended, so imported history is not walked.\n             AND ts >= COALESCE((SELECT max(LEAST(h.range_end, h.created_at))\n                                 FROM riviamigo.history_imports h\n                                 WHERE h.vehicle_id = $1 AND h.range_end IS NOT NULL),\n                                '-infinity')\n           ORDER BY ts DESC LIMIT 1",
+  "query": "SELECT battery_level, distance_to_empty_mi, power_state, odometer_miles,\n                  outside_temp_c, ts\n           FROM riviamigo.vehicle_latest_status\n           WHERE vehicle_id = $1",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Float8",
         "origin": {
           "Table": {
-            "table": "timeseries.telemetry",
+            "table": "vehicle_latest_status",
             "name": "battery_level"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Float8",
         "origin": {
           "Table": {
-            "table": "timeseries.telemetry",
+            "table": "vehicle_latest_status",
             "name": "distance_to_empty_mi"
           }
         }
@@ -31,7 +31,7 @@
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "timeseries.telemetry",
+            "table": "vehicle_latest_status",
             "name": "power_state"
           }
         }
@@ -42,7 +42,7 @@
         "type_info": "Float8",
         "origin": {
           "Table": {
-            "table": "timeseries.telemetry",
+            "table": "vehicle_latest_status",
             "name": "odometer_miles"
           }
         }
@@ -53,7 +53,7 @@
         "type_info": "Float8",
         "origin": {
           "Table": {
-            "table": "timeseries.telemetry",
+            "table": "vehicle_latest_status",
             "name": "outside_temp_c"
           }
         }
@@ -64,7 +64,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "timeseries.telemetry",
+            "table": "vehicle_latest_status",
             "name": "ts"
           }
         }
@@ -81,8 +81,8 @@
       true,
       true,
       true,
-      false
+      true
     ]
   },
-  "hash": "72e3e38bfd07affd58ecdc340bc9cfdc8a826894d46f1f65112e606a9ad8a1e9"
+  "hash": "9eaea55f95475c20dc76b8fad2edabf048a11f3789999afa5f4e51a28b38806c"
 }

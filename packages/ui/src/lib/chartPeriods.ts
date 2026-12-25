@@ -26,7 +26,8 @@ export function periodStart(day: string, period: ChartPeriod): string {
   return day;
 }
 
-function nextPeriod(start: string, period: ChartPeriod): string {
+/** The first day of the period after the one starting on `start`. */
+export function nextPeriodStart(start: string, period: ChartPeriod): string {
   const date = toDate(start)!;
   if (period === 'month') return toDay(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)));
   return toDay(new Date(date.getTime() + (period === 'week' ? 7 : 1) * DAY_MS));
@@ -57,7 +58,7 @@ export function groupByPeriod<T extends { day_local: string }>(
   const starts = [...byStart.keys()].sort();
   const last = starts.at(-1);
   const groups: PeriodGroup<T>[] = [];
-  for (let start = starts[0]; start !== undefined && last !== undefined && start <= last; start = nextPeriod(start, period)) {
+  for (let start = starts[0]; start !== undefined && last !== undefined && start <= last; start = nextPeriodStart(start, period)) {
     groups.push({ start, items: byStart.get(start) ?? [] });
   }
   return groups;

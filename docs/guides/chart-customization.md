@@ -64,6 +64,18 @@ lasts until the page reloads and does not change the chart. It is saved as the
 `grouping` parameter of the chart's source (`day`, `week`, or `month`); any
 other value is rejected.
 
+### Default view
+
+**Efficiency by Temperature** can be drawn as a **Bar chart**, one row per
+temperature band, or as a **Bar + line chart**, with distance as bars and
+efficiency as a line. In **Curves**, **Default view** sets which one the chart
+opens with; the app default is **Bar chart**. Anyone looking at the chart can
+still switch it there; that pick lasts until the page reloads and does not
+change the chart. It is saved as the `view` parameter of the chart's
+`efficiency.temperature` source: `bar-line`, or `bar` or nothing for bars. Any
+other value is rejected. An independent copy made with **Duplicate** uses the
+custom chart renderer and has no view switch.
+
 ### Phantom drain park colors
 
 The Daily Phantom Drain draws each parked period of a day as its own segment and alternates two colors between neighbouring parks. In **Curves**, **Park color A** and **Park color B** use the same color field as every other chart: theme accents, semantic and status colors, or a custom color. Both start on their **Default** option, violet and sky, so a chart you never edited looks the same as before. Hover tooltips on the chart's Battery > Phantom Drain page show each park's swatch in its color.

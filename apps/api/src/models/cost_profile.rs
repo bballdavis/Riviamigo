@@ -54,6 +54,16 @@ impl CostProfile {
 
         true
     }
+
+    /// How much of a cost priced on this profile is the session fee. Free
+    /// charging never adds it.
+    pub fn fee_in_cost(&self) -> f64 {
+        if self.billing_type == "free" {
+            0.0
+        } else {
+            self.session_fee
+        }
+    }
 }
 
 /// A single measured energy delivery interval used for accurate TOU cost

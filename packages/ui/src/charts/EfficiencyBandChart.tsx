@@ -31,6 +31,8 @@ export interface EfficiencyBandDatum {
   /** Distance-weighted efficiency; null for an empty band, which draws a gap. */
   efficiency: number | null;
   trips: number;
+  /** Average speed, for bands that are not speeds themselves. Shown only with a `speedUnit`. */
+  speed?: number | null;
 }
 
 export interface EfficiencyBandChartProps {
@@ -40,10 +42,14 @@ export interface EfficiencyBandChartProps {
   emptyTitle?: string | undefined;
   /** What the bands measure and its unit, such as `Avg speed (mph)`. */
   bandTitle: string;
-  /** Band unit appended to the tooltip heading, such as `mph`. */
+  /** Band unit appended to the tooltip heading, such as `mph`. Empty when the labels carry it. */
   bandUnit: string;
   distanceUnit: string;
   efficiencyUnit: string;
+  /** Adds each band's average speed to the tooltip. */
+  speedUnit?: string | undefined;
+  /** Decimals for an efficiency below 100. */
+  efficiencyDecimals?: number;
   /** Definition-driven colors. Omitted keeps the muted bars and accent line. */
   distanceColor?: string | undefined;
   efficiencyColor?: string | undefined;
@@ -56,8 +62,12 @@ function formatDistance(value: number, unit: string) {
   return `${formatSmartNumber(value, value >= 100 ? 0 : 1)} ${unit}`;
 }
 
-function formatEfficiency(value: number, unit: string) {
-  return `${formatSmartNumber(value, Math.abs(value) >= 100 ? 0 : 2)} ${unit}`;
+function formatEfficiency(value: number, unit: string, decimals: number) {
+  return `${formatSmartNumber(value, Math.abs(value) >= 100 ? 0 : decimals)} ${unit}`;
+}
+
+function bandHeading(band: EfficiencyBandDatum, unit: string) {
+  return unit ? `${band.label} ${unit}` : band.label;
 }
 
 function formatAxis(value: number) {
@@ -108,6 +118,8 @@ export function EfficiencyBandChart({
   bandUnit,
   distanceUnit,
   efficiencyUnit,
+  speedUnit,
+  efficiencyDecimals = 2,
   distanceColor = CHART_COLORS.muted,
   efficiencyColor = CHART_COLORS.accent,
 }: EfficiencyBandChartProps) {
@@ -135,7 +147,7 @@ export function EfficiencyBandChart({
   const efficiencyTicks = efficiencyAxisTicks(data.map((band) => band.efficiency));
   const summary = data
     .filter((band) => band.trips > 0)
-    .map((band) => `${band.label} ${bandUnit}: ${band.efficiency != null ? formatEfficiency(band.efficiency, efficiencyUnit) : 'no reading'}, ${formatDistance(band.distance, distanceUnit)}, ${band.trips} ${band.trips === 1 ? 'trip' : 'trips'}`)
+    .map((band) => `${bandHeading(band, bandUnit)}: ${band.efficiency != null ? formatEfficiency(band.efficiency, efficiencyUnit, efficiencyDecimals) : 'no reading'}, ${formatDistance(band.distance, distanceUnit)}, ${band.trips} ${band.trips === 1 ? 'trip' : 'trips'}`)
     .join('; ');
 
   return (
@@ -191,6 +203,8 @@ export function EfficiencyBandChart({
                   bandUnit={bandUnit}
                   distanceUnit={distanceUnit}
                   efficiencyUnit={efficiencyUnit}
+                  speedUnit={speedUnit}
+                  efficiencyDecimals={efficiencyDecimals}
                   distanceColor={distanceColor}
                   efficiencyColor={efficiencyColor}
                 />
@@ -232,6 +246,8 @@ interface BandTooltipProps {
   bandUnit: string;
   distanceUnit: string;
   efficiencyUnit: string;
+  speedUnit: string | undefined;
+  efficiencyDecimals: number;
   distanceColor: string;
   efficiencyColor: string;
 }
@@ -242,6 +258,8 @@ function BandTooltip({
   bandUnit,
   distanceUnit,
   efficiencyUnit,
+  speedUnit,
+  efficiencyDecimals,
   distanceColor,
   efficiencyColor,
 }: BandTooltipProps) {
@@ -249,9 +267,15 @@ function BandTooltip({
   if (!active || !band) return null;
   return (
     <div className="min-w-[160px] rounded-xl border border-border bg-bg-elevated/95 px-3 py-2.5 text-xs shadow-lg backdrop-blur-md">
-      <p className="mb-1.5 font-medium text-fg-tertiary">{band.label} {bandUnit}</p>
-      <TooltipRow color={efficiencyColor} label="Efficiency" value={band.efficiency != null ? formatEfficiency(band.efficiency, efficiencyUnit) : 'No trips'} />
+      <p className="mb-1.5 font-medium text-fg-tertiary">{bandHeading(band, bandUnit)}</p>
+      <TooltipRow color={efficiencyColor} label="Efficiency" value={band.efficiency != null ? formatEfficiency(band.efficiency, efficiencyUnit, efficiencyDecimals) : 'No trips'} />
       <TooltipRow color={distanceColor} label="Distance" value={formatDistance(band.distance, distanceUnit)} />
+      {speedUnit && band.speed != null ? (
+        <div className="flex items-center justify-between gap-4 py-0.5">
+          <span className="text-fg-secondary">Avg speed</span>
+          <span className="font-mono font-medium tabular-nums text-fg">{formatSmartNumber(band.speed, 1)} {speedUnit}</span>
+        </div>
+      ) : null}
       <div className="mt-1 flex items-center justify-between gap-4 border-t border-border pb-0.5 pt-2">
         <span className="text-fg-secondary">Trips</span>
         <span className="font-mono font-medium tabular-nums text-fg-secondary">{band.trips}</span>

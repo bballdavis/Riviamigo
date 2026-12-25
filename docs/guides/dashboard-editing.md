@@ -213,10 +213,12 @@ pointer when you hover it. Click or tap it, or press Enter or Space while it
 has keyboard focus, and the chart widget switches to the linked chart. If the
 chart widget is off screen, the page scrolls to it. This only changes what is
 on screen: the widget's **Default chart** and your starred favorite stay as
-they were, and the next visit opens on them again. With a mouse, a
-tooltip on the chip's value still shows when you hover it; a tap on a phone
-opens the chart. Chips without a link work
-as before. While you are editing, chips never act as links.
+they were, and the next visit opens on them again. A chip with a small "i"
+also has an explanation. Hover anywhere on the chip to read it; its last line
+says where a click goes. On a touch screen, tap the "i" to read it, then tap
+the button at the bottom to open the chart, or tap the rest of the chip to go
+straight there. A chip that shows a dash explains why. There are no
+explanations while you are editing. While you are editing, chips never act as links.
 
 ### Link a card to a table
 

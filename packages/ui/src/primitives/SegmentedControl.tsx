@@ -4,6 +4,8 @@ import { cn } from '../lib/utils';
 export interface SegmentedControlOption<TValue extends string> {
   value: TValue;
   label: React.ReactNode;
+  /** Hover text and accessible name, for an option that shows only an icon. */
+  title?: string;
 }
 
 export interface SegmentedControlProps<TValue extends string> {
@@ -52,6 +54,7 @@ export function SegmentedControl<TValue extends string>({
             key={option.value}
             type="button"
             aria-pressed={selected}
+            {...(option.title ? { title: option.title, 'aria-label': option.title } : {})}
             onClick={() => onChange(option.value)}
             className={cn(
               'min-h-11 rounded-lg border px-3 text-xs font-medium transition-colors sm:min-h-0',

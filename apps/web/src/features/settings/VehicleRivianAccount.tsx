@@ -1,6 +1,5 @@
 import type { Vehicle } from '@riviamigo/types';
-import { Info } from 'lucide-react';
-import { Switch, Tooltip } from '@riviamigo/ui/primitives';
+import { InfoTip, Switch } from '@riviamigo/ui/primitives';
 
 /** The vehicle collects through an Authorized Driver account, reported by Rivian or declared here. */
 export function isAuthorizedDriverAccount(vehicle: Vehicle): boolean {
@@ -65,15 +64,12 @@ export function VehicleRivianAccountControl({ vehicleId, checked, onChange }: Ve
       <label htmlFor={switchId} className="cursor-pointer text-sm font-medium text-fg">
         Authorized Driver
       </label>
-      <Tooltip content={<RivianDriverHelp />} contentClassName="w-72 text-xs">
-        <button
-          type="button"
-          aria-label="About the Authorized Driver setting"
-          className="-m-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-fg-secondary transition-colors hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:min-h-8 sm:min-w-8"
-        >
-          <Info className="h-4 w-4" />
-        </button>
-      </Tooltip>
+      <InfoTip
+        label="About the Authorized Driver setting"
+        size="title"
+        surfaceClassName="w-72 px-3 py-2"
+        content={<RivianDriverHelp />}
+      />
     </div>
   );
 }

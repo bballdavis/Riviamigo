@@ -56,3 +56,35 @@ export function resolveVehicleUnitTransform(
 function round(value: number): number {
   return Math.round(value * 10_000) / 10_000;
 }
+
+/** Below this frame width a row has no room for two tire labels and two door pills side by side. */
+const DOOR_PILLS_BESIDE_TIRES_PX = 320;
+/** From a tire label's middle to the middle of a door pill in a row of its own. */
+const DOOR_PILL_RISE_PX = 28;
+/** Half a pill, and a little room to the panel's edge. */
+const DOOR_PILL_CLEARANCE_PX = 14;
+/** The pills' resting distance, in percent of the frame's width (43% to 60%). */
+const DOOR_PILL_GAP_PCT = 17;
+/** Far enough apart for two 44px touch targets and a gap. */
+const DOOR_PILL_MIN_GAP_PX = 50;
+
+/**
+ * Fits the vehicle's frame into its panel. In a narrow frame, such as on a
+ * phone, the door pills move to a row of their own outside the tire labels, and
+ * apart from each other, so nothing overlaps and each can be tapped.
+ */
+export function resolveVehicleFrame(panelWidth: number, panelHeight: number, aspectRatio: number) {
+  const fit = (reserved: number) => {
+    const maxHeight = panelHeight > 0 ? Math.max(120, Math.min((panelHeight - 34) / 1.12, panelHeight - reserved)) : 216;
+    // The compact tier's stage can be narrower than 260px; a larger floor would
+    // size the frame past the stage and clip the vehicle.
+    const maxWidth = panelWidth > 0 ? Math.max(160, (panelWidth - 34) / 1.04) : 520;
+    const height = Math.round(Math.min(maxHeight, maxWidth / aspectRatio));
+    return { height, width: Math.round(height * aspectRatio) };
+  };
+  const beside = fit(0);
+  if (beside.width >= DOOR_PILLS_BESIDE_TIRES_PX) return { ...beside, doorRise: 0, doorSpread: 0 };
+  const frame = fit(2 * (DOOR_PILL_RISE_PX + DOOR_PILL_CLEARANCE_PX));
+  const spread = Math.max(0, (DOOR_PILL_MIN_GAP_PX - (frame.width * DOOR_PILL_GAP_PCT) / 100) / 2);
+  return { ...frame, doorRise: DOOR_PILL_RISE_PX, doorSpread: Math.round(spread) };
+}

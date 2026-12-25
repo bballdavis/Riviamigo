@@ -79,6 +79,10 @@ export function TripDetailContent() {
   const [tagSaveError, setTagSaveError] = React.useState('');
   const samples = detailData?.samples;
   const hasVehicle = !!effectiveVehicleId;
+  // Why a stat shows a dash, for its info popup.
+  const missingStat = (missing: boolean, reason: string) => missing
+    ? { value: '—', reasons: [trip ? reason : detailLoading ? 'Still loading.' : "This trip hasn't loaded."] }
+    : null;
   const chartLoading = detailLoading;
   const trackLoading = detailLoading;
   const mapStyle = isDark ? 'dark' : 'light';
@@ -342,17 +346,18 @@ export function TripDetailContent() {
         ) : (
           <>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              <SensorChipSummary title="Distance Driven" value={trip ? formatMiles(trip.distance_mi) : '—'} icon="lucide:map-pin" dataAccent="series-03" valueColor="data" />
+              <SensorChipSummary title="Distance Driven" value={trip ? formatMiles(trip.distance_mi) : '—'} icon="lucide:map-pin" dataAccent="series-03" valueColor="data" info={missingStat(!trip, '')} />
               <SensorChipSummary
                 title={`Avg. Effic. (${getEfficiencyUnitLabel()})`}
                 value={trip?.efficiency_wh_mi != null ? formatEfficiencyValue(trip.efficiency_wh_mi) : '—'}
                 icon="lucide:gauge"
                 dataAccent="series-04"
                 valueColor="data"
+                info={missingStat(trip?.efficiency_wh_mi == null, "This trip doesn't have an efficiency figure.")}
               />
-              <SensorChipSummary title="Avg. Speed" value={avgSpeed != null ? formatMph(avgSpeed) : '—'} icon="lucide:car" />
-              <SensorChipSummary title="Top Speed" value={topSpeed != null ? formatMph(topSpeed) : '—'} icon="lucide:zap" />
-              <SensorChipSummary title="Duration" value={durationMin !== undefined ? formatDuration(durationMin) : '—'} icon="lucide:clock-3" />
+              <SensorChipSummary title="Avg. Speed" value={avgSpeed != null ? formatMph(avgSpeed) : '—'} icon="lucide:car" info={missingStat(avgSpeed == null, 'This trip has no recorded duration to work out a speed from.')} />
+              <SensorChipSummary title="Top Speed" value={topSpeed != null ? formatMph(topSpeed) : '—'} icon="lucide:zap" info={missingStat(topSpeed == null, 'This trip was saved without speed readings.')} />
+              <SensorChipSummary title="Duration" value={durationMin !== undefined ? formatDuration(durationMin) : '—'} icon="lucide:clock-3" info={missingStat(durationMin === undefined, 'This trip has no recorded duration.')} />
             </div>
 
             <section className="space-y-4">

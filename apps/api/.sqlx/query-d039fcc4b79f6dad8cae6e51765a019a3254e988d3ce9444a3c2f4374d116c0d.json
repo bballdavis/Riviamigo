@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT ts, power_state\n           FROM timeseries.telemetry\n           WHERE vehicle_id = $1 AND import_id IS NULL\n           ORDER BY ts",
+  "query": "SELECT ts, power_state\n           FROM timeseries.telemetry\n           WHERE vehicle_id = $1 AND power_state IS NOT NULL AND import_id IS NULL\n           ORDER BY ts",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       true
     ]
   },
-  "hash": "248098c17577b1c78fc04959d8245bb1d04068243704fe2c776db71cc998bda5"
+  "hash": "d039fcc4b79f6dad8cae6e51765a019a3254e988d3ce9444a3c2f4374d116c0d"
 }

@@ -163,3 +163,29 @@ pub(super) fn derive_vehicle_status_freshness(
         telemetry_stale_reason,
     )
 }
+
+/// The combined door lock: locked only when all four doors last reported
+/// locked, unlocked when any did not, and unknown until all four have reported.
+pub(super) fn combined_doors_locked(doors: [Option<bool>; 4]) -> Option<bool> {
+    doors
+        .iter()
+        .all(Option::is_some)
+        .then(|| doors.iter().all(|locked| *locked == Some(true)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::combined_doors_locked;
+
+    #[test]
+    fn combined_lock_needs_all_four_doors() {
+        let (locked, unlocked) = (Some(true), Some(false));
+        assert_eq!(combined_doors_locked([locked; 4]), locked);
+        assert_eq!(
+            combined_doors_locked([unlocked, locked, locked, locked]),
+            unlocked
+        );
+        // A door that has not reported is not confirmation.
+        assert_eq!(combined_doors_locked([locked, locked, locked, None]), None);
+    }
+}

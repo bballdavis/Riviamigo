@@ -17,7 +17,7 @@ This document is canonical for the high-level backend flow. Update it when the A
 5. Supporting poll flows reconcile charging sessions and post-session history into canonical `charge_sessions`, preserving telemetry-backed windows as the public session timeline while storing Rivian aliases and API-only history as enrichment evidence. Canonical `vehicleState` owns charge lifecycle and UUID identity. Fresh, fixture-proven Parallax fields enrich power, curve, energy-breakdown, and time estimates; meaningful legacy `chargingSession` values update the provisional active-session projection before canonical finalization. Empty, stale, or terminal legacy frames never extend the live projection, and canonical termination deletes Redis state immediately. Final cost is computed only after the session has an authoritative end time. When the charging status goes quiet for 30 minutes, or when the vehicle shifts into drive/reverse while not actively charging (GNSS speed alone never closes a live session), the detector ends the session at its last charging sample, or at the highest later battery level if the battery kept rising while parked; non-positive wake-from-sleep `battery_level` dropouts (`<= 0%`) are ignored. Before pricing, `services::charge_window` trims a finished session to its active charging window. The start is the first measured power after an idle reading (never past the first telemetry battery-level rise). Otherwise it is just before the battery began rising, only when a reading at or shortly before the start shows the battery at that level, within one step, and never past the first measured power or charging state. The end is the later of the last measured power and the last battery-level rise, ignoring non-positive wake-from-sleep SoC dropouts, driving telemetry, and implausibly fast multi-step SoC rebounds (`> 400 kW` implied). It moves only when a later reading confirms the stop, and not when a charging state comes well after the end or the battery stands more than one step higher later in the window; on the measured-power path only a charging state that follows a non-charging one counts, since power shows a real resumption. A confirming reading is one of: power near zero; a charger status showing unplugged, done, or idle with no charge time left; shifting into drive/reverse or moving above 1 mph; or a battery reading late enough that continued charging would have raised it, and no more than one step higher. Readings up to 20 minutes either side of the window can show the starting level or confirm a stop, but never set an edge. When the window shrinks, the trim refreshes `soc_start`/`soc_end` (and telemetry-only `energy_added_wh`/`kwh_added`) plus `max_charge_rate_kw` from the trimmed window's evidence, raises an `ac`/`ac_l2` charger type when the shorter window's average rate proves a faster charger (DC from 20 kW, `charge_detector::DC_MIN_KW`) unless the Parallax charging status named the charger (`evse=1` AC, `evse=2` DC; that type wins on every write: the status update, the close upsert, the trim, the history merge, and duplicate merges), and marks the session checked only after it is repriced. At worker startup `services::charge_sessions::reconcile_charger_types` sets every finished session to its EVSE type and changes a stored AC type to DC when the session averaged 20 kW or more without one. Charge curve and readings queries (`services::charge_curve`) also filter out non-positive `battery_level` wake dropouts. Evidence is read across the detected window kept in `detected_started_at`/`detected_ended_at`, so a repeat check is stable, and the session only ever shortens. The session is marked in `charging_window_checked_at`; the worker checks older sessions in bounded batches at startup. A failed trim is logged and the session is still priced, and it stays unchecked so a later startup retries it.
 6. API routes expose typed data to the frontend through `packages/types` and `packages/hooks`.
    A finished session's Rivian-reported energy is settled by `services::charge_energy` (migration 0057, forward-only) after the trim and before pricing, and again when a charging-history record merges into it. It stores `delivered_energy_kwh`, `energy_into_battery_kwh`, `energy_into_thermal_kwh`, `delivered_energy_source`, and `delivered_energy_observed_at`, and sets `kwh_added` to the delivered figure; `energy_added_wh` keeps the SoC-delta estimate. Sources, in order: (1) the Parallax `charge_session_breakdown` readings stored in `timeseries.parallax_charge_breakdown_samples`, used only when they reach within 15 minutes of the session's end; (2) the charging-history record's `totalEnergyKwh` (from `rivian_meta`), only when no other session overlaps that record's plug-in window; (3) the live `totalChargedEnergy`, less the total an earlier session with the same `live_session_started_at` already recorded. The breakdown is a running total per plug-in, not per session: a session's figure is the sum of the rises over its readings (those stamped with the session, plus unstamped ones from its start until 15 minutes after its end or the next session's start), counted from the newest reading before it within seven days; a drop of more than 0.05 kWh is a new Rivian session and counts from zero. A battery reading without a thermal share means no heating; the battery share is left unknown when a reading carrying it follows one that does not inside the same Rivian session. `charge_sessions.parallax_total_charged_kwh` remains the raw running total the live view shows. Neither the close upsert, the trim's telemetry-only energy refresh, nor recovery replaces a stored Rivian figure (settled source or live total) with the estimate. The worker settles older finished sessions once each, newest first, in up to 20 batches of 50 at startup (`delivered_energy_settled_at`), and reprices those whose figures changed; a failed session stays unsettled and is retried at the next start.
-   A cost profile's session fee is charged once per physical plug-in (`services::cost`, migration 0058). Pricing a session reprices every automatically priced session on its plug-in, oldest first, in one transaction under a per-vehicle advisory lock; the fee goes to the first one at each profile with energy and a profile cost. Consecutive sessions share a plug-in when a connected `charger_status` was stored between them, or the Parallax running total carried on, and nothing shows an unplug: `chrgr_sts_not_connected`, a drive or reverse gear, or a drop in the running total. Without evidence each session is its own plug-in and keeps its fee. Code that deletes a session or moves it to another vehicle calls `recompute_after_session_removed`, so the fee can pass to the next top-up. After the energy settle at startup, the worker reprices sessions priced before 0058 once (`session_fee_per_plug_in_at`).
+   A cost profile's session fee is charged once per physical plug-in (`services::cost`, migration 0058). Pricing a session reprices every automatically priced session on its plug-in, oldest first, in one transaction under a per-vehicle advisory lock; the fee goes to the first one at each profile with energy and a profile cost. Consecutive sessions share a plug-in when a connected `charger_status` was stored between them, or the Parallax running total carried on, and nothing shows an unplug: `chrgr_sts_not_connected`, a drive or reverse gear, or a drop in the running total. Without evidence each session is its own plug-in and keeps its fee. Code that deletes a session or moves it to another vehicle calls `recompute_after_session_removed`, so the fee can pass to the next top-up. After the energy settle at startup, the worker reprices sessions priced before 0058 once (`session_fee_per_plug_in_at`). Whatever prices a session also stores the fee inside the cost in `charge_sessions.session_fee_usd` (migration 0061): 0 for a rate without one, such as a top-up, and NULL where the cost is not from a rate (manual, free, network) or the fee is not known. After that one-time reprice the worker calls `fill_stored_session_fees`, which prices older sessions in memory with and without the fee and records it only when one of the two equals the stored cost; it never writes a cost.
    Charging frames rarely carry GPS, so a completed charge session without coordinates borrows the vehicle's last telemetry fix (within 12 hours before its start, else within 10 minutes after) before its saved place and address are matched. A six-hourly reconciler repeats this for trips and charge sessions that were missed: it recovers missing coordinates from telemetry (a trip's end never looks back past the trip's start), matches geofences, and reverse-geocodes the rest. Charge sessions whose location the user edited by hand (`location_override_mode` other than `automatic`) are never touched.
 7. Completed trips enqueue an idempotent weather-enrichment job. The worker samples the exact route at endpoints and 15-minute intervals, derives rounded provider cells, batches Open-Meteo requests, stores `trip_weather_samples`, and updates the time-weighted `trips.outside_temp_c` summary used by trip and efficiency APIs.
 
@@ -99,9 +99,92 @@ speed keeps its own timestamp:
   more away, which skips garage multipath. The first stopped fix after a stored
   moving one is always stored (after the 5 s gap), so the place the vehicle
   parked is recorded. Rows from other sources never block a fix. Activity mode does not affect positions.
+- A Parallax cabin frame (`comfort.cabin.cabin_temperatures`) with a cabin
+  reading becomes a row whenever its time is later than the last one this
+  worker stored, in any activity mode and even if the value is unchanged. The
+  topic carries cabin, driver and outside temperatures only. The marker moves
+  only after a successful write, and is empty after a restart. A failed write
+  is not retried: the sample stays eligible, but the collector passes an
+  identical frame on only once, so normally the next sample is the next row.
+  These rows leave the merged state and the driving, charging
+  and parked baselines alone. Legacy frames that carry a cabin temperature
+  use the normal rules, because another field can give an old value a new
+  frame time.
 - Other fields keep their rules: immediate changes (power, gear, odometer,
   closures, and so on), and while driving a speed change of 1 mph or a battery
   change of 0.1 % at least 5 s after the last stored row.
+
+### Lock ordering
+
+`LockClock` (`ingestion/worker/lock_clock.rs`) runs before live publishing,
+latest status and the gate. It removes a door, frunk, liftgate, tailgate,
+tonneau or side-bin lock reading that is older than the newest one this worker
+has seen for the same lock. A legacy reading is dated by its own `timeStamp`, a
+re-sent Parallax snapshot by its source time, and any other reading by its
+frame. Locks are never compared with gear, power or door reports. A removed
+reading is not written to history.
+
+Readings are ordered by that source time, also when it is ahead of a slow server
+clock. An unlock is accepted too when it is no older once both times are capped
+at their arrival, so a lock dated ahead cannot hold it off. A locked reading
+more than 30 s ahead is shown but does not advance the clock. The reverse is not
+corrected: after an unlock dated up to 30 s ahead by mistake, a lock dated
+before it is ignored and the lock shown unlocked until the next lock change.
+A slow server clock can also let a delayed older unlock replace a newer lock
+until that lock is reported again. Keep the server clock synchronized: if it is
+more than 30 s slow, locked readings count as dated too far ahead, and an older
+one that arrives late can replace a newer unlock.
+
+The clock is in memory. A new worker seeds it from the last seven days of
+history, and only for locks whose stored status is unlocked, with the time the
+unlock was first recorded. That is the time of the whole row, so a lock reported
+just before it can be ignored and the lock shown unlocked until the next lock
+change. A stored *locked* value is not seeded, because the same looseness could
+hide a real unlock. After a restart an older unlock can therefore still replace
+a stored lock, and an unlock that is missing from history (learned only from a
+re-sent snapshot, or older than seven days) is not protected.
+
+The combined `doors_locked` value needs all four doors. Where the web app's live
+and stored values of a lock differ, it weighs the stored status against that
+lock's own live report, not against the newest live frame:
+
+- The live value stands if the stored status arrived before the report, or is
+  dated before it (the server has not stored it yet).
+- Otherwise the stored value stands if its request started at least ten seconds
+  after the report arrived.
+- In between, the order is unknown and the lock is shown unlocked.
+
+Doors, windows, and gates that differ are settled the same way
+(`settleClosures`), by the time of each one's own report on both sides: the live
+frame's, and the stored `field_availability.last_seen_at`. A changed closure is
+always written to history, so that time is the stored value's own.
+
+- The newer report wins. A live frame older than the one shown is ignored.
+- With equal, missing, or impossible times the order is unknown and it is shown
+  open.
+- A stored *open* also stands over a newer live *closed* once the server has
+  answered after that report and handled something newer, because an opening
+  learned from a re-sent snapshot has no history row of its own. A closing
+  learned that way does not clear a live *open*: it stays shown open until that
+  closure is reported again or the page is reloaded.
+- A movement ("Opening…") is forgotten when the live socket drops, because its
+  end is sent only once.
+
+`doors_locked` is then worked out from the lock result. When the live socket
+reconnects, the web app reads the stored status again, at most every ten
+seconds. One limit remains: a re-sent snapshot is published live with the time
+it was learned but stored under its source time, so until a later event is
+stored its live value stands over the stored one.
+
+### Vehicle state periods
+
+`vehicle_state_periods.state` is one of `drive`, `charging`, `ready`, `sleep`,
+`standby`, `offline`, `updating` or `unknown` (check constraint, migration
+0060). `standby` comes only from an explicit power report (Parallax power state
+2, or the legacy string); charging, an install and an explicit offline report
+win over it. `unknown` is a reported power value that is not recognized.
+Periods recorded as `unknown` before 0060 are kept, and `rebuild_vehicle_history`
+does not relabel them because the stored telemetry says `unknown` too.
 
 ### Rivian account access
 

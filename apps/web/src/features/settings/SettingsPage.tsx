@@ -53,6 +53,7 @@ import { RawTelemetryExplorer } from '../../components/settings/RawTelemetryExpl
 import { ChartManagerSection } from './charts/ChartManagerSection';
 import { TableSettingsSection } from './tables/TableSettingsSection';
 import { DashboardSettingsList, dashboardActionId } from './DashboardSettingsList';
+import { PageOrderSection } from './PageOrderSection';
 import { IngestionDiagnosticsSection } from './IngestionCaptureSection';
 import { canManageSystemDashboards } from '../../components/dashboard/DashboardPage';
 import { useDashboardEditButtonPreference } from '../../components/dashboard/useDashboardEditButtonPreference';
@@ -100,6 +101,7 @@ function DashboardSettingsSection({
 
   return (
     <div className="flex flex-col gap-5">
+      {canManageDefaults ? <PageOrderSection /> : null}
       <Card>
         <CardHeader>
           <CardTitle>Dashboards</CardTitle>

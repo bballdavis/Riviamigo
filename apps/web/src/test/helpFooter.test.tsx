@@ -25,6 +25,7 @@ vi.mock('@riviamigo/hooks', () => ({
     vehicles: [{ id: 'vehicle-1', model: 'R1S' }],
   }),
   useOwnershipEnabled: () => true,
+  useSidebarPageOrder: () => ({ pageOrder: null, pending: false }),
   useServerReachability: (selector: (state: { reachable: boolean }) => unknown) => selector({ reachable: true }),
   useMe: () => ({ data: { role: 'user' } }),
   useCurrentVehicleStatus: () => ({ data: null }),

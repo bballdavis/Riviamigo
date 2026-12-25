@@ -529,6 +529,12 @@ fn catalog() -> ApiCatalogResponse {
         ),
         endpoint(
             "GET",
+            "/v1/charging/summary/details",
+            true,
+            "Read the sessions and energy behind the charging summary for a date range.",
+        ),
+        endpoint(
+            "GET",
             "/v1/vehicles/{id}/charging-sessions",
             true,
             "Read charging sessions with the vehicle ID in the path.",
@@ -550,6 +556,12 @@ fn catalog() -> ApiCatalogResponse {
             "/v1/dashboard/overview/{vehicle_id}",
             true,
             "Read the combined dashboard overview.",
+        ),
+        endpoint(
+            "GET",
+            "/v1/dashboard/overview/{vehicle_id}/range-summary",
+            true,
+            "Read drive modes, altitude, cabin temperature, speed, and software for a date range.",
         ),
         endpoint(
             "GET",

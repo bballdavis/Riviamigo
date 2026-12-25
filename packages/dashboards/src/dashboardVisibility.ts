@@ -71,6 +71,12 @@ export function isVehiclePluggedIn(status: VehicleStatus | null | undefined) {
   return Boolean(status?.charger_status && status.charger_status !== 'chrgr_sts_not_connected');
 }
 
+/** Whether the vehicle has said anything about its plug. Without that, "not plugged in" is only a guess. */
+export function isPlugStateKnown(status: VehicleStatus | null | undefined) {
+  const state = status?.charger_state?.toLowerCase();
+  return Boolean((state && state !== 'unknown') || status?.charger_status);
+}
+
 export function getWidgetVisibilityRules(widget: WidgetInstance): DashboardVisibilityRule[] {
   if (widget.visibility?.length) return widget.visibility;
 

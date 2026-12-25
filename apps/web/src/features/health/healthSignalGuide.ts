@@ -1,3 +1,4 @@
+import { isThermalEventActive } from '@riviamigo/ui/lib/vehicleStatus';
 import { readOtaStage } from '@riviamigo/ui/lib/ota';
 import type { HealthTileState } from './healthTypes';
 
@@ -58,15 +59,12 @@ export function twelveVoltActions(reading: SignalReading): string[] {
 
 // --- High-voltage battery thermal event --------------------------------------
 
-/** Values Rivian sends while no thermal event is active. Matches the API's event count. */
-const THERMAL_IDLE = new Set(['off', 'none', 'undefined', 'inactive', 'normal', 'ok']);
-
 export function readThermal(raw: string | null | undefined): SignalReading {
   const value = norm(raw);
   if (!value) {
     return { label: 'Not reported', variant: 'default', now: 'Rivian has not reported a thermal state yet.' };
   }
-  if (THERMAL_IDLE.has(value)) {
+  if (!isThermalEventActive(value)) {
     return {
       label: 'No event',
       variant: 'success',

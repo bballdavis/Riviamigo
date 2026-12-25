@@ -4,7 +4,11 @@ import {
   BUNDLED_CHART_DEFINITIONS,
   BUNDLED_CHART_SLUGS,
   BUNDLED_RENDERER_CAPABILITIES,
+  chartViewOf,
+  getBundledChartDefinition,
   getChartDefinition,
+  supportsChartView,
+  withChartView,
   normalizeLegacyBundledChartRecord,
   CHART_SOURCE_MANIFESTS,
   ChartDefinitionV1Schema,
@@ -289,6 +293,25 @@ describe('managed chart contracts', () => {
     expect(supportsBundledAlternateColor('charging-sessions-energy')).toBe(false);
     expect(validateBundledRendererDefinition('charging-sessions-energy', sessions)).toEqual(
       expect.arrayContaining([expect.objectContaining({ path: 'config.series.0.alternateColor' })])
+    );
+  });
+
+  it('lets only Efficiency by Temperature change its default view', () => {
+    const slug = 'efficiency-temperature';
+    const bundled = getBundledChartDefinition(slug) as ChartRecord['config'];
+    // Copies saved before the setting have none, and open as bars.
+    expect(bundled.sources[0]!.params).toEqual({});
+    expect(chartViewOf(bundled)).toBe('bar');
+    const line = withChartView(bundled, 'bar-line');
+    expect(chartViewOf(line)).toBe('bar-line');
+    expect(validateBundledRendererDefinition(slug, line)).toEqual([]);
+    // Choosing bars again matches the app default, not an edited copy of it.
+    expect(withChartView(line, 'bar')).toEqual(bundled);
+
+    const other = getBundledChartDefinition('efficiency-trip-avg-speed') as ChartRecord['config'];
+    expect(supportsChartView('efficiency-trip-avg-speed')).toBe(false);
+    expect(validateBundledRendererDefinition('efficiency-trip-avg-speed', withChartView(other, 'bar-line'))).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'config.sources' })])
     );
   });
 

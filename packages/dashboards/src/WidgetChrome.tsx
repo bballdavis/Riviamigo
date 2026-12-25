@@ -1,5 +1,6 @@
 import React from 'react';
 import { GripVertical, Lock, Pencil } from 'lucide-react';
+import { InfoPopupsOff } from '@riviamigo/ui/primitives';
 import { WidgetHost } from './WidgetHost';
 import type { WidgetCtx, WidgetEditorMeta } from './registry';
 import type { WidgetInstance } from './schema';
@@ -70,7 +71,10 @@ export const WidgetChrome = React.forwardRef<HTMLDivElement, WidgetChromeProps>(
       style={style}
     >
       <div className="h-full w-full p-2">
-        <WidgetHost instance={instance} ctx={hostCtx} />
+        {/* Explanations would get in the way of arranging cards. */}
+        <InfoPopupsOff>
+          <WidgetHost instance={instance} ctx={hostCtx} />
+        </InfoPopupsOff>
       </div>
 
       <DashboardEditOverlay

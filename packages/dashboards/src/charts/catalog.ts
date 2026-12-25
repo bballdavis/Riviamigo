@@ -175,6 +175,8 @@ export type BundledRendererCapability = {
   alternateColor?: boolean;
   /** The chart adds days up into weeks and months, with an editable default period. */
   periodGrouping?: boolean;
+  /** The chart has more than one view, with a switch on it and an editable default. */
+  viewSwitch?: boolean;
   x: { sourceId: string; field: string; kind: ChartDefinitionV1['x']['kind'] };
   curves: readonly { sourceId: string; field: string }[];
 };
@@ -267,10 +269,16 @@ export function validateBundledRendererDefinition(
     }
   }
   if (canonical && capability.editing !== 'rich') {
+    // The default period and the default view are the source settings an owner may edit.
     const comparableSources = (sources: ChartDefinitionV1['sources']) =>
-      capability.periodGrouping
-        ? sources.map(({ params: { grouping: _grouping, ...params }, ...source }) => ({ ...source, params }))
-        : sources;
+      sources.map(({ params, ...source }) => ({
+        ...source,
+        params: Object.fromEntries(
+          Object.entries(params).filter(
+            ([key]) => !(key === 'grouping' && capability.periodGrouping) && !(key === 'view' && capability.viewSwitch),
+          ),
+        ),
+      }));
     if (!sameConfigValue(comparableSources(definition.sources), comparableSources(canonical.sources))) {
       errors.push({
         path: 'config.sources',

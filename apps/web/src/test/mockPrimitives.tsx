@@ -161,6 +161,10 @@ export const Tooltip = ({ children, content }: { children: React.ReactNode; cont
     <>{children}</>
   );
 
+// The real info popups: they are light, and their rules are what pages rely on.
+export * from '../../../../packages/ui/src/primitives/InfoPopup';
+export * from '../../../../packages/ui/src/primitives/InfoCard';
+
 export const DateRangePicker = ({ onChange }: {
   timeframe?: unknown; onChange?: (timeframe: unknown) => void;
 }) => <div data-testid="date-range-picker" />;
@@ -243,6 +247,8 @@ export const LiftgateIcon = ({ className }: { className?: string }) => (
   <svg className={className} data-testid="liftgate-icon" />
 );
 
+export { DoorIcon, WindowIcon } from '../../../../packages/ui/src/primitives/ClosureIcons';
+
 export const UnsavedChangesBar = ({ message, error, saving, onSave, onDiscard, saveLabel = 'Save', discardLabel = 'Discard' }: {
   message: React.ReactNode; error?: string | null; saving?: boolean; onSave: () => void; onDiscard: () => void; saveLabel?: string; discardLabel?: string;
 }) => (
@@ -285,3 +291,9 @@ export function SegmentedControl<TValue extends string>({ label, value, options,
 export function AssistantWave({ label = 'Loading' }: { label?: string; size?: 'sm' | 'md'; className?: string }) {
   return <div role="status" data-testid="assistant-wave">{label}</div>;
 }
+
+export const DEFAULT_NAV_ITEMS = [
+  { key: 'dashboard', label: 'Overview', href: '/', icon: null },
+  { key: 'battery', label: 'Battery', href: '/battery', icon: null },
+  { key: 'trips', label: 'Trips', href: '/trips', icon: null },
+];

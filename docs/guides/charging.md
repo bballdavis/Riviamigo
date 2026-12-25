@@ -55,9 +55,28 @@ both, it shows a dash rather than a guess.
 The cards **Energy Delivered** and **Into Battery** are also in a dashboard's
 card picker when you edit it, if you want the two figures as their own cards.
 
-**Sessions**, **Total Energy**, and **Total Cost** open the matching chart in
-**Charging Charts** when you select them. You can change or remove those links:
+**Sessions**, **Total Energy**, **Total Cost**, and **DC Fast Charging** open
+a matching chart in **Charging Charts** when you select them. **DC Fast
+Charging** opens **DC Charging Curve Trend**. You can change or remove those links:
 see [Link a card to a chart](./dashboard-editing.md#link-a-card-to-a-chart).
+
+### What the four cards mean
+
+**Charge Efficiency**, **Max Charge Limit**, **Max Charge Rate**, and **Avg /
+Session** cover the date range. Hover over one, or tap it on a phone, to see
+where the number came from:
+
+| Card | The popup shows |
+|---|---|
+| **Charge Efficiency** | The energy delivered, the energy into the battery, and the difference, over the sessions with both. |
+| **Max Charge Limit** | The date and place of the newest session that used the highest limit in the range, and your current limit. |
+| **Max Charge Rate** | The session it came from, its date, and whether it was AC or DC. |
+| **Avg / Session** | The number of sessions, and the smallest and largest, each with its place and date. |
+
+**Max Charge Limit** is not the limit set on the vehicle now: lowering the limit
+does not change the card until the range holds no session that used a higher
+one. If some sessions had no energy recorded, **Avg / Session** counts them as
+0 kWh, and its popup says how many.
 
 ## Charging charts
 
@@ -80,7 +99,9 @@ whatever the charger. The total sits above each bar and the average price per
 kWh below it. A session with no recorded cost adds nothing to the bar and is
 left out of the average. A free session counts as a cost of zero. Hover over a
 bar for a small table with the cost, energy, price per kWh, and sessions of each
-group, and how many sessions had no cost.
+group, and how many sessions had no cost. When the total holds
+[session fees](./places.md#charging-rates), a line below it gives their sum and
+the number of plug-ins they were charged for.
 
 ## Charging sessions
 
@@ -184,3 +205,10 @@ Home sessions are priced from the electricity plan on your home place. Set it in
 [Places](./places.md). A place's session fee is charged
 [once per plug-in](./places.md#charging-rates), so correcting the cost of the
 session that carries it moves the fee to the next session on that plug-in.
+
+When a session's cost holds a fee, the **Cost** card shows the split under the
+total, for example **$8.22 energy + $0.99 session fee**. A cost you entered by
+hand has no split. Sessions from before Riviamigo recorded the split gain it
+when their stored cost can be worked out again exactly; any other keeps its cost
+and shows only the total, and its fee is missing from the **Charging Cost**
+hover.

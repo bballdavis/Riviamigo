@@ -33,6 +33,12 @@ export type { ThemeToggleProps } from './ThemeToggle';
 export { Tooltip } from './Tooltip';
 export type { TooltipProps } from './Tooltip';
 
+export { InfoPopup, InfoPopupTrigger, InfoPopupsOff, InfoMark, InfoTip } from './InfoPopup';
+export type { InfoPopupLink, InfoPopupProps, InfoTipProps } from './InfoPopup';
+
+export { InfoCard, InfoNumber, infoToneText } from './InfoCard';
+export type { InfoCardContent, InfoFact, InfoTone } from './InfoCard';
+
 export { DateRangePicker, presetToRange } from './DateRangePicker';
 export type { DateRange, DateRangePickerProps, PresetKey } from './DateRangePicker';
 
@@ -66,7 +72,7 @@ export type { ResponsiveDialogProps } from './ResponsiveDialog';
 export { ColorPicker } from './ColorPicker';
 export type { ColorPickerProps, ColorPickerSwatch } from './ColorPicker';
 
-export { FrunkIcon, LiftgateIcon } from './ClosureIcons';
+export { DoorIcon, FrunkIcon, LiftgateIcon, WindowIcon } from './ClosureIcons';
 
 export { UnsavedChangesBar, UnsavedChangesBarSpacer } from './UnsavedChangesBar';
 export type { UnsavedChangesBarProps } from './UnsavedChangesBar';

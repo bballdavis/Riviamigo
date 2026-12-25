@@ -1,9 +1,10 @@
 import * as React from 'react';
 import { createColumnHelper } from '@tanstack/react-table';
 import { Badge } from '../primitives/Badge';
+import { EstimateTip } from './EstimateTip';
 import { formatKwh, formatDuration, formatCurrency, formatPercent } from '../lib/utils';
 import { formatAppCalendarDate, formatAppDate, formatAppTime } from '../lib/dateTime';
-import { batteryEnergy, deliveredEnergy, ESTIMATE_HINT, formatEnergyFigure, type ChargeEnergyFields } from '../lib/chargeEnergy';
+import { batteryEnergy, deliveredEnergy, formatEnergyFigure, type ChargeEnergyFields } from '../lib/chargeEnergy';
 import { withCatalog } from './columnModel';
 
 export interface ChargeSessionRow extends ChargeEnergyFields {
@@ -172,10 +173,10 @@ export const chargingColumns = withCatalog<ChargeSessionRow>('charging-sessions'
       if (battery.kwh === null) return <span className="text-fg-tertiary">—</span>;
       return (
         <span
-          className={battery.estimated ? 'font-mono text-fg-secondary' : 'font-mono'}
-          title={battery.estimated ? ESTIMATE_HINT : undefined}
+          className={battery.estimated ? 'inline-flex items-center gap-1.5 whitespace-nowrap font-mono text-fg-secondary' : 'font-mono'}
         >
           {formatEnergyFigure(battery, formatKwh)}
+          {battery.estimated ? <EstimateTip /> : null}
         </span>
       );
     },

@@ -7,7 +7,10 @@ semantic oracle in `apps/web/src/test/fixtures/legacyBundledChartContracts.ts`
 records the recoverable contract for all 18 active bundled slugs; the four
 added after the migration (Efficiency by Speed and Efficiency by Trip Length,
 renderer family `efficiency-band-combo`; Charging Cost, `charging-cost-bars`; and
-Daily Driving, `daily-driving-bars`) record their contract as shipped. It is
+Daily Driving, `daily-driving-bars`) record their contract as shipped.
+Efficiency by Temperature's contract is its bar view, which stays the app
+default; the bar + line view reuses `efficiency-band-combo` over the same data
+and is covered by the widget tests. The oracle is
 hand-authored and independent of `defaults.json`, the catalog, and the
 renderer under test.
 

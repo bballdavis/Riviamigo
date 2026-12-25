@@ -29,6 +29,9 @@ pub struct ChargeCostComputation {
     pub cost_profile_id: Option<Uuid>,
     pub cost_method: String,
     pub cost_usd: Option<f64>,
+    /// How much of `cost_usd` is the session fee: zero for a profile cost
+    /// without one, `None` when the cost did not come from a profile.
+    pub session_fee_usd: Option<f64>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -140,6 +143,7 @@ pub fn apply_cost_inputs(
             cost_profile_id: None,
             cost_method: String::from("user_free"),
             cost_usd: Some(0.0),
+            session_fee_usd: None,
         };
     }
     if inputs.cost_override_mode == "manual" {
@@ -147,6 +151,7 @@ pub fn apply_cost_inputs(
             cost_profile_id: None,
             cost_method: String::from("user_manual"),
             cost_usd: inputs.cost_override_usd,
+            session_fee_usd: None,
         };
     }
     if inputs.network_cost_mode.as_deref() == Some("free") {
@@ -154,6 +159,7 @@ pub fn apply_cost_inputs(
             cost_profile_id: None,
             cost_method: String::from("network_free"),
             cost_usd: Some(0.0),
+            session_fee_usd: None,
         };
     }
     if inputs.is_free_session == Some(true) {
@@ -161,6 +167,7 @@ pub fn apply_cost_inputs(
             cost_profile_id: None,
             cost_method: String::from("rivian_free_session"),
             cost_usd: Some(0.0),
+            session_fee_usd: None,
         };
     }
     let is_paid_network_session =
@@ -209,10 +216,15 @@ pub fn apply_cost_inputs(
         String::from("unknown")
     };
 
+    let session_fee_usd = profile
+        .filter(|_| cost_method == "profile")
+        .map(CostProfile::fee_in_cost);
+
     ChargeCostComputation {
         cost_profile_id: resolved_profile_id,
         cost_method,
         cost_usd,
+        session_fee_usd,
     }
 }
 
@@ -697,16 +709,19 @@ async fn store_session_cost(
         r#"UPDATE riviamigo.charge_sessions
            SET cost_profile_id = $2,
                cost_method = $3,
-               cost_usd = $4
+               cost_usd = $4,
+               session_fee_usd = $5
            WHERE id = $1
              AND (cost_profile_id IS DISTINCT FROM $2
                   OR cost_method IS DISTINCT FROM $3
-                  OR cost_usd IS DISTINCT FROM $4)"#,
+                  OR cost_usd IS DISTINCT FROM $4
+                  OR session_fee_usd IS DISTINCT FROM $5)"#,
     )
     .bind(session.id)
     .bind(result.cost_profile_id)
     .bind(&result.cost_method)
     .bind(result.cost_usd)
+    .bind(result.session_fee_usd)
     .execute(&mut *conn)
     .await?;
 
@@ -820,6 +835,95 @@ pub async fn reprice_session_fees_per_plug_in(pool: &PgPool, vehicle_id: Uuid) -
         }
     }
     Ok(changed)
+}
+
+/// Record the session fee inside costs stored before it was kept separately
+/// (migration 0061), without changing any cost. Each session is priced again
+/// in memory with and without the fee; the fee is recorded only when one of
+/// the two is exactly the stored cost. Any other session keeps no breakdown.
+/// Returns how many sessions were given one.
+pub async fn fill_stored_session_fees(pool: &PgPool, vehicle_id: Uuid) -> Result<usize> {
+    let sessions = sqlx::query_scalar::<_, Uuid>(
+        r#"SELECT cs.id FROM riviamigo.charge_sessions cs
+           JOIN riviamigo.cost_profiles profile ON profile.id = cs.cost_profile_id
+           WHERE cs.vehicle_id = $1
+             AND cs.session_fee_usd IS NULL
+             AND cs.cost_usd IS NOT NULL
+             AND cs.cost_override_mode = 'automatic'
+             AND cs.cost_method = 'profile'
+             AND profile.session_fee <> 0
+           ORDER BY cs.started_at, cs.id"#,
+    )
+    .bind(vehicle_id)
+    .fetch_all(pool)
+    .await?;
+    let mut filled = 0;
+    for id in sessions {
+        match fill_stored_session_fee(pool, id).await {
+            Ok(true) => filled += 1,
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(session_id = %id, error = %error, "stored session fee lookup failed");
+            }
+        }
+    }
+    Ok(filled)
+}
+
+async fn fill_stored_session_fee(pool: &PgPool, session_id: Uuid) -> Result<bool> {
+    /// The same prices give the same cost to the last few digits; this only
+    /// allows for energy added up in another order.
+    const SAME_COST_USD: f64 = 1e-6;
+
+    let mut tx = pool.begin().await?;
+    let session = sqlx::query_as::<_, ChargeSessionCostRow>(concat!(
+        charge_session_cost_select!(),
+        " WHERE cs.id = $1"
+    ))
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let stored_cost = sqlx::query_scalar::<_, Option<f64>>(
+        "SELECT cost_usd FROM riviamigo.charge_sessions WHERE id = $1",
+    )
+    .bind(session_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
+    let (Some(session), Some(stored_cost)) = (session, stored_cost) else {
+        return Ok(false);
+    };
+    let (profile, mut inputs) = load_cost_inputs(&mut tx, &session).await?;
+    let mut fee = None;
+    for charges_session_fee in [true, false] {
+        inputs.charges_session_fee = charges_session_fee;
+        let result = apply_cost_inputs(&inputs, profile.as_ref());
+        if result.cost_profile_id == session.cost_profile_id
+            && result
+                .cost_usd
+                .is_some_and(|cost| (cost - stored_cost).abs() < SAME_COST_USD)
+        {
+            fee = result.session_fee_usd;
+            break;
+        }
+    }
+    let Some(fee) = fee else {
+        return Ok(false);
+    };
+    // A repricing since the read has recorded its own fee.
+    let updated = sqlx::query(
+        "UPDATE riviamigo.charge_sessions SET session_fee_usd = $2
+         WHERE id = $1 AND session_fee_usd IS NULL AND cost_method = 'profile'
+           AND cost_usd = $3",
+    )
+    .bind(session_id)
+    .bind(fee)
+    .bind(stored_cost)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    tx.commit().await?;
+    Ok(updated > 0)
 }
 
 /// Totals from re-pricing a set of charging sessions.

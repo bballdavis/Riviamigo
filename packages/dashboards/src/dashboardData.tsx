@@ -34,6 +34,8 @@ export interface DashboardDataSnapshot {
   batteryHealth?: BatteryHealthSummary;
   chargingSummary?: ChargingSummary;
   efficiencySummary?: EfficiencySummary;
+  /** The metrics answered, so a metric without a value really has none. */
+  metricsLoaded?: boolean;
   isRefreshing: boolean;
 }
 
@@ -146,6 +148,7 @@ export function DashboardDataProvider({
     ...(requirements.batteryHealth && batteryHealth.data ? { batteryHealth: batteryHealth.data } : {}),
     ...(requirements.chargingSummary && chargingSummary.data ? { chargingSummary: chargingSummary.data } : {}),
     ...(requirements.efficiencySummary && efficiencySummary.data ? { efficiencySummary: efficiencySummary.data } : {}),
+    metricsLoaded: batch.data !== undefined,
     isRefreshing: batch.isFetching || status.isFetching || batteryHealth.isFetching
       || chargingSummary.isFetching || efficiencySummary.isFetching,
     };

@@ -134,6 +134,8 @@ export const CHART_BAR_STYLE = {
   radius: 8,
   fillOpacity: 0.96,
   activeOpacity: 1,
+  /** The other bars while one is picked. */
+  unselectedOpacity: 0.35,
 } as const;
 
 export const CHART_X_AXIS_DEFAULTS = {
