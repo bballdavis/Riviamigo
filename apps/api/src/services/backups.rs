@@ -1905,7 +1905,7 @@ async fn collect_cache_files(cache_root: &Path) -> Result<Vec<serde_json::Value>
 }
 
 #[cfg(test)]
-async fn write_recovery_archive(
+pub(super) async fn write_recovery_archive(
     artifact_path: &Path,
     dump_path: &Path,
     settings_path: &Path,
@@ -2014,7 +2014,7 @@ async fn write_recovery_archive_to_file(
     .map_err(AppError::from)
 }
 
-fn sha256_file(path: &Path) -> Result<String, anyhow::Error> {
+pub(super) fn sha256_file(path: &Path) -> Result<String, anyhow::Error> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = [0_u8; 16 * 1024];
@@ -2586,53 +2586,6 @@ mod tests {
             .iter()
             .any(|name| name.ends_with("vehicle-1/artwork.webp")));
         let _ = std::fs::remove_dir_all(root);
-    }
-
-    /// A restore moves the extracted artwork directory into place, so it has to
-    /// exist when the backup held no artwork.
-    #[tokio::test]
-    async fn extracting_a_package_without_artwork_keeps_its_empty_directory() {
-        let root = tempfile::tempdir().expect("root");
-        let cache = root.path().join("cache");
-        let dump = root.path().join("database.dump");
-        let settings = root.path().join("backup-settings.json");
-        let history = root.path().join("operational-history.json");
-        let archive = root.path().join("backup.rma.tar.gz");
-        let staging = root.path().join("staging");
-        std::fs::create_dir_all(&cache).expect("cache directory");
-        std::fs::write(&dump, b"PGDMPdatabase").expect("dump");
-        std::fs::write(&settings, br#"{"present":false}"#).expect("settings");
-        std::fs::write(
-            &history,
-            br#"{"runs":[],"artifacts":[],"restore_requests":[]}"#,
-        )
-        .expect("history");
-        let manifest = serde_json::json!({
-            "format": "riviamigo-recovery-v1",
-            "format_version": 1,
-            "components": {
-                "database": { "path": "database.dump", "sha256": sha256_file(&dump).expect("dump checksum"), "size_bytes": std::fs::metadata(&dump).expect("dump metadata").len() },
-                "backup_settings": { "path": "backup-settings.json", "sha256": sha256_file(&settings).expect("settings checksum"), "size_bytes": std::fs::metadata(&settings).expect("settings metadata").len() },
-                "vehicle_image_cache": { "files": [] }
-            }
-        });
-        write_recovery_archive(
-            &archive,
-            &dump,
-            &settings,
-            &history,
-            &cache,
-            &serde_json::to_vec(&manifest).expect("manifest"),
-        )
-        .await
-        .expect("archive");
-
-        super::extract_recovery_package(&archive, &staging)
-            .await
-            .expect("extracted package");
-
-        assert!(staging.join("database.dump").is_file());
-        assert!(staging.join("vehicle-image-cache").is_dir());
     }
 
     #[tokio::test]
