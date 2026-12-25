@@ -58,6 +58,8 @@ export interface SensorChipCardProps {
    * from the chip.
    */
   info?: SensorChipInfo | null | undefined;
+  /** Told when the popup opens and closes, to load what it shows. */
+  onInfoOpenChange?: ((open: boolean) => void) | undefined;
 }
 
 /** An info popup's content, less what the chip already knows. */
@@ -96,6 +98,7 @@ export function SensorChipCard({
   centered = !sprite,
   link,
   info,
+  onInfoOpenChange,
 }: SensorChipCardProps) {
   const LinkIcon = link?.target === 'table' ? Table2 : ChartLine;
   const fullTitle = labelSuffix ? `${title} (${labelSuffix})` : title;
@@ -109,6 +112,7 @@ export function SensorChipCard({
         openLabel: link.openLabel ?? link.label,
         onActivate: link.onActivate,
       } : null}
+      onOpenChange={onInfoOpenChange}
       className="grid h-full min-w-0"
     >
       <Card

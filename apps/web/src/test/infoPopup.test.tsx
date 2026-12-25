@@ -222,6 +222,17 @@ describe('InfoPopup', () => {
     expect(popup()).not.toBeNull();
   });
 
+  it('does not open later when its content went away while the page was scrolling', async () => {
+    const { rerender } = render(<InfoPopup label="Efficiency" content="Efficiency explained">value</InfoPopup>);
+    const root = screen.getByText('value');
+    fireEvent.scroll(document.body);
+    fireEvent.pointerEnter(root, MOUSE);
+    rerender(<InfoPopup label="Efficiency" content={null}>value</InfoPopup>);
+    await scrollSettles();
+    rerender(<InfoPopup label="Efficiency" content="Efficiency explained">value</InfoPopup>);
+    expect(popup()).toBeNull();
+  });
+
   it('by touch moves focus into a popup with a link, so a screen reader finds its button, and back', () => {
     render(<Item to={link()} />);
     const mark = screen.getByRole('button', { name: 'About Efficiency' });

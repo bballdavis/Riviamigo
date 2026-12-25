@@ -1,6 +1,6 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const query = vi.hoisted(() => ({ data: null as Record<string, unknown> | null, isFetching: false }));
@@ -76,6 +76,18 @@ describe('Active Warnings', () => {
   it.each(['normal', 'OK', 'unknown', 'invalid_sensor'])('does not call tire status "%s" a warning', (tire_pressure_status) => {
     show({ ...quiet, tire_pressure_status });
     expect(screen.queryByText('Tire Pressure')).not.toBeInTheDocument();
+  });
+
+  it('does not count the tires as checked from one good reading, or a failed sensor', () => {
+    const { tire_pressure_status: _word, ...others } = quiet;
+    show({ ...others, tire_fl_psi: 48 });
+    expect(screen.getByText('No warnings in 6 of 7 checks')).toBeInTheDocument();
+    cleanup();
+    show({ ...others, tire_fl_psi: 48, tire_fr_psi: 48, tire_rl_psi: 48, tire_rr_psi: 48, tire_rr_valid: false });
+    expect(screen.queryByText('All clear')).not.toBeInTheDocument();
+    cleanup();
+    show({ ...others, tire_fl_psi: 48, tire_fr_psi: 48, tire_rl_psi: 48, tire_rr_psi: 48 });
+    expect(screen.getByText('All clear')).toBeInTheDocument();
   });
 
   it('lists what is active', () => {

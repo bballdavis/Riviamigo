@@ -60,6 +60,24 @@ a matching chart in **Charging Charts** when you select them. **DC Fast
 Charging** opens **DC Charging Curve Trend**. You can change or remove those links:
 see [Link a card to a chart](./dashboard-editing.md#link-a-card-to-a-chart).
 
+### What the four cards mean
+
+**Charge Efficiency**, **Max Charge Limit**, **Max Charge Rate**, and **Avg /
+Session** cover the date range. Hover over one, or tap it on a phone, to see
+where the number came from:
+
+| Card | The popup shows |
+|---|---|
+| **Charge Efficiency** | The energy delivered, the energy into the battery, and the difference, over the sessions with both. |
+| **Max Charge Limit** | The date and place of the newest session that used the highest limit in the range, and your current limit. |
+| **Max Charge Rate** | The session it came from, its date, and whether it was AC or DC. |
+| **Avg / Session** | The number of sessions, and the smallest and largest, each with its place and date. |
+
+**Max Charge Limit** is not the limit set on the vehicle now: lowering the limit
+does not change the card until the range holds no session that used a higher
+one. If some sessions had no energy recorded, **Avg / Session** counts them as
+0 kWh, and its popup says how many.
+
 ## Charging charts
 
 **Energy Charged** and **Charging Cost** each draw one bar per day, week, or

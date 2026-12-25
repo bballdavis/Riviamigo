@@ -164,7 +164,11 @@ always written to history, so that time is the stored value's own.
   open.
 - A stored *open* also stands over a newer live *closed* once the server has
   answered after that report and handled something newer, because an opening
-  learned from a re-sent snapshot has no history row of its own.
+  learned from a re-sent snapshot has no history row of its own. A closing
+  learned that way does not clear a live *open*: it stays shown open until that
+  closure is reported again or the page is reloaded.
+- A movement ("Opening…") is forgotten when the live socket drops, because its
+  end is sent only once.
 
 `doors_locked` is then worked out from the lock result. When the live socket
 reconnects, the web app reads the stored status again, at most every ten

@@ -1,17 +1,20 @@
 import React from 'react';
-import { InfoCard, InfoMark, InfoPopup } from '@riviamigo/ui/primitives';
+import { InfoCard, InfoMark, InfoPopup, type InfoCardContent } from '@riviamigo/ui/primitives';
 import { AppIcon } from '../../icons/AppIcon';
 
 /**
- * A figure that needs a popup only while it has no value: a row or tile of a
- * custom widget, or a legacy stat card kept for imported dashboards. Put an
- * `InfoMark` after its label. Without a reason there is no popup and no "i".
+ * A row or tile of a custom widget, or a legacy stat card kept for imported
+ * dashboards. It has a popup while it has no value, or when there are
+ * `details` to show. Put an `InfoMark` after its label. Without either there
+ * is no popup and no "i".
  */
 export function StatInfo({
   title,
   icon,
   value,
   reason,
+  details,
+  onOpenChange,
   className = 'grid h-full min-w-0',
   children,
 }: {
@@ -20,22 +23,26 @@ export function StatInfo({
   icon?: React.ReactNode;
   value: React.ReactNode;
   reason: string | null;
+  details?: Pick<InfoCardContent, 'meaning' | 'detail'> | null | undefined;
+  onOpenChange?: ((open: boolean) => void) | undefined;
   className?: string;
   children: React.ReactNode;
 }) {
   return (
     <InfoPopup
       label={title}
-      content={reason ? (
+      content={reason || details ? (
         <InfoCard
           info={{
             title,
             icon: typeof icon === 'string' ? <AppIcon icon={icon} /> : icon,
             value: typeof value === 'string' ? value : null,
-            reasons: [reason],
+            ...details,
+            ...(reason ? { reasons: [reason] } : {}),
           }}
         />
       ) : null}
+      onOpenChange={onOpenChange}
       className={className}
     >
       {children}

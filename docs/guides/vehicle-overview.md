@@ -41,6 +41,28 @@ The cluster view has three areas, left to right:
   temperature, speed, and software update status. You choose which five; see
   [Choose the stat rows](#choose-the-stat-rows).
 
+### What each row did over the date range
+
+The row shows the current reading. Its popup also summarizes the date range
+picked at the top of the page, and names it, such as **Last 30 days**. Hover
+over the row, or tap it on a phone:
+
+| Row | The popup shows for the range |
+|---|---|
+| **Driver mode** | A table of each mode used: distance, time, and share of the distance. Trips with no mode recorded are listed last as **Unknown**. |
+| **Altitude** | The lowest and highest. |
+| **Cabin** | The lowest, highest, and average temperature. It covers only the time the vehicle was awake and reporting. |
+| **Speed** | The top speed and the average driving speed. |
+| **Software** | The current version and when it was installed, whatever the range, then any other versions installed in the range. |
+
+Drive modes and speed come from completed trips. A trip counts whole, as the
+mode it used most, and its time runs from start to end, stops included, so the
+average driving speed includes stops too. For the oldest version Riviamigo has
+on record, the popup says when it was **First seen**, since it may have been
+installed earlier. Two builds with one version number are told apart by their
+build hash. On a long range the summary can take a moment to load. Only these
+five rows have a summary; a row you swap in does not.
+
 The panel picks its layout from its own width. Narrower placements tighten the
 spacing, and on a phone the three areas stack.
 

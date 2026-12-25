@@ -73,7 +73,17 @@ export const useLiveStatusStore = create<LiveStatusStore>((set) => ({
       };
     }),
   setConnected: (vehicleId, connected) =>
-    set((s) => ({ connected: { ...s.connected, [vehicleId]: connected } })),
+    set((s) => {
+      const status = s.status[vehicleId];
+      return {
+        connected: { ...s.connected, [vehicleId]: connected },
+        // The server says once that a movement ended, so while the socket is
+        // down that can be missed. The next movement sends the whole map again.
+        ...(!connected && status?.closure_motion
+          ? { status: { ...s.status, [vehicleId]: { ...status, closure_motion: {} } } }
+          : {}),
+      };
+    }),
   removeVehicle: (vehicleId) => set((s) => {
     const status = { ...s.status }; const connected = { ...s.connected }; const lockReadings = { ...s.lockReadings };
     const closureReadings = { ...s.closureReadings };

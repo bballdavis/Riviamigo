@@ -8,6 +8,7 @@ import { chargingReason, loadReason, loadStateOf } from '../sensor/missingValueR
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { useDashboardDataAvailable, useDashboardDataSelector } from '../../dashboardData';
+import { ChargingDetails, type ChargingCardDetails, type ChargingCardKind } from './ChargingDetails';
 
 interface ChargingSummarySnapshot {
   session_count: number;
@@ -29,6 +30,8 @@ interface ChargingStatDefinition {
   title: string;
   icon: string;
   accentBorder?: boolean;
+  /** Its popup also shows the sessions behind the value. */
+  details?: ChargingCardKind;
   getValue: (summary: ChargingSummarySnapshot) => string;
   getSecondary?: (summary: ChargingSummarySnapshot) => string | undefined;
 }
@@ -63,6 +66,7 @@ const CHARGING_STAT_DEFINITIONS: ChargingStatDefinition[] = [
   },
   {
     id: 'avg_session',
+    details: 'average',
     title: 'Avg / Session',
     icon: 'lucide:zap',
     getValue: (s) => {
@@ -78,18 +82,21 @@ const CHARGING_STAT_DEFINITIONS: ChargingStatDefinition[] = [
   },
   {
     id: 'charge_efficiency',
+    details: 'efficiency',
     title: 'Charge Efficiency',
     icon: 'lucide:activity',
     getValue: (s) => fmt(s.charging_efficiency_pct, (v) => formatPercent(v, 1)),
   },
   {
     id: 'max_charge_rate',
+    details: 'rate',
     title: 'Max Charge Rate',
     icon: 'lucide:gauge',
     getValue: (s) => fmtKw(s.max_charge_rate_kw),
   },
   {
     id: 'max_charge_limit',
+    details: 'limit',
     title: 'Max Charge Limit',
     icon: 'lucide:battery',
     getValue: (s) => fmt(s.max_charge_limit_pct, (v) => formatPercent(v, 0)),
@@ -156,8 +163,8 @@ export function ChargingStatWidget({ instance, ctx }: { instance: WidgetInstance
   const load = loadStateOf(Boolean(snap), isLoading);
   const reason = value === '—' || isLoading ? (snap ? chargingReason(snap) : loadReason(load)) : null;
 
-  return (
-    <StatInfo title={title} icon={definition.icon} value={value} reason={reason}>
+  const renderCard = (details?: ChargingCardDetails, onOpenChange?: (open: boolean) => void) => (
+    <StatInfo title={title} icon={definition.icon} value={value} reason={reason} details={details} onOpenChange={onOpenChange}>
       <Card
         padding="none"
         className={cn(
@@ -191,6 +198,13 @@ export function ChargingStatWidget({ instance, ctx }: { instance: WidgetInstance
         ) : null}
       </Card>
     </StatInfo>
+  );
+
+  if (!definition.details) return renderCard();
+  return (
+    <ChargingDetails kind={definition.details} ctx={ctx} hasReason={reason !== null}>
+      {renderCard}
+    </ChargingDetails>
   );
 }
 

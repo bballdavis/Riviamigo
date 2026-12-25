@@ -54,6 +54,7 @@ import { SensorChipCard, SensorChipValue } from './SensorChipCard';
 import { loadStateOf } from './missingValueReasons';
 import { buildSensorInfo } from './sensorInfo';
 import { ChartLinkResolver, type ResolvedChartLink } from '../chart/chartLinks';
+import { ChargingDetails, type ChargingCardDetails, type ChargingCardKind } from '../charging/ChargingDetails';
 import {
   buildSourceValues,
   formatMetricValue,
@@ -97,6 +98,14 @@ interface SensorChipOptions {
 }
 
 const DEFAULT_WINDOW_DAYS = 30;
+
+/** The charging cards whose popup loads the sessions behind the value. */
+const CHARGING_CARD_KINDS: Readonly<Record<string, ChargingCardKind>> = {
+  charging_max_limit: 'limit',
+  charging_efficiency_summary: 'efficiency',
+  charging_max_rate: 'rate',
+  charging_avg_session: 'average',
+};
 
 function readOptions(instance: WidgetInstance, automaticColor: ChartColorToken = 'accent'): Required<SensorChipOptions> {
   const definition = getSensorDefinition(instance.definitionId) ?? SENSOR_DEFINITIONS[0]!;
@@ -321,7 +330,12 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
   const showSprite = options.showSprite && options.chartType !== 'none' && !activeTripSelectionStat;
   const spriteColor = metricColor;
 
-  const renderCard = (chartLink: ResolvedChartLink | null) => (
+  const chargingKind = needsCharging ? CHARGING_CARD_KINDS[instance.definitionId] : undefined;
+  const renderCard = (
+    chartLink: ResolvedChartLink | null,
+    details?: ChargingCardDetails,
+    onInfoOpenChange?: (open: boolean) => void,
+  ) => (
     <SensorChipCard
       title={title}
       {...(options.labelSuffix ? { labelSuffix: options.labelSuffix } : {})}
@@ -336,7 +350,10 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
           </Badge>
         ) : null
       }
-      info={info}
+      info={details
+        ? { value: isLoading ? null : displayValue, ...info, meaning: info?.meaning ?? details.meaning, detail: details.detail }
+        : info}
+      onInfoOpenChange={onInfoOpenChange}
       {...(options.showSubtitle && options.subtitle ? { subtitle: options.subtitle } : {})}
       icon={options.icon}
       {...(hasVisualMetricColor ? { iconColor: metricColor } : {})}
@@ -376,7 +393,16 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
     />
   );
 
-  return <ChartLinkResolver instance={instance}>{renderCard}</ChartLinkResolver>;
+  if (!chargingKind) return <ChartLinkResolver instance={instance}>{renderCard}</ChartLinkResolver>;
+  return (
+    <ChargingDetails kind={chargingKind} ctx={ctx} hasReason={Boolean(info?.reasons?.length)}>
+      {(details, onInfoOpenChange) => (
+        <ChartLinkResolver instance={instance}>
+          {(chartLink) => renderCard(chartLink, details, onInfoOpenChange)}
+        </ChartLinkResolver>
+      )}
+    </ChargingDetails>
+  );
 }
 
 function resolveSensorVisualColor(

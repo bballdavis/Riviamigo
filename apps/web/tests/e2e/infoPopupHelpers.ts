@@ -2,6 +2,10 @@ import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import type { DashboardConfig } from '../../../../packages/dashboards/src/schema';
 
+const tokenPart = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+/** The app reads the user from the token, and only applies that user's preferences. It is not signed. */
+const UNSIGNED_TOKEN = `${tokenPart({ alg: 'none' })}.${tokenPart({ sub: 'e2e-user' })}.`;
+
 /** Shared by the specs that check info popups: a mocked API, input by mouse and finger, and the popup's place in the window. */
 
 export const NARROW_ID = 'e2840000-0000-0000-0000-000000000001';
@@ -99,7 +103,7 @@ export async function installApiMocks(page: Page, theme: 'dark' | 'light', { mod
     const url = new URL(request.url());
     const path = url.pathname;
     if (path === '/v1/auth/bootstrap') {
-      return json(route, { access_token: 'test-access-token', expires_in: 3600, default_vehicle_id: 'vehicle-1' });
+      return json(route, { access_token: UNSIGNED_TOKEN, expires_in: 3600, default_vehicle_id: 'vehicle-1' });
     }
     if (path === '/v1/auth/me') {
       return json(route, { user_id: 'e2e-user', email: 'editor@riviamigo.test', role: 'user', default_vehicle_id: 'vehicle-1' });

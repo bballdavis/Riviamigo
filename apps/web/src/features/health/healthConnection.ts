@@ -127,7 +127,7 @@ const ACQUISITION: Record<string, HealthTileState & { meaning: string; actions?:
   disconnected: { label: 'Disconnected', variant: 'warning', meaning: 'Not connected, so extra data such as Wi-Fi and efficiency is not updating.', actions: ['If it stays this way, check the Collector tile, which shows whether Rivian needs you to sign in again.'] },
   error: { label: 'Error', variant: 'danger', meaning: 'The last attempt to connect failed. Riviamigo tries again by itself. This is not a fault in the vehicle.', actions: ['If it stays this way, check the Collector tile, which shows whether Rivian needs you to sign in again.'] },
   disabled: { label: 'Disabled', variant: 'default', meaning: 'This connection is turned off, so extra data such as Wi-Fi and efficiency is not updating.' },
-  duplicate_owner: { label: 'Duplicate owner', variant: 'warning', meaning: 'Another Riviamigo collector already holds the connection for this vehicle, so this one is standing by.', actions: ['If you run Riviamigo in more than one place, keep only one collecting for this vehicle.'] },
+  duplicate_owner: { label: 'Duplicate owner', variant: 'warning', meaning: 'Another Riviamigo collector seems to hold the connection for this vehicle, so this one is standing by.', actions: ['If Riviamigo just started, give it a few minutes.', 'If you run Riviamigo in more than one place, keep only one collecting for this vehicle.'] },
 };
 const NEVER_OBSERVED = { label: 'Never observed', variant: 'default' as const, meaning: 'Riviamigo has not connected to the extra data Rivian streams for this vehicle yet.' };
 

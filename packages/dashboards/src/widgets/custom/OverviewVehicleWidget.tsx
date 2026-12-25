@@ -18,6 +18,8 @@ import { getOverviewStatRequirements, presentOverviewStat, type OverviewStatData
 import { useOverviewStatData, useUnitPreferencesVersion } from './useOverviewStatData';
 import { resolveOverviewMapOptions, resolveVehicleFacingDeg, type OverviewMapOptions, type OverviewView } from './overviewMap';
 import { OverviewDoorPill } from './OverviewDoorPill';
+import { OverviewRangeStat, hasRangeSummary, type OverviewRange } from './OverviewRangeStat';
+import { rangeLabelOf } from '../sensor/rangeSummaryParts';
 import { OverviewLocationMap } from './OverviewLocationMap';
 import { createMapFrameSource, OverviewDriveWave } from './OverviewDriveWave';
 import { DRIVE_WAVE_HEIGHT } from './overviewDriveWaveLayout';
@@ -109,8 +111,9 @@ const SPLIT_SECOND_ROW = '@max-[58rem]/dashboard:@min-[34rem]/overview:col-span-
 const SPLIT_MAP_PANEL = '@max-[58rem]/dashboard:@min-[34rem]/overview:rounded-r-xl @max-[58rem]/dashboard:@min-[34rem]/overview:border-r';
 const SPLIT_MAP_HEIGHT = '@max-[58rem]/dashboard:@min-[34rem]/overview:min-h-60';
 const SPLIT_EXPANDED_MAP_HEIGHT = '@max-[58rem]/dashboard:@min-[34rem]/overview:min-h-96';
-const SPLIT_STATS = '@max-[58rem]/dashboard:@min-[34rem]/overview:grid-cols-[repeat(auto-fit,minmax(6rem,1fr))]';
-const SPLIT_STAT_ROW = '@max-[58rem]/dashboard:@min-[34rem]/overview:rounded-r-xl @max-[58rem]/dashboard:@min-[34rem]/overview:border-r';
+// Each row takes the width its name and "i" need, and wraps rather than cuts them.
+const SPLIT_STATS = '@max-[58rem]/dashboard:@min-[34rem]/overview:flex @max-[58rem]/dashboard:@min-[34rem]/overview:flex-wrap';
+const SPLIT_STAT_ROW = '@max-[58rem]/dashboard:@min-[34rem]/overview:rounded-r-xl @max-[58rem]/dashboard:@min-[34rem]/overview:flex-auto @max-[58rem]/dashboard:@min-[34rem]/overview:border-r';
 const SOC_DEFAULT_COLUMNS = '@min-[34rem]/overview:grid-cols-[2.25rem_minmax(0,1fr)] @min-[58rem]/overview:grid-cols-[3.75rem_minmax(0,1fr)]';
 const SOC_RAIL_ONLY_COLUMNS = '@min-[34rem]/overview:grid-cols-[minmax(0,1fr)]';
 // One tab in the map panel's top-right corner. The group they sit in carries
@@ -163,6 +166,7 @@ function OverviewVehicleWidget({ instance, ctx }: { instance: WidgetInstance; ct
       targetTirePressurePsi={activeVehicle?.target_tire_pressure_psi}
       statIds={statIds}
       statData={statData}
+      range={vehicleId ? { vehicleId, from: ctx.from, to: ctx.to, label: rangeLabelOf(ctx) } : undefined}
       mapOptions={resolveOverviewMapOptions(instance.options)}
       view={chosenView ?? savedView}
       onViewChange={changeView}
@@ -182,6 +186,7 @@ export function CurrentVehicleStatePanel({
   targetTirePressurePsi,
   statIds,
   statData,
+  range,
   mapOptions,
   view: controlledView,
   onViewChange,
@@ -200,6 +205,8 @@ export function CurrentVehicleStatePanel({
   statIds?: unknown;
   /** Metric and summary values for rows that read more than live vehicle status. */
   statData?: OverviewStatData;
+  /** The page's date range. With it the default rows' popups summarize the range. */
+  range?: OverviewRange | undefined;
   /** Location map settings. Omitted or disabled, the panel offers no cluster/map toggle. */
   mapOptions?: OverviewMapOptions | undefined;
   /** Controlled cluster/map view (the widget saves it per user); uncontrolled starts on the cluster. */
@@ -470,28 +477,35 @@ export function CurrentVehicleStatePanel({
           </div>
         ) : (
         <div data-testid="overview-stats" className={`grid auto-rows-fr gap-2 @min-[34rem]/overview:gap-1.5 @min-[58rem]/overview:gap-2 ${SPLIT_SECOND_ROW} ${SPLIT_STATS}`}>
-          {stats.map((stat) => (
-            <StatInfo
-              key={stat.id}
-              title={stat.label}
-              icon={stat.icon}
-              value={stat.value}
-              reason={stat.reason}
-              className={`flex min-h-10 min-w-0 items-center justify-between gap-3 rounded-xl border border-border bg-bg-surface px-3 py-2 text-sm @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:rounded-r-none @min-[34rem]/overview:border-r-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:justify-center @min-[34rem]/overview:gap-0.5 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:justify-between @min-[58rem]/overview:gap-3 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_STAT_ROW}`}
-            >
-              <span className="inline-flex min-w-0 max-w-full items-center gap-2 truncate text-fg-tertiary @min-[34rem]/overview:gap-1.5 @min-[34rem]/overview:text-[11px] @min-[58rem]/overview:gap-2 @min-[58rem]/overview:text-sm">
-                {stat.icon}
-                <span className="truncate">{stat.label}</span>
-                <InfoMark />
-              </span>
-              <span
-                className="max-w-full shrink-0 truncate font-mono font-medium tabular-nums text-fg"
-                title={typeof stat.value === 'string' && !stat.reason ? stat.value : undefined}
-              >
-                {stat.value}
-              </span>
-            </StatInfo>
-          ))}
+          {stats.map((stat) => {
+            const row = {
+              title: stat.label,
+              icon: stat.icon,
+              value: stat.value,
+              reason: stat.reason,
+              className: `flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-xl border border-border bg-bg-surface px-3 py-2 text-sm @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:rounded-r-none @min-[34rem]/overview:border-r-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:justify-center @min-[34rem]/overview:gap-0.5 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:justify-between @min-[58rem]/overview:gap-3 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_STAT_ROW}`,
+            };
+            const content = (
+              <>
+                <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 truncate text-fg-tertiary @min-[34rem]/overview:gap-1.5 @min-[34rem]/overview:text-[11px] @min-[58rem]/overview:gap-2 @min-[58rem]/overview:text-sm">
+                  {stat.icon}
+                  <span className="truncate">{stat.label}</span>
+                  <InfoMark />
+                </span>
+                <span
+                  className="max-w-full shrink-0 truncate font-mono font-medium tabular-nums text-fg"
+                  title={typeof stat.value === 'string' && !stat.reason ? stat.value : undefined}
+                >
+                  {stat.value}
+                </span>
+              </>
+            );
+            return range && hasRangeSummary(stat.id) ? (
+              <OverviewRangeStat key={stat.id} {...row} statId={stat.id} range={range}>{content}</OverviewRangeStat>
+            ) : (
+              <StatInfo key={stat.id} {...row}>{content}</StatInfo>
+            );
+          })}
         </div>
         )}
       </div>

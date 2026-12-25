@@ -377,6 +377,15 @@ describe('useVehicleStatus', () => {
     expect(page.current()?.closure_motion?.closure_frunk_closed).toBeUndefined();
   });
 
+  it('forgets a movement when the connection drops, since its end can be missed', async () => {
+    const page = renderLiveAndStored(storedClosures({ closure_frunk_closed: false }, 100));
+    page.frame(100, { closure_frunk_closed: false, closure_motion: { closure_frunk_closed: 'opening' } });
+    expect(page.current()?.closure_motion?.closure_frunk_closed).toBe('opening');
+    act(() => useLiveStatusStore.getState().setConnected('vid-1', false));
+    expect(page.current()?.closure_motion?.closure_frunk_closed).toBeUndefined();
+    expect(page.current()?.closure_frunk_closed).toBe(false);
+  });
+
   it('dates a reading by the live report the stored history does not have yet', async () => {
     const page = renderLiveAndStored(storedClosures({ window_fl_closed: true }, 0));
     page.frame(5_000, { window_fl_closed: false });

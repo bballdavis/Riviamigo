@@ -38,10 +38,12 @@ const WARNINGS: Warning[] = [
 
 /** Judged as on the Health page, against the vehicle's target, and by Rivian's own status word. */
 function tiresNeedAttention(status: VehicleStatus, targetPsi: number | null | undefined): boolean | null {
-  const { tone } = summarizeTireHealth(normalizeTireWheels(status, null), targetPsi);
+  const { tone, tones, hasInvalidSensor } = summarizeTireHealth(normalizeTireWheels(status, null), targetPsi);
   const word = status.tire_pressure_status;
   if (tone === 'warning' || tone === 'danger' || isTireStatusFlagged(word)) return true;
-  return tone === 'success' || /^(ok|normal|none)$/i.test(word ?? '') ? false : null;
+  // One good tire says nothing about the other three.
+  const allGood = !hasInvalidSensor && tones.every((each) => each === 'success');
+  return allGood || /^(ok|normal|none)$/i.test(word ?? '') ? false : null;
 }
 
 const SEVERITY_COLORS: Record<Warning['severity'], string> = {

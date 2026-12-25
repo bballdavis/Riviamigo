@@ -103,6 +103,7 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
     useEfficiencySummary: () => ({ data: metricMocks.efficiencySummary, isLoading: false }),
     useBatteryHealth: () => ({ data: metricMocks.batteryHealth, isLoading: false }),
     useChargingSummary: () => ({ data: metricMocks.chargingSummary, isLoading: false }),
+    useChargingSummaryDetails: () => ({ data: undefined, isError: false }),
     useCurrentVehicleStatus: () => ({ data: metricMocks.vehicleStatus, isLoading: false }),
     useMetricCatalog: () => ({ data: [] }),
   };

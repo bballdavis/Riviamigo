@@ -19,6 +19,7 @@
     "./lib/unitConversion": "./src/lib/unitConversion.ts",
     "./lib/chartPeriods": "./src/lib/chartPeriods.ts",
     "./lib/dateTime": "./src/lib/dateTime.ts",
+    "./lib/timeframe": "./src/lib/timeframe.ts",
     "./lib/vehicleStatus": "./src/lib/vehicleStatus.ts",
     "./lib/ota": "./src/lib/ota.ts",
     "./lib/chargeEnergy": "./src/lib/chargeEnergy.ts",

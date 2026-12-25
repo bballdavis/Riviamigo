@@ -1,6 +1,7 @@
 import * as React from 'react';
-import { ArrowRight, Info } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { PopupLink, type InfoPopupLink, type PopupMode } from './InfoPopupLink';
 import { AnchoredSurface, isFocusVisible } from './Tooltip';
 
 /**
@@ -24,17 +25,7 @@ import { AnchoredSurface, isFocusVisible } from './Tooltip';
  * charts, table headers, and settings, where only the icon opens the popup.
  */
 
-type PopupMode = 'mouse' | 'touch' | 'keyboard';
-
-export interface InfoPopupLink {
-  /** What selecting the item does, as the end of "Click to …", such as "show Trip History". */
-  action: string;
-  /** The touch button's label, such as "Open Trip History". */
-  openLabel: string;
-  onActivate: () => void;
-  /** On touch, the item's first tap explains it and a second one follows the link. */
-  explainFirst?: boolean | undefined;
-}
+export type { InfoPopupLink };
 
 export interface InfoPopupProps {
   /** Names the popup and its "i": "About {label}". */
@@ -44,6 +35,11 @@ export interface InfoPopupProps {
   link?: InfoPopupLink | null | undefined;
   side?: 'top' | 'bottom' | undefined;
   align?: 'start' | 'center' | 'end' | undefined;
+  /**
+   * Told when the popup opens and when it closes, so content that costs a
+   * request can wait until someone asks to see it.
+   */
+  onOpenChange?: ((open: boolean) => void) | undefined;
   /** Classes for the item's wrapper, which is also the hover area. */
   className?: string | undefined;
   surfaceClassName?: string | undefined;
@@ -114,6 +110,7 @@ export function InfoPopup({
   link,
   side,
   align,
+  onOpenChange,
   className,
   surfaceClassName,
   children,
@@ -122,6 +119,14 @@ export function InfoPopup({
   const active = !off && content != null && content !== false && content !== '';
   const [mode, setMode] = React.useState<PopupMode | null>(null);
   const openMode = active ? mode : null;
+  const isOpen = openMode !== null;
+  const openChange = React.useRef(onOpenChange);
+  openChange.current = onOpenChange;
+  React.useEffect(() => {
+    if (!isOpen) return;
+    openChange.current?.(true);
+    return () => openChange.current?.(false);
+  }, [isOpen]);
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const surfaceRef = React.useRef<HTMLSpanElement | null>(null);
   const lastPointer = React.useRef<string | null>(null);
@@ -133,6 +138,7 @@ export function InfoPopup({
   const [overflow, setOverflow] = React.useState<'none' | 'more' | 'end'>('none');
 
   const hide = React.useCallback(() => {
+    clearTimeout(settling.current);
     if (closeOpenPopup === hide) closeOpenPopup = null;
     if (returnFocus.current && surfaceRef.current?.contains(document.activeElement)) {
       returnFocus.current.focus({ preventScroll: true });
@@ -351,31 +357,6 @@ export function InfoPopup({
         ) : null}
       </div>
     </InfoPopupContext.Provider>
-  );
-}
-
-function PopupLink({ link, mode, onFollow }: { link: InfoPopupLink; mode: PopupMode; onFollow: () => void }) {
-  if (mode !== 'touch') {
-    // Plain text, no arrow: it describes the item, and the popup itself can't be clicked.
-    return (
-      <span className="mt-2.5 block border-t border-border pt-2 text-[11px] text-fg-tertiary" data-testid="info-popup-link">
-        {mode === 'mouse' ? 'Click' : 'Select'} to {link.action}
-      </span>
-    );
-  }
-  return (
-    // Stays in reach at the bottom edge when a short screen makes the popup scroll.
-    <span className="sticky -bottom-3 -mb-3 block bg-bg-surface pb-3 pt-2.5">
-      <button
-        type="button"
-        onClick={onFollow}
-        data-testid="info-popup-link"
-        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-accent/30 bg-accent-muted px-3 text-left text-xs font-semibold text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-      >
-        <span>{link.openLabel}</span>
-        <ArrowRight aria-hidden className="h-3.5 w-3.5 shrink-0" />
-      </button>
-    </span>
   );
 }
 
