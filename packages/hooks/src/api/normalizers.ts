@@ -130,6 +130,7 @@ export function normalizeChargeSession(raw: unknown): ChargeSession {
       finiteNumber(row.avg_charge_rate_kw) ??
       null,
     cost_usd: finiteNumber(row.cost_usd) ?? null,
+    session_fee_usd: finiteNumber(row.session_fee_usd) ?? null,
     cost_method: typeof row.cost_method === 'string' ? row.cost_method : null,
     cost_currency: typeof row.cost_currency === 'string' ? row.cost_currency : null,
     duration_min: finiteNumber(row.duration_min) ?? finiteNumber(row.duration_minutes) ?? null,

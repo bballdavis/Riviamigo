@@ -10,6 +10,7 @@ pub(super) const LIST: &str = r#"
 /// dollars otherwise (as `services::cost::cost_currency` records it).
 pub(super) const COST: &str =
     "CASE WHEN cs.ended_at IS NULL THEN NULL ELSE cs.cost_usd END AS cost_usd, \
+     CASE WHEN cs.ended_at IS NULL THEN NULL ELSE cs.session_fee_usd END AS session_fee_usd, \
      CASE WHEN cs.cost_method = 'rivian_paid_total' AND upper(TRIM(cs.currency_code)) ~ '^[A-Z]{3}$' \
           THEN upper(TRIM(cs.currency_code)) ELSE 'USD' END AS cost_currency";
 

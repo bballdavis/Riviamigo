@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChargingChartSessionPoint, DrivingDay } from '@riviamigo/types';
 import { PeriodBarChart } from '@riviamigo/ui/charts';
 import { labelHitsTallerBar } from '../../../../packages/ui/src/charts/PeriodBarChart';
+import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
 import { groupByPeriod, periodAxisLabel, periodLabel, periodStart } from '@riviamigo/ui/lib/chartPeriods';
 import { setUnitPreferences } from '@riviamigo/ui/lib/utils';
 import {
@@ -112,6 +113,31 @@ describe('Charging Cost bars', () => {
     expect(data[0]!.tooltip.summary).toEqual([{ label: 'Total', value: '$20.00', cells: ['150.0', '$0.40', '3'] }]);
     expect(data[0]!.tooltip.note).toBe('1 session with no cost recorded');
     expect(segments.map((segment) => segment.label)).toEqual(['Home', 'Away AC', 'DC fast']);
+  });
+
+  it.each(['day', 'week', 'month'] as const)('names the session fees inside a %s total', (period) => {
+    const sessions = [
+      session({ cost_usd: 9.21, session_fee_usd: 0.99 }),
+      session({ cost_usd: 1, session_fee_usd: 0 }),
+      session({ cost_usd: 5, session_fee_usd: null }),
+      session({ cost_usd: 4.21, session_fee_usd: 0.99 }),
+      session({}),
+    ];
+    const bar = buildCostBars(sessions, period, COST_COLORS).data[0]!;
+    expect(bar.totalLabel).toBe('$19.42');
+    expect(bar.tooltip.detail).toBe('Includes $1.98 in session fees (2 plug-ins)');
+    expect(bar.tooltip.note).toBe('1 session with no cost recorded');
+    expect(buildCostBars(sessions.slice(0, 2), period, COST_COLORS).data[0]!.tooltip.detail)
+      .toBe('Includes $0.99 in session fees (1 plug-in)');
+    expect(buildCostBars(sessions.slice(1, 3), period, COST_COLORS).data[0]!.tooltip.detail).toBeUndefined();
+  });
+
+  it('splits a cost into parts that add up to the cents shown', () => {
+    expect(splitSessionFee({ cost_usd: 9.2094, session_fee_usd: 0.99 })).toEqual({ energy: 8.22, fee: 0.99 });
+    // Rounded on their own the parts would be 1.01 and 1.01, against 2.01.
+    expect(splitSessionFee({ cost_usd: 2.012, session_fee_usd: 1.006 })).toEqual({ energy: 1, fee: 1.01 });
+    for (const fee of [null, undefined, 0, 0.001]) expect(splitSessionFee({ cost_usd: 5, session_fee_usd: fee })).toBeNull();
+    expect(splitSessionFee({ cost_usd: null, session_fee_usd: 1 })).toBeNull();
   });
 
   it('shows a free session as a cost of zero, not as missing', () => {

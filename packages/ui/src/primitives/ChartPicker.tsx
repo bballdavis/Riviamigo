@@ -17,6 +17,8 @@ export interface ChartPickerProps<TValue extends string = string> {
   selectLabel?: string;
   className?: string;
   trailing?: React.ReactNode;
+  /** A second group before `trailing`. On phones it sits above it, beside the search field, where there is room. */
+  accessory?: React.ReactNode;
   /** The option the widget opens on. */
   defaultValue?: TValue;
   onSetDefault?: (value: TValue) => void;
@@ -40,6 +42,7 @@ export function ChartPicker<TValue extends string = string>({
   selectLabel = 'Chart',
   className,
   trailing,
+  accessory,
   defaultValue,
   onSetDefault,
   favoriteValue,
@@ -186,8 +189,8 @@ export function ChartPicker<TValue extends string = string>({
   }
 
   return (
-    <div ref={rootRef} className={cn('relative mb-3 grid w-full gap-2', trailing ? 'grid-cols-[1fr_auto] sm:grid-cols-[1fr_minmax(0,3fr)_auto]' : 'grid-cols-1 sm:grid-cols-4', className)}>
-      <label className={cn('relative', trailing ? 'col-span-2 sm:col-span-1' : '')}>
+    <div ref={rootRef} className={cn('relative mb-3 grid w-full gap-2', trailing ? cn('grid-cols-[minmax(0,1fr)_auto]', accessory ? 'sm:grid-cols-[1fr_minmax(0,3fr)_auto_auto]' : 'sm:grid-cols-[1fr_minmax(0,3fr)_auto]') : 'grid-cols-1 sm:grid-cols-4', className)}>
+      <label className={cn('relative', trailing && !accessory ? 'col-span-2 sm:col-span-1' : '')}>
         <span className="sr-only">Search charts</span>
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-tertiary" />
         <input
@@ -222,6 +225,9 @@ export function ChartPicker<TValue extends string = string>({
           <ChevronDown className={cn('h-4 w-4 shrink-0 text-fg-tertiary transition-transform', isOpen && 'rotate-180')} />
         </button>
       </div>
+      {accessory ? (
+        <div className="col-start-2 row-start-1 flex items-center justify-end sm:col-start-3">{accessory}</div>
+      ) : null}
       {trailing ? <div className="flex items-center">{trailing}</div> : null}
 
       {isOpen ? (

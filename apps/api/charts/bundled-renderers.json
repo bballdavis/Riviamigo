@@ -215,7 +215,8 @@
         "field": "avg_efficiency_wh_mi"
       }
     ],
-    "editing": "color"
+    "editing": "color",
+    "viewSwitch": true
   },
   {
     "slug": "efficiency-trend",

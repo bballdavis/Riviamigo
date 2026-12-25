@@ -10,6 +10,7 @@ import { AppLayout } from '../../components/layout/AppLayout';
 import { ChargeEnergyBreakdownCard, ChargeSessionEnergyChip } from './ChargeSessionEnergy';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
 import { formatDuration, formatCurrency, formatMph, formatPercent, MPH_TO_KMH } from '@riviamigo/ui/lib/utils';
+import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { formatAppDate, formatAppTime } from '@riviamigo/ui/lib/dateTime';
 import { parseISO } from 'date-fns';
@@ -63,6 +64,7 @@ function ChargeSessionContentInner() {
   const membershipRole = vehicles.find((vehicle) => vehicle.id === effectiveVehicleId)?.membership_role ?? 'viewer';
   const canManageSession = membershipRole === 'owner' || membershipRole === 'manager';
   const isActiveSession = session?.ended_at == null;
+  const feeSplit = session ? splitSessionFee(session) : null;
   const liveDuration = session?.live_time_elapsed_seconds != null
     ? session.live_time_elapsed_seconds / 60
     : null;
@@ -172,7 +174,11 @@ function ChargeSessionContentInner() {
                     definitionId="charging_total_cost"
                     title="Cost"
                     value={session.cost_usd != null ? formatCurrency(session.cost_usd, session.cost_currency) : 'Pending'}
-                    secondary={isActiveSession && session.live_current_price != null ? `Current estimate: ${formatCurrency(session.live_current_price, session.live_current_currency)}` : undefined}
+                    secondary={isActiveSession && session.live_current_price != null
+                      ? `Current estimate: ${formatCurrency(session.live_current_price, session.live_current_currency)}`
+                      : feeSplit
+                        ? `${formatCurrency(feeSplit.energy, session.cost_currency)} energy + ${formatCurrency(feeSplit.fee, session.cost_currency)} session fee`
+                        : undefined}
                   />
                 ) : null}
               </div>

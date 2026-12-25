@@ -81,7 +81,9 @@ whatever the charger. The total sits above each bar and the average price per
 kWh below it. A session with no recorded cost adds nothing to the bar and is
 left out of the average. A free session counts as a cost of zero. Hover over a
 bar for a small table with the cost, energy, price per kWh, and sessions of each
-group, and how many sessions had no cost.
+group, and how many sessions had no cost. When the total holds
+[session fees](./places.md#charging-rates), a line below it gives their sum and
+the number of plug-ins they were charged for.
 
 ## Charging sessions
 
@@ -185,3 +187,10 @@ Home sessions are priced from the electricity plan on your home place. Set it in
 [Places](./places.md). A place's session fee is charged
 [once per plug-in](./places.md#charging-rates), so correcting the cost of the
 session that carries it moves the fee to the next session on that plug-in.
+
+When a session's cost holds a fee, the **Cost** card shows the split under the
+total, for example **$8.22 energy + $0.99 session fee**. A cost you entered by
+hand has no split. Sessions from before Riviamigo recorded the split gain it
+when their stored cost can be worked out again exactly; any other keeps its cost
+and shows only the total, and its fee is missing from the **Charging Cost**
+hover.

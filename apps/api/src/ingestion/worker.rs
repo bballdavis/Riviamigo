@@ -529,6 +529,19 @@ pub async fn run_vehicle_worker(
                     tracing::warn!(vehicle_id=%vehicle_id, error=%error, "session-fee repricing failed");
                 }
             }
+            // Costs stored before the fee was kept separately get it where
+            // it can be told from the cost, which itself never changes.
+            match crate::services::cost::fill_stored_session_fees(&pool2, vehicle_id).await {
+                Ok(0) => {}
+                Ok(filled) => tracing::info!(
+                    vehicle_id=%vehicle_id,
+                    filled,
+                    "stored charge sessions given their session-fee breakdown"
+                ),
+                Err(error) => {
+                    tracing::warn!(vehicle_id=%vehicle_id, error=%error, "stored session-fee lookup failed");
+                }
+            }
         });
     }
 

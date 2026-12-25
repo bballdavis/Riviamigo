@@ -477,6 +477,8 @@ export interface ChargeSession {
   peak_power_kw: number | null;
   cost_usd: number | null;
   cost_method?: string | null;
+  /** The session fee inside `cost_usd`; zero without one, null when it is not known. */
+  session_fee_usd?: number | null;
   /** The currency of `cost_usd`: Rivian's for its billed total, otherwise USD. */
   cost_currency?: string | null;
   source?: string | null;
@@ -649,6 +651,8 @@ export interface ChargingChartSessionPoint {
   started_at: string;
   energy_added_kwh: number | null;
   cost_usd: number | null;
+  /** The session fee inside `cost_usd`; zero without one, null when it is not known. */
+  session_fee_usd?: number | null;
   charger_type: ChargerType | null;
   location_name: string | null;
   /** Rivian's delivered energy and where it went; null where Rivian sent none. */

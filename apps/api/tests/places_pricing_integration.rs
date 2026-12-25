@@ -456,6 +456,117 @@ async fn place_price_applies_to_charging_history() {
     assert_eq!(method.as_deref(), Some("unknown"));
 }
 
+/// A session as its page reads it, and as the Charging Cost chart does.
+async fn cost_and_fee(app: &TestApp, token: &str, vehicle_id: Uuid, id: Uuid) -> (Value, Value) {
+    let detail = app
+        .request(
+            Method::GET,
+            &format!("/v1/charging/sessions/{id}?vehicle_id={vehicle_id}"),
+            None,
+            Some(token),
+        )
+        .await;
+    assert_eq!(detail.status, StatusCode::OK, "session: {}", detail.body);
+    let chart = app
+        .request(
+            Method::GET,
+            &format!("/v1/charging/chart-series?vehicle_id={vehicle_id}&lifetime=true"),
+            None,
+            Some(token),
+        )
+        .await;
+    assert_eq!(chart.status, StatusCode::OK, "chart: {}", chart.body);
+    let point = chart.body["daily_sessions"]
+        .as_array()
+        .expect("chart sessions")
+        .iter()
+        .find(|point| point["session_id"] == id.to_string())
+        .expect("session on the chart")
+        .clone();
+    let session = &detail.body["session"];
+    assert_eq!(point["cost_usd"], session["cost_usd"]);
+    assert_eq!(point["session_fee_usd"], session["session_fee_usd"]);
+    (
+        session["cost_usd"].clone(),
+        session["session_fee_usd"].clone(),
+    )
+}
+
+#[tokio::test]
+async fn place_saves_and_manual_costs_keep_the_fee_breakdown_current() {
+    let app = TestApp::new().await;
+    let email = "places-fee@example.com";
+    let token = register_and_login(&app, email).await;
+    let user_id = lookup_user_id(&app.pool, email).await;
+    let vehicle_id = insert_vehicle(&app.pool, user_id, "rivian-places-fee", "Truck").await;
+    let session = insert_session(
+        &app.pool,
+        vehicle_id,
+        "2026-08-01T02:00:00Z",
+        HOME_LAT,
+        HOME_LNG,
+        None,
+    )
+    .await;
+    let body = |rate: f64, fee: f64| {
+        let mut body = place_body(rate, 100.0);
+        body["charging"] = json!({ "billing_type": "per_kwh", "rate": rate, "session_fee": fee });
+        body
+    };
+
+    let created = app
+        .request(
+            Method::POST,
+            "/v1/places",
+            Some(body(0.2, 1.0)),
+            Some(&token),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::OK, "create: {}", created.body);
+    let place_id = created.body["id"].as_str().expect("place id").to_string();
+    assert_eq!(
+        cost_and_fee(&app, &token, vehicle_id, session).await,
+        (json!(11.0), json!(1.0))
+    );
+
+    let updated = app
+        .request(
+            Method::PUT,
+            &format!("/v1/places/{place_id}"),
+            Some(body(0.5, 2.5)),
+            Some(&token),
+        )
+        .await;
+    assert_eq!(updated.status, StatusCode::OK, "update: {}", updated.body);
+    assert_eq!(
+        cost_and_fee(&app, &token, vehicle_id, session).await,
+        (json!(27.5), json!(2.5))
+    );
+
+    let path = format!("/v1/charging/{session}?vehicle_id={vehicle_id}");
+    for (patch, expected) in [
+        (
+            json!({ "cost_mode": "manual", "cost_usd": 27.5 }),
+            (json!(27.5), Value::Null),
+        ),
+        (json!({ "cost_mode": "free" }), (json!(0.0), Value::Null)),
+        (
+            json!({ "cost_mode": "automatic" }),
+            (json!(27.5), json!(2.5)),
+        ),
+    ] {
+        let saved = app
+            .request(Method::PATCH, &path, Some(patch.clone()), Some(&token))
+            .await;
+        assert_eq!(saved.status, StatusCode::OK, "{patch}: {}", saved.body);
+        assert_eq!(
+            cost_and_fee(&app, &token, vehicle_id, session).await,
+            expected,
+            "{patch}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn shrinking_a_place_releases_sessions_outside_its_radius() {
     let app = TestApp::new().await;

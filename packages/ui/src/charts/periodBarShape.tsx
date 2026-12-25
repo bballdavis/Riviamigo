@@ -35,6 +35,8 @@ export interface PeriodBarDatum {
     columns?: string[];
     rows: PeriodBarTooltipRow[];
     summary: PeriodBarTooltipRow[];
+    /** What is inside the totals, on a line of its own below them. */
+    detail?: string | undefined;
     note?: string | undefined;
   };
 }

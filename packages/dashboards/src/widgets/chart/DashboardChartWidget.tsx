@@ -14,7 +14,6 @@ import {
   useEfficiencyByMode,
   useEfficiencyByTag,
   useEfficiencyTrend,
-  useEfficiencyVsTemp,
   usePhantomDrainPeriods,
   useRangeHistory,
   useSocHistory,
@@ -46,7 +45,7 @@ import { ChartPicker, Switch } from '@riviamigo/ui/primitives';
 import { useDocumentTheme } from '@riviamigo/ui/hooks';
 import { cn } from '@riviamigo/ui/lib/utils';
 import { formatDriveMode } from '@riviamigo/ui/lib/driveMode';
-import { formatMiles, formatTemp } from '@riviamigo/ui/lib/utils';
+import { formatMiles } from '@riviamigo/ui/lib/utils';
 import { DEFAULT_TARGET_TIRE_PRESSURE_PSI } from '@riviamigo/ui/lib/vehicleTires';
 import type { ChargeCurveAnalysisPoint } from '@riviamigo/types';
 import type { ChartDefinitionV1, ChartRecord } from '@riviamigo/types';
@@ -67,6 +66,7 @@ import {
   efficiencyTrendWindowOf,
   type EfficiencyTrendWindow,
 } from '../../charts/efficiencyTrendWindow';
+import { chartViewOf, supportsChartView } from '../../charts/chartView';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
@@ -87,8 +87,11 @@ import {
 import { useLinkedChartRequest } from './chartLinks';
 import { convertEfficiency, getEfficiencyUnit } from './efficiencyDisplay';
 import { EfficiencyBandSource } from './EfficiencyBandSource';
+import { EfficiencyTemperatureSource } from './EfficiencyTemperatureSource';
 import { ChargingCostSource, DailyDrivingSource, EnergyChargedSource } from './PeriodBarSources';
 import { ChartHelpInfo } from './ChartHelpInfo';
+import { ChartViewContext, ChartViewSwitch } from './ChartViewSwitch';
+import { useViewerPick } from './viewerPick';
 
 export { buildPhantomDrainDailySeries } from './PhantomDrainChart';
 
@@ -286,6 +289,7 @@ export function DashboardChartWidget({
       instance={instance}
       options={options}
       chartId={activeChartId}
+      chartDefinition={activeChartDefinition?.config}
       chartOptions={chartOptions}
       onChartChange={selectChart}
       search={search}
@@ -350,6 +354,8 @@ interface DashboardChartFrameProps {
   instance: WidgetInstance;
   options: ResolvedDashboardChartOptions;
   chartId: string;
+  /** The active chart as saved, for the view it opens in. */
+  chartDefinition?: ChartDefinitionV1 | undefined;
   chartOptions: Array<{ value: string; label: string }>;
   onChartChange: (value: string) => void;
   search: string;
@@ -374,6 +380,7 @@ function DashboardChartFrame({
   instance,
   options,
   chartId,
+  chartDefinition,
   chartOptions,
   onChartChange,
   search,
@@ -395,9 +402,18 @@ function DashboardChartFrame({
   const settingsTriggerRef = React.useRef<HTMLButtonElement | null>(null);
   const expandTriggerRef = React.useRef<HTMLButtonElement | null>(null);
   const { ref, height } = useMeasuredWidgetHeight(260, 160);
+  const [pickedView, setPickedView] = useViewerPick(
+    'view',
+    chartId,
+    chartDefinition ? chartViewOf(chartDefinition) : 'bar'
+  );
+  const view = supportsChartView(chartId) ? pickedView : null;
+  const viewSwitch = view ? <ChartViewSwitch value={view} onChange={setPickedView} /> : null;
+  const showPicker = options.showPicker && chartOptions.length > 1;
   const controls = (
     <div className="flex items-center gap-2">
-      <ChartHelpInfo chartId={chartId} chartTitle={chartTitle} />
+      {showPicker ? null : viewSwitch}
+      <ChartHelpInfo chartId={chartId} chartTitle={chartTitle} view={view} />
       <button
         ref={settingsTriggerRef}
         type="button"
@@ -426,7 +442,7 @@ function DashboardChartFrame({
   );
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
-      {options.showPicker && chartOptions.length > 1 ? (
+      {showPicker ? (
         <ChartPicker
           value={chartId}
           options={chartOptions}
@@ -435,6 +451,7 @@ function DashboardChartFrame({
           onSearchChange={onSearchChange}
           className="shrink-0"
           trailing={controls}
+          accessory={viewSwitch}
           defaultValue={defaultChartId}
           favoriteValue={favoriteChartId}
           onSetDefault={onSetDefault}
@@ -457,7 +474,7 @@ function DashboardChartFrame({
       )}
       {!viewerOpen ? (
         <div ref={ref} className="min-h-0 flex-1 overflow-hidden">
-          {renderChart(height)}
+          <ChartViewContext.Provider value={view}>{renderChart(height)}</ChartViewContext.Provider>
         </div>
       ) : null}
       <ChartSettingsPanel
@@ -521,12 +538,17 @@ function DashboardChartFrame({
           favoriteChartId={favoriteChartId}
           onSetDefault={onSetDefault}
           onClearDefault={onClearDefault}
+          accessory={viewSwitch}
           onClose={() => {
             setViewerOpen(false);
             requestAnimationFrame(() => expandTriggerRef.current?.focus());
           }}
         >
-          {(viewerHeight) => renderChart(viewerHeight, 'mobile-viewer')}
+          {(viewerHeight) => (
+            <ChartViewContext.Provider value={view}>
+              {renderChart(viewerHeight, 'mobile-viewer')}
+            </ChartViewContext.Provider>
+          )}
         </MobileChartViewer>
       ) : null}
     </div>
@@ -668,6 +690,7 @@ function AssignedChartRuntime({
       instance={instance}
       options={options}
       chartId={active.slug}
+      chartDefinition={active.config}
       chartOptions={chartOptions}
       onChartChange={selectChart}
       search={search}
@@ -1301,29 +1324,6 @@ function EfficiencyTrendSource({
       smoothness={smoothness}
       interactionMode={chartInteractionMode(presentation)}
       {...(yRange ? { yRange } : {})}
-    />
-  );
-}
-
-function EfficiencyTemperatureSource({
-  definition,
-  chartDefinition,
-  ctx,
-  height,
-}: ActiveDashboardChartSourceProps) {
-  const { data = [], isLoading } = useEfficiencyVsTemp(
-    ctx.vehicleId,
-    ctx.from,
-    ctx.to,
-    ctx.tripTagFilter
-  );
-  return (
-    <EfficiencyTemperatureChart
-      definition={definition}
-      chartDefinition={chartDefinition}
-      data={data}
-      loading={isLoading}
-      height={height}
     />
   );
 }
@@ -2237,55 +2237,6 @@ function EfficiencyTrendChart({
       showPoints={chartDefinition.display.showPoints ?? false}
       connectGaps={chartDefinition.interaction.connectGaps}
       interactionMode={interactionMode}
-    />
-  );
-}
-
-function EfficiencyTemperatureChart({
-  definition,
-  chartDefinition,
-  data,
-  loading,
-  height,
-}: {
-  definition: DashboardChartDefinition;
-  chartDefinition: ChartDefinitionV1;
-  data: Array<{
-    temp_c_low: number;
-    temp_c_high: number;
-    avg_efficiency_wh_mi: number | null;
-    total_miles?: number | null;
-    avg_speed_mph?: number | null;
-  }>;
-  loading: boolean;
-  height: number;
-}) {
-  const isDark = useDocumentTheme();
-  const seriesColor = editedSeriesColor(chartDefinition, 'accent', isDark);
-  const distanceDisplay = resolveDisplayUnit('mi');
-  const speedDisplay = resolveDisplayUnit('mph');
-  const points = data
-    .filter((point) => point.avg_efficiency_wh_mi != null)
-    .sort((left, right) => right.temp_c_low - left.temp_c_low)
-    .map((point) => ({
-      label: formatTemp(point.temp_c_low),
-      value: convertEfficiency(point.avg_efficiency_wh_mi),
-      distance: typeof point.total_miles === 'number' ? Math.round(distanceDisplay.convert(point.total_miles)) : null,
-      speed: typeof point.avg_speed_mph === 'number' ? speedDisplay.convert(point.avg_speed_mph) : null,
-    }));
-
-  return (
-    <EfficiencyPillBarChart
-      data={points.filter(
-        (point): point is (typeof points)[number] & { value: number } => point.value != null
-      )}
-      loading={loading}
-      emptyTitle={definition.emptyTitle}
-      height={height}
-      valueUnit={getEfficiencyUnit()}
-      {...(distanceDisplay.unit ? { distanceUnit: distanceDisplay.unit } : {})}
-      {...(speedDisplay.unit ? { speedUnit: speedDisplay.unit } : {})}
-      {...(seriesColor ? { seriesColor } : {})}
     />
   );
 }

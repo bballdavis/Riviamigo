@@ -83,6 +83,15 @@ Each row's efficiency is weighted by distance, so a long drive counts for more
 than a short one. The trip count and distance beside a row show how much
 driving it rests on.
 
+**Efficiency by Temperature** has a second view. The two icons beside the info
+icon switch between **Bar chart** and **Bar + line chart**. The second shows the
+distance driven in each temperature band as bars, on the left axis, and the
+band's efficiency as a line, on the right axis, from cold to warm. The figures
+are the same in both. A band with no trips leaves a gap in the line. Your pick
+stays when you change the date range or leave the page and come back, until you
+reload it. To change the view the chart opens with, see
+[Default view](./chart-customization.md#default-view).
+
 ## Efficiency by Speed and Trip Length
 
 These two charts answer how much speed costs and how much short trips pull

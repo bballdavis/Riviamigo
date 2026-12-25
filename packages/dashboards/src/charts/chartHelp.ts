@@ -1,3 +1,5 @@
+import type { ChartView } from './chartView';
+
 /**
  * How to read a bundled chart, shown in a rich tooltip behind an info icon
  * beside the chart picker. Keyed by bundled chart slug, so a personal override
@@ -21,10 +23,14 @@ const RELATIVE_BARS: ChartHelp = {
 const BAND_OVERLAP =
   'Highway trips tend to be both faster and longer, so speed and trip length overlap. Neither chart alone proves a cause; compare them side by side.';
 
+function bandDescription(band: string) {
+  return `Bars show the distance driven in each ${band} band; the line shows distance-weighted efficiency on the right axis. A band with little distance behind it is less reliable, and a gap in the line means no trips.`;
+}
+
 function bandHelp(band: string): ChartHelp {
   return {
     paragraphs: [
-      `Bars show the distance driven in each ${band} band; the line shows distance-weighted efficiency on the right axis. A band with little distance behind it is less reliable, and a gap in the line means no trips.`,
+      bandDescription(band),
       BAND_OVERLAP,
     ],
     more: 'More in the Efficiency guide, under Efficiency by Speed and Trip Length.',
@@ -60,6 +66,13 @@ const CHART_HELP: Readonly<Record<string, ChartHelp>> = {
   'efficiency-trip-length': bandHelp('trip-length'),
 };
 
-export function getChartHelp(slug: string | null | undefined): ChartHelp | undefined {
+/** Efficiency by Temperature's bar + line view, whose bars are distance. */
+const TEMPERATURE_BAR_LINE: ChartHelp = {
+  paragraphs: [bandDescription('temperature')],
+  more: 'More in the Efficiency guide, under Reading the grouped charts.',
+};
+
+export function getChartHelp(slug: string | null | undefined, view?: ChartView | null): ChartHelp | undefined {
+  if (slug === 'efficiency-temperature' && view === 'bar-line') return TEMPERATURE_BAR_LINE;
   return slug ? CHART_HELP[slug] : undefined;
 }

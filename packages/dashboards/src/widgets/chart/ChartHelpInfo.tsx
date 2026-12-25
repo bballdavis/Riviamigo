@@ -1,10 +1,11 @@
 import { Info } from 'lucide-react';
 import { Tooltip } from '@riviamigo/ui/primitives';
 import { getChartHelp } from '../../charts/chartHelp';
+import type { ChartView } from '../../charts/chartView';
 
 /** Info icon beside the chart picker that explains how to read the active chart. */
-export function ChartHelpInfo({ chartId, chartTitle }: { chartId: string; chartTitle: string }) {
-  const help = getChartHelp(chartId);
+export function ChartHelpInfo({ chartId, chartTitle, view }: { chartId: string; chartTitle: string; view?: ChartView | null }) {
+  const help = getChartHelp(chartId, view);
   if (!help) return null;
   return (
     <Tooltip

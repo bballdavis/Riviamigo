@@ -302,6 +302,28 @@ describe('ChartEditorPage preview data flow', () => {
     expect(screen.getByRole('button', { name: 'Showing all curves' })).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('sets the default view of Efficiency by Temperature', () => {
+    const bundled = getBundledChartDefinition('efficiency-temperature');
+    if (!bundled) throw new Error('efficiency-temperature default is missing');
+    const { slug, title, description, ...config } = bundled;
+    const personal: ChartRecord = {
+      id: 'personal-temperature', ownerId: 'user-1', slug, name: title, description,
+      isDefault: false, isLocked: false, isEnabled: true, baselineRevision: 5, config,
+    };
+    managerDataMock.value = [{
+      effective: personal, personalOverride: personal,
+      systemBase: { ...personal, id: 'system-temperature', ownerId: null, isDefault: true },
+      origin: 'override',
+      permissions: { read: true, edit: true, duplicate: true, reset: true, restore: false, delete: true, lock: false },
+    }];
+    render(<ChartEditorPage mode="edit" chartId="personal-temperature" />);
+    fireEvent.click(screen.getByRole('button', { name: 'curves' }));
+    const select = screen.getByLabelText(/Default view/);
+    expect(select).toHaveValue('bar');
+    fireEvent.change(select, { target: { value: 'bar-line' } });
+    expect(select).toHaveValue('bar-line');
+  });
+
   describe('Daily Phantom Drain park colors', () => {
     function renderPhantomDrainEditor() {
       const bundled = getBundledChartDefinition('phantom-drain');

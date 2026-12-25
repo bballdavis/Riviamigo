@@ -404,7 +404,7 @@ export function PeriodBarChart({
  * totals under a divider. Column headings only when a row has more than one value.
  */
 function PeriodTooltip({ datum, period }: { datum: PeriodBarDatum; period: ChartPeriod }) {
-  const { columns, rows, summary, note } = datum.tooltip;
+  const { columns, rows, summary, detail, note } = datum.tooltip;
   const valueColumns = Math.max(1, columns?.length ?? 1);
   const hasRows = rows.length > 0 || summary.length > 0;
   return (
@@ -432,6 +432,8 @@ function PeriodTooltip({ datum, period }: { datum: PeriodBarDatum; period: Chart
           ) : null}
         </table>
       ) : null}
+      {/* Wraps to the table's width instead of widening the tooltip. */}
+      {detail ? <p className="mt-1.5 w-0 min-w-full text-fg-secondary">{detail}</p> : null}
       {note ? <p className={cn('text-fg-tertiary', hasRows && 'mt-1.5')}>{note}</p> : null}
     </div>
   );
