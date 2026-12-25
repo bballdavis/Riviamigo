@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import chartSeeds from '../../../../packages/dashboards/src/charts/defaults/defaults.json';
 import { DashboardRenderer, getDefaultBySlug, type DashboardConfig, type WidgetInstance } from '@riviamigo/dashboards';
-import { findTripsViewPair, foldTripsViewPair } from '../../../../packages/dashboards/src/tripsView';
+import { findTripsViewPair, foldTripsViewPair, TRIPS_VIEW_WAIT_MS } from '../../../../packages/dashboards/src/tripsView';
 import {
   getTripSelectionSnapshot,
   resetTripSelection,
@@ -161,6 +161,39 @@ describe('Trips view toggle', () => {
     expect(cell(MAP_ID)).toBe(place);
     expect(place.style.cssText).toBe(held);
     expect(mocks.drivingDays).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the charts without a cached choice', undefined, 'Charts', 'map'],
+    ['the cached choice', { trips_view: 'map' }, 'Map', 'charts'],
+  ] as const)('stops waiting after three seconds on %s, and a late answer does not swap it', (_name, data, opened, late) => {
+    vi.useFakeTimers();
+    try {
+      mocks.preferences = { data, isFetching: true, isStale: true };
+      const { rerender } = render(<DashboardRenderer config={trips} ctx={ctx} />);
+      act(() => vi.advanceTimersByTime(TRIPS_VIEW_WAIT_MS - 1));
+      expect(screen.queryByRole('group', { name: 'Trips view' })).toBeNull();
+      act(() => vi.advanceTimersByTime(1));
+      expect(option(opened)).toHaveAttribute('aria-pressed', 'true');
+
+      mocks.preferences = { data: { trips_view: late }, isFetching: false, isStale: false };
+      rerender(<DashboardRenderer config={trips} ctx={{ ...ctx }} />);
+      expect(option(opened)).toHaveAttribute('aria-pressed', 'true');
+      expect(mocks.save).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops the selected trips when another dashboard takes over in place', () => {
+    const custom = (id: string): DashboardConfig => ({ ...trips, id, slug: 'custom' });
+    const customCtx = { ...ctx, dashboardSlug: 'custom' };
+    const { rerender } = render(<DashboardRenderer config={custom('a')} ctx={customCtx} />);
+    act(() => toggleTripSelection('trip-1'));
+    rerender(<DashboardRenderer config={{ ...custom('a'), name: 'Renamed' }} ctx={customCtx} />);
+    expect(getTripSelectionSnapshot().selectedIds).toEqual(['trip-1']);
+    rerender(<DashboardRenderer config={custom('b')} ctx={customCtx} />);
+    expect(getTripSelectionSnapshot().selectedIds).toEqual([]);
   });
 
   it('saves a pick, keeps focus on the toggle, and keeps the selected trips and the picked chart', async () => {

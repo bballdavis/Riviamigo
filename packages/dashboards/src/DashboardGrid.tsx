@@ -203,7 +203,7 @@ export function DashboardGrid({ widgets, ctx }: DashboardGridProps) {
 
 /** The Trips dashboard, with its charts and map taking turns in one cell. */
 function TripsDashboardGrid({ widgets, ctx, pair }: DashboardGridProps & { pair: TripsViewPair }) {
-  const { view, choose, showCharts } = useTripsView();
+  const { view, choose, showCharts } = useTripsView(ctx);
   const [chartPicks] = React.useState(() => new Map());
   const shown = view === 'map' ? pair.map : pair.charts;
   const cells = React.useMemo(() => {

@@ -241,6 +241,9 @@ for (const viewport of [
       await expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByRole('button', { name: 'Chart', exact: true })).toContainText('Daily Driving');
       await expect(card('charts')).toBeInViewport();
+      // Changing the efficiency units starts the dashboard over, but not the visit.
+      await page.getByRole('button', { name: /^Toggle efficiency units/ }).click();
+      await expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
       expect(requests.saved).toEqual(['map']);
       await page.reload();
       await expect(option('Map')).toHaveAttribute('aria-pressed', 'true');

@@ -4,6 +4,7 @@ import { useUpdateTripsView, useUserPreferences } from '@riviamigo/hooks';
 import type { TripsViewPreference } from '@riviamigo/types';
 import { SegmentedControl } from '@riviamigo/ui/primitives';
 import { DASHBOARD_GRID_COLUMNS, layoutsOverlap } from './dashboardModel';
+import type { WidgetCtx } from './registry';
 import type { WidgetInstance, WidgetLayout } from './schema';
 import { isChartSectionWidget } from './widgets/chart/chartSectionCatalog';
 
@@ -66,27 +67,46 @@ export function foldTripsViewPair(
   return { slot, others: [...above, ...below] };
 }
 
+/** How long the place may stay empty for the saved choice before opening without it. */
+export const TRIPS_VIEW_WAIT_MS = 3_000;
+
 /**
- * The view on screen: null until the account's saved choice is known, so the
- * wrong card never shows first. After that only the person changes it.
+ * The view on screen: null while the account's saved choice loads, so the
+ * wrong card does not show first. Once a view shows, only the person changes
+ * it, so a late answer never swaps it. The page keeps it for the visit.
  */
-export function useTripsView() {
+export function useTripsView({ tripsView, setTripsView }: Pick<WidgetCtx, 'tripsView' | 'setTripsView'>) {
   const preferences = useUserPreferences();
   const { mutate: save } = useUpdateTripsView();
-  const [view, setView] = React.useState<TripsViewPreference | null>(null);
+  // For a dashboard rendered outside the page shell.
+  const [localView, setLocalView] = React.useState<TripsViewPreference | null>(null);
+  const current = (setTripsView ? tripsView : localView) ?? null;
+  const setView = setTripsView ?? setLocalView;
+
   // The browser's saved copy can be older than a choice made on another device.
-  const waiting = preferences.isFetching && (preferences.data === undefined || preferences.isStale);
-  if (view === null && !waiting) {
-    // Older servers do not send the field.
-    setView(preferences.data?.trips_view === 'map' ? 'map' : 'charts');
-  }
+  const waiting = current === null
+    && preferences.isFetching && (preferences.data === undefined || preferences.isStale);
+  const [waitedOut, setWaitedOut] = React.useState(false);
+  React.useEffect(() => {
+    setWaitedOut(false);
+    if (!waiting) return;
+    const timer = setTimeout(() => setWaitedOut(true), TRIPS_VIEW_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
+  // Older servers do not send the field.
+  const saved: TripsViewPreference = preferences.data?.trips_view === 'map' ? 'map' : 'charts';
+  const view = current ?? (waiting && !waitedOut ? null : saved);
+  React.useLayoutEffect(() => {
+    if (current === null && view !== null) setView(view);
+  }, [current, view, setView]);
 
   const choose = React.useCallback((next: TripsViewPreference) => {
     setView(next);
     save(next);
-  }, [save]);
+  }, [save, setView]);
   /** Shows the charts for this visit without saving that. */
-  const showCharts = React.useCallback(() => setView('charts'), []);
+  const showCharts = React.useCallback(() => setView('charts'), [setView]);
   return { view, choose, showCharts };
 }
 
