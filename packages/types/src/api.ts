@@ -2115,3 +2115,9 @@ export interface OwnershipLookupVehicle {
   premium_fuel: boolean;
   fuel_description: string;
 }
+
+/** `GET`, `PUT` and `DELETE /v1/settings/sidebar-order`. */
+export interface SidebarPageOrderResponse {
+  /** Sidebar page keys in the order to show them; null is the app default. */
+  page_order: string[] | null;
+}

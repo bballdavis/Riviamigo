@@ -41,6 +41,8 @@ export const queryKeys = {
   appTimezone: { current: ['app-timezone'] as const },
   appVersion: { current: ['app-version'] as const },
   updateCheck: { current: ['update-check-settings'] as const },
+  /** The installation-wide order of the sidebar's pages. */
+  sidebarPageOrder: { current: ['sidebar-page-order'] as const },
   backups: {
     all: ['backup-overview'] as const,
     overview: (page?: number, perPage?: number) => ['backup-overview', page, perPage] as const,
@@ -64,6 +66,13 @@ export const queryKeys = {
   },
   charging: {
     detail: (sessionId: string | null, vehicleId: string | null) => ['charging', 'detail', sessionId, vehicleId] as const,
+    /** Under `charging`, so a session edit refreshes it with the summary. */
+    summaryDetails: (vehicleId: string | null, from: string | null, to: string | null) =>
+      ['charging', 'summary-details', vehicleId, from, to] as const,
+  },
+  overview: {
+    rangeSummary: (vehicleId: string | null, from: string | null, to: string | null) =>
+      ['overview', 'range-summary', vehicleId, from, to] as const,
   },
   ownership: {
     /** One step of the vehicle lookup cascade; the year, make, and model narrow it. */

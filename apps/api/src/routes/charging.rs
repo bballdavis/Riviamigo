@@ -18,11 +18,17 @@ use chrono::{DateTime, NaiveDate, Utc};
 use futures::future::try_join_all;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+pub mod summary_details;
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/charging", get(list_sessions))
         .route("/charging/chart-series", get(get_chart_series))
         .route("/charging/summary", get(get_summary))
+        .route(
+            "/charging/summary/details",
+            get(summary_details::get_summary_details),
+        )
         .route("/charging/sessions", get(list_sessions))
         .route("/charging/sessions/{id}/curve", get(get_session_curve))
         .route(
@@ -1085,7 +1091,7 @@ async fn list_sessions_response(
             cs.ended_at, cs.location_lat, cs.location_lng, \
                 cs.source_location_lat, cs.source_location_lng, cs.location_override_mode, \
                 cs.cost_override_mode, cs.cost_override_usd, \
-                COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', CASE WHEN cs.network_vendor ~ '_' AND cs.network_vendor !~ '[a-z]' THEN initcap(replace(TRIM(cs.network_vendor), '_', ' ')) ELSE NULLIF(TRIM(cs.network_vendor), '') END, NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name, \
+                {location} AS location_name, \
                 cs.is_home, COALESCE(cs.charger_type, \
                     CASE \
                         WHEN lower(COALESCE(cs.network_vendor, '')) = ANY(ARRAY['tesla','rivian','electrify america','evgo']) THEN 'dc' \
@@ -1110,6 +1116,7 @@ async fn list_sessions_response(
          ORDER BY page.position",
         sort_by.order_by(p.sort_dir.unwrap_or_default()), PEAK_KW,
         c::COST, c::LIST, c::ENERGY, c::LATEST,
+        location = c::LOCATION_NAME,
     )))
         .bind(vehicle_id)
         .bind(from)
@@ -1200,14 +1207,14 @@ async fn get_chart_series_response(
     let (from, to) = resolve_time_bounds(p.from, p.to, p.lifetime.unwrap_or(false), 90);
 
     let rows = sqlx::query_as::<_, ChartSeriesSessionSourceRow>(
-        "SELECT
+        sqlx::AssertSqlSafe(format!("SELECT
             cs.id AS session_id,
             cs.started_at,
             TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local,
             COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) AS energy_kwh,
             cs.cost_usd,
             cs.session_fee_usd,
-            COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', CASE WHEN cs.network_vendor ~ '_' AND cs.network_vendor !~ '[a-z]' THEN initcap(replace(TRIM(cs.network_vendor), '_', ' ')) ELSE NULLIF(TRIM(cs.network_vendor), '') END, NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name,
+            {location} AS location_name,
             cs.charger_type,
             cs.network_vendor,
             cs.is_home,
@@ -1224,7 +1231,7 @@ async fn get_chart_series_response(
          LEFT JOIN riviamigo.geofences g ON g.id = cs.geofence_id
          LEFT JOIN riviamigo.addresses a ON a.id = cs.address_id
          WHERE cs.vehicle_id=$1 AND cs.started_at>=$2 AND cs.started_at<=$3
-         ORDER BY cs.started_at ASC, cs.id ASC",
+         ORDER BY cs.started_at ASC, cs.id ASC", location = c::LOCATION_NAME))
     )
     .bind(vehicle_id)
     .bind(from)
@@ -1390,7 +1397,7 @@ async fn get_session_response(
             cs.ended_at, cs.location_lat, cs.location_lng, \
                 cs.source_location_lat, cs.source_location_lng, cs.location_override_mode, \
                 cs.cost_override_mode, cs.cost_override_usd, \
-                COALESCE(g.name, a.display_name, CASE WHEN cs.is_home THEN 'Home' END, CASE WHEN cs.location_override_mode IS DISTINCT FROM 'none' THEN NULLIF(CONCAT_WS(' · ', CASE WHEN cs.network_vendor ~ '_' AND cs.network_vendor !~ '[a-z]' THEN initcap(replace(TRIM(cs.network_vendor), '_', ' ')) ELSE NULLIF(TRIM(cs.network_vendor), '') END, NULLIF(TRIM(cs.rivian_city), '')), '') END) AS location_name, \
+                {location} AS location_name, \
                 cs.is_home, COALESCE(cs.charger_type, \
                     CASE \
                         WHEN lower(COALESCE(cs.network_vendor, '')) = ANY(ARRAY['tesla','rivian','electrify america','evgo']) THEN 'dc' \
@@ -1421,6 +1428,7 @@ async fn get_session_response(
          {} \
             WHERE cs.id=$1 AND cs.vehicle_id=$2",
         c::COST, c::DETAIL, c::ENERGY, c::TELEM,
+        location = c::LOCATION_NAME,
     )))
         .bind(id)
         .bind(vehicle_id)
@@ -1489,37 +1497,7 @@ async fn get_summary_response(
     let (from, to) = resolve_time_bounds(p.from, p.to, p.lifetime.unwrap_or(false), 365);
 
     let agg = sqlx::query_as::<_, SummaryAggRow>(
-        "WITH normalized AS (
-            SELECT
-                COALESCE(kwh_added, energy_added_wh / 1000.0) AS energy_kwh,
-                is_home,
-                charger_type,
-                network_vendor,
-                charge_limit,
-                cost_usd,
-                energy_used_wh,
-                delivered_energy_kwh,
-                energy_into_battery_kwh,
-                energy_added_wh / 1000.0 AS estimate_kwh,
-                is_free_session,
-                range_added_km,
-                rivian_paid_total,
-                COALESCE(max_charge_rate_kw, avg_charge_rate_kw,
-                    CASE WHEN duration_minutes > 0 THEN COALESCE(kwh_added, energy_added_wh / 1000.0) / (duration_minutes::float8 / 60.0) END
-                ) AS rate_kw
-            FROM riviamigo.charge_sessions
-            WHERE vehicle_id=$1 AND started_at>=$2 AND started_at<=$3
-        ),
-        typed AS (
-            SELECT *,
-                COALESCE(charger_type, CASE
-                    WHEN lower(COALESCE(network_vendor, '')) = ANY(ARRAY['tesla','rivian','electrify america','evgo']) THEN 'dc'
-                    WHEN rate_kw < 12 THEN 'ac'
-                    WHEN rate_kw < 20 THEN 'ac_l2'
-                    WHEN rate_kw IS NOT NULL THEN 'dc'
-                END) AS derived_type
-            FROM normalized
-        )
+        sqlx::AssertSqlSafe(format!("{}
         SELECT COALESCE(SUM(energy_kwh),0) AS total_kwh,
             COUNT(*) AS session_count,
             COALESCE(SUM(CASE WHEN is_home THEN energy_kwh ELSE 0 END),0) AS home_kwh,
@@ -1546,7 +1524,7 @@ async fn get_summary_response(
             COUNT(*) FILTER (WHERE is_free_session) AS free_session_count,
             SUM(range_added_km) AS total_range_added_km,
             SUM(rivian_paid_total) AS rivian_paid_total_usd
-         FROM typed"
+         FROM typed", c::SUMMARY_SESSIONS))
     )
     .bind(vehicle_id)
     .bind(from)

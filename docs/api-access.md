@@ -82,14 +82,20 @@ routes.
 | Battery | `GET /v1/battery/soc`, `/range`, `/capacity`, `/health`, `/mileage`, `/phantom-drain`, `/degradation` |
 | Metrics | `GET /v1/metrics/catalog`, `/value`, `/series`; `POST /v1/metrics/batch` |
 | Trips | `GET /v1/trips`, `/trips/daily` (trips, distance, driving time, and top speed per local day, with the same tag filters as the list), `/trips/map`, and `/trips/{id}` with `/detail`, `/track`, `/speed`, `/elevation`, `/power`, or `/series`; `GET /v1/vehicles/{id}/drives/{trip_id}/power` is the path-scoped power alias. Vehicle members may read `/v1/vehicles/{id}/trip-tags`; owners and managers may create, update, delete, and batch-assign those shared tags. |
-| Charging | `GET /v1/charging`, `/summary`, `/chart-series`, `/curve-analysis`, and individual session/curve routes, including `/charging/sessions/{id}/readings`, which returns the session's measured power readings (from one source, named in `power_source`) and battery readings for plotting, each thinned evenly to at most 5,000; path-scoped aliases are available below `/v1/vehicles/{id}/charging-sessions` and `/costs`. Managers may patch a session with additive `location_mode` (`automatic`, `saved_place`, `none`) and `cost_mode` (`automatic`, `free`, `manual`); legacy `{ place_id }` requests remain supported. `GET/PATCH /v1/vehicles/{id}/charging-networks` exposes only networks already observed for that vehicle and lets managers mark their automatic cost as Free. |
+| Charging | `GET /v1/charging`, `/summary`, `/summary/details` (the sessions and energy behind the summary's highest limit, efficiency, highest rate, and average session), `/chart-series`, `/curve-analysis`, and individual session/curve routes, including `/charging/sessions/{id}/readings`, which returns the session's measured power readings (from one source, named in `power_source`) and battery readings for plotting, each thinned evenly to at most 5,000; path-scoped aliases are available below `/v1/vehicles/{id}/charging-sessions` and `/costs`. Managers may patch a session with additive `location_mode` (`automatic`, `saved_place`, `none`) and `cost_mode` (`automatic`, `free`, `manual`); legacy `{ place_id }` requests remain supported. `GET/PATCH /v1/vehicles/{id}/charging-networks` exposes only networks already observed for that vehicle and lets managers mark their automatic cost as Free. |
 | Efficiency | `GET /v1/efficiency/summary`, `/by-mode`, `/by-tag`, `/by-speed`, `/by-trip-length`, `/trend`, `/vs-temp`, `/range-vs-temp`. The summary's `overall` (`wh_per_mi`, `energy_used_kwh`, `miles`) covers all battery energy used, parked included; it is `null` with a tag filter or when the range has too little data |
-| Overview | `GET /v1/dashboard/overview/{vehicle_id}` and `GET /v1/vehicles/{id}/live-session` |
+| Overview | `GET /v1/dashboard/overview/{vehicle_id}`, `/v1/dashboard/overview/{vehicle_id}/range-summary` (drive modes, altitude, cabin temperature, speed, and software for a date range), and `GET /v1/vehicles/{id}/live-session` |
 | Grafana compatibility | `GET /v1/grafana`; `POST /v1/grafana/search`, `/query`, `/annotations`, `/tag-keys`, `/tag-values` |
 
 In the overview response, `live` holds the last known value of each field. The
 fields can differ in age: `ts` is the time of the newest vehicle event, not of
 every field.
+
+The range summary and the charging summary details take the same `from`, `to`,
+and `lifetime` as the other range endpoints. In both, `null` means the range has
+no data for that value (counts and total energy are 0 instead); `drive_modes` is an empty list without
+trips. The current software version and current charge limit are the vehicle's
+latest, whatever the range.
 
 `GET /v1/vehicles/{id}/live-session` returns `200` with the latest ephemeral
 charging snapshot while the vehicle is actively charging. It returns `204` when
@@ -207,6 +213,17 @@ Signed-in browser sessions read `GET /v1/settings/update-check`, which returns
 super users can change them. Supported frequencies are `hourly`, `daily`,
 `weekly`, and `monthly` (30 days). These session-only routes are unavailable to
 integration API keys.
+
+## Installation-wide sidebar page order
+
+Signed-in browser sessions read `GET /v1/settings/sidebar-order`, which returns
+`{"page_order":null}` while the app default applies, or the saved page keys such
+as `{"page_order":["trips","dashboard","battery"]}`. Administrators and super
+users save with `PUT` (the same field) and return to the app default with
+`DELETE`. A list holds 1 to 32 different keys of up to 40 lowercase letters,
+digits, or hyphens; subpages cannot be listed. Keys the app does not know are
+stored and ignored, and pages missing from the list are shown after it. These
+session-only routes are unavailable to integration API keys.
 
 Raw Rivian WebSocket event payloads, vehicle membership lists, invitations, and
 all configuration routes remain session-only. They are diagnostic or account

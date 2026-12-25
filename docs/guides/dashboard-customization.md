@@ -1,6 +1,6 @@
 ---
 title: Manage dashboards
-description: Understand system defaults and personal copies, and reset, export, or restore dashboards.
+description: Change the sidebar page order, understand system defaults and personal copies, and reset, export, or restore dashboards.
 slug: /using-riviamigo/dashboard-customization/
 sidebar_label: Manage dashboards
 app_page:
@@ -15,6 +15,24 @@ Riviamigo keeps an installation-wide system version of each built-in dashboard a
 To change what a dashboard shows, see [Edit a dashboard](./dashboard-editing.md), [Vehicle Overview](./vehicle-overview.md), and [Sensor chips](./sensor-chips.md).
 
 ![Settings > Dashboards, listing system defaults and personal dashboards](../assets/guides/dashboards/settings-dashboards.webp)
+
+## Change the sidebar page order
+
+Administrators and super users can put the pages in the sidebar, and in the phone menu, in any order. The order is shared by everyone on the installation.
+
+1. Open **Settings > Dashboards**. The **Page order** list is at the top.
+2. Move a page with its up and down buttons, or drag it.
+3. Choose **Save**. **Discard** puts the list back as it was.
+
+Other people see the new order the next time their app loads it, at the latest when they reload.
+
+- Phantom Drain moves with Battery and cannot be moved on its own.
+- Users, Settings, and Sign out stay at the bottom.
+- Overview is still the page that opens first, wherever you put it.
+- Ownership is listed while you have it turned on. Turned off, it keeps its place in the saved order.
+- A page added by a later release appears at the end of your saved order.
+
+**Reset to app default**, the counter-clockwise arrow on the card, restores the order that ships with Riviamigo after you confirm. It changes only the order, not any dashboard.
 
 ## System defaults and personal copies
 

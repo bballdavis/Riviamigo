@@ -149,7 +149,7 @@ export function TripStatWidget({ instance, ctx }: { instance: WidgetInstance; ct
             <div className="absolute inset-x-0 bottom-[2px] h-px bg-accent/35" aria-hidden="true" />
           </div>
         ) : null}
-  
+
         <div className={cn('relative z-10 flex flex-col', !hasSelection && spriteData.length === 0 && 'flex-1 justify-center')}>
           <div className="flex items-start justify-between gap-3">
             <StatTitle>

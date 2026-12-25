@@ -174,7 +174,7 @@ export function ChargingStatWidget({ instance, ctx }: { instance: WidgetInstance
           </StatTitle>
           <Icon icon={definition.icon} className="h-4 w-4 shrink-0 text-accent" />
         </div>
-  
+
         <div className="mt-1.5 flex items-baseline gap-1">
           <span
             className={cn(
@@ -185,7 +185,7 @@ export function ChargingStatWidget({ instance, ctx }: { instance: WidgetInstance
             {value}
           </span>
         </div>
-  
+
         {secondary ? (
           <p className="mt-0.5 truncate text-xs text-fg-tertiary">{secondary}</p>
         ) : null}

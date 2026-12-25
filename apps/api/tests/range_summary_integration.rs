@@ -1,0 +1,799 @@
+//! The Overview range summary and the charging summary details (issue #285)
+//! over HTTP, against the migrated schema: every value, an empty range, local
+//! day edges, imported history, and who may read them. Needs the local
+//! TimescaleDB.
+
+mod support;
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+
+use axum::{
+    body::{to_bytes, Body},
+    extract::ConnectInfo,
+    http::{header::AUTHORIZATION, Request, StatusCode},
+    Router,
+};
+use chrono::{DateTime, Duration, Utc};
+use riviamigo_api::{
+    config::Config,
+    ingestion::supervisor::SupervisorHandle,
+    keys::bootstrap_keys,
+    middleware::auth::{issue_access_token, AppState, JwtKeys},
+    routes::{self, api_keys::hash_api_key},
+};
+use serde_json::{json, Value};
+use sqlx::{postgres::PgPoolOptions, PgPool};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+use support::TestDatabase;
+
+fn redis_url() -> String {
+    std::env::var("RIVIAMIGO_TEST_REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379/".into())
+}
+
+struct TestApp {
+    router: Router,
+    pool: PgPool,
+    keys: Arc<JwtKeys>,
+    _database: TestDatabase,
+}
+
+impl TestApp {
+    async fn new() -> Self {
+        let database = TestDatabase::create("riviamigo_range_summary_test").await;
+        let db_url = database.url().to_string();
+        let pool = PgPoolOptions::new()
+            .max_connections(2)
+            .connect(&db_url)
+            .await
+            .expect("db connect");
+        sqlx::migrate!("./migrations")
+            .run(&pool)
+            .await
+            .expect("migrate schema");
+        let keys = bootstrap_keys(&pool, None, None, None)
+            .await
+            .expect("bootstrap keys");
+        let jwt_keys =
+            Arc::new(JwtKeys::new(&keys.jwt_private_pem, &keys.jwt_public_pem).expect("jwt keys"));
+        let state = AppState {
+            pool: pool.clone(),
+            redis: redis::Client::open(redis_url()).expect("redis client"),
+            jwt_keys: jwt_keys.clone(),
+            age_key: keys.age_key,
+            config: Config {
+                database_url: db_url,
+                redis_url: redis_url(),
+                jwt_secret: None,
+                jwt_public_key: None,
+                age_encryption_key: None,
+                port: 0,
+                allowed_origins: vec![],
+                s3_endpoint: None,
+                s3_access_key: None,
+                s3_secret_key: None,
+                backup_artifact_dir: std::env::temp_dir()
+                    .join("riviamigo-range-summary-test-backups")
+                    .to_string_lossy()
+                    .into_owned(),
+                backup_driver: "pg_dump".into(),
+                backup_poll_interval_seconds: 60,
+                restore_agent_url: "http://127.0.0.1:3002".into(),
+                restore_agent_key_file: "/backups/.restore-agent-key".into(),
+                recovery: riviamigo_api::config::RecoveryConfig::default(),
+                origin_bind: riviamigo_api::config::OriginBindConfig::default(),
+                security: Default::default(),
+                rivian_ws_reconnect_initial_seconds: 10,
+                rivian_ws_reconnect_max_seconds: 900,
+                rivian_raw_event_retention_days: 7,
+                rivian_persist_raw_events: true,
+                rivian_suppress_duplicate_telemetry: true,
+                riviamigo_env: None,
+                cookie_insecure: None,
+                allow_insecure_lan_http_auth: false,
+                rate_limit: Default::default(),
+                vehicle_image_cache_dir: std::env::temp_dir()
+                    .join("riviamigo-range-summary-test-images")
+                    .to_string_lossy()
+                    .into_owned(),
+            },
+            nominatim_cache: Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
+            supervisor: SupervisorHandle::noop(),
+            resources: Default::default(),
+        };
+        Self {
+            router: routes::build_router(state),
+            pool,
+            keys: jwt_keys,
+            _database: database,
+        }
+    }
+
+    async fn get(&self, path: &str, token: Option<&str>) -> (StatusCode, Value) {
+        let mut request = Request::builder().uri(path);
+        if let Some(token) = token {
+            request = request.header(AUTHORIZATION, format!("Bearer {token}"));
+        }
+        let mut request = request.body(Body::empty()).expect("request");
+        request.extensions_mut().insert(ConnectInfo(SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            12345,
+        )));
+        let response = self.router.clone().oneshot(request).await.expect("router");
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body");
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn ok(&self, path: &str, token: &str) -> Value {
+        let (status, body) = self.get(path, Some(token)).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        body
+    }
+
+    /// An account with one vehicle, and its session token.
+    async fn owner(&self) -> (Uuid, Uuid, String) {
+        let user: Uuid =
+            sqlx::query_scalar("INSERT INTO riviamigo.users (email) VALUES ($1) RETURNING id")
+                .bind(format!("{}@example.test", Uuid::new_v4().simple()))
+                .fetch_one(&self.pool)
+                .await
+                .expect("insert user");
+        let vehicle: Uuid = sqlx::query_scalar(
+            "INSERT INTO riviamigo.vehicles (user_id, rivian_vehicle_id, model, name)
+             VALUES ($1, $2, 'R1T', 'Test truck') RETURNING id",
+        )
+        .bind(user)
+        .bind(Uuid::new_v4().to_string())
+        .fetch_one(&self.pool)
+        .await
+        .expect("insert vehicle");
+        sqlx::query(
+            "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+             VALUES ($1, $2, 'owner', TRUE)",
+        )
+        .bind(vehicle)
+        .bind(user)
+        .execute(&self.pool)
+        .await
+        .expect("insert membership");
+        let token = issue_access_token(user, None, &self.keys).expect("token");
+        (user, vehicle, token)
+    }
+
+    async fn trip(&self, vehicle: Uuid, start: i64, mode: Option<&str>, miles: f64, top: f64) {
+        sqlx::query(
+            "INSERT INTO riviamigo.trips
+                 (vehicle_id, started_at, ended_at, distance_miles, duration_seconds, max_speed_mph, drive_mode)
+             VALUES ($1, $2, $2 + interval '30 minutes', $3, 1800, $4, $5)",
+        )
+        .bind(vehicle)
+        .bind(at(start))
+        .bind(miles)
+        .bind(top)
+        .bind(mode)
+        .execute(&self.pool)
+        .await
+        .expect("insert trip");
+    }
+
+    async fn reading(&self, vehicle: Uuid, second: i64, cabin: Option<f64>, altitude: Option<f64>) {
+        self.imported_reading(vehicle, second, cabin, altitude, None)
+            .await;
+    }
+
+    async fn imported_reading(
+        &self,
+        vehicle: Uuid,
+        second: i64,
+        cabin: Option<f64>,
+        altitude: Option<f64>,
+        import: Option<Uuid>,
+    ) {
+        sqlx::query(
+            "INSERT INTO timeseries.telemetry (vehicle_id, ts, cabin_temp_c, altitude_m, import_id)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(vehicle)
+        .bind(at(0) + Duration::seconds(second))
+        .bind(cabin)
+        .bind(altitude)
+        .bind(import)
+        .execute(&self.pool)
+        .await
+        .expect("insert telemetry");
+    }
+
+    async fn version(&self, vehicle: Uuid, version: &str, from: i64, until: Option<i64>) {
+        sqlx::query(
+            "INSERT INTO riviamigo.software_versions (vehicle_id, version, installed_at, observed_until)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(vehicle)
+        .bind(version)
+        .bind(at(from))
+        .bind(until.map(at))
+        .execute(&self.pool)
+        .await
+        .expect("insert version");
+    }
+
+    async fn charge(&self, vehicle: Uuid, start: i64, charge: Charge) -> Uuid {
+        sqlx::query_scalar(
+            "INSERT INTO riviamigo.charge_sessions
+                 (vehicle_id, started_at, ended_at, kwh_added, charge_limit, max_charge_rate_kw,
+                  charger_type, network_vendor, delivered_energy_kwh, energy_into_battery_kwh, is_home)
+             VALUES ($1, $2, $2 + interval '1 hour', $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+        )
+        .bind(vehicle)
+        .bind(at(start))
+        .bind(charge.kwh)
+        .bind(charge.limit)
+        .bind(charge.rate)
+        .bind(charge.kind)
+        .bind(charge.vendor)
+        .bind(charge.energy.map(|(delivered, _)| delivered))
+        .bind(charge.energy.map(|(_, battery)| battery))
+        .bind(charge.home)
+        .fetch_one(&self.pool)
+        .await
+        .expect("insert charge")
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct Charge {
+    kwh: Option<f64>,
+    limit: Option<f64>,
+    rate: Option<f64>,
+    kind: Option<&'static str>,
+    vendor: Option<&'static str>,
+    /// Rivian's delivered and into-battery figures.
+    energy: Option<(f64, f64)>,
+    home: Option<bool>,
+}
+
+/// Minutes after 2026-06-01T00:00:00Z.
+fn at(minutes: i64) -> DateTime<Utc> {
+    "2026-06-01T00:00:00Z".parse::<DateTime<Utc>>().unwrap() + Duration::minutes(minutes)
+}
+
+const HOUR: i64 = 60;
+const DAY: i64 = 24 * HOUR;
+
+fn range(from: i64, to: i64) -> String {
+    let format = "%Y-%m-%dT%H:%M:%SZ";
+    format!(
+        "from={}&to={}",
+        at(from).format(format),
+        at(to).format(format)
+    )
+}
+
+fn overview(vehicle: Uuid, query: &str) -> String {
+    format!("/v1/dashboard/overview/{vehicle}/range-summary?{query}")
+}
+
+fn details(vehicle: Uuid, query: &str) -> String {
+    format!("/v1/charging/summary/details?vehicle_id={vehicle}&{query}")
+}
+
+fn close(value: &Value, expected: f64) {
+    let actual = value
+        .as_f64()
+        .unwrap_or_else(|| panic!("not a number: {value}"));
+    assert!(
+        (actual - expected).abs() < 1e-6,
+        "{actual} is not {expected}"
+    );
+}
+
+#[tokio::test]
+async fn overview_sums_the_range_by_its_own_rows() {
+    let app = TestApp::new().await;
+    let (_, vehicle, token) = app.owner().await;
+    let (_, other, _) = app.owner().await;
+
+    // `everyday` is All-Purpose under Rivian's older name.
+    app.trip(vehicle, DAY, Some("all_purpose"), 30.0, 70.0)
+        .await;
+    app.trip(vehicle, 2 * DAY, Some("everyday"), 20.0, 65.0)
+        .await;
+    app.trip(vehicle, 3 * DAY, Some("sport"), 10.0, 88.0).await;
+    app.trip(vehicle, 4 * DAY, None, 25.0, 0.0).await;
+    app.trip(vehicle, 5 * DAY, Some("unknown"), 15.0, 0.0).await;
+    // Outside the range, and someone else's.
+    app.trip(vehicle, 40 * DAY, Some("sport"), 500.0, 120.0)
+        .await;
+    app.trip(other, DAY, Some("rally"), 500.0, 130.0).await;
+
+    app.reading(vehicle, 0, None, Some(-12.0)).await;
+    app.reading(vehicle, 5, None, Some(1450.5)).await;
+    app.reading(vehicle, 10, None, Some(65_535.0)).await;
+    app.reading(other, 0, Some(60.0), Some(4000.0)).await;
+    // One reading at 10, then a burst of 100 in one minute at 40 degrees.
+    app.reading(vehicle, 3600, Some(10.0), None).await;
+    for second in 0..100 {
+        app.reading(vehicle, 7200 + second, Some(40.0), None).await;
+    }
+    app.reading(vehicle, 40 * 86_400, Some(-30.0), Some(8000.0))
+        .await;
+
+    app.version(vehicle, "2026.10", -90 * DAY, Some(-10 * DAY))
+        .await;
+    app.version(vehicle, "2026.14", -10 * DAY, Some(10 * DAY))
+        .await;
+    app.version(vehicle, "2026.18", 10 * DAY, Some(20 * DAY))
+        .await;
+    app.version(vehicle, "2026.22", 20 * DAY, Some(35 * DAY))
+        .await;
+    app.version(vehicle, "2026.26", 35 * DAY, None).await;
+    app.version(other, "9999.1", 5 * DAY, None).await;
+
+    let body = app
+        .ok(&overview(vehicle, &range(0, 30 * DAY)), &token)
+        .await;
+
+    let modes = body["drive_modes"].as_array().unwrap();
+    let names: Vec<_> = modes
+        .iter()
+        .map(|m| m["drive_mode"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["all_purpose", "sport", "unknown"],
+        "unknown is last"
+    );
+    for (mode, (trips, miles, seconds)) in
+        modes
+            .iter()
+            .zip([(2, 50.0, 3600), (1, 10.0, 1800), (2, 40.0, 3600)])
+    {
+        assert_eq!(mode["trip_count"], json!(trips));
+        assert_eq!(mode["duration_seconds"], json!(seconds));
+        close(&mode["distance_miles"], miles);
+        close(&mode["distance_pct"], miles);
+    }
+
+    close(&body["speed"]["top_mph"], 88.0);
+    // 100 miles in 2.5 hours.
+    close(&body["speed"]["average_mph"], 40.0);
+
+    close(&body["altitude"]["lowest_m"], -12.0);
+    close(&body["altitude"]["highest_m"], 1450.5);
+
+    close(&body["cabin"]["lowest_c"], 10.0);
+    close(&body["cabin"]["highest_c"], 40.0);
+    close(&body["cabin"]["average_c"], 25.0);
+    assert_eq!(body["cabin"]["covered_minutes"], json!(10));
+
+    let software = &body["software"];
+    assert_eq!(software["current"]["version"], "2026.26");
+    assert_eq!(software["current"]["installed_at"], json!(at(35 * DAY)));
+    assert_eq!(software["current"]["first_recorded"], json!(false));
+    let others: Vec<_> = software["others"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["version"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        others,
+        ["2026.22", "2026.18"],
+        "newest first, installed in range"
+    );
+
+    // Driving agrees with the figures the page already shows for the range.
+    let days = app
+        .ok(
+            &format!(
+                "/v1/trips/daily?vehicle_id={vehicle}&{}",
+                range(0, 30 * DAY)
+            ),
+            &token,
+        )
+        .await;
+    let days = days.as_array().unwrap();
+    let sum =
+        |rows: &[Value], key: &str| rows.iter().map(|r| r[key].as_f64().unwrap()).sum::<f64>();
+    assert_eq!(sum(days, "distance_miles"), sum(modes, "distance_miles"));
+    assert_eq!(
+        sum(days, "duration_seconds"),
+        sum(modes, "duration_seconds")
+    );
+
+    let lifetime = app.ok(&overview(vehicle, "lifetime=true"), &token).await;
+    close(&lifetime["speed"]["top_mph"], 120.0);
+    close(&lifetime["altitude"]["highest_m"], 8000.0);
+    assert_eq!(lifetime["software"]["others"][3]["version"], "2026.10");
+    assert_eq!(
+        lifetime["software"]["others"][3]["first_recorded"],
+        json!(true)
+    );
+}
+
+#[tokio::test]
+async fn an_empty_range_has_no_values() {
+    let app = TestApp::new().await;
+    let (_, vehicle, token) = app.owner().await;
+    let empty = app.ok(&overview(vehicle, &range(0, DAY)), &token).await;
+    assert_eq!(
+        empty,
+        json!({"drive_modes": [], "altitude": null, "cabin": null, "speed": null,
+               "software": {"current": null, "others": []}})
+    );
+    let empty = app.ok(&details(vehicle, &range(0, DAY)), &token).await;
+    assert_eq!(
+        empty,
+        json!({"max_charge_limit": null, "current_charge_limit": null, "charge_efficiency": null,
+               "max_charge_rate": null,
+               "sessions": {"session_count": 0, "energy_session_count": 0, "total_energy_kwh": 0.0,
+                            "average_kwh": null, "smallest": null, "largest": null}})
+    );
+
+    // The current version and limit do not depend on the range.
+    sqlx::query(
+        "INSERT INTO riviamigo.vehicle_latest_status
+             (vehicle_id, ts, battery_limit, battery_limit_ts, ota_current_version)
+         VALUES ($1, $2, 70, $2, '2026.30')",
+    )
+    .bind(vehicle)
+    .bind(at(90 * DAY))
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let body = app.ok(&overview(vehicle, &range(0, DAY)), &token).await;
+    assert_eq!(
+        body["software"]["current"],
+        json!({"version": "2026.30", "git_hash": null, "installed_at": null, "first_recorded": false})
+    );
+    let body = app.ok(&details(vehicle, &range(0, DAY)), &token).await;
+    assert_eq!(
+        body["current_charge_limit"],
+        json!({"limit_pct": 70.0, "reported_at": at(90 * DAY)})
+    );
+    assert_eq!(body["max_charge_limit"], Value::Null);
+}
+
+#[tokio::test]
+async fn charging_details_equal_the_summary_cards() {
+    let app = TestApp::new().await;
+    let (_, vehicle, token) = app.owner().await;
+    let (_, other, _) = app.owner().await;
+    let base = Charge::default();
+    app.charge(
+        vehicle,
+        DAY,
+        Charge {
+            kwh: Some(40.0),
+            limit: Some(85.0),
+            rate: Some(11.0),
+            kind: Some("ac_l2"),
+            energy: Some((40.0, 35.0)),
+            home: Some(true),
+            ..base
+        },
+    )
+    .await;
+    let newest_at_limit = app
+        .charge(
+            vehicle,
+            2 * DAY,
+            Charge {
+                kwh: Some(12.5),
+                limit: Some(85.0),
+                rate: Some(9.0),
+                kind: Some("ac"),
+                energy: Some((12.5, 11.5)),
+                home: Some(true),
+                ..base
+            },
+        )
+        .await;
+    // The charger type is not recorded; the network says it is DC.
+    let fastest = app
+        .charge(
+            vehicle,
+            3 * DAY,
+            Charge {
+                kwh: Some(62.0),
+                limit: Some(80.0),
+                rate: Some(187.4),
+                vendor: Some("Electrify America"),
+                ..base
+            },
+        )
+        .await;
+    let smallest = app
+        .charge(
+            vehicle,
+            4 * DAY,
+            Charge {
+                kwh: Some(1.2),
+                limit: Some(70.0),
+                rate: Some(7.0),
+                kind: Some("ac"),
+                ..base
+            },
+        )
+        .await;
+    // No energy known: it counts in the average, but is not the smallest.
+    app.charge(vehicle, 5 * DAY, base).await;
+    app.charge(
+        vehicle,
+        40 * DAY,
+        Charge {
+            kwh: Some(120.0),
+            limit: Some(100.0),
+            rate: Some(220.0),
+            kind: Some("dc"),
+            ..base
+        },
+    )
+    .await;
+    app.charge(
+        other,
+        DAY,
+        Charge {
+            kwh: Some(130.0),
+            limit: Some(100.0),
+            rate: Some(300.0),
+            kind: Some("dc"),
+            energy: Some((130.0, 1.0)),
+            ..base
+        },
+    )
+    .await;
+
+    for query in [
+        range(0, 30 * DAY),
+        "lifetime=true".to_string(),
+        range(DAY, DAY),
+    ] {
+        let body = app.ok(&details(vehicle, &query), &token).await;
+        let card = app
+            .ok(
+                &format!("/v1/charging/summary?vehicle_id={vehicle}&{query}"),
+                &token,
+            )
+            .await;
+        assert_eq!(
+            body["max_charge_limit"]["limit_pct"],
+            card["max_charge_limit_pct"]
+        );
+        assert_eq!(
+            body["max_charge_rate"]["rate_kw"],
+            card["max_charge_rate_kw"]
+        );
+        assert_eq!(
+            body["charge_efficiency"]["efficiency_pct"],
+            card["charging_efficiency_pct"]
+        );
+        assert_eq!(body["sessions"]["session_count"], card["session_count"]);
+        assert_eq!(
+            body["sessions"]["total_energy_kwh"],
+            card["total_energy_kwh"]
+        );
+        close(
+            &body["sessions"]["average_kwh"],
+            card["total_energy_kwh"].as_f64().unwrap() / card["session_count"].as_f64().unwrap(),
+        );
+    }
+
+    let body = app.ok(&details(vehicle, &range(0, 30 * DAY)), &token).await;
+    let limit = &body["max_charge_limit"];
+    close(&limit["limit_pct"], 85.0);
+    assert_eq!(
+        limit["session"],
+        json!({"session_id": newest_at_limit, "started_at": at(2 * DAY),
+               "ended_at": at(2 * DAY + HOUR), "location_name": "Home"})
+    );
+    let efficiency = &body["charge_efficiency"];
+    close(&efficiency["delivered_kwh"], 52.5);
+    close(&efficiency["into_battery_kwh"], 46.5);
+    close(&efficiency["difference_kwh"], 6.0);
+    assert_eq!(efficiency["session_count"], json!(2));
+    let rate = &body["max_charge_rate"];
+    assert_eq!(rate["current_type"], "dc");
+    assert_eq!(rate["session"]["session_id"], json!(fastest));
+    assert_eq!(rate["session"]["location_name"], "Electrify America");
+    let sessions = &body["sessions"];
+    assert_eq!(
+        (
+            &sessions["session_count"],
+            &sessions["energy_session_count"]
+        ),
+        (&json!(5), &json!(4))
+    );
+    close(&sessions["average_kwh"], 115.7 / 5.0);
+    assert_eq!(
+        sessions["smallest"]["session"]["session_id"],
+        json!(smallest)
+    );
+    close(&sessions["smallest"]["energy_kwh"], 1.2);
+    assert_eq!(sessions["largest"]["session"]["session_id"], json!(fastest));
+    close(&sessions["largest"]["energy_kwh"], 62.0);
+
+    // More in the battery than delivered is inconsistent: the card is empty
+    // and so is this.
+    let (_, odd, odd_token) = app.owner().await;
+    app.charge(
+        odd,
+        DAY,
+        Charge {
+            energy: Some((10.0, 12.0)),
+            ..base
+        },
+    )
+    .await;
+    let body = app.ok(&details(odd, &range(0, 30 * DAY)), &odd_token).await;
+    assert_eq!(body["charge_efficiency"], Value::Null);
+    assert_eq!(body["max_charge_rate"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_local_day_is_cut_at_its_own_midnights() {
+    let app = TestApp::new().await;
+    let (_, vehicle, token) = app.owner().await;
+    // June 1 in Los Angeles runs from 07:00 UTC on June 1 to 07:00 on June 2.
+    let query = "from=2026-06-01T00:00:00-07:00&to=2026-06-01T23:59:59.999-07:00";
+    let charge = |limit: f64| Charge {
+        kwh: Some(limit),
+        limit: Some(limit),
+        ..Charge::default()
+    };
+    for (minutes, value) in [
+        (7 * HOUR - 1, 1.0),
+        (7 * HOUR, 50.0),
+        (DAY + 7 * HOUR - 1, 60.0),
+        (DAY + 7 * HOUR, 99.0),
+    ] {
+        app.trip(vehicle, minutes, Some("sport"), value, value)
+            .await;
+        app.reading(vehicle, minutes * 60, Some(value / 2.0), Some(value))
+            .await;
+        app.charge(vehicle, minutes, charge(value)).await;
+        app.version(vehicle, &format!("v{value}"), minutes, Some(minutes + 1))
+            .await;
+    }
+    let body = app.ok(&overview(vehicle, query), &token).await;
+    close(&body["drive_modes"][0]["distance_miles"], 110.0);
+    close(&body["speed"]["top_mph"], 60.0);
+    assert_eq!(
+        body["altitude"],
+        json!({"lowest_m": 50.0, "highest_m": 60.0})
+    );
+    close(&body["cabin"]["average_c"], 27.5);
+    assert_eq!(body["software"]["others"].as_array().unwrap().len(), 2);
+
+    let body = app.ok(&details(vehicle, query), &token).await;
+    assert_eq!(body["sessions"]["session_count"], json!(2));
+    close(&body["max_charge_limit"]["limit_pct"], 60.0);
+    close(&body["sessions"]["smallest"]["energy_kwh"], 50.0);
+}
+
+#[tokio::test]
+async fn imported_history_counts_where_it_has_readings() {
+    let app = TestApp::new().await;
+    let (_, vehicle, token) = app.owner().await;
+    let import: Uuid = sqlx::query_scalar(
+        "INSERT INTO riviamigo.history_imports
+             (vehicle_id, source, source_label, mode, metrics, status, range_start, range_end)
+         VALUES ($1, 'file', 'test.csv', 'before_native', ARRAY['cabin_temp_c'], 'completed', $2, $3)
+         RETURNING id",
+    )
+    .bind(vehicle)
+    .bind(at(0))
+    .bind(at(DAY))
+    .fetch_one(&app.pool)
+    .await
+    .unwrap();
+    // Hourly means, as Home Assistant's statistics give.
+    for (hour, cabin) in [(0, 10.0), (1, 20.0), (2, 30.0)] {
+        app.imported_reading(
+            vehicle,
+            hour * 3600,
+            Some(cabin),
+            Some(100.0 + cabin),
+            Some(import),
+        )
+        .await;
+    }
+    let body = app.ok(&overview(vehicle, &range(0, DAY)), &token).await;
+    close(&body["cabin"]["average_c"], 20.0);
+    assert_eq!(body["cabin"]["covered_minutes"], json!(15));
+    assert_eq!(
+        body["altitude"],
+        json!({"lowest_m": 110.0, "highest_m": 130.0})
+    );
+    // Imports make no trips.
+    assert_eq!(body["drive_modes"], json!([]));
+    assert_eq!(body["speed"], Value::Null);
+}
+
+#[tokio::test]
+async fn only_members_read_a_vehicle() {
+    let app = TestApp::new().await;
+    let (owner_id, vehicle, owner) = app.owner().await;
+    let (viewer_id, other, viewer) = app.owner().await;
+    let key = |vehicle_id: Uuid| {
+        let pool = app.pool.clone();
+        async move {
+            let secret = format!("rmigo_{}", Uuid::new_v4().simple());
+            sqlx::query(
+                "INSERT INTO riviamigo.api_keys (user_id, vehicle_id, key_hash, name, access_level)
+                 VALUES ($1, $2, $3, 'test', 'read')",
+            )
+            .bind(owner_id)
+            .bind(vehicle_id)
+            .bind(hash_api_key(&secret))
+            .execute(&pool)
+            .await
+            .expect("insert api key");
+            secret
+        }
+    };
+    let own_key = key(vehicle).await;
+    // Scoped to a vehicle its owner is not a member of.
+    let foreign_key = key(other).await;
+
+    for path in [
+        overview(vehicle, &range(0, DAY)),
+        details(vehicle, &range(0, DAY)),
+    ] {
+        assert_eq!(app.get(&path, None).await.0, StatusCode::UNAUTHORIZED);
+        for token in [&owner, &own_key] {
+            assert_eq!(
+                app.get(&path, Some(token)).await.0,
+                StatusCode::OK,
+                "{path}"
+            );
+        }
+        for token in [&viewer, &foreign_key] {
+            assert_eq!(
+                app.get(&path, Some(token)).await.0,
+                StatusCode::FORBIDDEN,
+                "{path}"
+            );
+        }
+    }
+    for path in [
+        overview(other, &range(0, DAY)),
+        details(other, &range(0, DAY)),
+    ] {
+        for token in [&owner, &own_key, &foreign_key] {
+            assert_eq!(
+                app.get(&path, Some(token)).await.0,
+                StatusCode::FORBIDDEN,
+                "{path}"
+            );
+        }
+    }
+
+    sqlx::query(
+        "INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+         VALUES ($1, $2, 'viewer', FALSE)",
+    )
+    .bind(vehicle)
+    .bind(viewer_id)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    for path in [
+        overview(vehicle, &range(0, DAY)),
+        details(vehicle, &range(0, DAY)),
+    ] {
+        assert_eq!(
+            app.get(&path, Some(&viewer)).await.0,
+            StatusCode::OK,
+            "{path}"
+        );
+    }
+}

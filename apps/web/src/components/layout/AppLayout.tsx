@@ -13,6 +13,7 @@ import {
   useMe,
   useOwnershipEnabled,
   useResolvedVehicleSelection,
+  useSidebarPageOrder,
   useVehicleStatus,
 } from '@riviamigo/hooks';
 import { UserCog } from 'lucide-react';
@@ -22,6 +23,7 @@ import { FaTruckPickup } from 'react-icons/fa6';
 import { emitToast } from '../feedback/toast';
 import { useThemePreferenceController } from '../../hooks/useThemePreferenceController';
 import { useGithubReleaseCheck } from '../../hooks/useGithubReleaseCheck';
+import { orderPages } from '../../lib/pageOrder';
 import { getRivianCredentialRenewalNotice } from '../../lib/rivianCredentialRenewal';
 import { AppSidebarFooter, type AppReleaseSummary } from './AppSidebarFooter';
 import { AppStatusBanner } from './AppStatusBanner';
@@ -59,6 +61,8 @@ export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
   const canAccessUsers = me.data?.role === 'admin' || me.data?.role === 'super_user';
   // A user who turned Ownership off in Settings no longer sees it in the navigation.
   const ownershipEnabled = useOwnershipEnabled();
+  // The order an admin set for the whole installation; Users stays pinned below.
+  const { pageOrder, pending: pageOrderPending } = useSidebarPageOrder();
   const liveVehicleId = vehicleSelectionReady ? effectiveVehicleId : null;
   const liveAccessToken = vehicleSelectionReady ? accessToken : null;
   const {
@@ -145,7 +149,7 @@ export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
     ) : (
       <TbCarSuv className="h-[1.125rem] w-[1.125rem]" />
     );
-    return DEFAULT_NAV_ITEMS.filter((item) => item.key !== 'ownership' || ownershipEnabled).map((item) => {
+    return orderPages(DEFAULT_NAV_ITEMS, pageOrder).filter((item) => item.key !== 'ownership' || ownershipEnabled).map((item) => {
       if (item.key === 'dashboard') {
         return {
           ...item,
@@ -177,7 +181,7 @@ export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
           ]
         : []
     );
-  }, [vehicles, canAccessUsers, ownershipEnabled]);
+  }, [vehicles, canAccessUsers, ownershipEnabled, pageOrder]);
 
   async function handleLogout() {
     await logout();
@@ -190,6 +194,7 @@ export function AppLayout({ children, activeKey, helpPageId }: AppLayoutProps) {
         activeKey={activeKey}
         onNavigate={(href) => navigate({ to: href })}
         items={sidebarItems}
+        itemsPending={pageOrderPending}
         mobileHeaderSlot={<ThemeToggle mode={themeController.mode} onModeChange={themeController.onModeChange} disabled={themeController.isPending} variant="ghost" className="h-11 w-11" ariaLabel="Theme options" />}
         collapsed={sidebarCollapsed}
         onCollapsedChange={setPersistedSidebarCollapsed}

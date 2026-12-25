@@ -16,8 +16,15 @@ use crate::{
     middleware::auth::{require_vehicle_access, AppState, AuthUser},
 };
 
+pub mod range_summary;
+
 pub fn router() -> Router<AppState> {
-    Router::new().route("/dashboard/overview/{vehicle_id}", get(overview))
+    Router::new()
+        .route("/dashboard/overview/{vehicle_id}", get(overview))
+        .route(
+            "/dashboard/overview/{vehicle_id}/range-summary",
+            get(range_summary::get_range_summary),
+        )
 }
 
 #[derive(Serialize)]

@@ -126,6 +126,44 @@ favorites that earlier deletions left behind.
   Rivian reported the delivered figure, those readings are scaled so they add
   up to it, keeping when the energy flowed.
 
+### Range summary semantics
+
+`GET /v1/dashboard/overview/{vehicle_id}/range-summary`
+(`routes/overview/range_summary.rs`, `useOverviewRangeSummary`) is what the
+Overview's stat rows did over the selected range:
+
+- **Drive modes** and **speed** come from completed trips, each counted whole in
+  the range it started in and under its most-used mode. Trips without a mode are
+  `unknown`. Average speed is miles over the trips' start-to-end time, stops
+  included; top speed skips trips saved without speed readings. Imported history
+  makes no trips, so it has neither.
+- **Altitude** and **cabin temperature** are the lowest and highest stored
+  readings, imported ones included. Readings outside -1,000 to 20,000 m and -80
+  to 100 °C are skipped.
+- **Average cabin temperature** covers only the time the vehicle was awake and
+  reporting one (`covered_minutes`). Each 5-minute period with a reading counts
+  once, at that period's own average. Every distinct Parallax cabin sample is
+  stored, so averaging rows would let a burst of samples outweigh hours of
+  slower ones. The cost is that a reading stands for one period only: a long
+  park with few reports weighs little.
+- **Software** is the version running now, plus others whose install was seen in
+  the range. `first_recorded` marks the oldest version on record, which may have
+  been installed before it was first seen.
+
+It scans the vehicle's telemetry between the range's bounds once, on the
+`(vehicle_id, ts)` index. `telemetry_1min` cannot answer it: it has no altitude,
+averages the cabin's extremes away, and is not refreshed for rows that arrive
+more than seven days late.
+
+`GET /v1/charging/summary/details` (`routes/charging/summary_details.rs`,
+`useChargingSummaryDetails`) is what is behind the charging cards. It reads the
+same rows as `/v1/charging/summary` (`charging_sql::SUMMARY_SESSIONS`), so its
+values equal the cards'. When sessions tie, the newest is named. Its energy
+totals cover only the sessions Charge Efficiency counts, so they can be smaller
+than **Total Energy**.
+
+Both hooks fetch only while their `enabled` argument is true.
+
 ### Charging chart semantics
 
 - `Energy Charged` (`charging-weekly-energy`) draws one bar per local day, week (from Sunday), or month of session starts, stacked into battery, battery heating, and vehicle use where Rivian reported the split and `Not split` elsewhere. Its charge efficiency covers only sessions with both figures, as the Charge Efficiency card does.

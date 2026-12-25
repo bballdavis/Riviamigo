@@ -22,6 +22,7 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 const appLayoutOwnership = vi.hoisted(() => ({ enabled: true }));
+const appLayoutPageOrder = vi.hoisted(() => ({ pageOrder: null as string[] | null, pending: false }));
 
 vi.mock('@riviamigo/hooks', () => ({
   themeClient: {
@@ -51,6 +52,7 @@ vi.mock('@riviamigo/hooks', () => ({
     vehicles: [{ id: 'vehicle-1', model: 'R1S', collection_paused: vehicleCollectionPaused }],
   }),
   useOwnershipEnabled: () => appLayoutOwnership.enabled,
+  useSidebarPageOrder: () => appLayoutPageOrder,
   useServerReachability: (selector: (state: { reachable: boolean }) => unknown) => selector({ reachable: true }),
   useMe: () => ({
     data: { role: 'user' },
@@ -79,6 +81,8 @@ vi.mock('../hooks/useGithubReleaseCheck', () => ({
 describe('AppLayout sidebar collapse', () => {
   beforeEach(() => {
     appLayoutOwnership.enabled = true;
+    appLayoutPageOrder.pageOrder = null;
+    appLayoutPageOrder.pending = false;
     localStorage.clear();
     navigate.mockClear();
     logout.mockClear();
@@ -88,6 +92,32 @@ describe('AppLayout sidebar collapse', () => {
     vehicleCollectionPaused = false;
     releaseCheck.updateAvailable = false;
     releaseCheck.status.latestVersion = null;
+  });
+
+  it('lists the pages in the saved order, in the sidebar and the phone menu', () => {
+    appLayoutPageOrder.pageOrder = ['trips', 'battery', 'dashboard'];
+    render(
+      <AppLayout activeKey="battery">
+        <div>Battery content</div>
+      </AppLayout>
+    );
+
+    const expected = ['Trips', 'Battery', 'Phantom Drain', 'Overview', 'Charging', 'Efficiency', 'Health', 'Ownership'];
+    const names = (nav: HTMLElement) => within(nav).getAllByRole('button').map((button) => button.textContent);
+    expect(names(screen.getByRole('navigation')).slice(0, expected.length)).toEqual(expected);
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle navigation' }));
+    expect(names(screen.getByRole('navigation', { name: 'Primary navigation' }))).toEqual(expected);
+  });
+
+  it('holds the pages hidden, never in another order, while the saved order is loading', () => {
+    appLayoutPageOrder.pending = true;
+    render(
+      <AppLayout activeKey="dashboard">
+        <div>Dashboard content</div>
+      </AppLayout>
+    );
+
+    expect(screen.getByRole('button', { name: 'Trips' }).closest('.invisible')).not.toBeNull();
   });
 
   it('shows no release link when the build is not behind a newer release', () => {
