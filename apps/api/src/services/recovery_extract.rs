@@ -85,6 +85,8 @@ pub(crate) fn extract(
                 )));
             }
             if entry_type.is_dir() {
+                // Without artwork, this entry is all that says the directory exists.
+                std::fs::create_dir_all(destination.join(&path))?;
                 continue;
             }
             if std::time::Instant::now() >= deadline {
