@@ -194,4 +194,3 @@ function updatedLine(mainName: string, glassName: string, times: Array<string | 
 function joinWords(words: string[]) {
   return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`;
 }
-
