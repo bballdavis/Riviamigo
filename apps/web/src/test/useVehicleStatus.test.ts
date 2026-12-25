@@ -269,6 +269,127 @@ describe('useVehicleStatus', () => {
     });
   });
 
+  // ---- doors, windows, and other closures across live frames and stored status ----
+
+  /** A stored status whose closures were last reported at the given time. */
+  const storedClosures = (values: Record<string, boolean>, seenMs: number | null, updatedMs = seenMs ?? 0) => ({
+    ...values,
+    last_updated: new Date(LOCK_START + updatedMs).toISOString(),
+    field_availability: Object.fromEntries(Object.keys(values).map((field) => [field, {
+      ever_seen: seenMs !== null,
+      last_seen_at: seenMs === null ? null : new Date(LOCK_START + seenMs).toISOString(),
+      latest_event_at: null,
+      availability: seenMs === null ? 'never_seen' : 'current',
+      reason_code: null,
+    }])),
+  }) as Partial<VehicleStatus>;
+  const CLOSURES = {
+    door_front_left_closed: true,
+    window_rr_closed: true,
+    closure_frunk_closed: true,
+    closure_liftgate_closed: true,
+    closure_tailgate_closed: true,
+    window_rear_closed: true,
+  };
+  const opened = Object.fromEntries(Object.keys(CLOSURES).map((field) => [field, false]));
+
+  it.each([
+    ['opened', CLOSURES, opened],
+    ['closed', opened, CLOSURES],
+  ])('shows closures %s while the socket was down, also after an unrelated frame', async (_what, before, after) => {
+    const page = renderLiveAndStored(storedClosures(before, 0));
+    page.frame(100, before);
+    page.reconnect();
+    page.server.status = { ...page.server.status, ...storedClosures(after, 1_500, 2_000) } as VehicleStatus;
+    await page.wait(3_000);
+    await page.refetch();
+    expect(page.current()).toMatchObject(after);
+    // Makes the retained live status the newest, though it says nothing of closures.
+    page.frame(5_000, { cabin_temp_c: 21 });
+    expect(page.current()).toMatchObject({ ...after, cabin_temp_c: 21 });
+    // A newer live report settles it again.
+    page.frame(6_000, before);
+    expect(page.current()).toMatchObject(before);
+  });
+
+  it.each([[4_999, false], [5_000, false], [5_001, true]])('believes a stored closed window reported at %i ms over a live open one at 5000 ms: %s', async (seen, closed) => {
+    const page = renderLiveAndStored(storedClosures({ window_fl_closed: true }, 0));
+    await page.wait(5_000);
+    page.frame(5_000, { window_fl_closed: false });
+    page.server.status = { ...page.server.status, ...storedClosures({ window_fl_closed: true }, seen, 20_000) } as VehicleStatus;
+    await page.wait(20_000);
+    await page.refetch();
+    expect(page.current()?.window_fl_closed).toBe(closed);
+  });
+
+  it('shows open while the order of the reports is unknown', async () => {
+    const page = renderLiveAndStored(storedClosures({ window_fl_closed: true, window_fr_closed: false }, null));
+    page.frame(5_000, { window_fl_closed: false, window_fr_closed: true });
+    expect(page.current()).toMatchObject({ window_fl_closed: false, window_fr_closed: false });
+  });
+
+  it('shows open when the server moved past a live closed report and still says open', async () => {
+    // An opening learned from a re-sent snapshot is stored without its own time.
+    const page = renderLiveAndStored(storedClosures({ door_front_left_closed: true }, 0));
+    page.frame(100, { door_front_left_closed: true });
+    page.server.status = { ...page.server.status, ...storedClosures({ door_front_left_closed: false }, 0, 9_000) } as VehicleStatus;
+    await page.wait(10_000);
+    await page.refetch();
+    expect(page.current()?.door_front_left_closed).toBe(false);
+  });
+
+  it.each([0, 120_000, -120_000])('shows a live closing at once, before the server stores it (browser clock off by %i ms)', async (off) => {
+    const page = renderLiveAndStored(storedClosures({ door_front_left_closed: false }, 0), off);
+    await page.wait(5_000);
+    page.frame(4_000, { door_front_left_closed: false });
+    page.frame(5_000, { door_front_left_closed: true });
+    expect(page.current()?.door_front_left_closed).toBe(true);
+    await page.refetch();
+    expect(page.current()?.door_front_left_closed).toBe(true);
+  });
+
+  it('does not let a delayed frame undo a newer closure report', async () => {
+    const page = renderLiveAndStored(storedClosures({ window_rl_closed: true, door_rear_left_closed: false }, 0));
+    await page.wait(6_000);
+    page.frame(5_000, { window_rl_closed: false, door_rear_left_closed: true });
+    page.frame(3_000, { window_rl_closed: true, door_rear_left_closed: false, cabin_temp_c: 20 });
+    expect(page.current()).toMatchObject({ window_rl_closed: false, door_rear_left_closed: true, cabin_temp_c: 20 });
+  });
+
+  it('does not let an impossible time hold off later reports', async () => {
+    const page = renderLiveAndStored(storedClosures({ window_rl_closed: false }, 0));
+    page.frame(86_400_000, { window_rl_closed: true });
+    page.frame(1_000, { window_rl_closed: false });
+    expect(page.current()?.window_rl_closed).toBe(false);
+  });
+
+  it('keeps the list of open closures and any movement in step with the settled readings', async () => {
+    const page = renderLiveAndStored({ ...storedClosures({ closure_frunk_closed: true, window_fl_closed: true }, 0), open_closures: [] });
+    page.frame(100, { closure_frunk_closed: true, closure_motion: { closure_frunk_closed: 'opening' } });
+    page.frame(200, { window_fl_closed: false });
+    expect(page.current()?.open_closures).toEqual(['Front left window']);
+    page.server.status = {
+      ...page.server.status, ...storedClosures({ closure_frunk_closed: false, window_fl_closed: true }, 9_000), open_closures: ['Frunk'],
+    } as VehicleStatus;
+    await page.wait(10_000);
+    await page.refetch();
+    expect(page.current()?.open_closures).toEqual(['Frunk']);
+    expect(page.current()?.closure_motion?.closure_frunk_closed).toBeUndefined();
+  });
+
+  it('dates a reading by the live report the stored history does not have yet', async () => {
+    const page = renderLiveAndStored(storedClosures({ window_fl_closed: true }, 0));
+    page.frame(5_000, { window_fl_closed: false });
+    expect(page.current()?.field_availability?.window_fl_closed?.last_seen_at).toBe(page.at(5_000));
+  });
+
+  it('never settles one vehicle\'s closures with another\'s reports', async () => {
+    const page = renderLiveAndStored(storedClosures({ window_fl_closed: true }, 0));
+    act(() => useLiveStatusStore.getState().setStatus('vid-2', { vehicle_id: 'vid-2', window_fl_closed: false, last_updated: page.at(5_000) }));
+    page.frame(100, { cabin_temp_c: 21 });
+    expect(page.current()?.window_fl_closed).toBe(true);
+  });
+
   it('fetches the stored status once when the socket comes back', async () => {
     const page = renderLiveAndStored(lockedAt(0));
     await page.wait(0);

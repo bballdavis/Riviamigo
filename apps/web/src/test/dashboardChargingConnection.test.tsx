@@ -298,6 +298,10 @@ describe('charging connection custom widget', () => {
     );
     expect(screen.getByText('64%')).toBeInTheDocument();
     expect(screen.getByText('1h 35m')).toBeInTheDocument();
+    // Without a session, nothing is known about what the charger reports.
+    fireEvent.click(screen.getByRole('button', { name: 'About Power' }), { detail: 0 });
+    expect(screen.getByRole('tooltip')).toHaveTextContent("The data for this hasn't loaded.");
+    expect(screen.getByRole('tooltip')).not.toHaveTextContent('no value for this');
   });
 
   it('renders live session values when the Redis-backed snapshot is available', () => {

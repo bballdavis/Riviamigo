@@ -154,7 +154,19 @@ lock's own live report, not against the newest live frame:
   after the report arrived.
 - In between, the order is unknown and the lock is shown unlocked.
 
-`doors_locked` is then worked out from the result. When the live socket
+Doors, windows, and gates that differ are settled the same way
+(`settleClosures`), by the time of each one's own report on both sides: the live
+frame's, and the stored `field_availability.last_seen_at`. A changed closure is
+always written to history, so that time is the stored value's own.
+
+- The newer report wins. A live frame older than the one shown is ignored.
+- With equal, missing, or impossible times the order is unknown and it is shown
+  open.
+- A stored *open* also stands over a newer live *closed* once the server has
+  answered after that report and handled something newer, because an opening
+  learned from a re-sent snapshot has no history row of its own.
+
+`doors_locked` is then worked out from the lock result. When the live socket
 reconnects, the web app reads the stored status again, at most every ten
 seconds. One limit remains: a re-sent snapshot is published live with the time
 it was learned but stored under its source time, so until a later event is

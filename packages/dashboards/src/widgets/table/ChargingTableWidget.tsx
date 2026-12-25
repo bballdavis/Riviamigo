@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useChargeSessions } from '@riviamigo/hooks';
 import { DataTable, chargingColumns, type ChargeSessionRow } from '@riviamigo/ui/tables';
+import { EstimateTip } from '@riviamigo/ui/tables';
 import { Badge, SelectPicker } from '@riviamigo/ui/primitives';
 import { useTableFit } from '@riviamigo/ui/hooks';
 import { formatDistanceKm, formatKwh, formatDuration, formatCurrency, formatPercent } from '@riviamigo/ui/lib/utils';
-import { batteryEnergy, deliveredEnergy, ESTIMATE_HINT, formatEnergyFigure } from '@riviamigo/ui/lib/chargeEnergy';
+import { batteryEnergy, deliveredEnergy, formatEnergyFigure } from '@riviamigo/ui/lib/chargeEnergy';
 import { format, parseISO } from 'date-fns';
 import { registerWidget } from '../../registry';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
@@ -94,10 +95,10 @@ function ChargeSessionCard({ session, onClick }: { session: ChargeSessionRow; on
         )}
         {battery.kwh != null && (
           <span
-            className={`font-mono ${delivered.kwh != null ? '' : 'font-medium text-fg'}`}
-            title={battery.estimated ? ESTIMATE_HINT : undefined}
+            className={`inline-flex items-center gap-1.5 font-mono ${delivered.kwh != null ? '' : 'font-medium text-fg'}`}
           >
             {formatEnergyFigure(battery, formatKwh)} battery
+            {battery.estimated ? <EstimateTip /> : null}
           </span>
         )}
         {duration != null && (

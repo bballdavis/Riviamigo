@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createColumnHelper } from '@tanstack/react-table';
 import { PiArrowFatLinesRight } from 'react-icons/pi';
-import { InfoTip } from '../primitives/InfoPopup';
+import { InfoMark, InfoPopup, InfoTip } from '../primitives/InfoPopup';
 import { formatKwh, formatMiles, formatPercent, formatSmartNumber } from '../lib/utils';
 import { formatAppDateTime } from '../lib/dateTime';
 import { withCatalog } from './columnModel';
@@ -74,14 +74,15 @@ function infoHeader(label: string, description: string) {
 
 function ReducedRangeMark() {
   return (
-    <span
-      role="img"
-      aria-label="Reduced range conditions"
-      title="Estimated range loss may be impacted by reduced-range conditions."
-      className="text-accent"
+    <InfoPopup
+      label="Reduced range conditions"
+      surfaceClassName="w-56 px-3 py-2 text-[11px] font-normal"
+      content="Estimated range loss may be impacted by reduced-range conditions."
+      className="inline-flex items-center gap-1"
     >
-      {'\u2744'}
-    </span>
+      <span role="img" aria-label="Reduced range conditions" className="text-accent">{'\u2744'}</span>
+      <InfoMark />
+    </InfoPopup>
   );
 }
 

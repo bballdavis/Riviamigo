@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SensorChipValue, splitValueUnit, valueWidthEm } from '../../../../packages/dashboards/src/widgets/sensor/SensorChipCard';
 
@@ -485,6 +485,19 @@ describe('dashboard sensor chips', () => {
     const layer = screen.getByTestId('sensor-sprite-layer');
     expect(layer.querySelector('[data-sparkline-state="single"]')).not.toBeNull();
     expect(layer.querySelector('canvas')).not.toBeNull();
+  });
+
+  it('without a graph, shows a value from the range and says why one from outside it is left out', () => {
+    metricMocks.series = [];
+    const off = config(true, false, { chartType: 'none', timeframeScope: 'range' });
+    const { unmount } = render(<DashboardRenderer config={off} ctx={defaultCtx} />);
+    expect(screen.getByTestId('sensor-chip')).toHaveTextContent('12,345');
+    unmount();
+    metricMocks.value = { ...metricMocks.value, ts: '2026-04-01T00:00:00Z' };
+    render(<DashboardRenderer config={off} ctx={defaultCtx} />);
+    expect(screen.getByTestId('sensor-chip')).not.toHaveTextContent('12,345');
+    fireEvent.click(screen.getByRole('button', { name: 'About Total Distance' }), { detail: 0 });
+    expect(screen.getByRole('tooltip')).toHaveTextContent('The latest reading is from outside the selected date range.');
   });
 
   it('shows an empty sprite state when both series and value are missing', () => {

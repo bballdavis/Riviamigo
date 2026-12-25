@@ -9,6 +9,8 @@ export interface InfoFact {
   label: string;
   value: string;
   tone?: InfoTone | undefined;
+  /** A small glyph before the value. */
+  icon?: React.ReactNode;
 }
 
 /**
@@ -21,9 +23,9 @@ export interface InfoCardContent {
   /** The item's full name, also where the item itself cuts it short. */
   title: string;
   icon?: React.ReactNode;
-  /** The value the item shows, such as "0.7 mi/kWh". */
+  /** The value the item shows, such as "0.7 mi/kWh". With a `state` too, it goes under the title. */
   value?: string | null | undefined;
-  /** A one- or two-word status instead of a value, such as "Check". */
+  /** A one- or two-word status, such as "Check". */
   state?: { label: string; variant: InfoTone } | undefined;
   meaning?: React.ReactNode;
   /** The numbers behind the value, with `InfoNumber` around each figure. */
@@ -33,6 +35,12 @@ export interface InfoCardContent {
   detail?: React.ReactNode;
   reasons?: string[] | undefined;
   actions?: string[] | undefined;
+  /**
+   * The green line that says nothing needs doing. "Nothing to do." by itself for
+   * a success state without reasons or actions; null leaves it out there, and a
+   * sentence of its own shows whatever the state.
+   */
+  allGood?: string | null | undefined;
   /** Background worth knowing, such as what the signal cannot tell. */
   notes?: string[] | undefined;
   /** One quiet line on how far to trust the value. */
@@ -70,7 +78,8 @@ export function InfoNumber({ children }: { children: React.ReactNode }) {
 
 /** The layout every info popup shares. */
 export function InfoCard({ info }: { info: InfoCardContent }) {
-  const { title, icon, value, state, meaning, numbers, facts = [], detail, reasons = [], actions = [], notes = [], caveat, updated } = info;
+  const { title, icon, value, state, meaning, numbers, facts = [], detail, reasons = [], actions = [], allGood, notes = [], caveat, updated } = info;
+  const allGoodText = allGood !== undefined ? allGood : reasons.length === 0 && state?.variant === 'success' ? 'Nothing to do.' : null;
   const flagged = state?.variant === 'warning' || state?.variant === 'danger';
   return (
     <span className="grid gap-2.5 text-xs leading-[1.125rem] text-fg-secondary" data-testid="info-card">
@@ -83,7 +92,12 @@ export function InfoCard({ info }: { info: InfoCardContent }) {
             {icon}
           </span>
         ) : null}
-        <span className="min-w-0 flex-1 text-sm font-semibold text-fg">{title}</span>
+        <span className="min-w-0 flex-1 text-sm font-semibold text-fg">
+          {title}
+          {state && value ? (
+            <span className="block font-mono text-xs font-medium tabular-nums text-fg-secondary" data-testid="info-card-value">{value}</span>
+          ) : null}
+        </span>
         {state ? (
           <span
             className={cn(
@@ -109,10 +123,11 @@ export function InfoCard({ info }: { info: InfoCardContent }) {
       {facts.length > 0 ? (
         <span className="grid gap-1 rounded-lg border border-border bg-bg-elevated/60 px-2.5 py-2">
           {facts.map((fact) => (
-            <span key={fact.label} className="flex items-baseline justify-between gap-3">
+            <span key={fact.label} className={cn('flex justify-between gap-3', fact.icon ? 'items-center' : 'items-baseline')}>
               <span className="text-fg-tertiary">{fact.label}</span>
-              <span className={cn('min-w-0 truncate text-right font-mono tabular-nums', fact.tone ? TONE_TEXT[fact.tone] : 'text-fg')}>
-                {fact.value}
+              <span className={cn('flex min-w-0 items-center gap-1.5 text-right font-mono tabular-nums [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0', fact.tone ? TONE_TEXT[fact.tone] : 'text-fg')}>
+                {fact.icon}
+                <span className="min-w-0 truncate">{fact.value}</span>
               </span>
             </span>
           ))}
@@ -127,10 +142,10 @@ export function InfoCard({ info }: { info: InfoCardContent }) {
 
       {actions.length > 0 ? (
         <Section icon={<Lightbulb />} title="What to do" tone="accent" items={actions} />
-      ) : reasons.length === 0 && state?.variant === 'success' ? (
+      ) : allGoodText ? (
         <span className="flex items-center gap-1.5 text-status-positive">
-          <CircleCheck aria-hidden className="h-3.5 w-3.5" />
-          Nothing to do.
+          <CircleCheck aria-hidden className="h-3.5 w-3.5 shrink-0" />
+          {allGoodText}
         </span>
       ) : null}
 

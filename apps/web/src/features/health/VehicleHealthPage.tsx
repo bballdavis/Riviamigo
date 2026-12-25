@@ -11,12 +11,10 @@ import {
   MdSignalWifiStatusbarNull,
 } from 'react-icons/md';
 import { RiTaxiWifiLine } from 'react-icons/ri';
-import { TbCarDoor } from 'react-icons/tb';
 import {
   Activity,
   BatteryWarning,
   Cable,
-  CircleAlert,
   Cpu,
   Gauge,
   HeartPulse,
@@ -33,7 +31,7 @@ import {
   useResolvedVehicleSelection,
   useVehicleHealth,
 } from '@riviamigo/hooks';
-import { resolveVehicleGateCapability, type ClosureMotion, type VehicleHealth } from '@riviamigo/types';
+import type { VehicleHealth } from '@riviamigo/types';
 import { SensorChipSummary } from '@riviamigo/dashboards';
 import {
   Badge,
@@ -49,8 +47,6 @@ import {
   InfoPopup,
   InfoPopupTrigger,
   type BadgeProps,
-  FrunkIcon,
-  LiftgateIcon,
   AssistantWave,
 } from '@riviamigo/ui/primitives';
 import {
@@ -78,6 +74,9 @@ import {
 import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
 import { diagnosticInfo, summarizeDiagnostics, type DiagnosticRowSummary, type DiagnosticState } from './healthDiagnostics';
+import { ClosureCard } from './ClosureCard';
+import { buildClosureCards, summarizeClosures } from './healthClosures';
+import { acquisitionInfo, explainFreshness, getFreshness, lastEventInfo, readAcquisition, readWifiStrength, wifiSignalInfo } from './healthConnection';
 import { ConnectivityMetric, EfficiencyEstimateLine, HealthLine } from './HealthLines';
 import { HealthInfoCard, type HealthInfo } from './HealthInfoCard';
 import { readThermal, readTwelveVolt, SOFTWARE_MEANING } from './healthSignalGuide';
@@ -90,7 +89,6 @@ import {
   explainThermalTile,
   explainTires,
   explainTwelveVoltTile,
-  formatAge,
   formatUpdated,
   HEALTH_TILE_TARGETS,
   type HealthTileExplanation,
@@ -211,24 +209,8 @@ export function VehicleHealthContent() {
   );
   const heroImageUrl = resolvedHealthArtwork.light;
   const fallbackHeroImageUrl = resolvedHealthArtwork.fallback;
-  const closureStatusFallback = {
-    closure_frunk_closed:
-      status?.closure_frunk_closed ?? data?.closures?.closure_frunk_closed ?? null,
-    closure_liftgate_closed:
-      status?.closure_liftgate_closed ?? data?.closures?.closure_liftgate_closed ?? null,
-    closure_tailgate_closed:
-      status?.closure_tailgate_closed ?? data?.closures?.closure_tailgate_closed ?? null,
-    door_front_left_closed:
-      status?.door_front_left_closed ?? data?.closures?.door_front_left_closed ?? null,
-    door_front_right_closed:
-      status?.door_front_right_closed ?? data?.closures?.door_front_right_closed ?? null,
-    door_rear_left_closed:
-      status?.door_rear_left_closed ?? data?.closures?.door_rear_left_closed ?? null,
-    door_rear_right_closed:
-      status?.door_rear_right_closed ?? data?.closures?.door_rear_right_closed ?? null,
-  };
-  const closureRows = getHealthClosureRows(closureModel, closureStatusFallback, status);
-  const closures = summarizeClosures(closureRows);
+  const closureCards = buildClosureCards(closureModel, status, data?.closures);
+  const closures = summarizeClosures(closureCards);
 
   return (
     <AppLayout activeKey="health">
@@ -418,10 +400,7 @@ export function VehicleHealthContent() {
                       icon={<Radio className="h-4 w-4" />}
                       label="Last vehicle event"
                       value={formatDateTime(lastEventAt)}
-                      info={freshnessReasons.length > 0 ? {
-                        reasons: freshnessReasons,
-                        notes: lastEventAt ? ['A parked vehicle that is asleep sends little. Data resumes when it wakes or is driven.'] : [],
-                      } : null}
+                      info={lastEventInfo(freshness, lastEventAt, loadProblem)}
                     />
                     <HealthLine
                       icon={<Activity className="h-4 w-4" />}
@@ -435,7 +414,7 @@ export function VehicleHealthContent() {
                     <HealthLine
                       icon={<Cable className="h-4 w-4" />}
                       label="Acquisition"
-                      value={formatAcquisitionState(extended)}
+                      value={readAcquisition(extended).label}
                       info={acquisitionInfo(extended, loadProblem)}
                     />
                   </CardContent>
@@ -579,13 +558,13 @@ export function VehicleHealthContent() {
                   evenly instead of leaving a gap under them. */}
               <Card className="flex flex-col">
                 <CardHeader>
-                  <CardTitle>Doors &amp; Gates</CardTitle>
+                  <CardTitle>Doors &amp; Windows</CardTitle>
                   <ReasonBadge
-                    title="Doors &amp; Gates"
+                    title="Doors &amp; Windows"
                     label={closures.label}
                     variant={closures.variant}
                     reasons={closures.label === 'Unavailable'
-                      ? [loadProblem && !status ? loadProblem : 'No door or gate reading has been stored yet.']
+                      ? [loadProblem && !status ? loadProblem : 'No door reading has been stored yet.']
                       : []}
                     dot
                   />
@@ -593,20 +572,11 @@ export function VehicleHealthContent() {
                 <CardContent className="flex flex-1 flex-col">
                   {isLoading ? (
                     <HealthGridSkeleton />
-                  ) : !data?.closures ? (
-                    <EmptyPanel text="No door and gate telemetry found yet." />
+                  ) : !data?.closures && closureCards.every((card) => card.main.closed === null && card.glass?.closed == null) ? (
+                    <EmptyPanel text="No door and window telemetry found yet." />
                   ) : (
                     <div data-testid="closure-grid" className="grid flex-1 auto-rows-fr gap-2 sm:grid-cols-2">
-                      {closureRows.map((row) => (
-                        <ClosureRow
-                          key={row.field}
-                          field={row.field}
-                          label={row.label}
-                          value={row.value}
-                          motion={status?.closure_motion?.[row.field] ?? null}
-                          availability={row.availability}
-                        />
-                      ))}
+                      {closureCards.map((closure) => <ClosureCard key={closure.id} closure={closure} />)}
                     </div>
                   )}
                 </CardContent>
@@ -622,47 +592,12 @@ export function VehicleHealthContent() {
   );
 }
 
-function formatParallaxState(status: string | undefined) {
-  switch (status) {
-    case 'connected': return 'Connected';
-    case 'reconnecting': return 'Reconnecting';
-    case 'stale': return 'Stale';
-    case 'disabled': return 'Disabled';
-    case 'duplicate_owner': return 'Duplicate owner';
-    case 'error': return 'Error';
-    case 'disconnected': return 'Disconnected';
-    case 'starting': return 'Starting';
-    default: return 'Never observed';
-  }
-}
-
-function formatAcquisitionState(extended: VehicleHealth['extended_telemetry'] | undefined) {
-  // The collector state is the authoritative connection state. Parallax is a
-  // compatibility fallback for older API responses, not a second status.
-  return formatParallaxState(extended?.collector?.status ?? extended?.parallax?.status);
-}
-
 function formatWifiRadioDetail(network: VehicleHealth['extended_telemetry']['network'] | undefined) {
   if (!network) return 'No radio reading';
   return [
     network.wifi_frequency_mhz == null ? null : `${(network.wifi_frequency_mhz / 1000).toFixed(1)} GHz`,
     network.wifi_channel_width_mhz == null ? null : `${network.wifi_channel_width_mhz} MHz`,
   ].filter(Boolean).join(' · ') || 'No radio reading';
-}
-
-function getWifiStrengthLabel(rssi: number) {
-  if (rssi >= -55) return 'Strong';
-  if (rssi >= -67) return 'Good';
-  if (rssi >= -75) return 'Fair';
-  return 'Weak';
-}
-
-function getWifiStrengthLevel(connected: boolean | null | undefined, rssi: number | null | undefined) {
-  if (connected !== true || rssi == null) return 0;
-  if (rssi >= -55) return 4;
-  if (rssi >= -67) return 3;
-  if (rssi >= -75) return 2;
-  return 1;
 }
 
 function WifiStrengthGlyph({
@@ -672,7 +607,7 @@ function WifiStrengthGlyph({
   connected: boolean | null | undefined;
   rssi: number | null | undefined;
 }) {
-  const level = getWifiStrengthLevel(connected, rssi);
+  const level = readWifiStrength(connected, rssi)?.level ?? 0;
   const Icon = connected !== true || rssi == null
     ? MdSignalWifiStatusbarNull
     : level >= 4
@@ -694,7 +629,7 @@ function ConnectivitySection({
   const connected = network?.wifi_connected;
   const rssi = network?.wifi_rssi_dbm;
   const status = connected === true ? 'Connected' : connected === false ? 'Disconnected' : 'Unavailable';
-  const strength = connected === true && rssi != null ? getWifiStrengthLabel(rssi) : 'Unavailable';
+  const strength = readWifiStrength(connected, rssi)?.label ?? 'Unavailable';
 
   return (
     <section aria-label="Connectivity">
@@ -705,9 +640,7 @@ function ConnectivitySection({
           label="Wi-Fi signal"
           value={strength}
           detail={rssi == null ? 'No dBm reading' : `${rssi} dBm`}
-          info={strength === 'Unavailable' ? { reasons: [
-            connected === false ? 'The vehicle is not connected to Wi-Fi.' : !network ? "Rivian hasn't sent a network report yet." : "Rivian's latest network report has no Wi-Fi signal reading.",
-          ] } : null}
+          info={wifiSignalInfo(network)}
         />
         <ConnectivityMetric
           icon={<Gauge className="h-4 w-4" />}
@@ -735,47 +668,6 @@ function ConnectivitySection({
       </div>
     </section>
   );
-}
-
-function acquisitionInfo(
-  extended: VehicleHealth['extended_telemetry'] | undefined,
-  loadProblem: string | null,
-): Omit<HealthInfo, 'title' | 'icon' | 'value'> {
-  const parallax = extended?.parallax;
-  return {
-    meaning:
-      "Riviamigo's Parallax acquisition WebSocket, separate from the canonical vehicle telemetry connection.",
-    facts: loadProblem ? [] : [
-      {
-        label: 'Meaningful frame',
-        value: parallax?.last_meaningful_frame_at ? formatAppDateTime(parallax.last_meaningful_frame_at) : 'None yet',
-      },
-      {
-        label: 'Vehicle last reported',
-        value: parallax?.last_vehicle_reported_at ? formatAppDateTime(parallax.last_vehicle_reported_at) : 'Not yet',
-      },
-    ],
-    reasons: loadProblem
-      ? [loadProblem]
-      : !parallax?.last_meaningful_frame_at && parallax?.last_error
-        ? [parallax.last_error]
-        : [],
-    notes: [
-      'Connected means the socket handshake and subscription are active.',
-      'Error means the latest token, socket, subscription, or heartbeat attempt failed and will be retried; it does not by itself indicate a vehicle fault.',
-    ],
-    caveat: loadProblem
-      ? null
-      : `${parallax?.reconnect_count ?? 0} reconnects · ${parallax?.resubscribe_count ?? 0} resubscribes · ${parallax?.decode_error_count ?? 0} decode · ${parallax?.empty_frame_count ?? 0} empty · ${parallax?.ambiguity_count ?? 0} ambiguous`,
-  };
-}
-
-/** Why the last vehicle event is missing or old; empty while events are arriving. */
-function explainFreshness(freshness: HealthState, at: string | null, loadProblem: string | null): string[] {
-  if (loadProblem) return [loadProblem];
-  if (!at) return ['No vehicle event has been stored yet.'];
-  if (freshness.variant !== 'warning' && freshness.variant !== 'danger') return [];
-  return [`The last vehicle event was ${formatAge(at) ?? 'some time ago'}.`];
 }
 
 /** Until the page's data arrives, a tile says that instead of explaining readings it doesn't have. */
@@ -934,70 +826,6 @@ function DiagnosticRow({ row }: { row: DiagnosticRowSummary }) {
   );
 }
 
-function ClosureRow({
-  field,
-  label,
-  value,
-  motion,
-  availability,
-}: {
-  field: HealthClosureField;
-  label: string;
-  value: boolean | null;
-  motion: ClosureMotion | null;
-  availability: StatusAvailabilitySummary | null;
-}) {
-  const isUnavailable = availability?.availability === 'never_seen' && value === null;
-  const isGate = field.startsWith('closure_');
-  const variant = isUnavailable
-    ? 'info'
-    : motion
-      ? 'info'
-      : value === false
-        ? 'warning'
-        : value === true
-          ? 'success'
-          : 'default';
-  const stateLabel = isUnavailable
-    ? 'Unavailable'
-    : motion === 'opening'
-      ? 'Opening…'
-      : motion === 'closing'
-        ? 'Closing…'
-        : asOpenClosed(value);
-  const updated = availability ? formatAvailabilityLastUpdated(availability) : null;
-  const reason = availability
-    ? buildAvailabilityTooltip(label, availability) ?? (value === null ? `The latest vehicle status has no value for ${label}.` : null)
-    : `${label} is ${value === null ? 'unavailable' : 'from the last stored reading'} because the vehicle's status hasn't loaded.`;
-  return (
-    <InfoPopup
-      label={label}
-      content={reason ? (
-        <HealthInfoCard
-          info={{
-            title: label,
-            icon: <ClosureIcon field={field} isGate={isGate} isUnavailable={isUnavailable} />,
-            state: { label: stateLabel, variant },
-            reasons: [reason],
-            updated,
-          }}
-        />
-      ) : null}
-      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-bg-elevated/55 px-3 py-2"
-    >
-      <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-2">
-          <ClosureIcon field={field} isGate={isGate} isUnavailable={isUnavailable} />
-          <span className="truncate text-sm text-fg-secondary">{label}</span>
-          <InfoMark />
-        </div>
-        {updated ? <p className="mt-1 truncate text-[11px] text-fg-tertiary">{updated}</p> : null}
-      </div>
-      <Badge variant={variant}>{stateLabel}</Badge>
-    </InfoPopup>
-  );
-}
-
 function HealthGridSkeleton() {
   return (
     <div className="grid grid-cols-2 gap-3">
@@ -1026,42 +854,6 @@ function EmptyPanel({ text }: { text: string }) {
   );
 }
 
-function ClosureIcon({
-  field,
-  isGate,
-  isUnavailable,
-}: {
-  field: HealthClosureField;
-  isGate: boolean;
-  isUnavailable: boolean;
-}) {
-  const className = 'h-4 w-4 shrink-0 text-fg-tertiary';
-  const isRightDoor = !isGate && field.endsWith('_right_closed');
-  const testId = `closure-icon-${field}`;
-
-  return (
-    <span
-      className="inline-flex shrink-0"
-      data-testid={testId}
-      data-closure-kind={isGate ? 'gate' : 'door'}
-      aria-hidden="true"
-    >
-      {isUnavailable ? (
-        <CircleAlert className={className} />
-      ) : !isGate ? (
-        <TbCarDoor
-          className={className}
-          style={isRightDoor ? { transform: 'scaleX(-1)' } : undefined}
-        />
-      ) : field === 'closure_frunk_closed' ? (
-        <FrunkIcon className={className} />
-      ) : (
-        <LiftgateIcon className={className} />
-      )}
-    </span>
-  );
-}
-
 function summarizeTires(
   wheels: Array<ReturnType<typeof normalizeTireWheels>[number] & { availability: StatusAvailabilitySummary | null }>,
   targetPsi: number
@@ -1085,74 +877,6 @@ function summarizeTires(
   if (health.readings.length > 0)
     return { label: 'Partial', detail: `${health.readings.length}/4 wheels`, variant: 'info' };
   return { label: 'Unavailable', detail: 'No readings yet', variant: 'info' };
-}
-
-type HealthClosureField =
-  | 'closure_frunk_closed'
-  | 'closure_liftgate_closed'
-  | 'closure_tailgate_closed'
-  | 'door_front_left_closed'
-  | 'door_front_right_closed'
-  | 'door_rear_left_closed'
-  | 'door_rear_right_closed';
-
-type HealthClosureRow = {
-  field: HealthClosureField;
-  label: string;
-  value: boolean | null;
-  availability: StatusAvailabilitySummary | null;
-};
-
-const HEALTH_CLOSURE_DEFINITIONS: Array<Pick<HealthClosureRow, 'field' | 'label'>> = [
-  { field: 'closure_frunk_closed', label: 'Frunk' },
-  { field: 'closure_liftgate_closed', label: 'Liftgate' },
-  { field: 'closure_tailgate_closed', label: 'Tailgate' },
-  { field: 'door_front_left_closed', label: 'Front left door' },
-  { field: 'door_front_right_closed', label: 'Front right door' },
-  { field: 'door_rear_left_closed', label: 'Rear left door' },
-  { field: 'door_rear_right_closed', label: 'Rear right door' },
-];
-
-function getHealthClosureRows(
-  model: string | null | undefined,
-  values: Record<HealthClosureField, boolean | null>,
-  status: import('@riviamigo/types').VehicleStatus | null | undefined
-): HealthClosureRow[] {
-  const gateCapability = resolveVehicleGateCapability(model);
-  const knownModel = gateCapability !== null;
-  const supportedGate: HealthClosureField | null =
-    gateCapability === 'tailgate'
-      ? 'closure_tailgate_closed'
-      : gateCapability === 'liftgate'
-        ? 'closure_liftgate_closed'
-        : null;
-  const definitions = HEALTH_CLOSURE_DEFINITIONS.filter(({ field }) => {
-    if (field === 'closure_liftgate_closed' || field === 'closure_tailgate_closed') {
-      if (knownModel) return field === supportedGate;
-      return values[field] !== null || status?.field_availability?.[field]?.ever_seen === true;
-    }
-    if (!knownModel) {
-      return values[field] !== null || status?.field_availability?.[field]?.ever_seen === true;
-    }
-    return true;
-  });
-
-  return definitions.map(({ field, label }) => ({
-    field,
-    label,
-    value: values[field],
-    availability: status ? summarizeStatusAvailability(status, [field]) : null,
-  }));
-}
-
-function summarizeClosures(rows: HealthClosureRow[]) {
-  const values = rows.map((row) => row.value);
-  const open = values.filter((value) => value === false).length;
-  if (open > 0) return { label: `${open} open`, variant: 'warning' as const };
-  const known = values.filter((value) => value !== null).length;
-  return known > 0
-    ? { label: 'Secured', variant: 'success' as const }
-    : { label: 'Unavailable', variant: 'info' as const };
 }
 
 function getCollectorState(value: string | null): HealthState {
@@ -1226,24 +950,9 @@ function nullSummary(): StatusAvailabilitySummary {
   };
 }
 
-function getFreshness(ts: string | null) {
-  if (!ts) return { label: 'No events', variant: 'default' as const };
-  const ageMs = Date.now() - new Date(ts).getTime();
-  if (!Number.isFinite(ageMs)) return { label: 'Unknown', variant: 'default' as const };
-  if (ageMs < 15 * 60 * 1000) return { label: 'Live', variant: 'success' as const };
-  if (ageMs < 2 * 60 * 60 * 1000) return { label: 'Recent', variant: 'info' as const };
-  if (ageMs < 24 * 60 * 60 * 1000) return { label: 'Stale', variant: 'warning' as const };
-  return { label: 'Old', variant: 'danger' as const };
-}
-
 function formatDateTime(value?: string | null) {
   if (!value) return 'Unknown';
   return formatAppDateTime(value, { second: '2-digit', timeZoneName: 'short' });
-}
-
-function asOpenClosed(value: boolean | null) {
-  if (value === null) return 'Unknown';
-  return value ? 'Closed' : 'Open';
 }
 
 /** The newer of the two OTA readings' times: the vehicle state, or the Parallax OTA frame. */

@@ -1,6 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   InfoCard,
   InfoMark,
@@ -33,6 +33,9 @@ function Item({ name = 'Efficiency', to }: { name?: string; to?: InfoPopupLink }
     </InfoPopup>
   );
 }
+
+/** Hovering opens nothing for a moment after the page scrolls. */
+const scrollSettles = () => act(() => new Promise<void>((done) => { setTimeout(done, 170); }));
 
 const popup = () => screen.queryByText(/ explained$/);
 
@@ -118,7 +121,7 @@ describe('InfoPopup', () => {
     expect(popup()).toBeNull();
   });
 
-  it('closes when its item scrolls away, and stays when something else scrolls', () => {
+  it('closes when its item scrolls away, and stays when something else scrolls', async () => {
     render(<Item />);
     const root = screen.getByText('Efficiency value').parentElement!;
     let top = 100;
@@ -129,6 +132,7 @@ describe('InfoPopup', () => {
     top = 60;
     fireEvent.scroll(document.body);
     expect(popup()).toBeNull();
+    await scrollSettles();
   });
 
   it('shows one popup at a time', () => {
@@ -150,6 +154,95 @@ describe('InfoPopup', () => {
     fireEvent.pointerEnter(screen.getByText('Plain value').parentElement!, MOUSE);
     fireEvent.pointerEnter(screen.getByText('Efficiency value').parentElement!, MOUSE);
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('stays closed when its content goes away and comes back', () => {
+    const item = (content: string | null) => (
+      <InfoPopup label="Range" content={content}><span>Range value</span><InfoMark /></InfoPopup>
+    );
+    const { rerender } = render(item('Range explained'));
+    fireEvent.pointerEnter(screen.getByText('Range value').parentElement!, MOUSE);
+    expect(popup()).not.toBeNull();
+    rerender(item(null));
+    rerender(item('Range explained'));
+    expect(popup()).toBeNull();
+  });
+
+  describe('content taller than the window', () => {
+    const size = (name: 'scrollHeight' | 'clientHeight', value: number) =>
+      vi.spyOn(Element.prototype, name, 'get').mockReturnValue(value);
+    afterEach(() => vi.restoreAllMocks());
+
+    it('scrolls with the wheel over the item, then lets the page scroll', () => {
+      size('scrollHeight', 500); size('clientHeight', 200);
+      render(<Item to={link()} />);
+      const value = screen.getByText('Efficiency value');
+      fireEvent.pointerEnter(value.parentElement!, MOUSE);
+      const surface = screen.getByRole('tooltip');
+      expect(surface).toHaveTextContent('Scroll for more');
+      expect(fireEvent.wheel(value, { deltaY: 120 })).toBe(false);
+      expect(surface.scrollTop).toBe(120);
+      surface.scrollTop = 300;
+      expect(fireEvent.wheel(value, { deltaY: 120 })).toBe(true);
+    });
+
+    it('scrolls with the arrow keys while its item has the focus', () => {
+      size('scrollHeight', 500); size('clientHeight', 200);
+      render(<Item />);
+      const mark = screen.getByRole('button', { name: 'About Efficiency' });
+      act(() => mark.focus());
+      const surface = screen.getByRole('tooltip');
+      expect(surface).toHaveTextContent('Press the down arrow for more');
+      expect(fireEvent.keyDown(mark, { key: 'ArrowDown' })).toBe(false);
+      expect(surface.scrollTop).toBeGreaterThan(0);
+    });
+
+    it('leaves the wheel and the arrow keys alone when everything fits', () => {
+      render(<Item />);
+      const value = screen.getByText('Efficiency value');
+      fireEvent.pointerEnter(value.parentElement!, MOUSE);
+      expect(screen.getByRole('tooltip')).not.toHaveTextContent('for more');
+      expect(fireEvent.wheel(value, { deltaY: 120 })).toBe(true);
+    });
+  });
+
+  it('does not open cards that pass under a still mouse, only the one it comes to rest on', async () => {
+    render(<Item />);
+    const root = screen.getByText('Efficiency value').parentElement!;
+    fireEvent.scroll(document.body);
+    fireEvent.pointerEnter(root, MOUSE);
+    fireEvent.pointerLeave(root, MOUSE);
+    await scrollSettles();
+    expect(popup()).toBeNull();
+
+    fireEvent.scroll(document.body);
+    fireEvent.pointerEnter(root, MOUSE);
+    expect(popup()).toBeNull();
+    await scrollSettles();
+    expect(popup()).not.toBeNull();
+  });
+
+  it('by touch moves focus into a popup with a link, so a screen reader finds its button, and back', () => {
+    render(<Item to={link()} />);
+    const mark = screen.getByRole('button', { name: 'About Efficiency' });
+    expect(mark).toHaveAttribute('aria-haspopup', 'dialog');
+    act(() => mark.focus());
+    fireEvent.keyDown(document, { key: 'Escape' });
+    tap(mark);
+    const dialog = screen.getByRole('dialog', { name: 'Efficiency' });
+    expect(mark).toHaveAttribute('aria-controls', dialog.id);
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(popup()).toBeNull();
+    expect(mark).toHaveFocus();
+  });
+
+  it('knows when a mouse is in use, so the finger-sized target is off', () => {
+    render(<Item />);
+    fireEvent.pointerOver(screen.getByText('Efficiency value'), MOUSE);
+    expect(document.documentElement).toHaveAttribute('data-rm-pointer', 'mouse');
+    fireEvent.pointerDown(screen.getByText('Efficiency value'), TOUCH);
+    expect(document.documentElement).toHaveAttribute('data-rm-pointer', 'touch');
   });
 
   it('InfoTip opens from its icon without reaching a sortable header behind it', () => {

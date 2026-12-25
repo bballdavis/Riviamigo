@@ -15,6 +15,10 @@ import { AnchoredSurface, isFocusVisible } from './Tooltip';
  *   the popup keeps its taps to itself.
  * - Keyboard: focus on the item's own button or its "i" opens it.
  *
+ * When the content is taller than the window, the wheel over the item (or the
+ * arrow keys while it has the focus) scrolls the popup first, then the page. The
+ * popup says so in its last line, and still lets clicks through to the item.
+ *
  * Scrolling the item, Escape, and a press outside the item and its popup close
  * it, and only one is open at a time. `InfoTip` is the "i" on its own, for
  * charts, table headers, and settings, where only the icon opens the popup.
@@ -72,6 +76,35 @@ const FOCUS_SCROLL_MS = 400;
 /** Movement under this is a layout nudge or a bounce, not a scroll. */
 const SCROLL_TOLERANCE_PX = 2;
 
+/** Cards passing under a still mouse while the page scrolls must not flash their popups. */
+const SCROLL_SETTLE_MS = 150;
+/** How far an arrow key scrolls a popup that is taller than the window. */
+const KEY_SCROLL_PX = 40;
+const WHEEL_LINE_PX = 16;
+
+let lastScrollAt = -Infinity;
+let watchingInput = false;
+
+/**
+ * Follows, for the whole page, when it last scrolled and whether a mouse or a
+ * finger is in use. The second goes on the root element, where `COARSE_TARGET`
+ * reads it: a laptop with a touch screen has both.
+ */
+function watchInput() {
+  if (watchingInput) return;
+  watchingInput = true;
+  window.addEventListener('scroll', () => { lastScrollAt = performance.now(); }, { capture: true, passive: true });
+  const note = (event: PointerEvent) => {
+    const pointer = event.pointerType === 'mouse' ? 'mouse' : 'touch';
+    if (document.documentElement.dataset['rmPointer'] !== pointer) document.documentElement.dataset['rmPointer'] = pointer;
+  };
+  document.addEventListener('pointerover', note, { capture: true, passive: true });
+  document.addEventListener('pointerdown', note, { capture: true, passive: true });
+}
+
+/** A 44px target for fingers around the 14px "i", but not while a mouse is in use. */
+const COARSE_TARGET = 'any-pointer-coarse:[:root:not([data-rm-pointer=mouse])_&]:before:-inset-[15px]';
+
 /** Closes the popup that is open now, wherever it is. */
 let closeOpenPopup: (() => void) | null = null;
 
@@ -93,17 +126,38 @@ export function InfoPopup({
   const surfaceRef = React.useRef<HTMLSpanElement | null>(null);
   const lastPointer = React.useRef<string | null>(null);
   const popupId = React.useId();
+  /** A mouse came in while the page was scrolling; the popup opens where it comes to rest. */
+  const settling = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** What was tapped, which gets the focus back from a touch popup. */
+  const returnFocus = React.useRef<HTMLElement | null>(null);
+  const [overflow, setOverflow] = React.useState<'none' | 'more' | 'end'>('none');
 
   const hide = React.useCallback(() => {
     if (closeOpenPopup === hide) closeOpenPopup = null;
+    if (returnFocus.current && surfaceRef.current?.contains(document.activeElement)) {
+      returnFocus.current.focus({ preventScroll: true });
+    }
+    returnFocus.current = null;
     setMode(null);
   }, []);
+  React.useEffect(watchInput, []);
+  React.useEffect(() => {
+    // Without content there is nothing to show; it must not come back by itself.
+    if (!active) hide();
+  }, [active, hide]);
   const show = (next: PopupMode) => {
     if (closeOpenPopup !== hide) closeOpenPopup?.();
     closeOpenPopup = hide;
     setMode(next);
   };
+  const showWhenScrollSettles = () => {
+    clearTimeout(settling.current);
+    const wait = SCROLL_SETTLE_MS - (performance.now() - lastScrollAt);
+    if (wait <= 0) show('mouse');
+    else settling.current = setTimeout(showWhenScrollSettles, wait);
+  };
   React.useEffect(() => () => {
+    clearTimeout(settling.current);
     if (closeOpenPopup === hide) closeOpenPopup = null;
   }, [hide]);
 
@@ -142,6 +196,50 @@ export function InfoPopup({
     };
   }, [hide, openMode]);
 
+  const hasDialog = openMode === 'touch' && Boolean(link);
+
+  // A mouse or keyboard popup lets clicks through to the item, so it can't be
+  // scrolled itself. The item passes the wheel and the arrow keys on to it.
+  React.useLayoutEffect(() => {
+    const root = rootRef.current;
+    const surface = surfaceRef.current;
+    if (!root || !surface || !openMode || openMode === 'touch') {
+      setOverflow('none');
+      return;
+    }
+    const measure = () => {
+      const left = surface.scrollHeight - surface.clientHeight - surface.scrollTop;
+      setOverflow(surface.scrollHeight - surface.clientHeight <= 1 ? 'none' : left > 1 ? 'more' : 'end');
+    };
+    const scrollBy = (delta: number) => {
+      const limit = surface.scrollHeight - surface.clientHeight;
+      const next = Math.min(Math.max(surface.scrollTop + delta, 0), limit);
+      if (limit <= 1 || Math.abs(next - surface.scrollTop) < 1) return false;
+      surface.scrollTop = next;
+      measure();
+      return true;
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.deltaY === 0) return;
+      const unit = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? surface.clientHeight : 1;
+      if (scrollBy(event.deltaY * unit)) event.preventDefault();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const page = surface.clientHeight * 0.8;
+      const delta = { ArrowDown: KEY_SCROLL_PX, ArrowUp: -KEY_SCROLL_PX, PageDown: page, PageUp: -page }[event.key];
+      if (delta && scrollBy(delta)) event.preventDefault();
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    root.addEventListener('wheel', onWheel, { passive: false });
+    if (openMode === 'keyboard') root.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('resize', measure);
+      root.removeEventListener('wheel', onWheel);
+      root.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMode, content]);
+
   const modeOf = (event: React.MouseEvent): PopupMode => {
     // A click with no pointer behind it (detail 0) is the keyboard.
     if (event.detail === 0) return 'keyboard';
@@ -154,6 +252,7 @@ export function InfoPopup({
     if (!link) return;
     const next = modeOf(event);
     if (active && link.explainFirst && next === 'touch' && openMode !== 'touch') {
+      returnFocus.current = event.currentTarget as HTMLElement;
       show('touch');
       return;
     }
@@ -173,6 +272,7 @@ export function InfoPopup({
       const control = target.closest(CONTROL);
       if (control && rootRef.current?.contains(control) && !control.matches(TRIGGER)) return;
     }
+    returnFocus.current = target.closest<HTMLElement>(`${MARK},${TRIGGER}`);
     show(modeOf(event));
   };
 
@@ -186,17 +286,22 @@ export function InfoPopup({
         data-info-popup={active ? (openMode ? 'open' : 'closed') : undefined}
         onPointerEnter={(event) => {
           // A popup opened by touch keeps its button when a mouse wanders over it.
-          if (active && event.pointerType === 'mouse' && openMode !== 'touch') show('mouse');
+          if (!active || event.pointerType !== 'mouse' || openMode === 'touch') return;
+          showWhenScrollSettles();
         }}
         onPointerLeave={(event) => {
+          clearTimeout(settling.current);
           if (event.pointerType === 'mouse' && mode === 'mouse') hide();
         }}
         onPointerDownCapture={(event) => {
           lastPointer.current = event.pointerType;
+          clearTimeout(settling.current);
         }}
         onClick={handleClick}
         onFocus={(event) => {
           // Only focus the user can see, on the item's own button or its "i".
+          // Focus coming back from a touch popup that just closed is not a visit.
+          if (surfaceRef.current?.contains(event.relatedTarget as Node | null)) return;
           if (active && event.target.closest(`${TRIGGER},${MARK}`) && isFocusVisible(event.target)) show('keyboard');
         }}
         onBlur={(event) => {
@@ -212,10 +317,12 @@ export function InfoPopup({
             side={side}
             align={align}
             clearAnchor={openMode === 'touch'}
+            // It sits at the end of the page, out of a screen reader's reach otherwise.
+            takeFocus={hasDialog}
             // With a button in it, it is more than a description.
-            {...(openMode === 'touch' && link ? { role: 'dialog', 'aria-label': label } : { role: 'tooltip' })}
+            {...(hasDialog ? { role: 'dialog', 'aria-label': label, tabIndex: -1 } : { role: 'tooltip' })}
             // On touch the popup keeps its taps; with a mouse, a click meant for the item goes through to it.
-            className={cn('w-80 px-3.5 py-3 text-xs', openMode !== 'touch' && 'pointer-events-none', surfaceClassName)}
+            className={cn('w-80 px-3.5 py-3 text-xs focus:outline-none', openMode !== 'touch' && 'pointer-events-none', surfaceClassName)}
             onClick={(event) => event.stopPropagation()}
           >
             {content}
@@ -228,6 +335,17 @@ export function InfoPopup({
                   link.onActivate();
                 }}
               />
+            ) : null}
+            {overflow !== 'none' ? (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'sticky -bottom-3 -mb-3 block bg-bg-surface py-2 text-center text-[11px] text-fg-tertiary',
+                  overflow === 'end' && 'invisible',
+                )}
+              >
+                {openMode === 'keyboard' ? 'Press the down arrow for more' : 'Scroll for more'}
+              </span>
             ) : null}
           </AnchoredSurface>
         ) : null}
@@ -302,10 +420,13 @@ export function InfoMark({ decorative = false, className }: { decorative?: boole
       data-testid="info-mark"
       aria-label={`About ${popup.label}`}
       aria-expanded={popup.open}
+      aria-haspopup={popup.hasLink ? 'dialog' : undefined}
+      aria-controls={popup.open ? popup.popupId : undefined}
       aria-describedby={popup.open ? popup.popupId : undefined}
       // The pseudo-element makes a 44px target for fingers without growing the icon.
       className={cn(
-        'relative inline-flex shrink-0 rounded text-fg-tertiary transition-colors before:absolute before:-inset-1 hover:text-fg focus:outline-none focus-visible:ring-1 focus-visible:ring-accent any-pointer-coarse:before:-inset-[15px]',
+        'relative inline-flex shrink-0 rounded text-fg-tertiary transition-colors before:absolute before:-inset-1 hover:text-fg focus:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+        COARSE_TARGET,
         className,
       )}
     >
@@ -346,7 +467,7 @@ export function InfoTip({ label, size = 'control', ...popup }: InfoTipProps) {
 }
 
 const TIP_SIZE: Record<InfoTipSize, string> = {
-  inline: 'relative rounded before:absolute before:-inset-1 any-pointer-coarse:before:-inset-[15px]',
+  inline: `relative rounded before:absolute before:-inset-1 ${COARSE_TARGET}`,
   title: '-m-2 min-h-11 min-w-11 rounded-md sm:min-h-8 sm:min-w-8',
   control: 'h-9 w-9 rounded-lg',
 };
@@ -361,6 +482,7 @@ function InfoTipButton({ label, size }: { label: string; size: InfoTipSize }) {
       data-testid="info-mark"
       aria-label={label}
       aria-expanded={popup.open}
+      aria-controls={popup.open ? popup.popupId : undefined}
       aria-describedby={popup.open ? popup.popupId : undefined}
       className={cn(
         'inline-flex shrink-0 items-center justify-center text-fg-tertiary transition-colors hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',

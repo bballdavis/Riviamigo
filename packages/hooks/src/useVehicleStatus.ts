@@ -7,6 +7,7 @@ import { api } from './api';
 import { useAuthReady } from './useAuthState';
 import { useAuth } from './useAuth';
 import { queryKeys } from './queryKeys';
+import { acceptClosures, settleClosures, type ClosureReadings } from './settleClosures';
 import { applyNavigationMessage, clearVehicleNavigation, expireNavigationAfterDisconnect } from './useVehicleNavigation';
 
 const DOOR_LOCK_FIELDS = [
@@ -35,6 +36,7 @@ type LockReadings = Partial<Record<(typeof LOCK_FIELDS)[number], LockReading>>;
 interface LiveStatusStore {
   status: Record<string, VehicleStatus>;
   lockReadings: Record<string, LockReadings>;
+  closureReadings: Record<string, ClosureReadings>;
   connected: Record<string, boolean>;
   setStatus: (vehicleId: string, status: Partial<VehicleStatus>) => void;
   setConnected: (vehicleId: string, connected: boolean) => void;
@@ -55,24 +57,28 @@ export function notifyVehicleCredentialsRefreshed(vehicleId: string) {
 export const useLiveStatusStore = create<LiveStatusStore>((set) => ({
   status: {},
   lockReadings: {},
+  closureReadings: {},
   connected: {},
   setStatus: (vehicleId, status) =>
     set((s) => {
       const previous = s.status[vehicleId];
-      const next = { ...previous, ...status } as VehicleStatus;
+      const closures = acceptClosures(previous, s.closureReadings[vehicleId], status, statusTimestampMs(status));
+      const next = { ...previous, ...status, ...closures.values } as VehicleStatus;
       // A delayed frame must not make the live status look older than it is.
       if (previous?.last_updated && isOlderFrame(status, previous)) next.last_updated = previous.last_updated;
       return {
         status: { ...s.status, [vehicleId]: next },
         lockReadings: { ...s.lockReadings, [vehicleId]: { ...s.lockReadings[vehicleId], ...readLocks(status) } },
+        closureReadings: { ...s.closureReadings, [vehicleId]: closures.readings },
       };
     }),
   setConnected: (vehicleId, connected) =>
     set((s) => ({ connected: { ...s.connected, [vehicleId]: connected } })),
   removeVehicle: (vehicleId) => set((s) => {
     const status = { ...s.status }; const connected = { ...s.connected }; const lockReadings = { ...s.lockReadings };
-    delete status[vehicleId]; delete connected[vehicleId]; delete lockReadings[vehicleId];
-    return { status, connected, lockReadings };
+    const closureReadings = { ...s.closureReadings };
+    delete status[vehicleId]; delete connected[vehicleId]; delete lockReadings[vehicleId]; delete closureReadings[vehicleId];
+    return { status, connected, lockReadings, closureReadings };
   }),
 }));
 
@@ -615,6 +621,7 @@ function shareStoredStatus(previous: unknown, next: unknown): unknown {
 export function useCurrentVehicleStatus(vehicleId: string | null) {
   const liveStatus = useLiveStatusStore((s) => (vehicleId ? s.status[vehicleId] : null));
   const lockReadings = useLiveStatusStore((s) => (vehicleId ? s.lockReadings[vehicleId] : undefined));
+  const closureReadings = useLiveStatusStore((s) => (vehicleId ? s.closureReadings[vehicleId] : undefined));
   const authReady = useAuthReady();
 
   const query = useQuery({
@@ -633,8 +640,8 @@ export function useCurrentVehicleStatus(vehicleId: string | null) {
   // changes. Consumers key effects and memos on this object: one rebuilt on
   // every render turns an effect that copies it into state into a render loop.
   const data = useMemo(
-    () => mergeVehicleStatus(query.data ?? null, liveStatus ?? null, lockReadings, query.dataUpdatedAt),
-    [query.data, liveStatus, lockReadings, query.dataUpdatedAt],
+    () => mergeVehicleStatus(query.data ?? null, liveStatus ?? null, lockReadings, closureReadings, query.dataUpdatedAt),
+    [query.data, liveStatus, lockReadings, closureReadings, query.dataUpdatedAt],
   );
 
   return { ...query, data };
@@ -644,6 +651,7 @@ function mergeVehicleStatus(
   storedStatus: VehicleStatus | null,
   liveStatus: VehicleStatus | null,
   lockReadings: LockReadings | undefined,
+  closureReadings: ClosureReadings | undefined,
   storedFetchedAt: number,
 ): VehicleStatus | null {
   if (storedStatus && liveStatus) {
@@ -654,7 +662,9 @@ function mergeVehicleStatus(
     const preferred = liveIsNewest ? liveStatus : storedStatus;
 
     const merged = mergeDefinedStatus(base, preferred);
-    return withCombinedDoorLock(settleLocks(merged, storedStatus, liveStatus, lockReadings, storedFetchedAt));
+    const requestedAt = storedRequestedAt.get(storedStatus) ?? storedFetchedAt;
+    const closuresSettled = settleClosures(merged, storedStatus, liveStatus, closureReadings, storedTime, requestedAt);
+    return withCombinedDoorLock(settleLocks(closuresSettled, storedStatus, liveStatus, lockReadings, storedFetchedAt));
   }
 
   return liveStatus ?? storedStatus ?? null;

@@ -34,7 +34,7 @@ const VIEWPORT_PADDING = 8;
 const MIN_SURFACE_HEIGHT = 160;
 
 export interface AnchoredSurfaceProps
-  extends Pick<React.HTMLAttributes<HTMLSpanElement>, 'id' | 'role' | 'aria-label' | 'onClick' | 'className'> {
+  extends Pick<React.HTMLAttributes<HTMLSpanElement>, 'id' | 'role' | 'aria-label' | 'tabIndex' | 'onClick' | 'className'> {
   anchorRef: React.RefObject<HTMLElement | null>;
   surfaceRef?: React.RefObject<HTMLSpanElement | null>;
   side?: 'top' | 'bottom' | undefined;
@@ -45,6 +45,8 @@ export interface AnchoredSurfaceProps
    * anchor that can still be tapped.
    */
   clearAnchor?: boolean | undefined;
+  /** Move the focus to the surface once it is placed, for one with controls in it. */
+  takeFocus?: boolean | undefined;
   children: React.ReactNode;
 }
 
@@ -59,6 +61,7 @@ export function AnchoredSurface({
   side = 'top',
   align = 'center',
   clearAnchor = false,
+  takeFocus = false,
   className,
   children,
   ...props
@@ -123,6 +126,12 @@ export function AnchoredSurface({
       window.removeEventListener('scroll', updatePosition, true);
     };
   }, [align, anchorRef, children, clearAnchor, contentRef, side]);
+
+  // Until it is placed it is hidden, and can't take the focus.
+  const placed = position !== null;
+  React.useEffect(() => {
+    if (placed && takeFocus) contentRef.current?.focus({ preventScroll: true });
+  }, [contentRef, placed, takeFocus]);
 
   if (typeof document === 'undefined') return null;
   return createPortal(

@@ -130,7 +130,8 @@ describe('ChargingTableWidget', () => {
     expect(rivianRow).toHaveTextContent('8.1 kWh');
     expect(rivianRow).not.toHaveTextContent('≈');
     expect(estimateRow).toHaveTextContent('≈ 7.9 kWh');
-    expect(within(estimateRow!).getByTitle('Estimated from battery level')).toHaveTextContent('≈ 7.9 kWh');
+    expect(within(estimateRow!).getByRole('button', { name: 'About this estimate' }).parentElement!.parentElement).toHaveTextContent('≈ 7.9 kWh');
+    expect(within(rivianRow!).queryByRole('button', { name: 'About this estimate' })).not.toBeInTheDocument();
     sessions[0] = first;
     sessions[1] = second;
   });

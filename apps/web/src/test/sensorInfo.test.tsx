@@ -4,8 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BatteryHealthSummary, EfficiencySummary, VehicleStatus } from '@riviamigo/types';
 import { InfoCard } from '@riviamigo/ui/primitives';
 import { getUnitPreferences, setUnitPreferences } from '@riviamigo/ui/lib/utils';
+import { presentVehicleStatusDefinition } from '@riviamigo/ui/lib/vehicleStatus';
 import { SensorChipCard } from '../../../../packages/dashboards/src/widgets/sensor/SensorChipCard';
 import { getSensorDefinition } from '../../../../packages/dashboards/src/widgets/sensor/sensorDefinitions';
+import { batteryHealthReason } from '../../../../packages/dashboards/src/widgets/sensor/missingValueReasons';
 import { buildSensorInfo, type SensorInfoInput } from '../../../../packages/dashboards/src/widgets/sensor/sensorInfo';
 
 const initialUnits = getUnitPreferences();
@@ -101,6 +103,22 @@ describe('why a value is missing', () => {
     expect(avg({ ...summary, efficiency_miles: 0 })).toContain('None of the 57 mi driven has enough battery data');
   });
 
+  it('names the tag filter only for figures it applies to', () => {
+    expect(plain({ tagFiltered: true })).toContain('and tag filter');
+    expect(text(input('energy_charged', 'energy_charged', { ...dash, tagFiltered: true }))).not.toContain('tag filter');
+  });
+
+  it('says when the only reading is from outside the range', () => {
+    expect(text(input('speed_mph', 'speed_mph', { ...dash, outsideRange: true }))).toContain('The latest reading is from outside the selected date range.');
+  });
+
+  it('does not call a reported 0% battery level missing', () => {
+    const health = { usable_now_kwh: 120, usable_new_kwh: 131 } as BatteryHealthSummary;
+    const range = (status: Partial<VehicleStatus>) => batteryHealthReason('status.range_miles', health, status as VehicleStatus);
+    expect(range({ range_miles: 0, battery_level: 0 })).toBe("This can't be worked out while the battery is at 0%.");
+    expect(range({ range_miles: 100, battery_level: null })).toContain('current battery level');
+  });
+
   it('names what a battery figure lacks', () => {
     const health = { usable_now_kwh: null, usable_new_kwh: 131, battery_health_pct: null } as BatteryHealthSummary;
     expect(text(input('battery_health_pct', null, { ...dash, health }))).toContain('no battery capacity readings from the last 30 days');
@@ -116,7 +134,28 @@ describe('why a value is missing', () => {
   });
 });
 
+it.each([['off', 'Nominal'], ['undefined', 'Nominal'], ['thermal_runaway', 'Thermal Runaway']])('reads thermal state "%s" as %s, like the Health page', (hv_thermal_event, label) => {
+  expect(presentVehicleStatusDefinition('hv_thermal', { hv_thermal_event } as VehicleStatus).label).toBe(label);
+});
+
 describe('SensorChipCard', () => {
+  it('keeps keyboard focus on its link when an explanation arrives or goes', () => {
+    const card = (info: { meaning: string } | null) => (
+      <SensorChipCard title="Range" icon="battery" accentBorder={false} value="1" info={info}
+        link={{ label: 'Show Range chart', onActivate: go }} />
+    );
+    const go = vi.fn();
+    const { rerender } = render(card(null));
+    const link = screen.getByRole('button', { name: 'Show Range chart' });
+    link.focus();
+    rerender(card({ meaning: 'Meaning' }));
+    expect(link).toHaveFocus();
+    rerender(card(null));
+    expect(link).toHaveFocus();
+    fireEvent.click(link, { detail: 1 });
+    expect(go).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the full title in the popup and one "i", with or without a link', () => {
     render(
       <SensorChipCard title="A very long title" icon="battery" accentBorder={false} value="1" info={{ meaning: 'Meaning' }}

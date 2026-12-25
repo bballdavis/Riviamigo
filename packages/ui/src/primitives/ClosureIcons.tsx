@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { TbCarDoor } from 'react-icons/tb';
 
 interface ClosureIconProps {
   className?: string | undefined;
@@ -36,6 +37,24 @@ export function LiftgateIcon({ className }: ClosureIconProps) {
         <path d="M9.3,4.7 H14.9 Q16.1,4.7 16.1,5.85 Q16.1,7 14.9,7 H9.9" />
         <path d="M12.3,11.4 L15.1,9.5 M12.8,9.2 H15.1 V11.6" />
       </g>
+    </svg>
+  );
+}
+
+/** A car door, as seen from outside; `right` mirrors it for the vehicle's right side. */
+export function DoorIcon({ className, right = false }: ClosureIconProps & { right?: boolean }) {
+  return <TbCarDoor aria-hidden="true" className={className} style={right ? { transform: 'scaleX(-1)' } : undefined} />;
+}
+
+/** A door's window. The shape tells the state too: the glass fills it when closed, and sits partway down when open. */
+export function WindowIcon({ className, open = false }: ClosureIconProps & { open?: boolean }) {
+  const frame = 'M3 18.5 V14.5 L10 6.6 Q10.6 6 11.5 6 H19.5 Q21 6 21 7.5 V18.5 Z';
+  return (
+    <svg className={className} {...svgProps} aria-hidden="true" data-window={open ? 'open' : 'closed'}>
+      {open ? (
+        <path d="M3 18.5 V14.5 L4.3 13 H21 V18.5 Z" fill="currentColor" fillOpacity={0.35} />
+      ) : null}
+      <path d={frame} {...(open ? {} : { fill: 'currentColor', fillOpacity: 0.35 })} />
     </svg>
   );
 }

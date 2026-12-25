@@ -247,6 +247,8 @@ export const LiftgateIcon = ({ className }: { className?: string }) => (
   <svg className={className} data-testid="liftgate-icon" />
 );
 
+export { DoorIcon, WindowIcon } from '../../../../packages/ui/src/primitives/ClosureIcons';
+
 export const UnsavedChangesBar = ({ message, error, saving, onSave, onDiscard, saveLabel = 'Save', discardLabel = 'Discard' }: {
   message: React.ReactNode; error?: string | null; saving?: boolean; onSave: () => void; onDiscard: () => void; saveLabel?: string; discardLabel?: string;
 }) => (

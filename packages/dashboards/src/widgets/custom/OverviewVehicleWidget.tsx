@@ -11,17 +11,18 @@ import { StatInfo } from '../sensor/StatInfo';
 import { statusReason } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
-import { isVehiclePluggedIn } from '../../dashboardVisibility';
+import { isPlugStateKnown, isVehiclePluggedIn } from '../../dashboardVisibility';
 import { getDoorOverlayUrls, getOpenDoorStates } from './imageUtils';
 import { resolveOverviewStatIds } from './overviewStats';
 import { getOverviewStatRequirements, presentOverviewStat, type OverviewStatData } from './overviewStatDisplay';
 import { useOverviewStatData, useUnitPreferencesVersion } from './useOverviewStatData';
 import { resolveOverviewMapOptions, resolveVehicleFacingDeg, type OverviewMapOptions, type OverviewView } from './overviewMap';
+import { OverviewDoorPill } from './OverviewDoorPill';
 import { OverviewLocationMap } from './OverviewLocationMap';
 import { createMapFrameSource, OverviewDriveWave } from './OverviewDriveWave';
 import { DRIVE_WAVE_HEIGHT } from './overviewDriveWaveLayout';
 import { resolveVehicleLocks, type VehicleLocks } from './overviewLocks';
-import { endBadgeMidpointPct, LARGE_END_BADGE_REM, R2_PICTURE_END_BADGES, resolveVehicleUnitTransform, SHARED_END_BADGES, SMALL_END_BADGE_REM, type VehicleEndBadges } from './overviewVehicleLayout';
+import { endBadgeMidpointPct, LARGE_END_BADGE_REM, R2_PICTURE_END_BADGES, resolveVehicleFrame, resolveVehicleUnitTransform, SHARED_END_BADGES, SMALL_END_BADGE_REM, type VehicleEndBadges } from './overviewVehicleLayout';
 
 type AnchorSet = {
   tire: { rl: string; fl: string; rr: string; fr: string };
@@ -386,10 +387,10 @@ export function CurrentVehicleStatePanel({
                 <VehicleLabel className={anchors.tire.fl} value={tires.fl.value} tone={tires.fl.tone} targetTirePressurePsi={targetTirePressurePsi} />
                 <VehicleLabel className={anchors.tire.rr} value={tires.rr.value} tone={tires.rr.tone} targetTirePressurePsi={targetTirePressurePsi} />
                 <VehicleLabel className={anchors.tire.fr} value={tires.fr.value} tone={tires.fr.tone} targetTirePressurePsi={targetTirePressurePsi} />
-                <LockLabel className={anchors.doorLocks.rl} locked={status?.door_rear_left_locked} title="Rear left door lock" />
-                <LockLabel className={anchors.doorLocks.fl} locked={status?.door_front_left_locked} title="Front left door lock" />
-                <LockLabel className={anchors.doorLocks.rr} locked={status?.door_rear_right_locked} title="Rear right door lock" />
-                <LockLabel className={anchors.doorLocks.fr} locked={status?.door_front_right_locked} title="Front right door lock" />
+                <OverviewDoorPill doorId="rear_left" edge="top" status={status} className={anchors.doorLocks.rl} />
+                <OverviewDoorPill doorId="front_left" edge="top" status={status} className={anchors.doorLocks.fl} />
+                <OverviewDoorPill doorId="rear_right" edge="bottom" status={status} className={anchors.doorLocks.rr} />
+                <OverviewDoorPill doorId="front_right" edge="bottom" status={status} className={anchors.doorLocks.fr} />
                 {vehicleModel === 'R1T' ? (
                   <LockLabel className={REAR_BADGE_ANCHOR} locked={rearGateLock} title={rearGateLockTitle} />
                 ) : (
@@ -568,14 +569,14 @@ function SocDatum({ label, value, reason }: { label: string; value: React.ReactN
   );
 }
 
-type ChargingState = 'charging' | 'complete' | 'standby' | 'connected' | 'disconnected';
+type ChargingState = 'unknown' | 'charging' | 'complete' | 'standby' | 'connected' | 'disconnected';
 
 // The words carry the state, so it reads at a glance and on touch screens,
 // where a hover tooltip never shows. Green means plugged in: a softer green
 // (the positive token eased toward the text color, so it stays readable on
 // both themes) while connected, the full token while power is flowing.
 const CONNECTED_TONE = 'text-[color-mix(in_oklab,var(--rm-status-positive)_60%,var(--rm-text-primary))]';
-const CHARGING_STATE_COPY: Record<ChargingState, { text: string; tone: string }> = {
+const CHARGING_STATE_COPY: Record<Exclude<ChargingState, 'unknown'>, { text: string; tone: string }> = {
   charging: { text: 'Charging', tone: 'text-status-positive' },
   complete: { text: 'Complete', tone: CONNECTED_TONE },
   // Rivian's own word for plugged in and waiting, such as for a charging schedule.
@@ -586,6 +587,7 @@ const CHARGING_STATE_COPY: Record<ChargingState, { text: string; tone: string }>
 
 function resolveChargingState(status: VehicleStatus | null | undefined): ChargingState {
   if (isCharging(status)) return 'charging';
+  if (!isPlugStateKnown(status)) return 'unknown';
   if (!isVehiclePluggedIn(status)) return 'disconnected';
   const chargerState = status?.charger_state?.toLowerCase();
   if (chargerState === 'done') return 'complete';
@@ -600,6 +602,13 @@ function resolveChargingState(status: VehicleStatus | null | undefined): Chargin
  */
 function ChargingStatus({ status }: { status: VehicleStatus | null | undefined }) {
   const state = resolveChargingState(status);
+  if (state === 'unknown') {
+    return (
+      <div data-testid="overview-charging-status" data-charging-state={state}>
+        <SocDatum label="Charger" value="-" reason={statusReason('The charger state', status, [], false)} />
+      </div>
+    );
+  }
   const { text, tone } = CHARGING_STATE_COPY[state];
   const Icon = state === 'disconnected' ? PiPlugsFill : PiPlugsConnectedFill;
   return (
@@ -831,23 +840,22 @@ function VehicleArtFrame({
     };
     if (frameArtworkSrc) image.src = frameArtworkSrc;
   }, [frameArtworkSrc]);
-  const maxHeight = heightPx > 0 ? Math.max(120, (heightPx - 34) / 1.12) : 216;
-  // The compact tier's stage can be narrower than 260px; a larger floor would
-  // size the frame past the stage and clip the vehicle.
-  const maxWidth = widthPx > 0 ? Math.max(160, (widthPx - 34) / 1.04) : 520;
-  const frameHeight = Math.round(Math.min(maxHeight, maxWidth / rotatedAspectRatio));
-  const frameWidth = Math.round(frameHeight * rotatedAspectRatio);
+  const frame = resolveVehicleFrame(widthPx, heightPx, rotatedAspectRatio);
   return (
     <div
       data-testid="overview-vehicle-art-frame"
       className="relative"
       style={{
         containerType: 'inline-size',
-        height: frameHeight,
-        width: frameWidth,
+        height: frame.height,
+        width: frame.width,
         transform: unitTransform,
-        '--vehicle-frame-height': `${frameHeight}px`,
-        '--vehicle-frame-width': `${frameWidth}px`,
+        '--vehicle-frame-height': `${frame.height}px`,
+        '--vehicle-frame-width': `${frame.width}px`,
+        '--overview-door-rise': `${frame.doorRise}px`,
+        '--overview-door-spread': `${frame.doorSpread}px`,
+        '--overview-door-reach-out': frame.doorRise > 0 ? '16px' : '10px',
+        '--overview-door-reach-in': frame.doorRise > 0 ? '4px' : '10px',
         '--overview-rear-badge-x': `${endBadges.rearPct}%`,
         '--overview-front-badge-x': `${endBadges.frontPct}%`,
       } as React.CSSProperties}

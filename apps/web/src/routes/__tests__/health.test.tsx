@@ -1,6 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@riviamigo/ui/primitives', async () => {
   const m = await import('../../test/mockPrimitives');
@@ -639,9 +639,9 @@ describe('/vehicle-health page cleanup', () => {
     expect(lastUpdated).not.toHaveTextContent('48–50 psi');
   });
 
-  it('uses tailgate fallback from current status and renders doors & gates title', () => {
+  it('uses tailgate fallback from current status and renders the Doors & Windows section', () => {
     render(<HealthContent />);
-    expect(screen.getByText('Doors & Gates')).toBeInTheDocument();
+    expect(screen.getByText('Doors & Windows')).toBeInTheDocument();
     expect(screen.getByText('Tailgate')).toBeInTheDocument();
     expect(screen.getAllByText('Closed').length).toBeGreaterThan(0);
     expect(screen.getByTestId('closure-icon-closure_frunk_closed')).toHaveAttribute(
@@ -774,7 +774,100 @@ describe('/vehicle-health page cleanup', () => {
     render(<HealthContent />);
 
     expect(screen.getByText('Closing…')).toBeInTheDocument();
-    expect(screen.getByText('Opening…')).toBeInTheDocument();
+    expect(screen.getByTestId('closure-card-front_left')).toHaveTextContent('Door opening…');
+  });
+
+  describe('Doors & Windows', () => {
+    const at = '2026-12-01T14:00:00Z';
+    const FIELDS = {
+      closure_frunk_closed: true, closure_liftgate_closed: true,
+      door_front_left_closed: true, door_front_right_closed: true, door_rear_left_closed: true, door_rear_right_closed: true,
+      window_fl_closed: true, window_fr_closed: true, window_rl_closed: true, window_rr_closed: true,
+    };
+    const LOCKS = {
+      closure_frunk_locked: true, closure_liftgate_locked: true,
+      door_front_left_locked: true, door_front_right_locked: true, door_rear_left_locked: true, door_rear_right_locked: true,
+    };
+    const show = (over: Record<string, unknown> = {}, model = 'R1S') => {
+      const values = { ...FIELDS, ...LOCKS, ...over };
+      mockUseVehicleHealth.mockReturnValue({ data: { ...healthDataBase, vehicle: { ...healthDataBase.vehicle, model }, closures: null }, isLoading: false });
+      mockUseCurrentVehicleStatus.mockReturnValue({
+        data: {
+          vehicle_id: 'veh-1', ...values,
+          field_availability: Object.fromEntries(Object.keys(values).filter((field) => field.endsWith('_closed')).map((field) => [field, {
+            ever_seen: true, last_seen_at: at, latest_event_at: at, availability: 'historical', reason_code: 'missing_recent_payload',
+          }])),
+        } as unknown as typeof statusBase,
+      });
+      render(<HealthContent />);
+    };
+    const explain = (id: string) => {
+      fireEvent.pointerEnter(screen.getByTestId(`closure-card-${id}`).parentElement!, { pointerType: 'mouse' });
+      return screen.getByRole('tooltip');
+    };
+    beforeEach(() => vi.spyOn(performance, 'now').mockReturnValue(1e9));
+    afterEach(() => {
+      vi.restoreAllMocks();
+      mockUseVehicleHealth.mockReturnValue({ data: healthDataBase, isLoading: false });
+      mockUseCurrentVehicleStatus.mockReturnValue({ data: statusBase });
+    });
+
+    it('shows the door and the window on each door card, and one badge on the gates', () => {
+      show({ window_fl_closed: false, window_rr_closed: null });
+      expect(within(screen.getByTestId('closure-grid')).getAllByRole('button')).toHaveLength(6);
+      expect(screen.getByTestId('closure-card-front_left')).toHaveAccessibleName('Front left, Door closed, Window open');
+      expect(screen.getByTestId('closure-card-front_right')).toHaveTextContent('Window closed');
+      expect(screen.getByTestId('closure-card-rear_right')).toHaveTextContent('Window: no data');
+      expect(screen.getByTestId('closure-card-frunk')).toHaveAccessibleName('Frunk, Closed');
+    });
+
+    it('stays Secured with windows open, and counts open doors only', () => {
+      show({ window_fl_closed: false, window_fr_closed: false });
+      expect(screen.getByText('Secured')).toBeInTheDocument();
+      cleanup();
+      show({ window_fl_closed: false, door_rear_left_closed: false });
+      expect(screen.queryByText('Secured')).not.toBeInTheDocument();
+      expect(screen.getByText('1 open')).toBeInTheDocument();
+    });
+
+    it('explains a vented window, a closed door, and the frunk', () => {
+      show({ window_fl_closed: false });
+      const vented = explain('front_left');
+      expect(vented).toHaveTextContent('Window open');
+      expect(vented).toHaveTextContent('The door is closed and locked. Rivian reports a vented window as \u201copen\u201d.');
+      expect(vented).toHaveTextContent('DoorClosedLockLockedWindowOpen');
+      expect(vented).toHaveTextContent('Nothing to do if you vented it on purpose.');
+      expect(vented).toHaveTextContent('Last updated Dec 1, 2026');
+      const closed = explain('front_right');
+      expect(closed).toHaveTextContent('The door and its window are closed, and the door is locked.');
+      expect(closed).toHaveTextContent('Nothing to do.');
+      const frunk = explain('frunk');
+      expect(frunk).toHaveTextContent('The front trunk under the hood. It is closed and locked.');
+      expect(frunk).toHaveTextContent('LidClosedLockLocked');
+      expect(frunk).toHaveTextContent('Nothing to do.');
+      for (const id of ['liftgate', 'rear_left', 'rear_right']) expect(explain(id)).toHaveTextContent('Nothing to do.');
+    });
+
+    it.each([
+      ['an open door', { door_front_left_closed: false }, 'Close it before driving.'],
+      ['an unlocked door', { door_front_left_locked: false }, 'Lock the vehicle before you leave it.'],
+      ['an unreported window', { window_fl_closed: null }, 'Rivian has not reported the window yet.'],
+      ['an unreported lock', { door_front_left_locked: null }, 'Rivian has not reported the lock yet.'],
+    ])('never says "Nothing to do" about %s', (_what, over, says) => {
+      show(over);
+      expect(explain('front_left')).toHaveTextContent(says);
+      expect(screen.getByRole('tooltip')).not.toHaveTextContent('Nothing to do');
+    });
+
+    it('shows the rear drop glass on the Liftgate card only when it is reported', () => {
+      show({}, 'R2');
+      expect(screen.getByTestId('closure-card-liftgate')).not.toHaveTextContent(/glass/i);
+      cleanup();
+      show({ window_rear_closed: false }, 'R2');
+      expect(screen.getByTestId('closure-card-liftgate')).toHaveTextContent('Glass open');
+      expect(screen.getByText('Secured')).toBeInTheDocument();
+      expect(explain('liftgate')).toHaveTextContent('Its rear glass is open.');
+    });
   });
 
   it('omits unsupported tailgate telemetry for an R1S health view', () => {

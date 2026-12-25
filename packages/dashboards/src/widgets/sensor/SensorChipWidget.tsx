@@ -232,7 +232,11 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
   const hasFiniteSeriesPoint = series.some(
     (point) => typeof point.value === 'number' && Number.isFinite(point.value)
   );
-  const resolvedMetricValue = allowLatestFallback || hasFiniteSeriesPoint ? (value?.value ?? null) : null;
+  // Without a graph no readings are asked for, so the value's own time says
+  // whether it belongs to the range. A total or average has always been worked out over it.
+  const outsideRange = !allowLatestFallback && value?.value != null && isOutsideRange(value.ts, ctx.from, ctx.to);
+  const inRange = options.chartType === 'none' ? !outsideRange : hasFiniteSeriesPoint;
+  const resolvedMetricValue = allowLatestFallback || inRange ? (value?.value ?? null) : null;
   const resolvedValue =
     options.dataSource === 'metric'
       ? metric === 'avg_efficiency'
@@ -292,6 +296,7 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
     load: loadStateOf(sourceLoaded, dashboardDataAvailable ? dashboardRefreshing : isLoading),
     range: timeframeScope === 'range' && !isLifetimeTimeframe,
     tagFiltered: hasTripTagFilter(ctx),
+    outsideRange,
     selectedTrips: activeTripSelectionStat ? selectedTrips.length : 0,
     efficiency: efficiencySummary,
     charging: chargingSummary,
@@ -383,6 +388,17 @@ function resolveSensorVisualColor(
   if (curveColor?.mode === 'token') return getChartColor(curveColor.token);
   if (curveColor?.mode === 'custom') return isDark ? curveColor.dark : curveColor.light;
   return getChartColor(automaticColor);
+}
+
+const DAY_MS = 86_400_000;
+
+function isOutsideRange(ts: string | null | undefined, from: string | null | undefined, to: string | null | undefined) {
+  const at = ts ? Date.parse(ts) : NaN;
+  if (!Number.isFinite(at)) return false;
+  const start = from ? Date.parse(from) : NaN;
+  // A date without a time runs to the end of that day.
+  const end = to ? Date.parse(to) + (to.length === 10 ? DAY_MS : 0) : NaN;
+  return at < start || at > end;
 }
 
 function hasTripTagFilter(ctx: WidgetCtx) {

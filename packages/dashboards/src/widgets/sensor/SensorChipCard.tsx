@@ -100,10 +100,6 @@ export function SensorChipCard({
   const LinkIcon = link?.target === 'table' ? Table2 : ChartLine;
   const fullTitle = labelSuffix ? `${title} (${labelSuffix})` : title;
   const chipIcon = resolveIconId(icon);
-  const linkButton = {
-    className: 'absolute inset-0 z-[5] cursor-pointer rounded-[inherit] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent',
-    'data-testid': 'sensor-chip-link',
-  };
   return (
     <InfoPopup
       label={fullTitle}
@@ -133,11 +129,13 @@ export function SensorChipCard({
           // pointer through (except the "i" and the title's other controls), so a
           // click, tap, Enter, or Space anywhere on the chip opens the chart. The
           // popup's last line says where it goes; without one, the browser's label does.
-          info ? (
-            <InfoPopupTrigger aria-label={link.label} {...linkButton} />
-          ) : (
-            <button type="button" aria-label={link.label} title={link.label} onClick={link.onActivate} {...linkButton} />
-          )
+          // One element either way, so it keeps the focus when an explanation arrives.
+          <InfoPopupTrigger
+            aria-label={link.label}
+            title={info ? undefined : link.label}
+            className="absolute inset-0 z-[5] cursor-pointer rounded-[inherit] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+            data-testid="sensor-chip-link"
+          />
         ) : null}
         {sprite ? (
           <div

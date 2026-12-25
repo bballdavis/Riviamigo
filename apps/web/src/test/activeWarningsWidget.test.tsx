@@ -50,8 +50,36 @@ describe('Active Warnings', () => {
     expect(screen.getByText('The vehicle has not reported any warning signals.')).toBeInTheDocument();
   });
 
-  it('says "All clear" with readings, and lists what is active', () => {
-    show({ brake_fluid_low: false });
+  const quiet = {
+    brake_fluid_low: false, wiper_fluid_low: false, alarm_active: false, charger_derate_active: false,
+    hv_thermal_event: 'off', service_mode: false, tire_pressure_status: 'normal',
+  };
+
+  it('says "All clear" only when every signal was reported', () => {
+    show(quiet);
     expect(screen.getByText('All clear')).toBeInTheDocument();
+    expect(screen.getByText('No active warnings')).toBeInTheDocument();
+  });
+
+  it('says what was checked when some signals are unknown', () => {
+    show({ brake_fluid_low: false, tire_pressure_status: 'unknown' });
+    expect(screen.queryByText('All clear')).not.toBeInTheDocument();
+    expect(screen.getByText('No warnings in 1 of 7 checks')).toBeInTheDocument();
+    expect(screen.getByText('Checked: brake fluid.')).toBeInTheDocument();
+  });
+
+  it.each(['off', 'undefined', 'none', 'idle'])('does not call thermal state "%s" active', (hv_thermal_event) => {
+    show({ ...quiet, hv_thermal_event });
+    expect(screen.queryByText('HV Thermal Event')).not.toBeInTheDocument();
+  });
+
+  it.each(['normal', 'OK', 'unknown', 'invalid_sensor'])('does not call tire status "%s" a warning', (tire_pressure_status) => {
+    show({ ...quiet, tire_pressure_status });
+    expect(screen.queryByText('Tire Pressure')).not.toBeInTheDocument();
+  });
+
+  it('lists what is active', () => {
+    show({ ...quiet, brake_fluid_low: true, hv_thermal_event: 'thermal_runaway', tire_pressure_status: 'low' });
+    for (const label of ['Brake Fluid Low', 'HV Thermal Event', 'Tire Pressure']) expect(screen.getByText(label)).toBeInTheDocument();
   });
 });

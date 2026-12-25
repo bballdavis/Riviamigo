@@ -118,7 +118,7 @@ export function TripStatWidget({ instance, ctx }: { instance: WidgetInstance; ct
       ? "The trips you selected don't have the data for this figure."
       : loadReason(loadStateOf(dashboardDataAvailable ? metricsLoaded : fetchedValue !== undefined, refreshing))
         ?? (options.stat === 'efficiency' && efficiencySummary ? efficiencyReason(efficiencySummary, tagFiltered) : null)
-        ?? metricReason({ seriesRequested: true, range: !isLifetime, tagFiltered });
+        ?? metricReason({ metric: options.metric, seriesRequested: true, range: !isLifetime, tagFiltered });
 
   return (
     <StatInfo title={title} icon={iconId} value={displayValue} reason={reason}>

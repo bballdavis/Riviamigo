@@ -15,7 +15,7 @@ to any other dashboard from the editor's **Add widget** catalog.
 
 ## Cluster view
 
-![The Vehicle Overview in cluster view](../assets/guides/dashboards/vehicle-overview-cluster.webp)
+![The Vehicle Overview in cluster view, with every door locked and the front left window open](../assets/guides/dashboards/vehicle-overview-cluster.webp)
 
 The cluster view has three areas, left to right:
 
@@ -24,9 +24,15 @@ The cluster view has three areas, left to right:
   plugged in **Standby** (waiting, such as for a charging schedule),
   **Connected** or **Complete** once the charge has finished, all in a soft
   green, or **Charging** in a brighter green. While it charges, the time to full appears here too.
+  Until the vehicle has reported its plug, the row shows a dash.
 - **Vehicle.** An overhead image of your vehicle with a pressure reading at
-  each tire, outlined in green, amber, or red by tire health. Lock icons sit on
-  each door, the frunk, and the rear gate, plus the side bins on an R1T. The
+  each tire, outlined in green, amber, or red by tire health. Each door has a
+  pill with its lock on the left and its window on the right: green when locked
+  or closed, orange when unlocked or open, and gray when the vehicle has not
+  reported it. The window's glass fills its icon when closed and sits partway
+  down when open. Rivian reports a vented window as open. Hover over a pill,
+  focus it, or tap it for the door, its lock, and its window. Icons also mark
+  the frunk and the rear gate, plus the side bins on an R1T. The
   padlock in the corner shows whether the vehicle is locked: green and closed
   when every lock is locked, open when any is not. Hover over it, or tap it on
   a phone, to see each lock by name. With Rivian's own vehicle artwork, open

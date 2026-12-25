@@ -44,6 +44,8 @@ export interface SensorInfoInput {
   /** The figure covers a date range rather than all time. */
   range: boolean;
   tagFiltered: boolean;
+  /** A reading exists, but not from the selected range. */
+  outsideRange?: boolean;
   /** Trips picked in the table, when they are what the chip shows. */
   selectedTrips: number;
   efficiency: EfficiencySummary | null | undefined;
@@ -161,5 +163,5 @@ function reasonFor(input: SensorInfoInput): string | null {
   if (options.dataSource === 'batteryHealth' && health) {
     return batteryHealthReason(`${options.valuePath} ${options.fallbackValuePath} ${options.valueFormula}`, health, status);
   }
-  return metricReason({ seriesRequested: options.chartType !== 'none', range: input.range, tagFiltered });
+  return metricReason({ metric: input.metric, outsideRange: input.outsideRange === true, seriesRequested: options.chartType !== 'none', range: input.range, tagFiltered });
 }

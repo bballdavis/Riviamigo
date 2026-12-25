@@ -1,6 +1,6 @@
 ---
 title: Vehicle Health
-description: Read the Health page, which shows collector status, 12V and thermal readings, diagnostics, tires, doors, software updates, and software history.
+description: Read the Health page, which shows collector status, 12V and thermal readings, diagnostics, tires, doors and windows, software updates, and software history.
 slug: /using-riviamigo/vehicle-health/
 sidebar_label: Vehicle Health
 app_page: health
@@ -57,7 +57,17 @@ On the right are three compact panels:
 
 - **Connectivity** shows Wi-Fi signal, throughput, and Wi-Fi status. It needs
   the extended telemetry collector. See
-  [Extended Vehicle Telemetry](./extended-vehicle-telemetry.md).
+  [Extended Vehicle Telemetry](./extended-vehicle-telemetry.md). Hover over
+  or tap **Wi-Fi signal** for what the current strength means for software
+  downloads:
+
+  | Signal | Strength | In practice |
+  | --- | --- | --- |
+  | **Strong** | -55 dBm or better | Enough for large software downloads |
+  | **Good** | -67 to -56 dBm | Downloads should run without trouble |
+  | **Fair** | -75 to -68 dBm | Works, but a download may be slow |
+  | **Weak** | Below -75 dBm | A download may stall or fail |
+
 - **Rivian estimates** appears when Rivian reports any of them: **Est.
   Efficiency**, **Vehicle mass**, and **Cold-weather impact**. These are
   Rivian's own estimates, from the same extended telemetry collector.
@@ -72,8 +82,13 @@ On the right are three compact panels:
   your efficiency display setting.
 - **Signal Freshness** shows **Live**, **Recent**, **Stale**, or **Old**, the
   last vehicle event, when the page's data was generated, and the extended
-  telemetry **Acquisition** state. Hover over the
-  Acquisition line, or tap it, for what each state means.
+  telemetry **Acquisition** state. The last vehicle event is the last time the
+  vehicle sent anything: a changed reading, or a check-in with nothing new. It
+  is **Live** for 15 minutes, then **Recent** until two hours, **Stale** until
+  24 hours, and **Old** after that. A parked vehicle that is asleep sends
+  little, so Stale or Old is normal then. Hover over a line, or tap it, for
+  what it means and whether anything needs doing. The Acquisition popup answers
+  first, with the connection's technical details in smaller text below.
 
 ## Status panels
 
@@ -155,7 +170,7 @@ Some rows read differently by model:
 - **Cabin Precondition** shows **Idle** when Rivian reports that nothing is
   preconditioning.
 
-## Tires and doors
+## Tires, doors, and windows
 
 - **Tire Pressure** shows the four tires with their pressure, a badge for the
   overall state, and when the reading was updated. A tire with a faulty sensor
@@ -167,9 +182,19 @@ Some rows read differently by model:
   that is off target, such as "Front Left: 43 psi, 5 psi below target". A
   tire 3 psi or more below the target makes the badge **Check**. Hover, focus,
   or tap a **Check** badge to see the reason.
-- **Doors & Gates** lists each closure your model has: frunk, liftgate or
-  tailgate, and the four doors. The badge reads **Secured** or the number
-  open. A closure that is moving shows **Opening...** or **Closing...**.
+- **Doors & Windows** has a card for each opening your model has: the frunk,
+  the liftgate or tailgate, and the four doors. A door's card shows the door
+  and its window, such as **Door closed** and **Window open**. On an R2 that
+  reports its rear drop glass, the liftgate card shows the glass too. Gray
+  **No data** means the vehicle has not reported that part. One that is moving
+  shows **Opening…** or **Closing…**. Hover over a card, focus it, or tap it
+  for the door, its lock, and its window in words, when they were last
+  updated, and whether anything needs doing.
+
+  The badge reads **Secured** or how many doors and gates are open. Windows do
+  not change it, because a Rivian can be locked with its windows vented.
+  Rivian reports a vented window as open, so Riviamigo can't tell the two
+  apart.
 
 ## Software
 

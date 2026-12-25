@@ -23,19 +23,30 @@ export function loadReason(load: LoadState): string | null {
     : "The data for this hasn't loaded. If it stays this way, reload the page.";
 }
 
+/** The metrics a trip tag filter applies to, as in the API (`is_trip_metric` in `routes/metrics.rs`). */
+const TAG_FILTERED_METRICS = new Set([
+  'total_miles', 'trip_miles', 'total_trips', 'avg_efficiency', 'avg_gross_efficiency', 'avg_outside_temp_c', 'avg_trip_duration',
+]);
+
 export function metricReason({
+  metric,
   seriesRequested,
+  outsideRange = false,
   range,
   tagFiltered,
 }: {
+  metric: string | null;
+  /** The latest reading is known, and is not from the selected range. */
+  outsideRange?: boolean;
   /** Whether the readings behind the value were asked for, so none means none exist. */
   seriesRequested: boolean;
   /** The value covers the dashboard's date range, not all time. */
   range: boolean;
   tagFiltered: boolean;
 }): string {
+  if (range && outsideRange) return 'The latest reading is from outside the selected date range.';
   const where = range ? 'in the selected date range' : 'yet';
-  const filter = tagFiltered ? ' and tag filter' : '';
+  const filter = tagFiltered && metric && TAG_FILTERED_METRICS.has(metric) ? ' and tag filter' : '';
   return seriesRequested ? `There are no readings for this ${where}${filter}.` : `There is no value for this ${where}${filter}.`;
 }
 
@@ -73,9 +84,10 @@ export function batteryHealthReason(
     if (!status) return "The vehicle's status hasn't loaded, and this figure needs its current range and battery level.";
     const missing = [
       status.range_miles == null ? 'range' : null,
-      !status.battery_level ? 'battery level' : null,
+      status.battery_level == null ? 'battery level' : null,
     ].filter(Boolean);
     if (missing.length > 0) return `This needs the vehicle's current ${missing.join(' and ')}, which it hasn't reported.`;
+    if (status.battery_level === 0) return "This can't be worked out while the battery is at 0%.";
   }
   if (/usable_now|battery_health|degradation/.test(needs)) {
     if (health.usable_now_kwh == null) return 'There are no battery capacity readings from the last 30 days.';

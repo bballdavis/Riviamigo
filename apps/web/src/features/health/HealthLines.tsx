@@ -6,8 +6,8 @@ import { formatAppDate } from '@riviamigo/ui/lib/dateTime';
 import { formatEfficiencyFromWhPerKm } from '@riviamigo/ui/lib/utils';
 import { HealthInfoCard, type HealthInfo } from './HealthInfoCard';
 
-/** An explanation for a line or cell, which brings the title, icon, and value itself. */
-type LineInfo = Omit<HealthInfo, 'title' | 'icon' | 'value'>;
+/** An explanation for a line or cell, which brings the title, the icon, and, unless one is given, the value. */
+type LineInfo = Omit<HealthInfo, 'title' | 'icon'>;
 
 /** One labelled reading with its icon. With `info`, the whole line opens an explanation. */
 export function HealthLine({
@@ -70,7 +70,7 @@ export function ConnectivityMetric({
       <div className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg-elevated text-accent">
         {iconLabel ? <span role="img" aria-label={iconLabel}>{icon}</span> : icon}
       </div>
-      <div className="mt-1.5 flex min-w-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-fg-tertiary">
+      <div className="mt-1.5 flex min-w-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-normal sm:tracking-wider text-fg-tertiary">
         <p className="min-w-0 truncate">{label}</p>
         <InfoMark />
       </div>

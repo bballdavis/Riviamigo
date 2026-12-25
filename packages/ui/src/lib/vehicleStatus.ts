@@ -27,6 +27,15 @@ export interface PresentedVehicleStatusValue {
   renderUnavailableChip: boolean;
 }
 
+/** Values Rivian sends while no high-voltage thermal event is active. */
+const THERMAL_IDLE = new Set(['off', 'none', 'undefined', 'inactive', 'idle', 'normal', 'ok', 'good']);
+
+/** Null when nothing has been reported. Any value not known to be quiet counts as an event. */
+export function isThermalEventActive(raw: string | null | undefined): boolean | null {
+  const value = raw?.trim().toLowerCase();
+  return value ? !THERMAL_IDLE.has(value) : null;
+}
+
 const DEFINITION_FIELDS: Record<string, string[]> = {
   hv_thermal: ['hv_thermal_event'],
   twelve_volt_health: ['twelve_volt_health'],
@@ -147,11 +156,11 @@ export function presentVehicleStatusDefinition(
     case 'hv_thermal': {
       const value = status?.hv_thermal_event;
       if (!value) return unavailableBase;
+      if (!isThermalEventActive(value)) {
+        return presentResolvedStatus('Nominal', 'success', availability, tooltip);
+      }
       if (/fault|fail|critical|error|overheat|warning/i.test(value)) {
         return presentResolvedStatus('Warning', 'warning', availability, tooltip);
-      }
-      if (/^(off|none|inactive|normal|ok|good)$/i.test(value)) {
-        return presentResolvedStatus('Nominal', 'success', availability, tooltip);
       }
       return presentResolvedStatus(titleCase(value), 'warning', availability, tooltip);
     }
