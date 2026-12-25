@@ -3109,6 +3109,70 @@ async fn trips_view_preference_is_saved_per_user() {
 }
 
 #[tokio::test]
+async fn trips_view_needs_a_session_and_outlives_other_preference_saves() {
+    let app = TestApp::new().await;
+    let token = register_and_login(&app, "trips-view-kept@example.com").await;
+    let save_view = |token: Option<String>| {
+        let app = &app;
+        async move {
+            app.request(
+                Method::PUT,
+                "/v1/auth/preferences/trips-view",
+                Some(json!({ "trips_view": "map" })),
+                token.as_deref(),
+                None,
+            )
+            .await
+        }
+    };
+
+    let anonymous = save_view(None).await;
+    assert_eq!(
+        anonymous.status,
+        StatusCode::UNAUTHORIZED,
+        "response: {}",
+        anonymous.body
+    );
+    let saved = save_view(Some(token.clone())).await;
+    assert_eq!(saved.status, StatusCode::OK, "response: {}", saved.body);
+
+    for other in [
+        json!({ "units": {
+            "mode": "metric",
+            "distance_unit": "kilometers",
+            "speed_unit": "kmh",
+            "temperature_unit": "celsius",
+            "pressure_unit": "kpa",
+            "altitude_unit": "meters",
+            "place_radius_unit": "meters",
+            "efficiency_display": "energy_per_distance",
+        } }),
+        json!({ "theme": { "mode": "dark", "palette": "rad" } }),
+    ] {
+        let updated = app
+            .request(
+                Method::PUT,
+                "/v1/auth/preferences",
+                Some(other.clone()),
+                Some(&token),
+                None,
+            )
+            .await;
+        assert_eq!(updated.status, StatusCode::OK, "response: {}", updated.body);
+        let reread = app
+            .request(
+                Method::GET,
+                "/v1/auth/preferences",
+                None,
+                Some(&token),
+                None,
+            )
+            .await;
+        assert_eq!(reread.body["trips_view"], "map", "after saving {other}");
+    }
+}
+
+#[tokio::test]
 async fn a_hidden_notice_stays_hidden_for_that_user_and_vehicle_only() {
     let app = TestApp::new().await;
     let token = register_and_login(&app, "hidden-notice@example.com").await;

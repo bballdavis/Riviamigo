@@ -783,6 +783,8 @@ async fn migration_0061_applies_on_top_of_0059_with_existing_sessions() {
     sqlx::raw_sql(
         "INSERT INTO riviamigo.users (id, email)
            VALUES ('00000000-0000-0000-0000-000000000001', 'old@example.test');
+         INSERT INTO riviamigo.user_preferences (user_id, overview_view)
+           VALUES ('00000000-0000-0000-0000-000000000001', 'map');
          INSERT INTO riviamigo.vehicles (id, user_id, rivian_vehicle_id, model, name)
            VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'old', 'R1T', 'Old');
          INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
@@ -818,4 +820,12 @@ async fn migration_0061_applies_on_top_of_0059_with_existing_sessions() {
     .await
     .unwrap();
     assert_eq!(fees, [Some(0.99), Some(0.0), None, None]);
+
+    // Migration 0063: preferences saved before it start on the trip charts.
+    let views: (String, String) =
+        sqlx::query_as("SELECT overview_view, trips_view FROM riviamigo.user_preferences")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(views, ("map".to_string(), "charts".to_string()));
 }
