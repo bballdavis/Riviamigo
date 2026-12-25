@@ -718,6 +718,7 @@ async fn an_upgrade_from_schema_0059_finds_past_fees_and_changes_no_cost() {
     // Back to the released schema, with its costs in place.
     sqlx::raw_sql(
         "ALTER TABLE riviamigo.charge_sessions DROP COLUMN session_fee_usd;
+         ALTER TABLE riviamigo.user_preferences DROP COLUMN trips_view;
          DELETE FROM public._sqlx_migrations WHERE version > 59;",
     )
     .execute(&f.pool)

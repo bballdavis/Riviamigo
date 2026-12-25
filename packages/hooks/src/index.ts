@@ -86,6 +86,7 @@ export {
   useUpdateMapStyle,
   useUpdateOverviewMapExpanded,
   useUpdateOverviewView,
+  useUpdateTripsView,
   useUpdateOwnershipPreference,
   useUserPreferences,
 } from './useUserPreferences';

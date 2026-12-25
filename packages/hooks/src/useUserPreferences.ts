@@ -4,6 +4,7 @@ import type {
   MapStylePreference,
   OverviewViewPreference,
   TableLayout,
+  TripsViewPreference,
   UserPreferencesResponse,
 } from '@riviamigo/types';
 import { api } from './api';
@@ -81,6 +82,33 @@ export function useUpdateOverviewView() {
       const previous = queryClient.getQueryData<UserPreferencesResponse>(queryKeys.unitPreferences.current);
       if (previous) {
         queryClient.setQueryData(queryKeys.unitPreferences.current, { ...previous, overview_view: view });
+      }
+      return { previous };
+    },
+    onError: (_error, _view, context) => {
+      if (context?.previous) queryClient.setQueryData(queryKeys.unitPreferences.current, context.previous);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.unitPreferences.current });
+    },
+  });
+}
+
+/** Remember whether the Trips page shows its charts or its map for the signed-in user. */
+export function useUpdateTripsView() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    // One save at a time, so quick taps back and forth end on the last one.
+    scope: { id: 'trips-view' },
+    mutationFn: (view: TripsViewPreference) =>
+      api.apiFetch<{ trips_view: TripsViewPreference }>('PUT', '/v1/auth/preferences/trips-view', {
+        trips_view: view,
+      }),
+    onMutate: async (view) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.unitPreferences.current });
+      const previous = queryClient.getQueryData<UserPreferencesResponse>(queryKeys.unitPreferences.current);
+      if (previous) {
+        queryClient.setQueryData(queryKeys.unitPreferences.current, { ...previous, trips_view: view });
       }
       return { previous };
     },

@@ -138,6 +138,11 @@ administrator saves another. All three are forward-only: releases without them
 refuse to start against a database that has them. To go back, restore the backup
 taken before the upgrade with the previous image.
 
+Upgrading past 2026.12.11 applies migration 0063, which adds the column that
+holds whether each user's Trips page shows its charts or its map. Everyone
+starts on the charts. It changes no existing data and is forward-only in the
+same way.
+
 The PostgreSQL 18 image cannot reuse a PostgreSQL 16 data directory. Before upgrading an existing PostgreSQL 16 installation, create and verify a recovery package plus a raw `pg_dump`, stop the old stack, move its data directory aside, and restore into a newly initialized PostgreSQL 18 volume. Never point PostgreSQL 18 at the former PG16 directory. Follow the [backup and restore runbook](../runbooks/backup-restore.md) for the validation sequence.
 
 A new database image can ship a newer TimescaleDB extension than the one

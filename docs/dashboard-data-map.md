@@ -75,6 +75,13 @@ first time. Only the notices the API lists (`rivian-driver-account` and
 user can see are accepted: others get 422 and 403. The object lives in
 `user_preferences.dismissed_notices` (migration 0054).
 
+The Trips page's **Charts** or **Map** choice is account data too.
+`PUT /v1/auth/preferences/trips-view` with `{ "trips_view": "charts" }` or
+`"map"` saves it for the signed-in user and answers with the same body; any
+other value gets 422. `GET /v1/auth/preferences` returns it in `trips_view`,
+from `user_preferences.trips_view` (migration 0063, `charts` by default). The
+web app shows the charts when an older API leaves the field out.
+
 Table layouts (**Settings > Tables**) are account data as well.
 `PUT /v1/auth/preferences/table-layouts` takes
 `{ "table_id": "trips", "layout": { "columns": [{ "id", "visible" }], "sort": { "column_id", "desc" } } }`
