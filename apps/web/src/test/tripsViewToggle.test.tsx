@@ -3,17 +3,20 @@
  * a toggle between them that is remembered on the account.
  */
 import React from 'react';
-import { act, render as baseRender, screen, waitFor, within } from '@testing-library/react';
+import { act, render as baseRender, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TripRow } from '@riviamigo/ui/tables';
 import chartSeeds from '../../../../packages/dashboards/src/charts/defaults/defaults.json';
 import { DashboardRenderer, getDefaultBySlug, type DashboardConfig, type WidgetInstance } from '@riviamigo/dashboards';
 import { findTripsViewPair, foldTripsViewPair, TRIPS_VIEW_WAIT_MS } from '../../../../packages/dashboards/src/tripsView';
 import {
   getTripSelectionSnapshot,
+  registerTripsInStore,
   resetTripSelection,
   toggleTripSelection,
+  useTripSelection,
 } from '../../../../packages/dashboards/src/widgets/table/tripSelectionStore';
 
 const mocks = vi.hoisted(() => ({
@@ -186,14 +189,23 @@ describe('Trips view toggle', () => {
   });
 
   it('drops the selected trips when another dashboard takes over in place', () => {
-    const custom = (id: string): DashboardConfig => ({ ...trips, id, slug: 'custom' });
-    const customCtx = { ...ctx, dashboardSlug: 'custom' };
-    const { rerender } = render(<DashboardRenderer config={custom('a')} ctx={customCtx} />);
+    const custom = (slug: string): DashboardConfig => ({ ...trips, id: slug, slug });
+    const { rerender } = render(<DashboardRenderer config={custom('a')} ctx={{ ...ctx, dashboardSlug: 'a' }} />);
     act(() => toggleTripSelection('trip-1'));
-    rerender(<DashboardRenderer config={{ ...custom('a'), name: 'Renamed' }} ctx={customCtx} />);
-    expect(getTripSelectionSnapshot().selectedIds).toEqual(['trip-1']);
-    rerender(<DashboardRenderer config={custom('b')} ctx={customCtx} />);
+    rerender(<DashboardRenderer config={custom('b')} ctx={{ ...ctx, dashboardSlug: 'b' }} />);
     expect(getTripSelectionSnapshot().selectedIds).toEqual([]);
+  });
+
+  it('keeps the loaded and selected trips when a saved copy replaces the bundled dashboard', () => {
+    const { rerender } = render(<DashboardRenderer config={trips} ctx={ctx} />);
+    const { result } = renderHook(() => useTripSelection());
+    act(() => {
+      registerTripsInStore([{ id: 'trip-1' } as TripRow]);
+      toggleTripSelection('trip-1');
+    });
+    rerender(<DashboardRenderer config={{ ...trips, id: 'saved-copy' }} ctx={{ ...ctx }} />);
+    expect(result.current.selectedIds).toEqual(['trip-1']);
+    expect(result.current.tripRegistry).toHaveProperty('trip-1');
   });
 
   it('saves a pick, keeps focus on the toggle, and keeps the selected trips and the picked chart', async () => {

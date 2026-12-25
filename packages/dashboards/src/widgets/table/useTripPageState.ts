@@ -9,17 +9,19 @@ import { resetTripTableState } from './tripTableStateStore';
  * to Trip Map or Trip History, because the map comes and goes while they stay.
  *
  * Clearing in a layout-effect cleanup runs before the table registers its rows
- * for the new range, which clearing any later would throw away.
+ * for the new range, which clearing any later would throw away. The slug names
+ * the dashboard because its id changes when a saved copy replaces the bundled one
+ * under a table that is already loaded and will not register its rows again.
  */
 export function useTripPageState(
-  dashboardId: string,
+  dashboardSlug: string,
   { vehicleId, from, to }: Pick<WidgetCtx, 'vehicleId' | 'from' | 'to'>,
 ) {
   React.useLayoutEffect(() => {
-    const contextKey = `${dashboardId}::${vehicleId}::${from}::${to}`;
+    const contextKey = `${dashboardSlug}::${vehicleId}::${from}::${to}`;
     return () => {
       resetTripSelection(contextKey, { force: true });
       resetTripTableState(contextKey, { force: true });
     };
-  }, [dashboardId, vehicleId, from, to]);
+  }, [dashboardSlug, vehicleId, from, to]);
 }

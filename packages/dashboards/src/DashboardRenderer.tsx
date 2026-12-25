@@ -43,7 +43,7 @@ export function DashboardRenderer({
     setPreviewScenarioValue,
     visibilityTypes,
   } = useDashboardViewWidgets(config.id, widgets, ctx, mode);
-  useTripPageState(config.id, ctx);
+  useTripPageState(config.slug, ctx);
   const dataWidgets = mode === 'edit' ? previewWidgets : liveWidgets;
   const requirements = React.useMemo(
     () => collectDashboardDataRequirements(dataWidgets),
