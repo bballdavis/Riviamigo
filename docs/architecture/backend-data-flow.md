@@ -99,9 +99,76 @@ speed keeps its own timestamp:
   more away, which skips garage multipath. The first stopped fix after a stored
   moving one is always stored (after the 5 s gap), so the place the vehicle
   parked is recorded. Rows from other sources never block a fix. Activity mode does not affect positions.
+- A Parallax cabin frame (`comfort.cabin.cabin_temperatures`) with a cabin
+  reading becomes a row whenever its time is later than the last one this
+  worker stored, in any activity mode and even if the value is unchanged. The
+  topic carries cabin, driver and outside temperatures only. The marker moves
+  only after a successful write, and is empty after a restart. A failed write
+  is not retried: the sample stays eligible, but the collector passes an
+  identical frame on only once, so normally the next sample is the next row.
+  These rows leave the merged state and the driving, charging
+  and parked baselines alone. Legacy frames that carry a cabin temperature
+  use the normal rules, because another field can give an old value a new
+  frame time.
 - Other fields keep their rules: immediate changes (power, gear, odometer,
   closures, and so on), and while driving a speed change of 1 mph or a battery
   change of 0.1 % at least 5 s after the last stored row.
+
+### Lock ordering
+
+`LockClock` (`ingestion/worker/lock_clock.rs`) runs before live publishing,
+latest status and the gate. It removes a door, frunk, liftgate, tailgate,
+tonneau or side-bin lock reading that is older than the newest one this worker
+has seen for the same lock. A legacy reading is dated by its own `timeStamp`, a
+re-sent Parallax snapshot by its source time, and any other reading by its
+frame. Locks are never compared with gear, power or door reports. A removed
+reading is not written to history.
+
+Readings are ordered by that source time, also when it is ahead of a slow server
+clock. An unlock is accepted too when it is no older once both times are capped
+at their arrival, so a lock dated ahead cannot hold it off. A locked reading
+more than 30 s ahead is shown but does not advance the clock. The reverse is not
+corrected: after an unlock dated up to 30 s ahead by mistake, a lock dated
+before it is ignored and the lock shown unlocked until the next lock change.
+A slow server clock can also let a delayed older unlock replace a newer lock
+until that lock is reported again. Keep the server clock synchronized: if it is
+more than 30 s slow, locked readings count as dated too far ahead, and an older
+one that arrives late can replace a newer unlock.
+
+The clock is in memory. A new worker seeds it from the last seven days of
+history, and only for locks whose stored status is unlocked, with the time the
+unlock was first recorded. That is the time of the whole row, so a lock reported
+just before it can be ignored and the lock shown unlocked until the next lock
+change. A stored *locked* value is not seeded, because the same looseness could
+hide a real unlock. After a restart an older unlock can therefore still replace
+a stored lock, and an unlock that is missing from history (learned only from a
+re-sent snapshot, or older than seven days) is not protected.
+
+The combined `doors_locked` value needs all four doors. Where the web app's live
+and stored values of a lock differ, it weighs the stored status against that
+lock's own live report, not against the newest live frame:
+
+- The live value stands if the stored status arrived before the report, or is
+  dated before it (the server has not stored it yet).
+- Otherwise the stored value stands if its request started at least ten seconds
+  after the report arrived.
+- In between, the order is unknown and the lock is shown unlocked.
+
+`doors_locked` is then worked out from the result. When the live socket
+reconnects, the web app reads the stored status again, at most every ten
+seconds. One limit remains: a re-sent snapshot is published live with the time
+it was learned but stored under its source time, so until a later event is
+stored its live value stands over the stored one.
+
+### Vehicle state periods
+
+`vehicle_state_periods.state` is one of `drive`, `charging`, `ready`, `sleep`,
+`standby`, `offline`, `updating` or `unknown` (check constraint, migration
+0060). `standby` comes only from an explicit power report (Parallax power state
+2, or the legacy string); charging, an install and an explicit offline report
+win over it. `unknown` is a reported power value that is not recognized.
+Periods recorded as `unknown` before 0060 are kept, and `rebuild_vehicle_history`
+does not relabel them because the stored telemetry says `unknown` too.
 
 ### Rivian account access
 

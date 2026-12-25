@@ -170,6 +170,11 @@ pub struct TelemetryEvent {
     /// opening/closing state for the status stream; they are never stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closure_transitions: Option<BTreeMap<String, ClosureTransition>>,
+    /// When the vehicle reported each lock, keyed by its `*_locked` field, for
+    /// sources that date fields one by one. Only for ordering in the worker;
+    /// never stored, published or captured.
+    #[serde(skip)]
+    pub lock_times: Option<BTreeMap<&'static str, DateTime<Utc>>>,
 }
 
 impl TelemetryEvent {
@@ -291,6 +296,7 @@ impl TelemetryEvent {
             alarm_active: None,
             service_mode: None,
             closure_transitions: None,
+            lock_times: None,
         }
     }
 }
@@ -311,6 +317,8 @@ pub enum ClosureTransition {
 #[serde(rename_all = "lowercase")]
 pub enum PowerState {
     Sleep,
+    /// Reported by the vehicle; never inferred from silence.
+    Standby,
     Ready,
     Go,
     Drive,
@@ -323,6 +331,7 @@ impl std::str::FromStr for PowerState {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Ok(match s.to_lowercase().as_str() {
             "sleep" => PowerState::Sleep,
+            "standby" => PowerState::Standby,
             "ready" => PowerState::Ready,
             "go" => PowerState::Go,
             "drive" => PowerState::Drive,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useCallback, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { replaceEqualDeep, useQuery, useQueryClient } from '@tanstack/react-query';
 import { create } from 'zustand';
 import type { Vehicle, VehicleStatus } from '@riviamigo/types';
 import { clientLog, isClientLogEnabled, reportClientError } from '@riviamigo/ui/lib/clientDiagnostics';
@@ -9,8 +9,32 @@ import { useAuth } from './useAuth';
 import { queryKeys } from './queryKeys';
 import { applyNavigationMessage, clearVehicleNavigation, expireNavigationAfterDisconnect } from './useVehicleNavigation';
 
+const DOOR_LOCK_FIELDS = [
+  'door_front_left_locked',
+  'door_front_right_locked',
+  'door_rear_left_locked',
+  'door_rear_right_locked',
+] as const;
+const LOCK_FIELDS = [
+  ...DOOR_LOCK_FIELDS,
+  'closure_frunk_locked',
+  'closure_liftgate_locked',
+  'closure_tailgate_locked',
+  'tonneau_locked',
+  'side_bin_left_locked',
+  'side_bin_right_locked',
+] as const;
+
+/** When the live value of a lock was reported and when it reached this page. */
+interface LockReading {
+  observedAt: number | null;
+  receivedAt: number;
+}
+type LockReadings = Partial<Record<(typeof LOCK_FIELDS)[number], LockReading>>;
+
 interface LiveStatusStore {
   status: Record<string, VehicleStatus>;
+  lockReadings: Record<string, LockReadings>;
   connected: Record<string, boolean>;
   setStatus: (vehicleId: string, status: Partial<VehicleStatus>) => void;
   setConnected: (vehicleId: string, connected: boolean) => void;
@@ -30,23 +54,49 @@ export function notifyVehicleCredentialsRefreshed(vehicleId: string) {
 
 export const useLiveStatusStore = create<LiveStatusStore>((set) => ({
   status: {},
+  lockReadings: {},
   connected: {},
   setStatus: (vehicleId, status) =>
-    set((s) => ({
-      status: {
-        ...s.status,
-        [vehicleId]: { ...s.status[vehicleId], ...status } as VehicleStatus,
-      },
-    })),
+    set((s) => {
+      const previous = s.status[vehicleId];
+      const next = { ...previous, ...status } as VehicleStatus;
+      // A delayed frame must not make the live status look older than it is.
+      if (previous?.last_updated && isOlderFrame(status, previous)) next.last_updated = previous.last_updated;
+      return {
+        status: { ...s.status, [vehicleId]: next },
+        lockReadings: { ...s.lockReadings, [vehicleId]: { ...s.lockReadings[vehicleId], ...readLocks(status) } },
+      };
+    }),
   setConnected: (vehicleId, connected) =>
     set((s) => ({ connected: { ...s.connected, [vehicleId]: connected } })),
   removeVehicle: (vehicleId) => set((s) => {
-    const status = { ...s.status }; const connected = { ...s.connected };
-    delete status[vehicleId]; delete connected[vehicleId];
-    return { status, connected };
+    const status = { ...s.status }; const connected = { ...s.connected }; const lockReadings = { ...s.lockReadings };
+    delete status[vehicleId]; delete connected[vehicleId]; delete lockReadings[vehicleId];
+    return { status, connected, lockReadings };
   }),
 }));
 
+/** A live time this far ahead of our clock is wrong, and later frames may replace it. */
+const IMPLAUSIBLE_LEAD_MS = 5 * 60_000;
+
+function isOlderFrame(frame: Partial<VehicleStatus>, previous: VehicleStatus): boolean {
+  const frameTime = statusTimestampMs(frame);
+  const previousTime = statusTimestampMs(previous);
+  return frameTime !== null && previousTime !== null
+    && frameTime < previousTime && previousTime <= Date.now() + IMPLAUSIBLE_LEAD_MS;
+}
+
+function readLocks(frame: Partial<VehicleStatus>): LockReadings {
+  const receivedAt = Date.now();
+  const observedAt = statusTimestampMs(frame);
+  const readings: LockReadings = {};
+  for (const field of LOCK_FIELDS) {
+    if (typeof frame[field] === 'boolean') readings[field] = { observedAt, receivedAt };
+  }
+  return readings;
+}
+
+const RESYNC_GAP_MS = 10_000;
 const MAX_RECONNECT_ATTEMPTS = 5;
 const MAX_RECONNECT_DELAY_MS = 60_000;
 const CLIENT_LIVENESS_TIMEOUT_MS = 90_000;
@@ -111,6 +161,9 @@ export function useVehicleStatus(vehicleId: string | null, accessToken: string |
   const refreshAttemptedRef = useRef(false);
   const removedVehicleRef = useRef<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const openedVehicleRef = useRef<string | null>(null);
+  const resyncAtRef = useRef(0);
+  const resyncTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const livenessIntervalRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const probeTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -131,6 +184,7 @@ export function useVehicleStatus(vehicleId: string | null, accessToken: string |
   }, []);
 
   const cleanupSocket = useCallback(() => {
+    clearTimeout(resyncTimerRef.current);
     connectionKeyRef.current = null;
     shouldReconnectRef.current = false;
     clearTimeout(reconnectRef.current);
@@ -191,6 +245,17 @@ export function useVehicleStatus(vehicleId: string | null, accessToken: string |
       setConnected(vehicleId, false);
       setConnectionState('connecting');
       clearProbeTimeout();
+      // The server does not repeat what was missed while the socket was down,
+      // so the stored status is read again: at once, or for a socket that
+      // keeps dropping, RESYNC_GAP_MS after the last time.
+      if (openedVehicleRef.current === vehicleId || useLiveStatusStore.getState().status[vehicleId]) {
+        clearTimeout(resyncTimerRef.current);
+        resyncTimerRef.current = setTimeout(() => {
+          resyncAtRef.current = Date.now();
+          void queryClient.invalidateQueries({ queryKey: queryKeys.vehicles.status(vehicleId) });
+        }, Math.min(Math.max(resyncAtRef.current + RESYNC_GAP_MS - Date.now(), 0), RESYNC_GAP_MS));
+      }
+      openedVehicleRef.current = vehicleId;
       try {
         ws.send(LIVE_PROBE_MESSAGE);
         probeTimeoutRef.current = setTimeout(() => {
@@ -261,6 +326,7 @@ export function useVehicleStatus(vehicleId: string | null, accessToken: string |
       if (wsRef.current !== ws) return;
       wsRef.current = null;
       clearProbeTimeout();
+      clearTimeout(resyncTimerRef.current);
       socketCreatedAtRef.current = null;
       socketOpenedAtRef.current = null;
       lastMessageAtRef.current = null;
@@ -525,27 +591,50 @@ export function useVehicleStatus(vehicleId: string | null, accessToken: string |
   return { status: status ?? null, connected, connectionState };
 }
 
+/**
+ * When the request behind each stored status began. The server reads the locks
+ * near the start of it, however long the answer takes.
+ */
+const storedRequestedAt = new WeakMap<object, number>();
+
+async function fetchStoredStatus(vehicleId: string): Promise<VehicleStatus> {
+  const requestedAt = Date.now();
+  const status = await api.vehicleStatus(vehicleId);
+  storedRequestedAt.set(status, requestedAt);
+  return status;
+}
+
+/** React Query's own sharing, which keeps an unchanged object, plus its new time. */
+function shareStoredStatus(previous: unknown, next: unknown): unknown {
+  const shared: unknown = replaceEqualDeep(previous, next);
+  const requestedAt = storedRequestedAt.get(next as object);
+  if (requestedAt !== undefined) storedRequestedAt.set(shared as object, requestedAt);
+  return shared;
+}
+
 export function useCurrentVehicleStatus(vehicleId: string | null) {
   const liveStatus = useLiveStatusStore((s) => (vehicleId ? s.status[vehicleId] : null));
+  const lockReadings = useLiveStatusStore((s) => (vehicleId ? s.lockReadings[vehicleId] : undefined));
   const authReady = useAuthReady();
 
   const query = useQuery({
     queryKey: queryKeys.vehicles.status(vehicleId),
-    queryFn: () => api.vehicleStatus(vehicleId!),
+    queryFn: () => fetchStoredStatus(vehicleId!),
+    structuralSharing: shareStoredStatus,
     enabled: authReady && !!vehicleId,
     staleTime: 30 * 1000,
     refetchInterval: 30 * 1000,
     refetchOnReconnect: true,
     refetchOnWindowFocus: 'always',
-    placeholderData: (previous) => previous,
+    // No placeholder: the previous status can only be another vehicle's.
   });
 
   // The merge builds a new object, so it is kept until one of its sources
   // changes. Consumers key effects and memos on this object: one rebuilt on
   // every render turns an effect that copies it into state into a render loop.
   const data = useMemo(
-    () => mergeVehicleStatus(query.data ?? null, liveStatus ?? null),
-    [query.data, liveStatus],
+    () => mergeVehicleStatus(query.data ?? null, liveStatus ?? null, lockReadings, query.dataUpdatedAt),
+    [query.data, liveStatus, lockReadings, query.dataUpdatedAt],
   );
 
   return { ...query, data };
@@ -554,6 +643,8 @@ export function useCurrentVehicleStatus(vehicleId: string | null) {
 function mergeVehicleStatus(
   storedStatus: VehicleStatus | null,
   liveStatus: VehicleStatus | null,
+  lockReadings: LockReadings | undefined,
+  storedFetchedAt: number,
 ): VehicleStatus | null {
   if (storedStatus && liveStatus) {
     const storedTime = statusTimestampMs(storedStatus);
@@ -562,7 +653,8 @@ function mergeVehicleStatus(
     const base = liveIsNewest ? storedStatus : liveStatus;
     const preferred = liveIsNewest ? liveStatus : storedStatus;
 
-    return mergeDefinedStatus(base, preferred);
+    const merged = mergeDefinedStatus(base, preferred);
+    return withCombinedDoorLock(settleLocks(merged, storedStatus, liveStatus, lockReadings, storedFetchedAt));
   }
 
   return liveStatus ?? storedStatus ?? null;
@@ -578,7 +670,64 @@ function mergeDefinedStatus(base: VehicleStatus, preferred: VehicleStatus): Vehi
   return merged as unknown as VehicleStatus;
 }
 
-function statusTimestampMs(status: VehicleStatus): number | null {
+/** Longer than the server needs to store a frame it has just published. */
+const STORED_LOCK_LAG_MS = 10_000;
+
+/**
+ * Settles each lock on which the live and stored status differ.
+ *
+ * The live status keeps a lock's last report while the socket is down, and any
+ * later frame then makes that whole status the newest, so a lock is judged by
+ * its own report instead. When the stored status was requested too soon after
+ * that report to tell which is newer, the lock is shown unlocked: that is the
+ * safer mistake, and the next refetch corrects it.
+ */
+function settleLocks(
+  merged: VehicleStatus,
+  storedStatus: VehicleStatus,
+  liveStatus: VehicleStatus,
+  readings: LockReadings | undefined,
+  storedFetchedAt: number,
+): VehicleStatus {
+  const storedAt = statusTimestampMs(storedStatus);
+  const requestedAt = storedRequestedAt.get(storedStatus) ?? storedFetchedAt;
+  const settled = { ...merged };
+  for (const field of LOCK_FIELDS) {
+    const stored = storedStatus[field];
+    const live = liveStatus[field];
+    const reading = readings?.[field];
+    if (!reading || typeof stored !== 'boolean' || typeof live !== 'boolean' || stored === live) continue;
+    const fetchedBefore = storedFetchedAt <= reading.receivedAt;
+    // The server has not stored the live report, for example during an outage.
+    const notStoredYet = storedAt !== null && storedAt < reportTime(reading, live);
+    if (fetchedBefore || notStoredYet) settled[field] = live;
+    else settled[field] = requestedAt - reading.receivedAt >= STORED_LOCK_LAG_MS ? stored : false;
+  }
+  return settled;
+}
+
+/**
+ * A report dated after it arrived has a wrong time or met a slow browser clock.
+ * For a lock the arrival counts, so it cannot hold off a stored unlock; for an
+ * unlock its own time does, unless that is impossible.
+ */
+function reportTime({ observedAt, receivedAt }: LockReading, locked: boolean): number {
+  const lead = locked ? 0 : IMPLAUSIBLE_LEAD_MS;
+  return observedAt !== null && observedAt <= receivedAt + lead ? observedAt : receivedAt;
+}
+
+/**
+ * Live frames carry each door's lock but not the server's combined value, so
+ * the combined value is worked out again from the merged doors by the same
+ * rule. Until all four doors are known the server's value stands.
+ */
+function withCombinedDoorLock(status: VehicleStatus): VehicleStatus {
+  const doors = DOOR_LOCK_FIELDS.map((field) => status[field]);
+  if (!doors.every((locked) => typeof locked === 'boolean')) return status;
+  return { ...status, doors_locked: doors.every(Boolean) };
+}
+
+function statusTimestampMs(status: Partial<VehicleStatus>): number | null {
   const timestamp = status.last_updated ?? status.last_event_at;
   if (!timestamp) return null;
   const value = new Date(timestamp).getTime();

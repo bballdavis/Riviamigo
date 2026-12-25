@@ -99,17 +99,11 @@ async fn overview(
 async fn fetch_live(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<LiveTile>, AppError> {
     let row = sqlx::query_as!(
         LiveTile,
+        // Each field's last value: a telemetry row can hold a single reading.
         r#"SELECT battery_level, distance_to_empty_mi, power_state, odometer_miles,
                   outside_temp_c, ts
-           FROM timeseries.telemetry
-           WHERE vehicle_id = $1 AND import_id IS NULL
-             -- The newest collected row is never below where an import
-             -- started or ended, so imported history is not walked.
-             AND ts >= COALESCE((SELECT max(LEAST(h.range_end, h.created_at))
-                                 FROM riviamigo.history_imports h
-                                 WHERE h.vehicle_id = $1 AND h.range_end IS NOT NULL),
-                                '-infinity')
-           ORDER BY ts DESC LIMIT 1"#,
+           FROM riviamigo.vehicle_latest_status
+           WHERE vehicle_id = $1"#,
         vid
     )
     .fetch_optional(pool)
@@ -165,4 +159,35 @@ async fn fetch_today_miles(pool: &sqlx::PgPool, vid: Uuid) -> Result<Option<f64>
     .map_err(AppError::from)?
     .flatten();
     Ok(miles)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fetch_live;
+    use crate::services::charge_energy::db_tests::{seed_vehicle, test_pool};
+
+    #[tokio::test]
+    #[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+    async fn a_newer_partial_row_does_not_blank_the_live_tile() {
+        let (_database, pool) = test_pool("riviamigo_overview_test").await;
+        let vehicle = seed_vehicle(&pool).await;
+        for statement in [
+            "INSERT INTO timeseries.telemetry (vehicle_id, ts, battery_level, distance_to_empty_mi, power_state)
+             VALUES ($1, now() - interval '1 minute', 61, 180, 'ready')",
+            "INSERT INTO timeseries.telemetry (vehicle_id, ts, cabin_temp_c) VALUES ($1, now(), 21)",
+            "INSERT INTO riviamigo.vehicle_latest_status
+                 (vehicle_id, ts, battery_level, distance_to_empty_mi, power_state, cabin_temp_c)
+             VALUES ($1, now(), 61, 180, 'ready', 21)",
+        ] {
+            sqlx::query(statement)
+                .bind(vehicle)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let live = fetch_live(&pool, vehicle).await.unwrap().unwrap();
+        assert_eq!(live.battery_level, Some(61.0));
+        assert_eq!(live.distance_to_empty_mi, Some(180.0));
+        assert_eq!(live.power_state.as_deref(), Some("ready"));
+    }
 }

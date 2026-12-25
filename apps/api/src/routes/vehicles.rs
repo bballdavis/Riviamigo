@@ -55,7 +55,7 @@ use raw_telemetry::{
     RawVehicleSampleRow,
 };
 use status::{
-    derive_vehicle_status_freshness, insert_field_availability, max_seen_at,
+    combined_doors_locked, derive_vehicle_status_freshness, insert_field_availability, max_seen_at,
     StatusFieldAvailability, StatusFieldAvailabilityReasonCode,
 };
 
@@ -2921,17 +2921,12 @@ async fn vehicle_status(
                 })
                 .map(str::to_string)
         };
-    let lock_values = [
+    let doors_locked = combined_doors_locked([
         latest.door_front_left_locked,
         latest.door_front_right_locked,
         latest.door_rear_left_locked,
         latest.door_rear_right_locked,
-    ];
-    let doors_locked = if lock_values.iter().all(|value| value.is_some()) {
-        Some(lock_values.into_iter().all(|value| value.unwrap_or(false)))
-    } else {
-        None
-    };
+    ]);
     let open_closures = open_closures_json(&[
         ("Front left door", latest.door_front_left_closed),
         ("Front right door", latest.door_front_right_closed),

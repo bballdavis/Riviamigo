@@ -87,6 +87,10 @@ routes.
 | Overview | `GET /v1/dashboard/overview/{vehicle_id}` and `GET /v1/vehicles/{id}/live-session` |
 | Grafana compatibility | `GET /v1/grafana`; `POST /v1/grafana/search`, `/query`, `/annotations`, `/tag-keys`, `/tag-values` |
 
+In the overview response, `live` holds the last known value of each field. The
+fields can differ in age: `ts` is the time of the newest vehicle event, not of
+every field.
+
 `GET /v1/vehicles/{id}/live-session` returns `200` with the latest ephemeral
 charging snapshot while the vehicle is actively charging. It returns `204` when
 no Redis snapshot exists; live snapshots are refreshed by the ingestion worker

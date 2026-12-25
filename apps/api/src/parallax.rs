@@ -737,7 +737,7 @@ pub(crate) fn decode_vehicle_telemetry_with_notes(
             let value = PowerStateMessage::decode(payload)?;
             let state = match value.state {
                 Some(1) => Some(PowerState::Sleep),
-                Some(2) => Some(PowerState::Unknown), // Rivian's standby has no canonical field.
+                Some(2) => Some(PowerState::Standby),
                 Some(3) => Some(PowerState::Ready),
                 Some(4) => Some(PowerState::Go),
                 // 5 vehicle reset, 6 OTA update, 7 shutdown: transitional
@@ -3824,6 +3824,20 @@ mod tests {
         assert_eq!(notes, vec!["tire 1 pressure no reading".to_string()]);
         assert_eq!(event.tire_fl_psi, None);
         assert_eq!(event.tire_fl_status.as_deref(), Some("OK"));
+    }
+
+    #[test]
+    fn standby_power_keeps_its_source_time() {
+        let at = Utc::now();
+        let (event, notes) = decode_with_notes(
+            "vehicle.power.state",
+            &PowerStateMessage { state: Some(2) }.encode_to_vec(),
+            at,
+        );
+        assert!(notes.is_empty());
+        let event = event.unwrap();
+        assert_eq!(event.power_state, Some(PowerState::Standby));
+        assert_eq!(event.power_state_ts, Some(at));
     }
 
     #[test]

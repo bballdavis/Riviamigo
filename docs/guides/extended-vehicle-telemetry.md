@@ -99,6 +99,18 @@ weather estimate. Preconditioning status and type use the same values as the
 canonical connection, including **Unavailable**, which the vehicle reports
 while driving.
 
+A Parallax cabin reading newer than the last one stored is kept in history with
+the time the vehicle gave it, during a drive and when the temperature did not
+change. A repeated or older one is skipped, and so is one that is more than five
+minutes old or 30 seconds ahead when it arrives. Cabin temperatures from the main Rivian feed still add a
+row only when they change enough while parked. This stores more rows than
+before; how many depends on how often your vehicle reports.
+
+A lock report that arrives late does not replace a newer one for the same lock,
+and shifting gear never changes a lock. A late report that is skipped this way
+is not added to history. A lock report from the main Rivian feed is stored at
+the time of the update that carried it, which can be later than the lock itself.
+
 While the vehicle is navigating, its navigation progress carries a live
 position, speed, and heading about every five seconds. That position fix joins
 the trip path, which makes it much denser. A position more than five minutes
@@ -190,6 +202,12 @@ until it settles. When Rivian only reports that a closure is ajar, the
 direction comes from its last settled state: a closure that was closed is
 opening, and one that was open is closing. This motion is live only and is not
 stored in telemetry history; the stored value is simply "not closed".
+
+**Standby** is a power state of its own when the vehicle reports it, separate
+from Sleep and from Unknown, which now means a power value Riviamigo does not
+recognize. It is never assumed because the vehicle went quiet. Standby does not
+start or end a trip and does not count as sleep in Phantom Drain. Time recorded
+as Unknown before migration 0060 stays Unknown.
 
 Power state keeps the freshness rule of its source. Parallax reports state when
 it changes, so the latest recognized Parallax state stays current until a newer

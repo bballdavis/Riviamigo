@@ -96,7 +96,7 @@ describe('useVehicleStatus', () => {
   beforeEach(() => {
     MockWS.instances = [];
     vi.stubGlobal('WebSocket', MockWS);
-    useLiveStatusStore.setState({ status: {}, connected: {} });
+    useLiveStatusStore.setState(useLiveStatusStore.getInitialState());
     useAuth.setState({ accessToken: 'tok', isAuthenticated: true, activeVehicleId: null, defaultVehicleId: null });
     vi.useFakeTimers();
   });
@@ -109,6 +109,240 @@ describe('useVehicleStatus', () => {
   });
 
   // ---- connection setup ----
+
+  // ---- locks across live frames and stored status ----
+
+  const LOCK_START = Date.parse('2026-01-01T00:00:00.000Z');
+  const allDoors = (locked: boolean) => ({
+    door_front_left_locked: locked,
+    door_front_right_locked: locked,
+    door_rear_left_locked: locked,
+    door_rear_right_locked: locked,
+  });
+
+  /** Both hooks on one page, with a server whose stored status the test sets. */
+  function renderLiveAndStored(initial: Partial<VehicleStatus>, browserAheadMs = 0) {
+    vi.setSystemTime(LOCK_START + browserAheadMs);
+    useAuth.setState({ isBootstrapping: false });
+    const at = (ms: number) => new Date(LOCK_START + ms).toISOString();
+    const server = { status: { vehicle_id: 'vid-1', is_online: true, ...initial } as VehicleStatus, replyMs: 0 };
+    // Like the real one, it reads the status first and answers later.
+    const requests = vi.spyOn(api, 'vehicleStatus').mockImplementation(() => {
+      const read = { ...server.status };
+      return server.replyMs ? new Promise((resolve) => setTimeout(() => resolve(read), server.replyMs)) : Promise.resolve(read);
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['vehicles', 'status', 'vid-1'], server.status);
+    const { result } = renderHook(() => {
+      useVehicleStatus('vid-1', 'tok');
+      return useCurrentVehicleStatus('vid-1').data;
+    }, { wrapper: ({ children }) => React.createElement(QueryClientProvider, { client }, children) });
+    act(() => { latestWs()._open(); });
+    return {
+      at,
+      server,
+      requests,
+      wait: (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); }),
+      current: () => result.current,
+      frame: (ms: number, data: Partial<VehicleStatus>) =>
+        act(() => { latestWs()._message(JSON.stringify({ type: 'telemetry', ts: at(ms), data })); }),
+      refetch: () => act(async () => {
+        void client.refetchQueries({ queryKey: ['vehicles', 'status', 'vid-1'] });
+        await vi.advanceTimersByTimeAsync(0);
+      }),
+      reconnect: () => {
+        act(() => { latestWs()._close(); });
+        act(() => { vi.advanceTimersByTime(1_000); });
+        act(() => { latestWs()._open(); });
+      },
+    };
+  }
+
+  it.each([2_000, 15_000])('never shows Locked again when the vehicle was unlocked while the socket was down (%i ms)', async (gap) => {
+    const page = renderLiveAndStored({ ...allDoors(true), doors_locked: true, last_updated: new Date(LOCK_START).toISOString() });
+    page.frame(100, { ...allDoors(true), closure_frunk_locked: true, tire_fl_psi: 36 });
+    page.reconnect();
+    act(() => { vi.advanceTimersByTime(gap - 1_000); });
+    page.server.status = {
+      ...page.server.status, ...allDoors(true), door_front_left_locked: false, closure_frunk_locked: false,
+      doors_locked: false, last_updated: page.at(gap - 500),
+    } as VehicleStatus;
+    await page.refetch();
+    expect(page.current()?.doors_locked).toBe(false);
+
+    // Makes the retained live status the newest, though it says nothing of locks.
+    page.frame(gap + 1_000, { cabin_temp_c: 21 });
+    expect(page.current()).toMatchObject({
+      door_front_left_locked: false,
+      door_front_right_locked: true,
+      closure_frunk_locked: false,
+      doors_locked: false,
+      // Other live fields stay.
+      tire_fl_psi: 36,
+      cabin_temp_c: 21,
+    });
+
+    // A live lock report settles it again, ahead of the older stored status.
+    page.frame(gap + 2_000, allDoors(true));
+    expect(page.current()?.doors_locked).toBe(true);
+  });
+
+  it('takes a stored lock read well after the last live report', async () => {
+    const page = renderLiveAndStored({ ...allDoors(true), doors_locked: true, last_updated: new Date(LOCK_START).toISOString() });
+    page.frame(100, { door_front_left_locked: false });
+    expect(page.current()?.doors_locked).toBe(false);
+    act(() => { vi.advanceTimersByTime(20_000); });
+    page.server.status = { ...page.server.status, last_updated: page.at(19_000) };
+    await page.refetch();
+    expect(page.current()?.doors_locked).toBe(true);
+  });
+
+  it('keeps a live unlock over a stored response that may have been read before it', async () => {
+    const page = renderLiveAndStored({ ...allDoors(true), doors_locked: true, last_updated: new Date(LOCK_START + 900).toISOString() });
+    page.frame(500, { door_front_left_locked: false });
+    act(() => { vi.advanceTimersByTime(300); });
+    await page.refetch();
+    expect(page.current()?.doors_locked).toBe(false);
+  });
+
+  const lockedAt = (ms: number) => ({ ...allDoors(true), doors_locked: true, last_updated: new Date(LOCK_START + ms).toISOString() });
+
+  it('keeps a live unlock over a slow response that read the locks before it', async () => {
+    const page = renderLiveAndStored(lockedAt(0));
+    page.server.status = { ...page.server.status, last_updated: page.at(900) };
+    page.server.replyMs = 25_000;
+    await page.wait(1_000);
+    await page.refetch();
+    await page.wait(1_000);
+    page.frame(500, { door_front_left_locked: false });
+    await page.wait(24_500);
+    expect(page.requests).toHaveBeenCalledTimes(1);
+    expect(page.current()).toMatchObject({ door_front_left_locked: false, doors_locked: false });
+  });
+
+  it.each([[9_999, false], [10_000, true]])('believes a stored lock requested %i ms after a live unlock: %s', async (gap, locked) => {
+    const page = renderLiveAndStored(lockedAt(0));
+    page.frame(0, { door_front_left_locked: false });
+    page.server.status = { ...page.server.status, last_updated: page.at(gap) };
+    page.server.replyMs = 500;
+    await page.wait(gap);
+    await page.refetch();
+    await page.wait(501);
+    expect(page.current()?.doors_locked).toBe(locked);
+  });
+
+  it.each([[4_999, false], [5_000, true]])('believes a stored lock last updated at %i ms after a live unlock dated 5000 ms: %s', async (storedAt, locked) => {
+    const page = renderLiveAndStored(lockedAt(0));
+    await page.wait(5_000);
+    page.frame(5_000, { door_front_left_locked: false });
+    // The server has not stored that unlock yet if its status is older.
+    page.server.status = { ...page.server.status, last_updated: page.at(storedAt) };
+    await page.wait(20_000);
+    await page.refetch();
+    expect(page.current()?.doors_locked).toBe(locked);
+  });
+
+  describe.each([120_000, -120_000])('with the browser clock off by %i ms', (off) => {
+    it('keeps a live unlock the server has not stored', async () => {
+      const page = renderLiveAndStored(lockedAt(0), off);
+      await page.wait(60_000);
+      page.frame(60_000, { door_front_left_locked: false });
+      page.server.status = { ...page.server.status, last_updated: page.at(59_000) };
+      await page.wait(15_000);
+      await page.refetch();
+      expect(page.current()?.doors_locked).toBe(false);
+    });
+
+    it('follows newer stored locks both ways', async () => {
+      const page = renderLiveAndStored(lockedAt(0), off);
+      page.frame(100, allDoors(true));
+      await page.wait(15_000);
+      page.server.status = { ...page.server.status, door_front_left_locked: false, doors_locked: false, last_updated: page.at(14_000) };
+      await page.refetch();
+      page.frame(15_100, { cabin_temp_c: 21 });
+      expect(page.current()?.doors_locked).toBe(false);
+      page.frame(16_000, { door_front_left_locked: false });
+      await page.wait(12_000);
+      page.server.status = { ...page.server.status, ...allDoors(true), doors_locked: true, last_updated: page.at(26_000) };
+      await page.refetch();
+      expect(page.current()?.doors_locked).toBe(true);
+    });
+  });
+
+  it('fetches the stored status once when the socket comes back', async () => {
+    const page = renderLiveAndStored(lockedAt(0));
+    await page.wait(0);
+    expect(page.requests).not.toHaveBeenCalled();
+    page.frame(100, allDoors(true));
+    page.server.status = {
+      ...page.server.status, door_front_left_locked: false, doors_locked: false, last_updated: page.at(500),
+    };
+    page.reconnect();
+    await page.wait(1);
+    expect(page.requests).toHaveBeenCalledTimes(1);
+    expect(page.current()?.doors_locked).toBe(false);
+  });
+
+  it('spaces out those fetches when the socket keeps dropping', async () => {
+    const page = renderLiveAndStored(lockedAt(0));
+    for (let drop = 0; drop < 8; drop += 1) {
+      page.reconnect();
+      await page.wait(1);
+    }
+    expect(page.requests).toHaveBeenCalledTimes(1);
+    // The last reconnect still gets its own.
+    await page.wait(10_000);
+    expect(page.requests).toHaveBeenCalledTimes(2);
+    await page.wait(8_000);
+    expect(page.requests).toHaveBeenCalledTimes(2);
+  });
+
+  it('never shows one vehicle the stored status of another', async () => {
+    useAuth.setState({ isBootstrapping: false });
+    vi.setSystemTime(LOCK_START);
+    const status = (id: string, locked: boolean) => ({ vehicle_id: id, is_online: true, ...allDoors(locked), doors_locked: locked, last_updated: new Date(LOCK_START).toISOString() }) as VehicleStatus;
+    vi.spyOn(api, 'vehicleStatus').mockImplementation((id) => new Promise((resolve) => setTimeout(() => resolve(status(id, id === 'vid-1')), 500)));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const { result, rerender } = renderHook(({ id }) => useCurrentVehicleStatus(id).data, {
+      initialProps: { id: 'vid-1' },
+      wrapper: ({ children }) => React.createElement(QueryClientProvider, { client }, children),
+    });
+    await wait(501);
+    expect(result.current?.doors_locked).toBe(true);
+
+    rerender({ id: 'vid-2' });
+    expect(result.current).toBeNull();
+    // One live door does not borrow the other three.
+    act(() => useLiveStatusStore.getState().setStatus('vid-2', { vehicle_id: 'vid-2', door_front_right_locked: true, last_updated: new Date().toISOString() }));
+    expect(result.current?.door_front_right_locked).toBe(true);
+    expect(result.current?.door_front_left_locked).toBeUndefined();
+    expect(result.current?.doors_locked).toBeUndefined();
+    await wait(501);
+    expect(result.current).toMatchObject({ vehicle_id: 'vid-2', doors_locked: false });
+
+    // Back to a vehicle already loaded, and through its refetch, without a gap.
+    rerender({ id: 'vid-1' });
+    expect(result.current?.doors_locked).toBe(true);
+    act(() => { void client.refetchQueries({ queryKey: ['vehicles', 'status', 'vid-1'] }); });
+    expect(result.current?.doors_locked).toBe(true);
+    await wait(501);
+    expect(result.current?.doors_locked).toBe(true);
+  });
+
+  it('does not move the live time back for a delayed frame', () => {
+    const page = renderLiveAndStored({ ...allDoors(true), doors_locked: true, battery_level: 70, last_updated: new Date(LOCK_START + 5_000).toISOString() });
+    act(() => { vi.advanceTimersByTime(12_000); });
+    page.frame(10_000, { door_front_left_locked: false, battery_level: 69 });
+    // Older than the stored status; the server took its stale lock out.
+    page.frame(1_000, { gear_status: 'park' });
+    expect(page.current()).toMatchObject({ last_updated: page.at(10_000), battery_level: 69, gear_status: 'park', doors_locked: false });
+
+    // An impossible time does not pin it either.
+    page.frame(86_400_000, { battery_level: 68 });
+    page.frame(12_000, { battery_level: 67 });
+    expect(page.current()?.last_updated).toBe(page.at(12_000));
+  });
 
   it('does not connect when vehicleId is null', () => {
     renderHook(() => useVehicleStatus(null, 'tok'));
@@ -637,7 +871,7 @@ function seedStore(vehicleId: string, partial: Partial<VehicleStatus>) {
 
 describe('useCurrentVehicleStatus', () => {
   beforeEach(() => {
-    useLiveStatusStore.setState({ status: {}, connected: {} });
+    useLiveStatusStore.setState(useLiveStatusStore.getInitialState());
   });
 
   it('merges REST status with liveStatus and lets liveStatus win per field', () => {
@@ -700,6 +934,52 @@ describe('useCurrentVehicleStatus', () => {
     expect(result.current.data?.battery_level).toBe(72);
     expect(result.current.data?.range_miles).toBe(221);
     expect(result.current.data?.battery_capacity_kwh).toBe(135);
+  });
+
+  it('keeps the combined door lock in step with live door reports', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    });
+    const queryWrapper = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(QueryClientProvider, { client: queryClient }, children);
+    const doors = (locked: boolean) => ({
+      door_front_left_locked: locked,
+      door_front_right_locked: locked,
+      door_rear_left_locked: locked,
+      door_rear_right_locked: locked,
+    });
+    const live = (ts: string, patch: Partial<VehicleStatus>) =>
+      act(() => useLiveStatusStore.getState().setStatus('vid-1', { vehicle_id: 'vid-1', last_updated: ts, ...patch }));
+    queryClient.setQueryData(['vehicles', 'status', 'vid-1'], {
+      vehicle_id: 'vid-1',
+      is_online: true,
+      ...doors(true),
+      doors_locked: true,
+      last_updated: '2026-01-01T00:00:00.000Z',
+    } satisfies Partial<VehicleStatus>);
+    const { result } = renderHook(() => useCurrentVehicleStatus('vid-1'), { wrapper: queryWrapper });
+    expect(result.current.data?.doors_locked).toBe(true);
+
+    // Park says nothing about locks.
+    live('2026-01-01T00:00:01.250Z', { gear_status: 'park' });
+    expect(result.current.data?.doors_locked).toBe(true);
+
+    // Live frames carry the doors, not the server's combined value.
+    live('2026-01-01T00:00:01.200Z', { door_front_left_locked: false });
+    expect(result.current.data?.door_front_left_locked).toBe(false);
+    expect(result.current.data?.doors_locked).toBe(false);
+
+    // The other three doors do not confirm the one that was unlocked.
+    live('2026-01-01T00:00:02.000Z', {
+      door_front_right_locked: true,
+      door_rear_left_locked: true,
+      door_rear_right_locked: true,
+    });
+    expect(result.current.data?.doors_locked).toBe(false);
+
+    // Four fresh reports do.
+    live('2026-01-01T00:00:03.000Z', doors(true));
+    expect(result.current.data?.doors_locked).toBe(true);
   });
 
   it('does NOT write REST query data back into the Zustand store', async () => {

@@ -37,11 +37,17 @@ use crate::{
 #[cfg(test)]
 mod charge_close_tests;
 mod gnss_gate;
+mod lock_clock;
+#[cfg(test)]
+mod standby_tests;
 mod state_decisions;
 
 use gnss_gate::GnssClock;
+use lock_clock::LockClock;
 use state_decisions::{is_synthetic_control, runtime_health_update_for_ws_control};
 
+/// `message_type` of a Parallax cabin temperature frame.
+const PARALLAX_CABIN_MESSAGE: &str = "parallax:comfort.cabin.cabin_temperatures";
 const MIN_TRIP_DISTANCE_MILES: f64 = 0.1;
 const ADVISORY_LOCK_NAMESPACE: i64 = 0x52_49_56_57; // "RIVW"
 const WS_WATCHDOG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
@@ -676,6 +682,7 @@ pub async fn run_vehicle_worker(
     let mut last_ws_inbound_at = tokio::time::Instant::now();
     let mut closure_motion = ClosureMotionTracker::default();
     let mut tire_validity = TireValidityGate::default();
+    let mut lock_clock = LockClock::seeded(&pool, vehicle_id, Utc::now()).await;
     let mut state_reconcile_interval = tokio::time::interval(STATE_PERIOD_RECONCILE_INTERVAL);
     state_reconcile_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     // Startup reconciliation above already covered the current tail.
@@ -876,6 +883,8 @@ pub async fn run_vehicle_worker(
         // Before anything reads the sample: a parked vehicle's "not valid"
         // tire flags must not reach the live stream or the stored status.
         tire_validity.observe(&mut event);
+        // Likewise a delayed lock report must not undo a newer one.
+        lock_clock.observe(&mut event, snapshot_source_at, inbound.received_at);
 
         let trip_id = trip_det.trip_id_for(&event);
         let charge_event = if is_parallax {
@@ -1035,10 +1044,11 @@ pub async fn run_vehicle_worker(
         } else {
             persistence_gate.gnss.sanitize(&event, inbound.received_at)
         };
+        let is_cabin_frame = inbound.message_type.as_deref() == Some(PARALLAX_CABIN_MESSAGE);
         let persistence_decision = if is_snapshot {
             PersistenceDecision::Suppress(SuppressionReason::Duplicate)
         } else if config.rivian_suppress_duplicate_telemetry {
-            persistence_gate.decide(&stored_event)
+            persistence_gate.decide_frame(&stored_event, is_cabin_frame)
         } else {
             PersistenceDecision::Persist
         };
@@ -1068,6 +1078,9 @@ pub async fn run_vehicle_worker(
                 _ => {}
             }
             if written.is_ok() {
+                if is_cabin_frame {
+                    persistence_gate.cabin_stored(&stored_event);
+                }
                 counter_batch.increment("telemetry_writes_persisted");
                 mark_persisted(&pool, vehicle_id, event.ts).await;
                 // The saved facing is worked out from stored telemetry, so it
@@ -1629,6 +1642,8 @@ struct TelemetryPersistenceGate {
     last_persisted_at: Option<DateTime<Utc>>,
     /// Position and speed are judged on their own timestamps.
     gnss: GnssClock,
+    /// The newest Parallax cabin sample stored by this worker.
+    last_cabin_stored_at: Option<DateTime<Utc>>,
 }
 
 impl TelemetryPersistenceGate {
@@ -1639,6 +1654,44 @@ impl TelemetryPersistenceGate {
             last_persisted: None,
             last_persisted_at: None,
             gnss: GnssClock::default(),
+            last_cabin_stored_at: None,
+        }
+    }
+
+    /// `decide`, except that a Parallax cabin frame with a cabin reading is
+    /// kept whenever it is newer than the last one stored, whatever the
+    /// vehicle is doing and even if the value did not change (issue #289).
+    ///
+    /// That topic carries cabin, driver and outside temperatures only, all
+    /// dated by the vehicle, so nothing else rides along. The merged state and
+    /// the last stored row stay as they were, so these frames neither delay
+    /// nor trigger the driving, charging and parked thresholds. Legacy frames
+    /// take the normal path: another field can give an old temperature a new
+    /// frame time.
+    fn decide_frame(
+        &mut self,
+        event: &TelemetryEvent,
+        is_cabin_frame: bool,
+    ) -> PersistenceDecision {
+        if !is_cabin_frame || event.cabin_temp_c.is_none() {
+            return self.decide(event);
+        }
+        if self
+            .last_cabin_stored_at
+            .is_none_or(|stored| event.ts > stored)
+        {
+            PersistenceDecision::Persist
+        } else {
+            PersistenceDecision::Suppress(SuppressionReason::Duplicate)
+        }
+    }
+
+    /// Call only once the row is written: a failed write must leave the
+    /// reading eligible. Nothing retries it, and the collector passes an
+    /// identical frame on only once, so usually the next sample fills in.
+    fn cabin_stored(&mut self, event: &TelemetryEvent) {
+        if event.cabin_temp_c.is_some() {
+            self.last_cabin_stored_at = self.last_cabin_stored_at.max(Some(event.ts));
         }
     }
 
@@ -4146,8 +4199,8 @@ fn lifecycle_updates(
     let has_power = event.power_state.is_some();
     let has_charge = event.charger_state.is_some() || event.charger_status.is_some();
     LifecycleUpdates {
-        // Unknown is only a real state when the vehicle reported it (legacy
-        // and Parallax standby); otherwise it means the frame said nothing.
+        // Unknown is only a real state when the vehicle reported a power value
+        // we do not recognize; otherwise it means the frame said nothing.
         state_period: has_power || infer_vehicle_state(event) != VehicleState::Unknown,
         power_state: has_power,
         charging: has_power || has_charge,
@@ -4192,6 +4245,7 @@ fn infer_vehicle_state_values(
                 VehicleState::Ready
             }
         }
+        Some(PowerState::Standby) if is_online != Some(false) => VehicleState::Standby,
         _ => {
             if is_online == Some(false) {
                 VehicleState::Offline
@@ -4646,6 +4700,101 @@ mod stewardship_tests {
         blank_event(vehicle_id, Utc::now() + Duration::seconds(offset_seconds))
     }
 
+    fn cabin_sample(id: Uuid, ts: DateTime<Utc>, celsius: f64) -> TelemetryEvent {
+        let mut cabin = blank_event(id, ts);
+        cabin.cabin_temp_c = Some(celsius);
+        cabin
+    }
+
+    const DUPLICATE: PersistenceDecision =
+        PersistenceDecision::Suppress(SuppressionReason::Duplicate);
+
+    #[test]
+    fn newer_parallax_cabin_samples_are_kept_while_driving_and_charging() {
+        let id = Uuid::nil();
+        for activity in [PowerState::Go, PowerState::Charging, PowerState::Ready] {
+            let mut gate = TelemetryPersistenceGate::new(id);
+            let mut baseline = event(id, 0);
+            baseline.power_state = Some(activity);
+            baseline.speed_mph = Some(10.0);
+            baseline.battery_level = Some(50.0);
+            assert_eq!(
+                gate.decide_frame(&baseline, false),
+                PersistenceDecision::Persist
+            );
+
+            // Unchanged, then a change far below the parked threshold.
+            for (seconds, celsius) in [(1, 20.0), (2, 20.0), (3, 20.25)] {
+                let cabin = cabin_sample(id, baseline.ts + Duration::seconds(seconds), celsius);
+                // A failed write records nothing, so a retry is still taken.
+                for _ in 0..2 {
+                    assert_eq!(
+                        gate.decide_frame(&cabin, true),
+                        PersistenceDecision::Persist
+                    );
+                }
+                gate.cabin_stored(&cabin);
+                assert_eq!(gate.decide_frame(&cabin, true), DUPLICATE);
+            }
+            let older = cabin_sample(id, baseline.ts, 30.0);
+            assert_eq!(gate.decide_frame(&older, true), DUPLICATE);
+
+            // The movement and charging baseline did not move.
+            assert_eq!(gate.last_persisted_at, Some(baseline.ts));
+            assert_eq!(gate.latest.as_ref().unwrap().cabin_temp_c, None);
+        }
+    }
+
+    #[test]
+    fn a_cabin_sample_does_not_delay_the_next_driving_row() {
+        let id = Uuid::nil();
+        let mut gate = TelemetryPersistenceGate::new(id);
+        let mut drive = event(id, 0);
+        drive.power_state = Some(PowerState::Go);
+        drive.battery_level = Some(50.0);
+        gate.decide_frame(&drive, false);
+
+        let cabin = cabin_sample(id, drive.ts + Duration::seconds(4), 20.0);
+        assert_eq!(
+            gate.decide_frame(&cabin, true),
+            PersistenceDecision::Persist
+        );
+        gate.cabin_stored(&cabin);
+
+        // Five seconds after the drive row, one after the cabin row.
+        let mut next = blank_event(id, drive.ts + Duration::seconds(5));
+        next.battery_level = Some(49.5);
+        assert_eq!(
+            gate.decide_frame(&next, false),
+            PersistenceDecision::Persist
+        );
+    }
+
+    #[test]
+    fn other_frames_with_a_cabin_value_use_the_normal_gate() {
+        let id = Uuid::nil();
+        let mut gate = TelemetryPersistenceGate::new(id);
+        let mut legacy = event(id, 0);
+        legacy.cabin_temp_c = Some(20.0);
+        assert_eq!(
+            gate.decide_frame(&legacy, false),
+            PersistenceDecision::Persist
+        );
+        // An old temperature under another field's newer time.
+        legacy.ts += Duration::seconds(1);
+        assert_eq!(gate.decide_frame(&legacy, false), DUPLICATE);
+        // A cabin frame without a cabin reading is an ordinary partial frame.
+        let mut outside = blank_event(id, legacy.ts + Duration::seconds(1));
+        outside.outside_temp_c = Some(5.0);
+        assert_eq!(
+            gate.decide_frame(&outside, true),
+            PersistenceDecision::Persist
+        );
+        outside.ts += Duration::seconds(1);
+        assert_eq!(gate.decide_frame(&outside, true), DUPLICATE);
+        assert_eq!(gate.last_cabin_stored_at, None);
+    }
+
     #[test]
     fn empty_event_is_suppressed() {
         let vehicle_id = Uuid::new_v4();
@@ -4822,10 +4971,12 @@ mod stewardship_tests {
         // Mid-charge, it must not drop the live-session poll cadence either.
         assert!(!updates.charging);
 
-        // Standby is reported as power "standby", which is a real state.
-        let mut standby = blank_event(Uuid::nil(), Utc::now());
-        standby.power_state = Some(PowerState::Unknown);
-        assert!(lifecycle_updates(&standby, false, false).state_period);
+        // Standby and an unrecognized power value are both real reports.
+        for power in [PowerState::Standby, PowerState::Unknown] {
+            let mut reported = blank_event(Uuid::nil(), Utc::now());
+            reported.power_state = Some(power);
+            assert!(lifecycle_updates(&reported, false, false).state_period);
+        }
 
         // Charger and offline evidence still move the timeline without power.
         let mut charging = blank_event(Uuid::nil(), Utc::now());
@@ -4840,6 +4991,32 @@ mod stewardship_tests {
         disconnected.charger_state = Some(ChargerState::Disconnected);
         let updates = lifecycle_updates(&disconnected, false, false);
         assert!(!updates.state_period && updates.charging);
+    }
+
+    #[test]
+    fn standby_is_explicit_and_yields_to_stronger_evidence() {
+        let mut sample = blank_event(Uuid::nil(), Utc::now());
+        // Silence is not standby.
+        assert_eq!(infer_vehicle_state(&sample), VehicleState::Unknown);
+        sample.power_state = Some("Standby".parse().unwrap());
+        assert_eq!(sample.power_state, Some(PowerState::Standby));
+        assert_eq!(infer_vehicle_state(&sample), VehicleState::Standby);
+        sample.is_online = Some(false);
+        assert_eq!(infer_vehicle_state(&sample), VehicleState::Offline);
+        sample.ota_status = Some("Installing".to_owned());
+        assert_eq!(infer_vehicle_state(&sample), VehicleState::Updating);
+        sample.charger_state = Some(ChargerState::Charging);
+        assert_eq!(infer_vehicle_state(&sample), VehicleState::Charging);
+        // A Parallax power frame cannot close an open charge's period.
+        sample.charger_state = None;
+        assert!(!lifecycle_updates(&sample, true, true).state_period);
+        // The stored and published text is the enum name.
+        assert_eq!(
+            serde_json::to_value(PowerState::Standby).unwrap(),
+            serde_json::json!("standby")
+        );
+        assert_eq!("standby".parse(), Ok(VehicleState::Standby));
+        assert_eq!(VehicleState::Standby.to_string(), "standby");
     }
 
     #[test]
