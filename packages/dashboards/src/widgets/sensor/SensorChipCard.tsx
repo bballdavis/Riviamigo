@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChartLine, Table2 } from 'lucide-react';
 import { cn } from '@riviamigo/ui/lib/utils';
-import { Card } from '@riviamigo/ui/primitives';
+import { Card, InfoCard, InfoMark, InfoPopup, InfoPopupTrigger, type InfoCardContent } from '@riviamigo/ui/primitives';
 import {
   MiniSparkline,
   type CurveSmoothness,
@@ -26,7 +26,7 @@ export interface SensorChipSprite {
 export interface SensorChipCardProps {
   title: string;
   labelSuffix?: string;
-  /** Inline controls after the title, such as a help tooltip or a scope badge. */
+  /** Inline controls after the title and its "i", such as a scope badge. */
   titleAddons?: React.ReactNode;
   subtitle?: string;
   /** Iconify id or legacy short key; falls back to `lucide:activity`. */
@@ -49,14 +49,25 @@ export interface SensorChipCardProps {
   /**
    * Makes the whole chip a button that opens a linked chart or table. The chip
    * gets a pointer cursor, a hover border, a small glyph after the title, and
-   * a focus ring; controls in `titleAddons` stay usable above it.
+   * a focus ring; the "i" and controls in `titleAddons` stay usable above it.
    */
   link?: SensorChipLink;
+  /**
+   * What the chip's info popup says. With it the chip shows an "i" and follows
+   * the shared popup rules (`InfoPopup`); the title, icon, and link line come
+   * from the chip.
+   */
+  info?: SensorChipInfo | null | undefined;
 }
+
+/** An info popup's content, less what the chip already knows. */
+export type SensorChipInfo = Omit<InfoCardContent, 'title' | 'icon'>;
 
 export interface SensorChipLink {
   /** Accessible name of the chip's button, e.g. "Show Battery Health chart in Battery Charts". */
   label: string;
+  /** The popup's button on touch, e.g. "Open Battery Health chart". The label unless set. */
+  openLabel?: string;
   onActivate: () => void;
   /** What opens, which picks the glyph. A chart unless set. */
   target?: 'chart' | 'table';
@@ -84,128 +95,145 @@ export function SensorChipCard({
   secondary,
   centered = !sprite,
   link,
+  info,
 }: SensorChipCardProps) {
   const LinkIcon = link?.target === 'table' ? Table2 : ChartLine;
   const fullTitle = labelSuffix ? `${title} (${labelSuffix})` : title;
+  const chipIcon = resolveIconId(icon);
+  const linkButton = {
+    className: 'absolute inset-0 z-[5] cursor-pointer rounded-[inherit] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent',
+    'data-testid': 'sensor-chip-link',
+  };
   return (
-    <Card
-      padding="none"
-      hoverable={Boolean(link)}
-      className={cn(
-        '@container/chip relative flex h-full min-h-[72px] flex-col overflow-hidden border p-3',
-        accentBorder ? 'shadow-[inset_0_0_0_1px_var(--rm-border-accent)]' : 'border-border',
-        link && 'focus-within:border-border-strong',
-      )}
-      style={accentBorder && accentColor ? { borderColor: accentColor } : undefined}
-      data-testid="sensor-chip"
-      data-linked-chart={link && link.target !== 'table' ? 'true' : undefined}
-      data-linked-table={link?.target === 'table' ? 'true' : undefined}
+    <InfoPopup
+      label={fullTitle}
+      content={info ? <InfoCard info={{ ...info, title: fullTitle, icon: <AppIcon icon={chipIcon} /> }} /> : null}
+      link={link ? {
+        action: link.label.charAt(0).toLowerCase() + link.label.slice(1),
+        openLabel: link.openLabel ?? link.label,
+        onActivate: link.onActivate,
+      } : null}
+      className="grid h-full min-w-0"
     >
-      {link ? (
-        // A real button across the whole chip. The content above it lets the
-        // pointer through (except the title's own controls), so a click, tap,
-        // Enter, or Space anywhere on the chip opens the chart.
-        <button
-          type="button"
-          aria-label={link.label}
-          title={link.label}
-          onClick={link.onActivate}
-          className="absolute inset-0 z-[5] cursor-pointer rounded-[inherit] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-          data-testid="sensor-chip-link"
-        />
-      ) : null}
-      {sprite ? (
-        <div
-          className="pointer-events-none absolute h-9"
-          style={{ left: 0, right: 0, bottom: 0, zIndex: 0, opacity: 0.82 }}
-          data-testid="sensor-sprite-layer"
-        >
-          <MiniSparkline
-            data={sprite.data}
-            type={sprite.type}
-            height={36}
-            color={sprite.color}
-            showFallback
-            {...(sprite.timeFilter ? { timeFilter: sprite.timeFilter } : {})}
-            {...(sprite.smoothness ? { smoothness: sprite.smoothness } : {})}
-            {...(sprite.yDomain ? { yDomain: sprite.yDomain } : {})}
-          />
-          <div
-            className="absolute inset-x-0 bottom-[2px] h-px"
-            style={{ backgroundColor: sprite.color, opacity: 0.35 }}
-            aria-hidden="true"
-          />
-        </div>
-      ) : null}
-
-      <div
+      <Card
+        padding="none"
+        hoverable={Boolean(link)}
         className={cn(
-          'relative z-10 flex flex-col',
-          centered && 'flex-1 justify-center',
-          link && 'pointer-events-none',
+          '@container/chip relative flex h-full min-h-[72px] flex-col overflow-hidden border p-3',
+          accentBorder ? 'shadow-[inset_0_0_0_1px_var(--rm-border-accent)]' : 'border-border',
+          link && 'focus-within:border-border-strong',
         )}
+        style={accentBorder && accentColor ? { borderColor: accentColor } : undefined}
+        data-testid="sensor-chip"
+        data-linked-chart={link && link.target !== 'table' ? 'true' : undefined}
+        data-linked-table={link?.target === 'table' ? 'true' : undefined}
       >
-        {/* Narrow chips (under 15rem) tighten the title's tracking and the
-            gap before the icon so labels such as "Charge Efficiency" beside
-            a Lifetime badge still fit; anything longer truncates and shows
-            in full on hover. */}
-        <div className="flex items-start justify-between gap-3 @max-[15rem]/chip:gap-2">
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-center gap-1.5">
-              <p
-                className="min-w-0 truncate text-xs font-medium uppercase tracking-wider text-fg-tertiary @max-[15rem]/chip:tracking-normal"
-                onMouseEnter={(event) => {
-                  // Offer the full title on hover only when it is cut off, so it
-                  // never competes with a chip's own tooltip.
-                  const label = event.currentTarget;
-                  label.title = label.scrollWidth > label.clientWidth ? fullTitle : '';
-                }}
-              >
-                {title}
-                {labelSuffix ? (
-                  <span className="ml-1 text-[10px] font-normal normal-case tracking-normal">
-                    ({labelSuffix})
+        {link ? (
+          // A real button across the whole chip. The content above it lets the
+          // pointer through (except the "i" and the title's other controls), so a
+          // click, tap, Enter, or Space anywhere on the chip opens the chart. The
+          // popup's last line says where it goes; without one, the browser's label does.
+          info ? (
+            <InfoPopupTrigger aria-label={link.label} {...linkButton} />
+          ) : (
+            <button type="button" aria-label={link.label} title={link.label} onClick={link.onActivate} {...linkButton} />
+          )
+        ) : null}
+        {sprite ? (
+          <div
+            className="pointer-events-none absolute h-9"
+            style={{ left: 0, right: 0, bottom: 0, zIndex: 0, opacity: 0.82 }}
+            data-testid="sensor-sprite-layer"
+          >
+            <MiniSparkline
+              data={sprite.data}
+              type={sprite.type}
+              height={36}
+              color={sprite.color}
+              showFallback
+              {...(sprite.timeFilter ? { timeFilter: sprite.timeFilter } : {})}
+              {...(sprite.smoothness ? { smoothness: sprite.smoothness } : {})}
+              {...(sprite.yDomain ? { yDomain: sprite.yDomain } : {})}
+            />
+            <div
+              className="absolute inset-x-0 bottom-[2px] h-px"
+              style={{ backgroundColor: sprite.color, opacity: 0.35 }}
+              aria-hidden="true"
+            />
+          </div>
+        ) : null}
+
+        <div
+          className={cn(
+            'relative z-10 flex flex-col',
+            centered && 'flex-1 justify-center',
+            link && 'pointer-events-none',
+          )}
+        >
+          {/* Narrow chips (under 15rem) tighten the title's tracking and the
+              gap before the icon so labels such as "Charge Efficiency" beside
+              a Lifetime badge still fit. What still does not fit comes off the
+              title, then the badge, never an icon; the full title is in the
+              chip's popup, or shows on hover when it has none. */}
+          <div className="flex items-start justify-between gap-3 @max-[15rem]/chip:gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 items-center gap-1.5 @max-[11rem]/chip:gap-1">
+                <p
+                  className="min-w-0 shrink-[99] truncate text-xs font-medium uppercase tracking-wider text-fg-tertiary @max-[15rem]/chip:tracking-normal"
+                  onMouseEnter={info ? undefined : (event) => {
+                    // Offer the full title on hover only when it is cut off.
+                    const label = event.currentTarget;
+                    label.title = label.scrollWidth > label.clientWidth ? fullTitle : '';
+                  }}
+                >
+                  {title}
+                  {labelSuffix ? (
+                    <span className="ml-1 text-[10px] font-normal normal-case tracking-normal">
+                      ({labelSuffix})
+                    </span>
+                  ) : null}
+                </p>
+                <InfoMark className="pointer-events-auto" />
+                {titleAddons ? (
+                  <span
+                    className={cn(
+                      'flex shrink-0 items-center gap-1.5 @max-[11rem]/chip:min-w-0 @max-[11rem]/chip:shrink',
+                      link && 'pointer-events-auto',
+                    )}
+                  >
+                    {titleAddons}
                   </span>
                 ) : null}
-              </p>
-              {link && titleAddons ? (
-                <span className="pointer-events-auto flex shrink-0 items-center gap-1.5">{titleAddons}</span>
-              ) : titleAddons}
-              {link ? (
-                <LinkIcon
-                  className="h-3 w-3 shrink-0 text-fg-tertiary"
-                  aria-hidden="true"
-                  data-testid="sensor-chip-link-icon"
-                />
-              ) : null}
+                {link ? (
+                  <LinkIcon
+                    className="h-3 w-3 shrink-0 text-fg-tertiary"
+                    aria-hidden="true"
+                    data-testid="sensor-chip-link-icon"
+                  />
+                ) : null}
+              </div>
+              {subtitle ? <p className="mt-1 truncate text-xs text-fg-tertiary">{subtitle}</p> : null}
             </div>
-            {subtitle ? <p className="mt-1 truncate text-xs text-fg-tertiary">{subtitle}</p> : null}
+            <AppIcon
+              icon={chipIcon}
+              aria-hidden="true"
+              data-testid="sensor-chip-icon"
+              className={cn('h-4 w-4 shrink-0', iconToneClass ?? (iconColor ? 'text-fg' : 'text-accent'))}
+              style={iconColor && !iconToneClass ? { color: iconColor } : undefined}
+            />
           </div>
-          <AppIcon
-            icon={resolveIconId(icon)}
-            aria-hidden="true"
-            data-testid="sensor-chip-icon"
-            className={cn('h-4 w-4 shrink-0', iconToneClass ?? (iconColor ? 'text-fg' : 'text-accent'))}
-            style={iconColor && !iconToneClass ? { color: iconColor } : undefined}
-          />
-        </div>
 
-        {/* On a linked chip the value takes the pointer back, so a tooltip on
-            it still shows on hover; a click on it opens the chart like the
-            rest of the chip. Keyboard users have the chip's own button. */}
-        <div
-          className={cn('mt-1.5 flex items-baseline gap-1', link && 'pointer-events-auto cursor-pointer')}
-          onClick={link?.onActivate}
-        >
-          {value}
-          {inlineSecondary ? (
-            <span className="min-w-0 truncate font-mono text-sm tabular-nums text-fg-tertiary">{inlineSecondary}</span>
-          ) : null}
+          <div className="mt-1.5 flex items-baseline gap-1">
+            {value}
+            {inlineSecondary ? (
+              <span className="min-w-0 truncate font-mono text-sm tabular-nums text-fg-tertiary">{inlineSecondary}</span>
+            ) : null}
+          </div>
+          {footnote}
+          {secondary ? <p className="mt-0.5 truncate text-xs text-fg-tertiary">{secondary}</p> : null}
         </div>
-        {footnote}
-        {secondary ? <p className="mt-0.5 truncate text-xs text-fg-tertiary">{secondary}</p> : null}
-      </div>
-    </Card>
+      </Card>
+    </InfoPopup>
   );
 }
 

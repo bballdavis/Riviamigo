@@ -1,7 +1,6 @@
 /** Shared chrome for the Ownership page: control sizing, info tooltips, section titles, and segmented toggles. */
 import React from 'react';
-import { Info } from 'lucide-react';
-import { CardTitle, SegmentedControl, Tooltip } from '@riviamigo/ui/primitives';
+import { CardTitle, InfoTip, SegmentedControl } from '@riviamigo/ui/primitives';
 
 /** Shared height for the toolbar controls: touch-sized on phones, compact from `sm`. */
 export const CONTROL_HEIGHT = 'h-11 sm:h-9';
@@ -71,15 +70,13 @@ export function SectionTitle({
       </span>
       <CardTitle className="text-base font-bold text-fg">{children}</CardTitle>
       {info ? (
-        <Tooltip content={info} align="start" contentClassName={`${infoWidth} px-3.5 py-3 text-sm leading-relaxed`}>
-          <button
-            type="button"
-            aria-label={infoLabel}
-            className="-m-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-fg-secondary transition-colors hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:min-h-8 sm:min-w-8"
-          >
-            <Info className="h-4 w-4" />
-          </button>
-        </Tooltip>
+        <InfoTip
+          label={infoLabel}
+          size="title"
+          align="start"
+          surfaceClassName={`${infoWidth} text-sm leading-relaxed`}
+          content={info}
+        />
       ) : null}
     </div>
   );

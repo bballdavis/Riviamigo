@@ -1,5 +1,6 @@
 import React from 'react';
-import { ShieldAlert, Droplets, Wrench, Flame, ZapOff, Bell, CheckCircle2 } from 'lucide-react';
+import { ShieldAlert, Droplets, Wrench, Flame, ZapOff, Bell, CheckCircle2, CircleDashed } from 'lucide-react';
+import { Skeleton } from '@riviamigo/ui/primitives';
 import { useCurrentVehicleStatus } from '@riviamigo/hooks';
 import type { VehicleStatus } from '@riviamigo/types';
 import { registerWidget } from '../../registry';
@@ -12,6 +13,7 @@ interface Warning {
   label: string;
   icon: React.ReactNode;
   severity: 'error' | 'warn' | 'info';
+  field: keyof VehicleStatus;
   active: (s: VehicleStatus) => boolean;
 }
 
@@ -21,6 +23,7 @@ const WARNINGS: Warning[] = [
     label: 'Brake Fluid Low',
     icon: <Droplets className="h-3.5 w-3.5" />,
     severity: 'error',
+    field: 'brake_fluid_low',
     active: (s) => s.brake_fluid_low === true,
   },
   {
@@ -28,6 +31,7 @@ const WARNINGS: Warning[] = [
     label: 'Wiper Fluid Low',
     icon: <Droplets className="h-3.5 w-3.5" />,
     severity: 'warn',
+    field: 'wiper_fluid_low',
     active: (s) => s.wiper_fluid_low === true,
   },
   {
@@ -35,6 +39,7 @@ const WARNINGS: Warning[] = [
     label: 'Alarm Active',
     icon: <Bell className="h-3.5 w-3.5" />,
     severity: 'error',
+    field: 'alarm_active',
     active: (s) => s.alarm_active === true,
   },
   {
@@ -42,6 +47,7 @@ const WARNINGS: Warning[] = [
     label: 'Charger Derate',
     icon: <ZapOff className="h-3.5 w-3.5" />,
     severity: 'warn',
+    field: 'charger_derate_active',
     active: (s) => s.charger_derate_active === true,
   },
   {
@@ -49,6 +55,7 @@ const WARNINGS: Warning[] = [
     label: 'HV Thermal Event',
     icon: <Flame className="h-3.5 w-3.5" />,
     severity: 'error',
+    field: 'hv_thermal_event',
     active: (s) => !!(s.hv_thermal_event && s.hv_thermal_event !== 'none' && s.hv_thermal_event !== 'idle'),
   },
   {
@@ -56,6 +63,7 @@ const WARNINGS: Warning[] = [
     label: 'Service Mode',
     icon: <Wrench className="h-3.5 w-3.5" />,
     severity: 'info',
+    field: 'service_mode',
     active: (s) => s.service_mode === true,
   },
   {
@@ -63,6 +71,7 @@ const WARNINGS: Warning[] = [
     label: 'Tire Pressure',
     icon: <ShieldAlert className="h-3.5 w-3.5" />,
     severity: 'warn',
+    field: 'tire_pressure_status',
     active: (s) =>
       s.tire_pressure_status != null &&
       s.tire_pressure_status !== 'ok' &&
@@ -86,11 +95,14 @@ function ActiveWarningsWidget({
   ctx: WidgetCtx;
 }) {
   const vehicleId = ctx.vehicleId ?? null;
-  const { data: status } = useCurrentVehicleStatus(vehicleId);
+  const { data: status, isFetching } = useCurrentVehicleStatus(vehicleId);
 
   const activeWarnings = status
     ? WARNINGS.filter((w) => w.active(status))
     : [];
+  // "All clear" needs readings behind it: none before the vehicle's status
+  // loads, or when it has loaded with every warning signal blank.
+  const hasReadings = Boolean(status && WARNINGS.some((warning) => status[warning.field] != null));
 
   return (
     <div className="flex h-full flex-col gap-3 p-4">
@@ -106,7 +118,20 @@ function ActiveWarningsWidget({
       </div>
 
       {/* Content */}
-      {activeWarnings.length === 0 ? (
+      {!status && isFetching ? (
+        <div className="grid gap-2" role="status" aria-label="Loading warnings">
+          <Skeleton className="h-9 rounded-xl" />
+          <Skeleton className="h-9 rounded-xl" />
+        </div>
+      ) : !hasReadings ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
+          <CircleDashed className="h-7 w-7 text-fg-tertiary" aria-hidden="true" />
+          <p className="text-sm font-medium text-fg-secondary">Unknown</p>
+          <p className="text-xs text-fg-tertiary">
+            {status ? 'The vehicle has not reported any warning signals.' : "The vehicle's status hasn't loaded."}
+          </p>
+        </div>
+      ) : activeWarnings.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
           <CheckCircle2 className="h-7 w-7 text-status-positive" />
           <p className="text-sm font-medium text-status-positive">All clear</p>

@@ -181,7 +181,6 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
               <button
                 type="button"
                 aria-label={`Show ${tags.length} tag${tags.length === 1 ? '' : 's'} for trip`}
-                title="Show trip tags"
                 onClick={(event) => event.stopPropagation()}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border bg-bg-surface p-1 text-fg-tertiary transition-colors hover:border-border-strong hover:text-fg"
               >

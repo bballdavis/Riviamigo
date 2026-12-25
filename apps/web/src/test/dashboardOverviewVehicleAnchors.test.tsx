@@ -274,7 +274,7 @@ describe('overview vehicle anchors', () => {
     expect(text).toHaveTextContent('Unplugged');
     expect(icon?.tagName.toLowerCase()).toBe('svg');
     // Unplugged takes the same grey as the "Range" and "Limit" labels.
-    expect(screen.getByText('Range')).toHaveClass('text-fg-tertiary');
+    expect(screen.getByText('Range').parentElement).toHaveClass('text-fg-tertiary');
     expect(status).toHaveClass('text-fg-tertiary');
   });
 
@@ -285,7 +285,8 @@ describe('overview vehicle anchors', () => {
 
     const split = '@max-[58rem]/dashboard:@min-[34rem]/overview:';
     expect(screen.getByTestId('overview-layout').className).toContain(`${split}grid-cols-[12.5rem_minmax(0,1fr)]`);
-    const range = screen.getByText('Range');
+    // The label and, when the value is missing, its "i".
+    const range = screen.getByText('Range').parentElement!;
     // The one-row tier still stacks label over value; the split tier undoes it
     // and lets a value too long for the line wrap instead of truncating the label.
     expect(range.parentElement).toHaveClass('@min-[34rem]/overview:flex-col', `${split}flex-row`, `${split}flex-wrap`);

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { formatAppDate, formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
+import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { GiWeight } from 'react-icons/gi';
@@ -20,7 +20,6 @@ import {
   Cpu,
   Gauge,
   HeartPulse,
-  Info,
   Radio,
   Snowflake,
 } from 'lucide-react';
@@ -46,7 +45,9 @@ import {
   PageLayout,
   SelectPicker,
   Skeleton,
-  Tooltip,
+  InfoMark,
+  InfoPopup,
+  InfoPopupTrigger,
   type BadgeProps,
   FrunkIcon,
   LiftgateIcon,
@@ -62,7 +63,6 @@ import {
 import {
   cn,
   formatDistanceKm,
-  formatEfficiencyFromWhPerKm,
   formatMassKg,
   formatMiles,
   getUnitPreferences,
@@ -78,7 +78,8 @@ import {
 import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
 import { diagnosticInfo, summarizeDiagnostics, type DiagnosticRowSummary, type DiagnosticState } from './healthDiagnostics';
-import { HEALTH_INFO_WIDTH, HealthInfoCard, type HealthInfo } from './HealthInfoCard';
+import { ConnectivityMetric, EfficiencyEstimateLine, HealthLine } from './HealthLines';
+import { HealthInfoCard, type HealthInfo } from './HealthInfoCard';
 import { readThermal, readTwelveVolt, SOFTWARE_MEANING } from './healthSignalGuide';
 import { SoftwareCard } from './SoftwareCard';
 import { buildSoftwareSummary, softwareActions, softwareFacts } from './softwareSummary';
@@ -89,6 +90,7 @@ import {
   explainThermalTile,
   explainTires,
   explainTwelveVoltTile,
+  formatAge,
   formatUpdated,
   HEALTH_TILE_TARGETS,
   type HealthTileExplanation,
@@ -156,7 +158,11 @@ export function VehicleHealthContent() {
     if (model && trim && trim.toLowerCase().startsWith(model.toLowerCase())) return trim;
     return [model, trim].filter(Boolean).join(' ');
   })();
-  const freshness = getFreshness(data?.runtime?.last_event_at ?? data?.latest?.ts ?? null);
+  // Before the page's data arrives, nothing is known about why a value is missing.
+  const loadProblem = data ? null : isLoading ? 'Still loading.' : "Vehicle health hasn't loaded.";
+  const lastEventAt = data?.runtime?.last_event_at ?? data?.latest?.ts ?? null;
+  const freshness = getFreshness(lastEventAt);
+  const freshnessReasons = explainFreshness(freshness, lastEventAt, loadProblem);
   const collector = getCollectorState(data?.runtime?.worker_health ?? null);
   const twelveVolt = readTwelveVolt(data?.latest?.twelve_volt_health);
   const thermal = readThermal(data?.latest?.hv_thermal_event);
@@ -186,7 +192,7 @@ export function VehicleHealthContent() {
     );
   // The card is for a closer look, so it shows which tire is lowest; the tile is a glance.
   const tireExplanation = explainTiresAt(TIRE_CARD_PSI_DIGITS);
-  const tileExplanations = {
+  const tileExplanations = whileLoading(loadProblem, {
     collector: explainCollectorTile(collector, data?.runtime, freshness),
     battery: explainTwelveVoltTile(twelveVolt, data?.latest?.twelve_volt_health, data?.latest?.ts),
     thermal: explainThermalTile(
@@ -196,7 +202,7 @@ export function VehicleHealthContent() {
       data?.latest?.ts
     ),
     tires: explainTiresAt(0),
-  };
+  });
   const software = buildSoftwareSummary(data);
   const resolvedHealthArtwork = resolveVehicleArtwork(
     images ?? activeVehicle?.images,
@@ -364,13 +370,15 @@ export function VehicleHealthContent() {
                       <div className="grid gap-2">
                         <div className="grid gap-1.5 sm:grid-cols-2">
                           <EfficiencyEstimateLine efficiency={extended?.efficiency} />
-                          <Tooltip content="Rivian estimate" className="w-full min-w-0">
-                            <HealthLine
-                              icon={<GiWeight className="h-4 w-4" />}
-                              label="Vehicle mass"
-                              value={formatMassKg(extended?.mass?.estimated_mass_kg)}
-                            />
-                          </Tooltip>
+                          <HealthLine
+                            icon={<GiWeight className="h-4 w-4" />}
+                            label="Vehicle mass"
+                            value={formatMassKg(extended?.mass?.estimated_mass_kg)}
+                            info={{
+                              meaning: "Rivian's own estimate of what the vehicle weighs.",
+                              reasons: extended?.mass?.estimated_mass_kg == null ? ["Rivian hasn't sent a mass estimate yet."] : [],
+                            }}
+                          />
                         </div>
                         {extended?.cold_weather ? (
                           <HealthLine
@@ -397,44 +405,38 @@ export function VehicleHealthContent() {
                 >
                   <CardHeader className="mb-0.5">
                     <CardTitle>Signal Freshness</CardTitle>
-                    <Badge variant={freshness.variant} dot>
-                      {freshness.label}
-                    </Badge>
+                    <ReasonBadge
+                      title="Signal Freshness"
+                      label={freshness.label}
+                      variant={freshness.variant}
+                      reasons={freshnessReasons}
+                      dot
+                    />
                   </CardHeader>
                   <CardContent className="flex flex-col gap-1.5 xl:flex-1 xl:justify-between xl:gap-0">
                     <HealthLine
                       icon={<Radio className="h-4 w-4" />}
                       label="Last vehicle event"
-                      value={formatDateTime(data?.runtime?.last_event_at ?? data?.latest?.ts)}
+                      value={formatDateTime(lastEventAt)}
+                      info={freshnessReasons.length > 0 ? {
+                        reasons: freshnessReasons,
+                        notes: lastEventAt ? ['A parked vehicle that is asleep sends little. Data resumes when it wakes or is driven.'] : [],
+                      } : null}
                     />
-                    <Tooltip
-                      content="Generated from the latest stored telemetry and software periods."
-                      className="w-full"
-                    >
-                      <HealthLine
-                        icon={<Activity className="h-4 w-4" />}
-                        label="API snapshot"
-                        value={formatDateTime(data?.generated_at)}
-                      />
-                    </Tooltip>
+                    <HealthLine
+                      icon={<Activity className="h-4 w-4" />}
+                      label="API snapshot"
+                      value={formatDateTime(data?.generated_at)}
+                      info={{
+                        meaning: 'When this page was last put together, from the latest stored telemetry and software periods.',
+                        reasons: loadProblem ? [loadProblem] : [],
+                      }}
+                    />
                     <HealthLine
                       icon={<Cable className="h-4 w-4" />}
                       label="Acquisition"
-                      labelAccessory={
-                        <Tooltip
-                          content={formatAcquisitionStatusTooltip(extended)}
-                          contentClassName="w-72"
-                        >
-                          <button
-                            type="button"
-                            className="relative inline-flex h-3 w-3 items-center justify-center rounded-sm text-fg-tertiary transition-colors before:absolute before:-inset-2 hover:bg-bg-elevated hover:text-fg focus:outline-none focus:ring-1 focus:ring-accent"
-                            aria-label="About acquisition status"
-                          >
-                            <Info className="h-2.5 w-2.5" />
-                          </button>
-                        </Tooltip>
-                      }
                       value={formatAcquisitionState(extended)}
+                      info={acquisitionInfo(extended, loadProblem)}
                     />
                   </CardContent>
                 </Card>
@@ -506,9 +508,14 @@ export function VehicleHealthContent() {
               <CardHeader>
                 <CardTitle>Diagnostics</CardTitle>
                 <ReasonBadge
+                  title="Diagnostics"
                   label={diagnostics.overall.label}
                   variant={diagnostics.overall.variant}
-                  reasons={diagnostics.overall.causes}
+                  reasons={
+                    diagnostics.overall.label !== 'Unavailable'
+                      ? diagnostics.overall.causes
+                      : [status ? 'None of these readings has been stored yet.' : "The vehicle's status hasn't loaded."]
+                  }
                   dot
                 />
               </CardHeader>
@@ -536,9 +543,10 @@ export function VehicleHealthContent() {
                     ) : null}
                   </div>
                   <ReasonBadge
+                    title="Tire Pressure"
                     label={tireSummary.label}
                     variant={tireSummary.variant}
-                    reasons={tireExplanation.reasons}
+                    reasons={loadProblem && !status ? [loadProblem] : tireExplanation.reasons}
                   />
                 </CardHeader>
                 <CardContent>
@@ -572,9 +580,15 @@ export function VehicleHealthContent() {
               <Card className="flex flex-col">
                 <CardHeader>
                   <CardTitle>Doors &amp; Gates</CardTitle>
-                  <Badge variant={closures.variant} dot>
-                    {closures.label}
-                  </Badge>
+                  <ReasonBadge
+                    title="Doors &amp; Gates"
+                    label={closures.label}
+                    variant={closures.variant}
+                    reasons={closures.label === 'Unavailable'
+                      ? [loadProblem && !status ? loadProblem : 'No door or gate reading has been stored yet.']
+                      : []}
+                    dot
+                  />
                 </CardHeader>
                 <CardContent className="flex flex-1 flex-col">
                   {isLoading ? (
@@ -691,12 +705,18 @@ function ConnectivitySection({
           label="Wi-Fi signal"
           value={strength}
           detail={rssi == null ? 'No dBm reading' : `${rssi} dBm`}
+          info={strength === 'Unavailable' ? { reasons: [
+            connected === false ? 'The vehicle is not connected to Wi-Fi.' : !network ? "Rivian hasn't sent a network report yet." : "Rivian's latest network report has no Wi-Fi signal reading.",
+          ] } : null}
         />
         <ConnectivityMetric
           icon={<Gauge className="h-4 w-4" />}
           label="Throughput"
           value={network?.wifi_link_speed_mbps == null ? 'Unavailable' : `${network.wifi_link_speed_mbps} Mbps`}
           detail={formatWifiRadioDetail(network)}
+          info={network?.wifi_link_speed_mbps == null ? { reasons: [
+            connected === false ? 'The vehicle is not connected to Wi-Fi.' : !network ? "Rivian hasn't sent a network report yet." : "Rivian's latest network report has no Wi-Fi speed.",
+          ] } : null}
         />
         <ConnectivityMetric
           icon={<RiTaxiWifiLine className="h-4 w-4" />}
@@ -708,117 +728,65 @@ function ConnectivitySection({
               ? `${network.cellular_access_technology} cellular`
               : undefined
           }
+          info={connected == null ? { reasons: [
+            network ? "Rivian's latest network report doesn't say whether Wi-Fi is connected." : "Rivian hasn't sent a network report yet.",
+          ] } : null}
         />
       </div>
     </section>
   );
 }
 
-function ConnectivityMetric({
-  icon,
-  iconLabel,
-  label,
-  value,
-  valueVariant,
-  detail,
-}: {
-  icon: React.ReactNode;
-  iconLabel?: string;
-  label: string;
-  value: string;
-  valueVariant?: BadgeProps['variant'];
-  detail?: string | undefined;
-}) {
-  return (
-    <div className="min-w-0 rounded-lg border border-border bg-bg-elevated/45 p-1.5">
-      <div className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg-elevated text-accent">
-        {iconLabel ? <span role="img" aria-label={iconLabel}>{icon}</span> : icon}
-      </div>
-      <p className="mt-1.5 truncate text-[10px] font-semibold uppercase tracking-wider text-fg-tertiary">{label}</p>
-      {valueVariant ? (
-        <Badge variant={valueVariant} size="sm" className="mt-0.5 max-w-full truncate">
-          {value}
-        </Badge>
-      ) : (
-        <p className="mt-0.5 truncate font-mono text-[12px] text-fg">{value}</p>
-      )}
-      {detail ? <p className="mt-0.5 truncate text-[10px] text-fg-secondary">{detail}</p> : null}
-    </div>
-  );
-}
-
-function EfficiencyEstimateLine({
-  efficiency,
-}: {
-  efficiency: VehicleHealth['extended_telemetry']['efficiency'] | undefined;
-}) {
-  const learned = efficiency?.learned_wh_per_km;
-  const reference = efficiency?.reference_wh_per_km;
-  const referenceText = reference == null ? null : `Rivian reference: ${formatEfficiencyFromWhPerKm(reference)}`;
-  // The learned value comes from the newest frame that carried one, which can
-  // be older than the newest frame. Say when, so an old value isn't read as current.
-  const learnedAt = efficiency?.learned_source_at;
-  const learnedIsOlder =
-    learned != null && learnedAt != null && efficiency != null && Date.parse(learnedAt) < Date.parse(efficiency.source_at);
-  const learnedDate = learnedIsOlder ? formatAppDate(learnedAt) : null;
-  const tooltip =
-    learned != null
-      ? `Rivian's learned efficiency, estimated from this vehicle's driving.${
-          learnedDate ? ` Last sent ${learnedDate}; Rivian's newer updates haven't included one.` : ''
-        } ${referenceText ?? 'Rivian has not sent a reference efficiency.'}`
-      : reference != null
-        ? `Rivian hasn't sent a learned efficiency yet. ${referenceText}`
-        : "Rivian hasn't sent a learned or reference efficiency yet.";
-
-  return (
-    <Tooltip content={tooltip} className="w-full min-w-0">
-      <HealthLine
-        icon={<Gauge className="h-4 w-4" />}
-        label="Est. Efficiency"
-        value={learned != null ? formatEfficiencyFromWhPerKm(learned) : 'Not reported yet'}
-        detail={learnedDate ? `Last sent ${learnedDate}` : (referenceText ?? undefined)}
-      />
-    </Tooltip>
-  );
-}
-
-function formatAcquisitionTooltip(extended: VehicleHealth['extended_telemetry'] | undefined) {
+function acquisitionInfo(
+  extended: VehicleHealth['extended_telemetry'] | undefined,
+  loadProblem: string | null,
+): Omit<HealthInfo, 'title' | 'icon' | 'value'> {
   const parallax = extended?.parallax;
-  const frame = parallax?.last_meaningful_frame_at
-    ? formatAppDateTime(parallax.last_meaningful_frame_at)
-    : parallax?.last_error ?? 'No meaningful frame observed';
-  const reported = parallax?.last_vehicle_reported_at
-    ? formatAppDateTime(parallax.last_vehicle_reported_at)
-    : 'Not reported yet';
-  const diagnostics = `${parallax?.reconnect_count ?? 0} reconnects · ${parallax?.resubscribe_count ?? 0} resubscribes · ${parallax?.decode_error_count ?? 0} decode · ${parallax?.empty_frame_count ?? 0} empty · ${parallax?.ambiguity_count ?? 0} ambiguous`;
-  return (
-    <div className="grid gap-1">
-      <span className="font-medium text-fg">Meaningful frame</span>
-      <span>{frame}</span>
-      <span className="font-medium text-fg">Vehicle last reported</span>
-      <span>{reported}</span>
-      <span>{diagnostics}</span>
-    </div>
-  );
+  return {
+    meaning:
+      "Riviamigo's Parallax acquisition WebSocket, separate from the canonical vehicle telemetry connection.",
+    facts: loadProblem ? [] : [
+      {
+        label: 'Meaningful frame',
+        value: parallax?.last_meaningful_frame_at ? formatAppDateTime(parallax.last_meaningful_frame_at) : 'None yet',
+      },
+      {
+        label: 'Vehicle last reported',
+        value: parallax?.last_vehicle_reported_at ? formatAppDateTime(parallax.last_vehicle_reported_at) : 'Not yet',
+      },
+    ],
+    reasons: loadProblem
+      ? [loadProblem]
+      : !parallax?.last_meaningful_frame_at && parallax?.last_error
+        ? [parallax.last_error]
+        : [],
+    notes: [
+      'Connected means the socket handshake and subscription are active.',
+      'Error means the latest token, socket, subscription, or heartbeat attempt failed and will be retried; it does not by itself indicate a vehicle fault.',
+    ],
+    caveat: loadProblem
+      ? null
+      : `${parallax?.reconnect_count ?? 0} reconnects · ${parallax?.resubscribe_count ?? 0} resubscribes · ${parallax?.decode_error_count ?? 0} decode · ${parallax?.empty_frame_count ?? 0} empty · ${parallax?.ambiguity_count ?? 0} ambiguous`,
+  };
 }
 
-function formatAcquisitionStatusTooltip(extended: VehicleHealth['extended_telemetry'] | undefined) {
-  return (
-    <div className="grid gap-2 leading-4">
-      <div className="grid gap-0.5">
-        <span className="font-medium text-fg">Parallax acquisition</span>
-        <span>This is Riviamigo&apos;s integrated Parallax acquisition WebSocket, separate from the canonical vehicle telemetry connection.</span>
-      </div>
-      <div className="grid gap-0.5 border-t border-border pt-2">
-        <span className="font-medium text-fg">What the status means</span>
-        <span>Connected means the socket handshake and subscription are active. Error means the latest token, socket, subscription, or heartbeat attempt failed and will be retried; it does not by itself indicate a vehicle fault.</span>
-      </div>
-      <div className="grid gap-0.5 border-t border-border pt-2">
-        <span className="font-medium text-fg">Latest evidence</span>
-        {formatAcquisitionTooltip(extended)}
-      </div>
-    </div>
-  );
+/** Why the last vehicle event is missing or old; empty while events are arriving. */
+function explainFreshness(freshness: HealthState, at: string | null, loadProblem: string | null): string[] {
+  if (loadProblem) return [loadProblem];
+  if (!at) return ['No vehicle event has been stored yet.'];
+  if (freshness.variant !== 'warning' && freshness.variant !== 'danger') return [];
+  return [`The last vehicle event was ${formatAge(at) ?? 'some time ago'}.`];
+}
+
+/** Until the page's data arrives, a tile says that instead of explaining readings it doesn't have. */
+function whileLoading<T extends Record<string, HealthTileExplanation>>(problem: string | null, explanations: T): T {
+  if (!problem) return explanations;
+  return Object.fromEntries(
+    Object.entries(explanations).map(([key, explanation]) => [
+      key,
+      { ...explanation, facts: [], reasons: [problem], actions: [], notes: [], updatedAt: null },
+    ]),
+  ) as unknown as T;
 }
 
 /** The explanation fields a status panel's info card shares with its tile. */
@@ -834,8 +802,8 @@ function explanationInfo(explanation: HealthTileExplanation) {
 }
 
 /**
- * A thin status row: icon, title, an info button with the rich explanation,
- * and the state badge. The detail lives in the info card, not under the row.
+ * A thin status row: icon, title, "i", and the state badge. Hovering
+ * anywhere on it opens the rich explanation; the detail lives there, not under the row.
  */
 function StatusPanel({
   id,
@@ -859,70 +827,34 @@ function StatusPanel({
   link?: { href: string; label: string } | null;
 }) {
   return (
-    <Card id={id} tabIndex={id ? -1 : undefined} className={cn('!p-3 sm:!p-4', id ? TILE_TARGET_CLASS : undefined)}>
-      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-elevated text-accent">
-          {icon}
+    <InfoPopup label={title} content={<HealthInfoCard info={info} />} className="grid min-w-0">
+      <Card id={id} tabIndex={id ? -1 : undefined} className={cn('!p-3 sm:!p-4', id ? TILE_TARGET_CLASS : undefined)}>
+        <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-bg-elevated text-accent">
+            {icon}
+          </div>
+          {/* The title keeps its width; when space runs out the badge wraps below it. */}
+          <div className="flex flex-none items-center gap-1.5">
+            <p className="whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-fg-tertiary">{title}</p>
+            <InfoMark />
+          </div>
+          <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {link ? (
+              <a
+                className="text-xs text-accent underline-offset-2 hover:underline"
+                href={link.href}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {link.label}
+              </a>
+            ) : null}
+            {extra}
+            {isLoading ? <Skeleton className="h-6 w-20" /> : <Badge variant={variant}>{value}</Badge>}
+          </div>
         </div>
-        {/* The title keeps its width; when space runs out the badge wraps below it. */}
-        <div className="flex flex-none items-center gap-1">
-          <p className="whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-fg-tertiary">{title}</p>
-          <Tooltip content={<HealthInfoCard info={info} />} contentClassName={`${HEALTH_INFO_WIDTH} px-3.5 py-3`}>
-            <button
-              type="button"
-              aria-label={`About ${title}`}
-              className="-m-1.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-fg-tertiary transition-colors hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              <Info className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
-        </div>
-        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
-          {link ? (
-            <a
-              className="text-xs text-accent underline-offset-2 hover:underline"
-              href={link.href}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {link.label}
-            </a>
-          ) : null}
-          {extra}
-          {isLoading ? <Skeleton className="h-6 w-20" /> : <Badge variant={variant}>{value}</Badge>}
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-function HealthLine({
-  icon,
-  label,
-  value,
-  detail,
-  labelAccessory,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  detail?: React.ReactNode;
-  labelAccessory?: React.ReactNode;
-}) {
-  return (
-    <div className="grid grid-cols-[2.125rem_minmax(0,1fr)] items-start gap-x-2">
-      <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg border border-border bg-bg-elevated text-accent">
-        {icon}
-      </div>
-      <div className="grid h-[34px] min-w-0 grid-rows-[14px_20px]">
-        <p className="relative -top-px inline-flex items-start gap-1 text-[13px] font-semibold uppercase leading-[14px] tracking-wider text-fg-tertiary">
-          {label}
-          {labelAccessory}
-        </p>
-        <p className="self-end truncate font-mono text-[15px] leading-5 text-fg">{value}</p>
-      </div>
-      {detail ? <p className="col-start-2 mt-1 text-[11px] leading-3 text-fg-tertiary">{detail}</p> : null}
-    </div>
+      </Card>
+    </InfoPopup>
   );
 }
 
@@ -959,35 +891,27 @@ function TireGauge({
           : tone === 'success'
             ? 'success'
             : 'neutral';
-  const sensor = (
+  const missing = displayValue === '-' || displayValue === 'Unavailable' || valid === false;
+  const reason = state.tooltip
+    ?? (availability ? buildAvailabilityTooltip(`${label} tire pressure`, availability) : null)
+    ?? (missing ? 'The latest tire report has no pressure for this tire.' : null);
+  return (
     <SensorChipSummary
       title={label}
       value={displayValue}
       icon="lucide:gauge"
       valueTone={valueTone}
       valueSize="lg"
+      info={reason ? { value: displayValue, reasons: [reason], updated: state.lastUpdatedLabel } : null}
     />
   );
-  // The chip is a size container with no content width of its own, so the
-  // tooltip's trigger has to stretch it across the column.
-  return state.tooltip ? (
-    <Tooltip content={state.tooltip} className="w-full min-w-0" triggerClassName="grid w-full min-w-0">
-      {sensor}
-    </Tooltip>
-  ) : sensor;
 }
 
 function DiagnosticRow({ row }: { row: DiagnosticRowSummary }) {
   const { icon, label, state } = row;
   return (
-    <Tooltip
-      content={<HealthInfoCard info={diagnosticInfo(row)} />}
-      contentClassName={`${HEALTH_INFO_WIDTH} px-3.5 py-3`}
-      className="w-full min-w-0"
-      triggerClassName="grid w-full min-w-0"
-    >
-      <button
-        type="button"
+    <InfoPopup label={label} content={<HealthInfoCard info={diagnosticInfo(row)} />} className="grid min-w-0">
+      <InfoPopupTrigger
         aria-label={`${label}: ${state.label}`}
         data-testid={`diagnostic-row-${row.key}`}
         className="flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-bg-elevated/55 px-3 py-2 text-left transition-colors hover:border-border-strong hover:bg-bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
@@ -996,6 +920,7 @@ function DiagnosticRow({ row }: { row: DiagnosticRowSummary }) {
           <span className="flex min-w-0 items-center gap-2">
             <span className="text-fg-tertiary">{icon}</span>
             <span className="min-w-0 text-sm leading-snug text-fg-secondary">{label}</span>
+            <InfoMark decorative />
           </span>
           {state.lastUpdatedLabel ? (
             <span className="mt-1 block truncate text-[11px] text-fg-tertiary">{state.lastUpdatedLabel}</span>
@@ -1004,8 +929,8 @@ function DiagnosticRow({ row }: { row: DiagnosticRowSummary }) {
         <Badge variant={state.variant} size="sm" className={state.notApplicable ? 'shrink-0 opacity-70' : 'shrink-0'}>
           {state.label}
         </Badge>
-      </button>
-    </Tooltip>
+      </InfoPopupTrigger>
+    </InfoPopup>
   );
 }
 
@@ -1033,42 +958,43 @@ function ClosureRow({
         : value === true
           ? 'success'
           : 'default';
-  const badge = (
-    <Badge variant={variant}>
-      {isUnavailable
-        ? 'Unavailable'
-        : motion === 'opening'
-          ? 'Opening…'
-          : motion === 'closing'
-            ? 'Closing…'
-            : asOpenClosed(value)}
-    </Badge>
-  );
-  const tooltip = buildAvailabilityTooltip(
-    label,
-    availability ?? {
-      availability: 'never_seen',
-      reasonCode: 'never_seen',
-      lastSeenAt: null,
-      latestEventAt: null,
-      everSeen: false,
-    }
-  );
+  const stateLabel = isUnavailable
+    ? 'Unavailable'
+    : motion === 'opening'
+      ? 'Opening…'
+      : motion === 'closing'
+        ? 'Closing…'
+        : asOpenClosed(value);
+  const updated = availability ? formatAvailabilityLastUpdated(availability) : null;
+  const reason = availability
+    ? buildAvailabilityTooltip(label, availability) ?? (value === null ? `The latest vehicle status has no value for ${label}.` : null)
+    : `${label} is ${value === null ? 'unavailable' : 'from the last stored reading'} because the vehicle's status hasn't loaded.`;
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-bg-elevated/55 px-3 py-2">
+    <InfoPopup
+      label={label}
+      content={reason ? (
+        <HealthInfoCard
+          info={{
+            title: label,
+            icon: <ClosureIcon field={field} isGate={isGate} isUnavailable={isUnavailable} />,
+            state: { label: stateLabel, variant },
+            reasons: [reason],
+            updated,
+          }}
+        />
+      ) : null}
+      className="flex items-center justify-between gap-3 rounded-lg border border-border bg-bg-elevated/55 px-3 py-2"
+    >
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-2">
           <ClosureIcon field={field} isGate={isGate} isUnavailable={isUnavailable} />
           <span className="truncate text-sm text-fg-secondary">{label}</span>
+          <InfoMark />
         </div>
-        {availability && formatAvailabilityLastUpdated(availability) ? (
-          <p className="mt-1 truncate text-[11px] text-fg-tertiary">
-            {formatAvailabilityLastUpdated(availability)}
-          </p>
-        ) : null}
+        {updated ? <p className="mt-1 truncate text-[11px] text-fg-tertiary">{updated}</p> : null}
       </div>
-      {tooltip ? <Tooltip content={tooltip}>{badge}</Tooltip> : badge}
-    </div>
+      <Badge variant={variant}>{stateLabel}</Badge>
+    </InfoPopup>
   );
 }
 

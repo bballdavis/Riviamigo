@@ -903,7 +903,7 @@ describe('/vehicle-health page cleanup', () => {
     // Collector tile state, Signal Freshness acquisition, and the connectivity row.
     expect(screen.getAllByText('Connected')).toHaveLength(3);
     expect(screen.getByText('Acquisition')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'About acquisition status' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'About Acquisition' })).toBeInTheDocument();
     expect(screen.queryByText(/2 reconnects/)).not.toBeInTheDocument();
     expect(screen.queryByText(/1 decode · 4 empty · 0 ambiguous/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Generated from the latest stored telemetry/)).not.toBeInTheDocument();
@@ -998,6 +998,11 @@ describe('/vehicle-health page cleanup', () => {
       isLoading: false,
     });
 
+    const explain = (estimates: HTMLElement) => {
+      fireEvent.click(within(estimates).getByRole('button', { name: 'About Est. Efficiency' }));
+      return screen.getByRole('tooltip');
+    };
+
     it('shows the learned value and labels the reference separately', () => {
       mockUseVehicleHealth.mockReturnValueOnce(
         efficiencyHealth({ source_at: '2026-05-30T01:00:00Z', reference_wh_per_km: 207, learned_wh_per_km: 248, learned_source_at: '2026-05-30T01:00:00Z', mode_ranges_km: {} }),
@@ -1006,9 +1011,7 @@ describe('/vehicle-health page cleanup', () => {
       const estimates = screen.getByTestId('vehicle-rivian-estimates');
       expect(within(estimates).queryByText('Not reported yet')).not.toBeInTheDocument();
       expect(within(estimates).getByText(/^Rivian reference: .+/)).toBeInTheDocument();
-      expect(estimates.querySelector('[data-tooltip-content]')?.getAttribute('data-tooltip-content')).toMatch(
-        /^Rivian's learned efficiency.*Rivian reference: /,
-      );
+      expect(explain(estimates)).toHaveTextContent(/Rivian's learned efficiency.*Rivian reference/);
     });
 
     it('dates a learned value that is older than the newest update', () => {
@@ -1025,9 +1028,7 @@ describe('/vehicle-health page cleanup', () => {
       const estimates = screen.getByTestId('vehicle-rivian-estimates');
       expect(within(estimates).queryByText('Not reported yet')).not.toBeInTheDocument();
       expect(within(estimates).getByText(/^Last sent .+/)).toBeInTheDocument();
-      expect(estimates.querySelector('[data-tooltip-content]')?.getAttribute('data-tooltip-content')).toMatch(
-        /^Rivian's learned efficiency.* Last sent .+; Rivian's newer updates haven't included one\. Rivian reference: /,
-      );
+      expect(explain(estimates)).toHaveTextContent(/Rivian reference.*Last sent .+; Rivian's newer updates haven't included one\./);
     });
 
     it('says the learned value is not reported yet when only the reference exists', () => {
@@ -1038,10 +1039,9 @@ describe('/vehicle-health page cleanup', () => {
       const estimates = screen.getByTestId('vehicle-rivian-estimates');
       expect(within(estimates).getByText('Not reported yet')).toBeInTheDocument();
       expect(within(estimates).getByText(/^Rivian reference: .+/)).toBeInTheDocument();
-      const tooltips = Array.from(estimates.querySelectorAll('[data-tooltip-content]')).map((el) =>
-        el.getAttribute('data-tooltip-content'),
-      );
-      expect(tooltips.some((t) => /^Rivian hasn't sent a learned efficiency yet\. Rivian reference: .+/.test(t ?? ''))).toBe(true);
+      const popup = explain(estimates);
+      expect(popup).toHaveTextContent("Rivian hasn't sent a learned efficiency yet.");
+      expect(popup).toHaveTextContent('Rivian reference');
     });
 
     it('says nothing was reported when neither value exists', () => {
@@ -1052,10 +1052,8 @@ describe('/vehicle-health page cleanup', () => {
       const estimates = screen.getByTestId('vehicle-rivian-estimates');
       expect(within(estimates).getByText('Not reported yet')).toBeInTheDocument();
       expect(within(estimates).queryByText(/Rivian reference: /)).not.toBeInTheDocument();
-      const tooltips = Array.from(estimates.querySelectorAll('[data-tooltip-content]')).map((el) =>
-        el.getAttribute('data-tooltip-content'),
-      );
-      expect(tooltips).toContain("Rivian hasn't sent a learned or reference efficiency yet.");
+      const popup = explain(estimates);
+      expect(popup).toHaveTextContent("Rivian hasn't sent a learned or reference efficiency yet.");
     });
   });
 

@@ -43,6 +43,9 @@ tile, focus it with the keyboard, or tap it to open its explanation card:
 
 The reasons come from the same readings the cards below show.
 
+Anything on this page with a small "i" has an explanation like this, and a value
+that is missing or out of date always says why.
+
 Select a tile to jump to the card with its details: **Collector** to Signal
 Freshness, **12V** to 12V Battery, **Thermal** to HV Thermal Activity, and
 **Tires** to Tire Pressure. The page glides there, or jumps if your device is
@@ -69,13 +72,13 @@ On the right are three compact panels:
   your efficiency display setting.
 - **Signal Freshness** shows **Live**, **Recent**, **Stale**, or **Old**, the
   last vehicle event, when the page's data was generated, and the extended
-  telemetry **Acquisition** state. The info icon beside Acquisition explains
-  each state.
+  telemetry **Acquisition** state. Hover over the
+  Acquisition line, or tap it, for what each state means.
 
 ## Status panels
 
-Three thin rows follow, each with its state on the right. Hover, focus, or tap
-the info mark beside a title for what its value means and what to do.
+Three thin rows follow, each with its state on the right. Hover over
+or tap a row, or focus its "i", for what its value means and what to do.
 
 - **12V Battery**: Rivian's health flag for the small battery that runs the
   computers, locks, lights, and door handles and wakes the vehicle.

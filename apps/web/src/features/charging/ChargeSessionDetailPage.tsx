@@ -7,7 +7,7 @@ import {
 } from '@riviamigo/ui/primitives';
 import { ChargeSessionCurveDetail, SensorChipSummary } from '@riviamigo/dashboards';
 import { AppLayout } from '../../components/layout/AppLayout';
-import { ChargeEnergyBreakdownCard, ChargeSessionEnergyChip } from './ChargeSessionEnergy';
+import { ChargeEnergyBreakdownCard, ChargeSessionEnergyChip, PENDING_REASON } from './ChargeSessionEnergy';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
 import { formatDuration, formatCurrency, formatMph, formatPercent, MPH_TO_KMH } from '@riviamigo/ui/lib/utils';
 import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
@@ -167,6 +167,7 @@ function ChargeSessionContentInner() {
                     icon="lucide:clock-3"
                     dataAccent="series-14"
                     valueColor="data"
+                    info={displayedDuration == null ? { value: 'Pending', reasons: [PENDING_REASON] } : null}
                   />
                 ) : null}
                 {session.cost_usd != null || isActiveSession ? (
@@ -174,6 +175,7 @@ function ChargeSessionContentInner() {
                     definitionId="charging_total_cost"
                     title="Cost"
                     value={session.cost_usd != null ? formatCurrency(session.cost_usd, session.cost_currency) : 'Pending'}
+                    info={session.cost_usd == null ? { value: 'Pending', reasons: [PENDING_REASON] } : null}
                     secondary={isActiveSession && session.live_current_price != null
                       ? `Current estimate: ${formatCurrency(session.live_current_price, session.live_current_currency)}`
                       : feeSplit

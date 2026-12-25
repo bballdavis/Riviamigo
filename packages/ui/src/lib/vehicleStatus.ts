@@ -125,7 +125,10 @@ export function presentVehicleStatusDefinition(
   status: VehicleStatus | null | undefined
 ): PresentedVehicleStatusValue {
   const availability = summarizeStatusAvailability(status, getStatusDefinitionFields(definitionId));
-  const tooltip = buildAvailabilityTooltip(getStatusLabel(definitionId), availability);
+  const label = getStatusLabel(definitionId);
+  const tooltip = status
+    ? buildAvailabilityTooltip(label, availability)
+    : `${label} is unavailable because the vehicle's status hasn't loaded.`;
   const unavailableBase = {
     label: availability.reasonCode === 'invalid_sensor' ? 'Invalid Sensor' : 'Unavailable',
     variant: 'info' as const,

@@ -6,7 +6,7 @@ import { PeriodBarChart } from '@riviamigo/ui/charts';
 import { labelHitsTallerBar } from '../../../../packages/ui/src/charts/PeriodBarChart';
 import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
 import { groupByPeriod, periodAxisLabel, periodLabel, periodStart } from '@riviamigo/ui/lib/chartPeriods';
-import { setUnitPreferences } from '@riviamigo/ui/lib/utils';
+import { formatCurrency, setUnitPreferences } from '@riviamigo/ui/lib/utils';
 import {
   buildCostBars,
   buildDrivingBars,
@@ -136,6 +136,11 @@ describe('Charging Cost bars', () => {
     expect(splitSessionFee({ cost_usd: 9.2094, session_fee_usd: 0.99 })).toEqual({ energy: 8.22, fee: 0.99 });
     // Rounded on their own the parts would be 1.01 and 1.01, against 2.01.
     expect(splitSessionFee({ cost_usd: 2.012, session_fee_usd: 1.006 })).toEqual({ energy: 1, fee: 1.01 });
+    // Half cents, where toFixed and the shown currency round differently.
+    for (const cost of [1.005, 1.015, 2.675, 8.215]) {
+      const { energy, fee } = splitSessionFee({ cost_usd: cost, session_fee_usd: 0.5 })!;
+      expect(formatCurrency(energy + fee)).toBe(formatCurrency(cost));
+    }
     for (const fee of [null, undefined, 0, 0.001]) expect(splitSessionFee({ cost_usd: 5, session_fee_usd: fee })).toBeNull();
     expect(splitSessionFee({ cost_usd: null, session_fee_usd: 1 })).toBeNull();
   });

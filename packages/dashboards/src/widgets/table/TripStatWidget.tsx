@@ -4,6 +4,8 @@ import { useEfficiencySummary, useMetricValue, useMetricSeries } from '@riviamig
 import { getChartColor, MiniSparkline } from '@riviamigo/ui/charts';
 import { Card } from '@riviamigo/ui/primitives';
 import { cn, formatMiles, formatDuration, formatEfficiency } from '@riviamigo/ui/lib/utils';
+import { StatInfo, StatTitle } from '../sensor/StatInfo';
+import { efficiencyReason, loadReason, loadStateOf, metricReason } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
 import {
@@ -63,6 +65,8 @@ export function TripStatWidget({ instance, ctx }: { instance: WidgetInstance; ct
   const dashboardDataAvailable = useDashboardDataAvailable();
   const dashboardMetric = useDashboardMetric(options.metric);
   const dashboardEfficiency = useDashboardDataSelector((snapshot) => snapshot.efficiencySummary);
+  const metricsLoaded = useDashboardDataSelector((snapshot) => snapshot.metricsLoaded) ?? false;
+  const refreshing = useDashboardDataSelector((snapshot) => snapshot.isRefreshing) ?? false;
   const { data: fetchedValue } = useMetricValue(
     dashboardDataAvailable ? null : ctx.vehicleId,
     dashboardDataAvailable ? null : options.metric,
@@ -107,57 +111,68 @@ export function TripStatWidget({ instance, ctx }: { instance: WidgetInstance; ct
       typeof p.ts === 'string' && typeof p.value === 'number' && Number.isFinite(p.value),
   );
 
-  return (
-    <Card
-      padding="none"
-      className={cn(
-        'relative flex h-full min-h-[72px] flex-col overflow-hidden border p-3',
-        options.accentBorder
-          ? 'border-accent/60 shadow-[inset_0_0_0_1px_var(--rm-border-accent)]'
-          : 'border-border',
-      )}
-      data-testid="sensor-chip"
-    >
-      {!hasSelection && spriteData.length > 0 ? (
-        <div
-          className="pointer-events-none absolute h-9"
-          style={{ left: 0, right: 0, bottom: 0, zIndex: 0, opacity: 0.82 }}
-          data-testid="sensor-sprite-layer"
-        >
-          <MiniSparkline
-            data={spriteData}
-            type="line"
-            height={36}
-            color={getChartColor('accent')}
-            showFallback
-            timeFilter="24h"
-          />
-          <div className="absolute inset-x-0 bottom-[2px] h-px bg-accent/35" aria-hidden="true" />
-        </div>
-      ) : null}
+  const tagFiltered = Boolean(ctx.tripTagFilter?.tagIds?.length || ctx.tripTagFilter?.untagged);
+  const reason = displayValue !== '-'
+    ? null
+    : hasSelection
+      ? "The trips you selected don't have the data for this figure."
+      : loadReason(loadStateOf(dashboardDataAvailable ? metricsLoaded : fetchedValue !== undefined, refreshing))
+        ?? (options.stat === 'efficiency' && efficiencySummary ? efficiencyReason(efficiencySummary, tagFiltered) : null)
+        ?? metricReason({ seriesRequested: true, range: !isLifetime, tagFiltered });
 
-      <div className={cn('relative z-10 flex flex-col', !hasSelection && spriteData.length === 0 && 'flex-1 justify-center')}>
-        <div className="flex items-start justify-between gap-3">
-          <p className="truncate text-xs font-medium uppercase tracking-wider text-fg-tertiary">
-            {title}
-          </p>
-          <Icon icon={iconId} className="h-4 w-4 shrink-0 text-accent" />
-        </div>
-        <div className="mt-1.5 flex items-baseline gap-1">
-          <span
-            className="text-2xl font-mono font-semibold tabular-nums tracking-tight text-accent"
-            style={{ textShadow: 'var(--rm-value-halo)' }}
+  return (
+    <StatInfo title={title} icon={iconId} value={displayValue} reason={reason}>
+      <Card
+        padding="none"
+        className={cn(
+          'relative flex h-full min-h-[72px] flex-col overflow-hidden border p-3',
+          options.accentBorder
+            ? 'border-accent/60 shadow-[inset_0_0_0_1px_var(--rm-border-accent)]'
+            : 'border-border',
+        )}
+        data-testid="sensor-chip"
+      >
+        {!hasSelection && spriteData.length > 0 ? (
+          <div
+            className="pointer-events-none absolute h-9"
+            style={{ left: 0, right: 0, bottom: 0, zIndex: 0, opacity: 0.82 }}
+            data-testid="sensor-sprite-layer"
           >
-            {displayValue}
-          </span>
-        </div>
-        {hasSelection ? (
-          <p className="mt-0.5 text-[10px] text-fg-tertiary">
-            {formatTripSelectionLabel(selectedTrips.length)}
-          </p>
+            <MiniSparkline
+              data={spriteData}
+              type="line"
+              height={36}
+              color={getChartColor('accent')}
+              showFallback
+              timeFilter="24h"
+            />
+            <div className="absolute inset-x-0 bottom-[2px] h-px bg-accent/35" aria-hidden="true" />
+          </div>
         ) : null}
-      </div>
-    </Card>
+  
+        <div className={cn('relative z-10 flex flex-col', !hasSelection && spriteData.length === 0 && 'flex-1 justify-center')}>
+          <div className="flex items-start justify-between gap-3">
+            <StatTitle>
+              {title}
+            </StatTitle>
+            <Icon icon={iconId} className="h-4 w-4 shrink-0 text-accent" />
+          </div>
+          <div className="mt-1.5 flex items-baseline gap-1">
+            <span
+              className="text-2xl font-mono font-semibold tabular-nums tracking-tight text-accent"
+              style={{ textShadow: 'var(--rm-value-halo)' }}
+            >
+              {displayValue}
+            </span>
+          </div>
+          {hasSelection ? (
+            <p className="mt-0.5 text-[10px] text-fg-tertiary">
+              {formatTripSelectionLabel(selectedTrips.length)}
+            </p>
+          ) : null}
+        </div>
+      </Card>
+    </StatInfo>
   );
 }
 

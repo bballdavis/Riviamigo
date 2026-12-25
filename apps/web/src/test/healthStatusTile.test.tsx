@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HealthStatusTile } from '../features/health/HealthStatusTile';
 
@@ -40,14 +40,15 @@ describe('HealthStatusTile', () => {
   it('keeps its accessible name and explains the state on hover and focus', () => {
     renderTile();
     const tile = screen.getByRole('button', { name: 'Tires: Check' });
-    fireEvent.mouseEnter(tile);
+    fireEvent.pointerEnter(tile, { pointerType: 'mouse' });
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip).toHaveTextContent('Tire pressure compared with your 48 psi target.');
     expect(tooltip).toHaveTextContent('All four tires are below the 48 psi target (43 psi).');
-    // No resting "Select to open" footer: it read as a link the popup closed before reaching (#227).
-    expect(tooltip).not.toHaveTextContent('Select to open');
+    // With a mouse the line is plain text: the popup can't be reached, so nothing in it looks clickable (#227).
+    expect(tooltip).toHaveTextContent('Click to open Tire Pressure');
+    expect(within(tooltip).queryByRole('button')).not.toBeInTheDocument();
     expect(tooltip).not.toHaveTextContent('Tap again');
-    fireEvent.mouseLeave(tile);
+    fireEvent.pointerLeave(tile, { pointerType: 'mouse' });
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     act(() => tile.focus());
     expect(screen.getByRole('tooltip')).toBeInTheDocument();
@@ -72,13 +73,14 @@ describe('HealthStatusTile', () => {
     const tile = screen.getByRole('button', { name: 'Tires: Check' });
     fireEvent.pointerDown(tile, { pointerType: 'touch' });
     fireEvent.click(tile, { detail: 1 });
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Tap again to open Tire Pressure');
+    const popup = screen.getByRole('dialog', { name: 'Tire pressure' });
+    expect(within(popup).getByRole('button', { name: 'Tap again to open Tire Pressure' })).toBeInTheDocument();
     expect(scrollIntoView).not.toHaveBeenCalled();
 
     fireEvent.pointerDown(tile, { pointerType: 'touch' });
     fireEvent.click(tile, { detail: 1 });
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('starts over when the touch user taps elsewhere', () => {

@@ -3,6 +3,8 @@ import { Zap, Clock, Battery, Plug, RouteIcon, TrendingUp } from 'lucide-react';
 import { useCurrentVehicleStatus, useLiveSession } from '@riviamigo/hooks';
 import { isVehicleCharging } from '@riviamigo/types';
 import { formatMiles } from '@riviamigo/ui/lib/utils';
+import { InfoMark } from '@riviamigo/ui/primitives';
+import { StatInfo } from '../sensor/StatInfo';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 
@@ -34,20 +36,31 @@ function formatSoc(soc: number | null): string {
 
 // ── Live stat row ─────────────────────────────────────────────────────────────
 
-function LiveStat({ label, value, icon, accent = false }: {
+function LiveStat({ label, value, icon, waiting, accent = false }: {
   label: string;
   value: string;
   icon: React.ReactNode;
+  /** The live session has not answered yet, so a dash says nothing about the charger. */
+  waiting: boolean;
   accent?: boolean;
 }) {
   return (
-    <div className="flex flex-col items-center gap-1 rounded-xl border border-border bg-bg-elevated px-4 py-3 text-center">
+    <StatInfo
+      title={label}
+      icon={icon}
+      value={value}
+      reason={value !== '—' ? null : waiting ? 'Still loading.' : "The live charging data has no value for this."}
+      className="flex min-w-0 flex-col items-center gap-1 rounded-xl border border-border bg-bg-elevated px-4 py-3 text-center"
+    >
       <span className={`${accent ? 'text-accent' : 'text-fg-tertiary'}`}>{icon}</span>
       <span className={`text-lg font-mono font-semibold tabular-nums ${accent ? 'text-accent' : 'text-fg'}`}>
         {value}
       </span>
-      <span className="text-xs text-fg-tertiary">{label}</span>
-    </div>
+      <span className="inline-flex max-w-full items-center gap-1 text-xs text-fg-tertiary">
+        <span className="min-w-0 truncate">{label}</span>
+        <InfoMark />
+      </span>
+    </StatInfo>
   );
 }
 
@@ -121,22 +134,26 @@ function LiveChargingWidget({
       {isCharging ? (
         <div className="grid flex-1 grid-cols-4 gap-2">
           <LiveStat
+            waiting={isLiveSessionLoading}
             label="Power"
             value={formatKw(session?.power_kw ?? null)}
             icon={<Zap className="h-4 w-4" />}
             accent
           />
           <LiveStat
+            waiting={isLiveSessionLoading}
             label="Battery"
             value={formatSoc(session?.soc_pct ?? status?.battery_level ?? null)}
             icon={<Battery className="h-4 w-4" />}
           />
           <LiveStat
+            waiting={isLiveSessionLoading}
             label="Added"
             value={formatKwh(session?.energy_kwh ?? null)}
             icon={<TrendingUp className="h-4 w-4" />}
           />
           <LiveStat
+            waiting={isLiveSessionLoading}
             label="Time Left"
             value={formatTimeRemaining(session?.time_remaining_min ?? status?.time_to_end_of_charge_min ?? null)}
             icon={<Clock className="h-4 w-4" />}

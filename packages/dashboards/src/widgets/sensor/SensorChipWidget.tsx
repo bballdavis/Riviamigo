@@ -1,6 +1,5 @@
 import React from 'react';
-import type { ChartColorDefinition, ChartColorToken, EfficiencySummary } from '@riviamigo/types';
-import { CircleHelp } from 'lucide-react';
+import type { ChartColorDefinition, ChartColorToken } from '@riviamigo/types';
 import {
   useBatteryHealth,
   useChargingSummary,
@@ -19,9 +18,9 @@ import {
   type MiniSparklineType,
   type TimeFilterWindow,
 } from '@riviamigo/ui/charts';
-import { Badge, Tooltip } from '@riviamigo/ui/primitives';
+import { Badge } from '@riviamigo/ui/primitives';
 import { useDocumentPalette, useDocumentTheme } from '@riviamigo/ui/hooks';
-import { formatKwh, formatMiles } from '@riviamigo/ui/lib/utils';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { presentVehicleStatusDefinition, type StatusTone } from '@riviamigo/ui/lib/vehicleStatus';
 import { registerWidget } from '../../registry';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
@@ -52,6 +51,8 @@ import {
   type SensorValueColor,
 } from './sensorDefinitions';
 import { SensorChipCard, SensorChipValue } from './SensorChipCard';
+import { loadStateOf } from './missingValueReasons';
+import { buildSensorInfo } from './sensorInfo';
 import { ChartLinkResolver, type ResolvedChartLink } from '../chart/chartLinks';
 import {
   buildSourceValues,
@@ -174,6 +175,9 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
   const dashboardCharging = useDashboardDataSelector((snapshot) => snapshot.chargingSummary);
   const dashboardEfficiency = useDashboardDataSelector((snapshot) => snapshot.efficiencySummary);
   const dashboardRefreshing = useDashboardDataSelector((snapshot) => snapshot.isRefreshing) ?? false;
+  const metricsLoaded = useDashboardDataSelector((snapshot) => snapshot.metricsLoaded) ?? false;
+  // Values and their descriptions read the unit at render time.
+  useUnitPreferencesVersion();
   const { data: fetchedValue } = useMetricValue(
     dashboardDataAvailable ? null : ctx.vehicleId,
     dashboardDataAvailable ? null : metric,
@@ -274,7 +278,27 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
   const valueToneStyle = !statusPresentation && options.valueColor === 'data'
     ? { color: metricValueColor }
     : undefined;
-  const helpContent = getHelpContent(options, metric, efficiencySummary, hasTripTagFilter(ctx));
+  const sourceLoaded =
+    options.dataSource === 'metric'
+      ? (dashboardDataAvailable ? metricsLoaded : fetchedValue !== undefined) || (metric === 'avg_efficiency' && Boolean(efficiencySummary))
+      : Boolean({ batteryHealth: health, chargingSummary, efficiencySummary, vehicleStatus: status }[options.dataSource]);
+  const info = buildSensorInfo({
+    title,
+    definition,
+    options,
+    metric,
+    displayValue,
+    missing: statusPresentation ? statusPresentation.renderUnavailableChip : displayValue === '-' || isLoading,
+    load: loadStateOf(sourceLoaded, dashboardDataAvailable ? dashboardRefreshing : isLoading),
+    range: timeframeScope === 'range' && !isLifetimeTimeframe,
+    tagFiltered: hasTripTagFilter(ctx),
+    selectedTrips: activeTripSelectionStat ? selectedTrips.length : 0,
+    efficiency: efficiencySummary,
+    charging: chargingSummary,
+    health,
+    status,
+    updated: lastUpdatedLabel,
+  });
 
   const isDailyDelta = options.chartType === 'daily_delta';
   const sparklineType: MiniSparklineType = isDailyDelta
@@ -297,29 +321,17 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
       title={title}
       {...(options.labelSuffix ? { labelSuffix: options.labelSuffix } : {})}
       titleAddons={
-        <>
-          {helpContent ? (
-            <Tooltip content={helpContent} align="start">
-              <button
-                type="button"
-                aria-label={`${title} help`}
-                className="inline-flex shrink-0 rounded text-fg-tertiary transition-colors hover:text-fg focus:outline-none focus-visible:ring-1 focus-visible:ring-accent"
-              >
-                <CircleHelp className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </Tooltip>
-          ) : null}
-          {timeframeScope === 'lifetime' ? (
-            <Badge
-              size="sm"
-              variant="default"
-              className="shrink-0 rounded-md px-1.5 py-0.5 font-semibold @max-[15rem]/chip:px-1"
-            >
-              Lifetime
-            </Badge>
-          ) : null}
-        </>
+        timeframeScope === 'lifetime' ? (
+          <Badge
+            size="sm"
+            variant="default"
+            className="min-w-0 rounded-md px-1.5 py-0.5 font-semibold @max-[15rem]/chip:px-1"
+          >
+            <span className="truncate">Lifetime</span>
+          </Badge>
+        ) : null
       }
+      info={info}
       {...(options.showSubtitle && options.subtitle ? { subtitle: options.subtitle } : {})}
       icon={options.icon}
       {...(hasVisualMetricColor ? { iconColor: metricColor } : {})}
@@ -349,13 +361,13 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
         selectionLabel ? (
           <p className="mt-0.5 text-[10px] text-fg-tertiary">{selectionLabel}</p>
         ) : footnoteText ? (
-          <p className="mt-0.5 truncate text-[11px] text-fg-tertiary" title={footnoteText}>
+          <p className="mt-0.5 truncate text-[11px] text-fg-tertiary" title={info ? undefined : footnoteText}>
             {footnoteText}
           </p>
         ) : null
       }
       secondary={lastUpdatedLabel ? null : secondary || null}
-      {...(chartLink ? { link: { target: chartLink.target, label: chartLink.label, onActivate: chartLink.activate } } : {})}
+      {...(chartLink ? { link: { target: chartLink.target, label: chartLink.label, openLabel: chartLink.openLabel, onActivate: chartLink.activate } } : {})}
     />
   );
 
@@ -373,30 +385,8 @@ function resolveSensorVisualColor(
   return getChartColor(automaticColor);
 }
 
-const OVERALL_EFFICIENCY_PATH = 'overall.wh_per_mi';
-
 function hasTripTagFilter(ctx: WidgetCtx) {
   return Boolean(ctx.tripTagFilter?.tagIds?.length || ctx.tripTagFilter?.untagged);
-}
-
-function getHelpContent(
-  { helpText, dataSource, valuePath }: Pick<Required<SensorChipOptions>, 'helpText' | 'dataSource' | 'valuePath'>,
-  metric: string | null,
-  efficiencySummary: EfficiencySummary | null | undefined,
-  tagFiltered: boolean,
-) {
-  if (!helpText) return null;
-  if (dataSource === 'efficiencySummary' && valuePath === OVERALL_EFFICIENCY_PATH && efficiencySummary) {
-    if (tagFiltered) return `${helpText} Parked energy belongs to no trip, so there is no figure while a tag filter is on.`;
-    const overall = efficiencySummary.overall;
-    return overall
-      ? `${helpText} ${formatKwh(overall.energy_used_kwh)} used over ${formatMiles(overall.miles)}.`
-      : `${helpText} This range is too short, or has too little driving or battery data, for a figure that means anything.`;
-  }
-  if (metric !== 'avg_efficiency' || !efficiencySummary || efficiencySummary.total_miles <= 0) {
-    return helpText;
-  }
-  return `${helpText} Based on ${formatMiles(efficiencySummary.efficiency_miles)} of ${formatMiles(efficiencySummary.total_miles)} driven.`;
 }
 
 function resolveInlineSecondary(
@@ -463,7 +453,7 @@ function renderStatusValue({
   valueSize: Required<SensorChipOptions>['valueSize'];
 }) {
   if (presentation?.renderUnavailableChip) {
-    const badge = (
+    return (
       <Badge
         variant="info"
         className="rounded-full font-semibold"
@@ -472,10 +462,9 @@ function renderStatusValue({
         {displayValue}
       </Badge>
     );
-    return presentation.tooltip ? <Tooltip content={presentation.tooltip}>{badge}</Tooltip> : badge;
   }
 
-  const valueNode = (
+  return (
     <SensorChipValue
       toneClass={valueToneClass}
       {...(valueToneStyle ? { style: valueToneStyle } : {})}
@@ -483,12 +472,6 @@ function renderStatusValue({
     >
       {displayValue}
     </SensorChipValue>
-  );
-
-  return presentation?.tooltip ? (
-    <Tooltip content={presentation.tooltip}>{valueNode}</Tooltip>
-  ) : (
-    valueNode
   );
 }
 

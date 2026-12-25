@@ -3,6 +3,8 @@ import { AppIcon as Icon } from '../../icons/AppIcon';
 import { useChargingSummary } from '@riviamigo/hooks';
 import { Card } from '@riviamigo/ui/primitives';
 import { cn, formatCurrency, formatKwh, formatNumber, formatPercent } from '@riviamigo/ui/lib/utils';
+import { StatInfo, StatTitle } from '../sensor/StatInfo';
+import { chargingReason, loadReason, loadStateOf } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { useDashboardDataAvailable, useDashboardDataSelector } from '../../dashboardData';
@@ -151,39 +153,44 @@ export function ChargingStatWidget({ instance, ctx }: { instance: WidgetInstance
   const value = isLoading ? '…' : (snap ? definition.getValue(snap) : '—');
   const secondary = !isLoading && snap ? definition.getSecondary?.(snap) : undefined;
 
+  const load = loadStateOf(Boolean(snap), isLoading);
+  const reason = value === '—' || isLoading ? (snap ? chargingReason(snap) : loadReason(load)) : null;
+
   return (
-    <Card
-      padding="none"
-      className={cn(
-        'relative flex h-full min-h-[72px] flex-col overflow-hidden border p-3',
-        accentBorder
-          ? 'border-accent/60 shadow-[inset_0_0_0_1px_var(--rm-border-accent)]'
-          : 'border-border',
-      )}
-      data-testid="charging-stat-chip"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <p className="truncate text-xs font-medium uppercase tracking-wider text-fg-tertiary">
-          {title}
-        </p>
-        <Icon icon={definition.icon} className="h-4 w-4 shrink-0 text-accent" />
-      </div>
-
-      <div className="mt-1.5 flex items-baseline gap-1">
-        <span
-          className={cn(
-            'font-mono text-2xl font-semibold tabular-nums tracking-tight',
-            accentBorder ? 'text-accent' : 'text-fg',
-          )}
-        >
-          {value}
-        </span>
-      </div>
-
-      {secondary ? (
-        <p className="mt-0.5 truncate text-xs text-fg-tertiary">{secondary}</p>
-      ) : null}
-    </Card>
+    <StatInfo title={title} icon={definition.icon} value={value} reason={reason}>
+      <Card
+        padding="none"
+        className={cn(
+          'relative flex h-full min-h-[72px] flex-col overflow-hidden border p-3',
+          accentBorder
+            ? 'border-accent/60 shadow-[inset_0_0_0_1px_var(--rm-border-accent)]'
+            : 'border-border',
+        )}
+        data-testid="charging-stat-chip"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <StatTitle>
+            {title}
+          </StatTitle>
+          <Icon icon={definition.icon} className="h-4 w-4 shrink-0 text-accent" />
+        </div>
+  
+        <div className="mt-1.5 flex items-baseline gap-1">
+          <span
+            className={cn(
+              'font-mono text-2xl font-semibold tabular-nums tracking-tight',
+              accentBorder ? 'text-accent' : 'text-fg',
+            )}
+          >
+            {value}
+          </span>
+        </div>
+  
+        {secondary ? (
+          <p className="mt-0.5 truncate text-xs text-fg-tertiary">{secondary}</p>
+        ) : null}
+      </Card>
+    </StatInfo>
   );
 }
 

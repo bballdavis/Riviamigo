@@ -1,5 +1,5 @@
 ﻿import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 vi.mock('@riviamigo/ui/primitives', async () => {
@@ -47,11 +47,12 @@ vi.mock('@riviamigo/dashboards', () => ({
   ChargeSessionCurveDetail: ({ title, subtitle }: { title?: React.ReactNode; subtitle?: React.ReactNode }) => (
     <div data-testid="charge-curve-chart">{title}{subtitle}</div>
   ),
-  SensorChipSummary: ({ title, value, secondary }: { title: string; value: React.ReactNode; secondary?: string }) => (
+  SensorChipSummary: ({ title, value, secondary, info }: { title: string; value: React.ReactNode; secondary?: string; info?: { detail?: React.ReactNode } | null }) => (
     <div data-testid={`sensor-chip-${title.toLowerCase().replace(/\s+/g, '-')}`}>
       <span>{title}</span>
       <span>{value}</span>
       {secondary ? <span>{secondary}</span> : null}
+      {info?.detail ? <div data-testid="chip-info">{info.detail}</div> : null}
     </div>
   ),
 }));
@@ -196,8 +197,8 @@ describe('ChargeSessionContent', () => {
     expect(screen.getByTestId('sensor-chip-cost')).toBeInTheDocument();
     expect(screen.getAllByText('$8.75').length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText('Telemetry + Rivian API')).not.toBeInTheDocument();
-    // The chip's one short line is the battery share; the range is in its hint.
-    expect(screen.getByTitle(/Range added: 88\.4 km/)).toBeInTheDocument();
+    // The chip's one short line is the battery share; the range is in its info popup.
+    expect(within(screen.getByTestId('sensor-chip-energy')).getByTestId('chip-info')).toHaveTextContent('Range added: 88.4 km');
     const sourceDetailsButton = screen.getByRole('button', { name: 'Show session source details' });
     expect(sourceDetailsButton).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(sourceDetailsButton);

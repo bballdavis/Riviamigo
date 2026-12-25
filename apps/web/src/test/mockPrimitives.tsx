@@ -161,6 +161,10 @@ export const Tooltip = ({ children, content }: { children: React.ReactNode; cont
     <>{children}</>
   );
 
+// The real info popups: they are light, and their rules are what pages rely on.
+export * from '../../../../packages/ui/src/primitives/InfoPopup';
+export * from '../../../../packages/ui/src/primitives/InfoCard';
+
 export const DateRangePicker = ({ onChange }: {
   timeframe?: unknown; onChange?: (timeframe: unknown) => void;
 }) => <div data-testid="date-range-picker" />;

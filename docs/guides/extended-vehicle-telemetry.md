@@ -36,10 +36,10 @@ Acquisition is the integrated Parallax subsystem's separate Rivian GraphQL WebSo
 Connected means its handshake, subscription, and heartbeat are active, while
 Error means its latest token, socket, subscription, or heartbeat attempt
 failed and will be retried. Error does not by itself indicate a vehicle fault
-or canonical telemetry failure; the Health info tooltip explains this alongside
+or canonical telemetry failure; the info popup on the Health page's Acquisition line explains this alongside
 the latest frame and diagnostic counts.
 
-The tooltip also shows **Vehicle last reported**: the newest timestamp the
+The popup also shows **Vehicle last reported**: the newest timestamp the
 vehicle itself put on a Parallax value. Each time the subscription is sent,
 Rivian re-sends the latest value of every topic with its original timestamp.
 Those re-sent values keep the socket busy without the vehicle saying anything

@@ -4,9 +4,11 @@ import { PiPlugsConnectedFill, PiPlugsFill } from 'react-icons/pi';
 import { AuthenticatedVehicleArtwork, resolveVehicleArtwork, useAuth, useCurrentVehicleStatus, useUpdateOverviewMapExpanded, useUpdateOverviewView, useUserPreferences, useVehicleNavigation, useVehicles, useVehicleArtwork } from '@riviamigo/hooks';
 import { formatMiles, formatPressure } from '@riviamigo/ui/lib/utils';
 import { DEFAULT_TARGET_TIRE_PRESSURE_PSI, formatTireLabel, getTireHealthLegend, getTireHealthTone, tireHealthBorderClass } from '@riviamigo/ui/lib/vehicleTires';
-import { AssistantWave, FrunkIcon, LiftgateIcon, Tooltip } from '@riviamigo/ui/primitives';
+import { AssistantWave, FrunkIcon, InfoMark, LiftgateIcon, Tooltip } from '@riviamigo/ui/primitives';
 import { isVehicleCharging } from '@riviamigo/types';
 import type { VehicleImages, VehicleNavigation, VehicleStatus } from '@riviamigo/types';
+import { StatInfo } from '../sensor/StatInfo';
+import { statusReason } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { isVehiclePluggedIn } from '../../dashboardVisibility';
@@ -359,16 +361,16 @@ export function CurrentVehicleStatePanel({
             data-testid="overview-soc-details"
             className={`min-w-0 flex-col justify-between gap-4 @min-[34rem]/overview:gap-3 @min-[58rem]/overview:gap-4 ${mapExpanded ? 'flex @min-[34rem]/overview:hidden' : 'flex'} ${SPLIT_SOC_DETAILS}`}
           >
-            <div>
-              <span className="text-xs uppercase tracking-[0.16em] text-fg-tertiary">SoC</span>
+            <StatInfo title="State of charge" icon={<Battery />} value="-" reason={statusReason('State of charge', status, [], status?.battery_level != null)} className="min-w-0">
+              <span className="flex items-center gap-1.5 text-xs uppercase tracking-[0.16em] text-fg-tertiary">SoC<InfoMark /></span>
               <p className="mt-1 font-mono text-4xl font-semibold tabular-nums text-fg @min-[34rem]/overview:text-3xl @min-[58rem]/overview:text-4xl">{formatPercent(status?.battery_level)}</p>
-            </div>
+            </StatInfo>
             <div className="grid gap-2 text-sm @min-[34rem]/overview:gap-1.5 @min-[58rem]/overview:gap-2">
-              <SocDatum label="Range" value={formatMiles(status?.range_miles)} />
-              <SocDatum label="Limit" value={formatPercent(status?.battery_limit)} />
+              <SocDatum label="Range" value={formatMiles(status?.range_miles)} reason={statusReason('Range', status, [], status?.range_miles != null)} />
+              <SocDatum label="Limit" value={formatPercent(status?.battery_limit)} reason={statusReason('Charge limit', status, [], status?.battery_limit != null)} />
               <ChargingStatus status={status} />
               {isCharging(status) ? (
-                <SocDatum label="To Limit" value={formatTimeToFull(status?.time_to_end_of_charge_min)} />
+                <SocDatum label="To Limit" value={formatTimeToFull(status?.time_to_end_of_charge_min)} reason={statusReason('Time to limit', status, [], Boolean(status?.time_to_end_of_charge_min))} />
               ) : null}
             </div>
           </div>
@@ -468,21 +470,26 @@ export function CurrentVehicleStatePanel({
         ) : (
         <div data-testid="overview-stats" className={`grid auto-rows-fr gap-2 @min-[34rem]/overview:gap-1.5 @min-[58rem]/overview:gap-2 ${SPLIT_SECOND_ROW} ${SPLIT_STATS}`}>
           {stats.map((stat) => (
-            <div
+            <StatInfo
               key={stat.id}
+              title={stat.label}
+              icon={stat.icon}
+              value={stat.value}
+              reason={stat.reason}
               className={`flex min-h-10 min-w-0 items-center justify-between gap-3 rounded-xl border border-border bg-bg-surface px-3 py-2 text-sm @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:rounded-r-none @min-[34rem]/overview:border-r-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:justify-center @min-[34rem]/overview:gap-0.5 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:justify-between @min-[58rem]/overview:gap-3 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_STAT_ROW}`}
             >
               <span className="inline-flex min-w-0 max-w-full items-center gap-2 truncate text-fg-tertiary @min-[34rem]/overview:gap-1.5 @min-[34rem]/overview:text-[11px] @min-[58rem]/overview:gap-2 @min-[58rem]/overview:text-sm">
                 {stat.icon}
                 <span className="truncate">{stat.label}</span>
+                <InfoMark />
               </span>
               <span
                 className="max-w-full shrink-0 truncate font-mono font-medium tabular-nums text-fg"
-                title={typeof stat.value === 'string' ? stat.value : undefined}
+                title={typeof stat.value === 'string' && !stat.reason ? stat.value : undefined}
               >
                 {stat.value}
               </span>
-            </div>
+            </StatInfo>
           ))}
         </div>
         )}
@@ -549,12 +556,15 @@ function OverviewViewToggle({ view, onChange }: { view: OverviewView; onChange: 
   );
 }
 
-function SocDatum({ label, value }: { label: string; value: React.ReactNode }) {
+function SocDatum({ label, value, reason }: { label: string; value: React.ReactNode; reason: string | null }) {
   return (
-    <div className={`flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 leading-none @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:gap-1 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:gap-2 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_SOC_DATUM}`}>
-      <span className={`min-w-0 truncate text-sm text-fg-tertiary ${SPLIT_SOC_DATUM_LABEL}`}>{label}</span>
+    <StatInfo title={label} icon={<Battery />} value={value} reason={reason} className={`flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 leading-none @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:gap-1 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:gap-2 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_SOC_DATUM}`}>
+      <span className={`inline-flex min-w-0 max-w-full items-center gap-1.5 text-sm text-fg-tertiary ${SPLIT_SOC_DATUM_LABEL}`}>
+        <span className="min-w-0 truncate">{label}</span>
+        <InfoMark />
+      </span>
       <span className="shrink-0 font-mono text-sm font-medium tabular-nums text-fg">{value}</span>
-    </div>
+    </StatInfo>
   );
 }
 

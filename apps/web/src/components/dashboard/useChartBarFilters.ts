@@ -5,7 +5,7 @@ import type { WidgetInstance } from '@riviamigo/dashboards/schema';
 
 /**
  * The chart bars picked to filter a list on the page. They are page state, not
- * saved: a new vehicle or date range clears them.
+ * saved: a new vehicle, date range or dashboard clears them.
  */
 export function useChartBarFilters(
   vehicleId: string | null,
@@ -18,8 +18,6 @@ export function useChartBarFilters(
 
   React.useEffect(() => {
     setChargeSessionDayLocal(null);
-  }, [vehicleId, timeframe]);
-  React.useEffect(() => {
     setTripPeriodSelection(null);
   }, [vehicleId, timeframe, slug]);
 

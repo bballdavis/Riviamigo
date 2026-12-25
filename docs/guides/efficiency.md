@@ -33,7 +33,9 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
   **Efficiency by Speed**, and **Efficiency by Trip Length**.
 
 Efficiency counts only trips with enough battery data to estimate it, so a trip
-without an estimate is left out of the averages.
+without an estimate is left out of the averages. Hover over a card with a small
+"i", or tap the "i", to see what the figure means in your units and how many
+miles are behind it.
 
 Every chart follows the page's date range, trip tag filter, and units. The info
 icon beside the chart dropdown explains how to read the chart you have open.
@@ -46,8 +48,8 @@ heating or cooling before a drive, Gear Guard, and the slow drain while parked.
 It is the number to use for what your miles really took.
 
 It looks worse than **Avg Consumption (net)**, and the less you drive the bigger
-the gap, because parked energy is spread over fewer miles. Hover over the info
-icon for the energy used and the miles behind the figure.
+the gap, because parked energy is spread over fewer miles. Hover over the card,
+or tap it, for the energy used and the miles behind the figure.
 
 Riviamigo works it out from the energy that went into the battery while charging
 and the change in battery level from the start of the period to the end. The

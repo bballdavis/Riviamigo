@@ -597,7 +597,7 @@ describe('dashboard sensor chips', () => {
     expect(screen.getByText('99%')).toBeInTheDocument();
     expect(screen.getByText('1,200 mi / 1,211 mi')).toBeInTheDocument();
 
-    act(() => screen.getByRole('button', { name: 'Consumption Data Coverage help' }).focus());
+    act(() => screen.getByRole('button', { name: 'About Consumption Data Coverage' }).focus());
     expect(screen.getByRole('tooltip')).toHaveTextContent('Share of miles in this range');
   });
 
@@ -606,14 +606,14 @@ describe('dashboard sensor chips', () => {
     const renderOverall = (ctx: React.ComponentProps<typeof DashboardRenderer>['ctx'] = defaultCtx) =>
       render(<DashboardRenderer config={config(false, false, {}, 'overall_efficiency', 'Overall')} ctx={ctx} />);
     const help = () => {
-      act(() => screen.getByRole('button', { name: 'Overall help' }).focus());
+      act(() => screen.getByRole('button', { name: 'About Overall' }).focus());
       return screen.getByRole('tooltip');
     };
 
     metricMocks.efficiencySummary = { ...summary, overall: { wh_per_mi: 500, energy_used_kwh: 50, miles: 100 } };
     let view = renderOverall();
     expect(screen.getByText('2.0 mi/kWh')).toBeInTheDocument();
-    expect(help()).toHaveTextContent('50.0 kWh used over 100 mi.');
+    expect(help()).toHaveTextContent('50.0 kWh used over 100 mi');
     view.unmount();
 
     metricMocks.efficiencySummary = { ...summary, overall: null };
@@ -645,9 +645,9 @@ describe('dashboard sensor chips', () => {
 
     render(<DashboardRenderer config={config(false, false, {}, 'avg_efficiency', 'Avg Consumption')} ctx={defaultCtx} />);
 
-    act(() => screen.getByRole('button', { name: 'Avg Consumption help' }).focus());
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Total estimated battery energy used ÷ miles driven');
-    expect(screen.getByRole('tooltip')).toHaveTextContent('1,200 mi of 1,211 mi');
+    act(() => screen.getByRole('button', { name: 'About Avg Consumption' }).focus());
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Miles driven ÷ estimated battery energy used, across all trips in this range.');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Based on 1,200 mi of 1,211 mi driven');
   });
 
   it('passes bounded timeframe bounds into metric series for latest-mode sensor chips', () => {

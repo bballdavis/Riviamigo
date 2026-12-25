@@ -152,8 +152,9 @@ vi.mock('../components/layout/NoVehicleState', () => ({
 }));
 
 vi.mock('@riviamigo/ui/primitives', async () => {
-  const { Button, ResponsiveDialog } = await import('./mockPrimitives');
+  const { Button, InfoPopupsOff, ResponsiveDialog } = await import('./mockPrimitives');
   return {
+  InfoPopupsOff,
   Button,
   ResponsiveDialog,
   PageLayout: ({

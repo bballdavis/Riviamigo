@@ -132,6 +132,14 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
             icon={card.icon}
             dataAccent={card.dataAccent}
             valueColor="data"
+            info={card.value === '-' ? {
+              value: card.value,
+              reasons: [data
+                ? periods.length > 0
+                  ? "The parked periods in this date range don't have the data for this figure."
+                  : 'There are no qualifying parked periods in this date range.'
+                : periodsLoading ? 'Still loading.' : "The parked periods haven't loaded."],
+            } : null}
             {...(card.accentBorder === undefined ? {} : { accentBorder: card.accentBorder })}
             {...(card.secondary === undefined ? {} : { secondary: card.secondary })}
           />

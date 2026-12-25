@@ -1,43 +1,50 @@
 import React from 'react';
 import { Settings2 } from 'lucide-react';
-import { Badge, Button, Tooltip, type BadgeProps } from '@riviamigo/ui/primitives';
+import { Badge, Button, InfoCard, InfoMark, InfoPopup, InfoPopupTrigger, type BadgeProps } from '@riviamigo/ui/primitives';
 import type { TireExplanation } from './healthTileReasons';
 
 /**
- * A card badge that lists the reasons behind its state on hover, focus, or tap.
- * With no reasons it is the plain badge.
+ * A card badge that explains its state: hover, focus, or tap it for the
+ * reasons. With no reasons it is the plain badge, without an "i".
  */
 export function ReasonBadge({
+  title,
   label,
   variant,
   reasons,
   dot = false,
 }: {
+  /** The card the badge belongs to. */
+  title: string;
   label: string;
   variant: NonNullable<BadgeProps['variant']>;
   reasons: string[];
   dot?: boolean;
 }) {
+  const explained = reasons.length > 0;
   const badge = (
     <Badge variant={variant} dot={dot}>
       {label}
+      <InfoMark decorative className="text-current" />
     </Badge>
   );
-  if (reasons.length === 0) return badge;
   return (
-    <Tooltip
-      content={
-        <span className="grid gap-0.5">
-          {reasons.map((reason) => (
-            <span key={reason}>{reason}</span>
-          ))}
-        </span>
-      }
+    <InfoPopup
+      label={`${title}: ${label}`}
+      content={explained ? <InfoCard info={{ title, state: { label, variant }, reasons }} /> : null}
+      className="inline-flex shrink-0"
     >
-      <button type="button" aria-label={`${label}: ${reasons.join(', ')}`}>
-        {badge}
-      </button>
-    </Tooltip>
+      {explained ? (
+        <InfoPopupTrigger
+          aria-label={`${label}: ${reasons.join(', ')}`}
+          className="relative rounded-md before:absolute before:-inset-x-1 before:-inset-y-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          {badge}
+        </InfoPopupTrigger>
+      ) : (
+        badge
+      )}
+    </InfoPopup>
   );
 }
 

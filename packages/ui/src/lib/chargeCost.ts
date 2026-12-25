@@ -3,9 +3,17 @@ export interface ChargeCostFields {
   session_fee_usd?: number | null | undefined;
 }
 
-/** Whole cents, rounded as `formatCurrency` rounds, so parts add up to what is shown. */
+/**
+ * Whole cents, rounded by the same Intl rules as `formatCurrency`, so parts add
+ * up to what is shown. `toFixed` differs on some half cents, such as 1.005.
+ */
 function cents(value: number) {
-  return Math.round(Number(value.toFixed(2)) * 100);
+  const shown = value.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+    useGrouping: false,
+  });
+  return Math.round(Number(shown) * 100);
 }
 
 /**

@@ -7,8 +7,8 @@ import type {
   UpdateCheckSettings,
   UpdateExternalConnectionBody,
 } from '@riviamigo/types';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, SelectPicker, Switch, Tooltip } from '@riviamigo/ui/primitives';
-import { ExternalLink, Info as InfoIcon, RefreshCw, ShieldOff, Trash2 } from 'lucide-react';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, InfoTip, SelectPicker, Switch } from '@riviamigo/ui/primitives';
+import { ExternalLink, RefreshCw, ShieldOff, Trash2 } from 'lucide-react';
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { useReleaseCheckStatus } from '../../hooks/useGithubReleaseCheck';
 import { RELEASES_URL } from '../../lib/releaseCheck';
@@ -1024,13 +1024,15 @@ function CustomFields({ connection, draft, setDraft, apiKey, setApiKey, bearerTo
   );
 }
 
-/** What each Weather location choice sends to Open-Meteo; shown in a rich tooltip beside the dropdown. */
+/** What each Weather location choice sends to Open-Meteo; shown in an info popup beside the dropdown. */
 function WeatherLocationInfo() {
   return (
-    <Tooltip
+    <InfoTip
+      label="About the Weather location setting"
+      size="title"
       side="bottom"
       align="start"
-      contentClassName="w-72 text-xs"
+      surfaceClassName="w-72 px-3 py-2"
       content={(
         <span className="grid gap-2">
           <span className="font-semibold text-fg">Weather location</span>
@@ -1046,15 +1048,7 @@ function WeatherLocationInfo() {
           <span className="text-fg-tertiary">More in the External connections guide, under Weather location.</span>
         </span>
       )}
-    >
-      <button
-        type="button"
-        aria-label="About the Weather location setting"
-        className="-m-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-fg-secondary transition-colors hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:min-h-8 sm:min-w-8"
-      >
-        <InfoIcon className="h-4 w-4" />
-      </button>
-    </Tooltip>
+    />
   );
 }
 
