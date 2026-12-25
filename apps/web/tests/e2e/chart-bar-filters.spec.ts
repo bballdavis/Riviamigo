@@ -64,7 +64,7 @@ for (const viewport of [
   test.describe(`Daily Driving (${viewport.name})`, () => {
     test.use({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.touch, isMobile: viewport.touch });
 
-    test('picking a bar filters Trip History and Trip Map, and the chart and cards stay', async ({ page }) => {
+    test('picking a bar filters Trip History, and the chart and cards stay', async ({ page }) => {
       const requests = await installMocks(page);
       await page.goto('/trips');
       const plot = page.getByRole('group', { name: / by day\./ });
@@ -82,7 +82,7 @@ for (const viewport of [
       const range = (list: URLSearchParams[]) => [list.at(-1)!.get('from')!, list.at(-1)!.get('to')!];
       // The table loads once it is near the screen.
       await page.locator('[data-widget-id="d5000005-0000-0000-0000-000000000006"]').scrollIntoViewIfNeeded();
-      await expect.poll(() => Math.min(requests.map.length, requests.trips.length)).toBeGreaterThan(0);
+      await expect.poll(() => requests.trips.length).toBeGreaterThan(0);
       const pageRange = range(requests.trips);
       const dailyCount = requests.daily.length;
       const cards = () => page.locator('[data-testid="sensor-chip"]').allInnerTexts();
@@ -95,7 +95,6 @@ for (const viewport of [
 
       await press(1);
       await expect.poll(() => range(requests.trips)).toEqual(dayRange(1));
-      await expect.poll(() => range(requests.map)).toEqual(dayRange(1));
       expect(await pressed()).toEqual([false, true, false, false]);
       const clear = page.getByRole('button', { name: /^Clear .+ filter$/ });
       await expect(clear).toBeVisible();
@@ -108,6 +107,7 @@ for (const viewport of [
       expect(await pressed()).toEqual([false, false, false, false]);
 
       // The empty room above a short bar belongs to it too.
+      await plot.evaluate((element) => element.scrollIntoView({ block: 'center' }));
       const plotBox = (await plot.boundingBox())!;
       const barBox = (await bars.nth(0).boundingBox())!;
       if (viewport.touch) await page.touchscreen.tap(barBox.x + barBox.width / 2, plotBox.y + 8);
@@ -119,7 +119,7 @@ for (const viewport of [
       // Keyboard.
       await bars.nth(3).focus();
       await page.keyboard.press('Enter');
-      await expect.poll(() => range(requests.map)).toEqual(dayRange(3));
+      await expect.poll(() => range(requests.trips)).toEqual(dayRange(3));
       await expect(bars.nth(3)).toBeFocused();
       await page.keyboard.press(' ');
       await expect(clear).toHaveCount(0);
@@ -170,18 +170,114 @@ test('dragging across Daily Driving bars zooms without picking one', async ({ pa
   await expect(bars).toHaveCount(4);
 });
 
-test('the default Trips page puts the map next to Trip History', async ({ page }) => {
-  await installMocks(page);
+const CARD = { charts: 'd5000005-0000-0000-0000-000000000008', map: 'd5000005-0000-0000-0000-000000000005', table: 'd5000005-0000-0000-0000-000000000006' };
+
+for (const viewport of [
+  { name: 'desktop', width: 1280, height: 900, touch: false },
+  { name: 'tablet', width: 900, height: 1000, touch: false },
+  { name: 'phone', width: 390, height: 844, touch: true },
+]) {
+  test.describe(`Trips view toggle (${viewport.name})`, () => {
+    test.use({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.touch, isMobile: viewport.touch });
+
+    test('swaps the charts and the map in one place and remembers the choice', async ({ page }) => {
+      const requests = await installMocks(page);
+      await page.goto('/trips');
+      const card = (name: keyof typeof CARD) => page.locator(`[data-widget-id="${CARD[name]}"]`);
+      const toggle = page.getByRole('group', { name: 'Trips view' });
+      const option = (name: string) => toggle.getByRole('button', { name, exact: true });
+      const shot = async (name: string) => {
+        if (process.env.E2E_SCREENSHOTS) await page.screenshot({ path: `${process.env.E2E_SCREENSHOTS}/trips-${name}-${viewport.width}.png`, fullPage: true });
+      };
+      const bars = page.getByRole('group', { name: / by day\./ }).getByRole('button');
+
+      await expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
+      await expect(card('map')).toHaveCount(0);
+      await expect(bars).toHaveCount(4);
+      expect(requests.map).toHaveLength(0);
+      if (viewport.touch) {
+        for (const name of ['Charts', 'Map']) {
+          const box = (await option(name).boundingBox())!;
+          expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+        }
+      }
+      // The table starts right under the card, and no control sits on another.
+      const cellBefore = (await card('charts').boundingBox())!;
+      const tableBefore = (await card('table').boundingBox())!;
+      expect(tableBefore.y - (cellBefore.y + cellBefore.height)).toBeCloseTo(16, 0);
+      const toggleBefore = (await toggle.boundingBox())!;
+      const picker = (await page.getByRole('button', { name: 'Chart', exact: true }).boundingBox())!;
+      expect(picker.y).toBeGreaterThanOrEqual(toggleBefore.y + toggleBefore.height);
+      await shot('charts');
+
+      await bars.nth(1).press('Enter');
+      const clear = page.getByRole('button', { name: /^Clear .+ filter$/ });
+      await expect(clear).toBeVisible();
+
+      const scroll = await page.evaluate(() => window.scrollY);
+      await option('Map').click();
+      await expect(option('Map')).toHaveAttribute('aria-pressed', 'true');
+      await expect(option('Map')).toBeFocused();
+      await expect(card('charts')).toHaveCount(0);
+      expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
+      const toggleAfter = (await toggle.boundingBox())!;
+      expect([toggleAfter.x, toggleAfter.width, toggleAfter.height]).toEqual([toggleBefore.x, toggleBefore.width, toggleBefore.height]);
+      const tableAfter = (await card('table').boundingBox())!;
+      expect(toggleAfter.y - tableAfter.y).toBeCloseTo(toggleBefore.y - tableBefore.y, 0);
+      // The map opens on the picked day, which the table's chip still clears.
+      await expect.poll(() => requests.map.at(-1)?.get('from')?.slice(0, 10)).toBe(DAYS[1]);
+      await shot('map');
+      await clear.click();
+      await expect(clear).toHaveCount(0);
+      await expect.poll(() => requests.map.at(-1)?.get('from')?.slice(0, 10)).not.toBe(DAYS[1]);
+      expect(requests.saved).toEqual(['map']);
+
+      await page.reload();
+      await expect(option('Map')).toHaveAttribute('aria-pressed', 'true');
+      await expect(card('charts')).toHaveCount(0);
+
+      // The card's link shows the charts for this visit only.
+      await page.getByRole('button', { name: 'Show Daily Driving chart in Trip Charts' }).press('Enter');
+      await expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('button', { name: 'Chart', exact: true })).toContainText('Daily Driving');
+      await expect(card('charts')).toBeInViewport();
+      expect(requests.saved).toEqual(['map']);
+      await page.reload();
+      await expect(option('Map')).toHaveAttribute('aria-pressed', 'true');
+
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    });
+  });
+}
+
+test('Trips holds the place empty until the saved view is known', async ({ page }) => {
+  const requests = await installMocks(page, { tripsView: 'map', holdPreferences: true });
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/trips');
-  const top = async (id: string) => (await page.locator(`[data-widget-id="${id}"]`).boundingBox())!.y;
-  const [charts, map, table] = ['08', '05', '06'].map((suffix) => `d5000005-0000-0000-0000-0000000000${suffix}`);
-  await expect(page.locator(`[data-widget-id="${table}"]`)).toBeAttached();
-  expect(await top(charts!)).toBeLessThan(await top(map!));
-  expect(await top(map!)).toBeLessThan(await top(table!));
+  const slot = page.locator(`[data-widget-slot~="${CARD.map}"]`);
+  await expect(slot).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByRole('group', { name: 'Trips view' })).toHaveCount(0);
+  const before = (await slot.boundingBox())!;
+  expect(requests.daily).toHaveLength(0);
+  requests.releasePreferences();
+  await expect(page.getByRole('button', { name: 'Map', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect((await slot.boundingBox())!.height).toBeCloseTo(before.height, 0);
+  expect(requests.daily).toHaveLength(0);
 });
 
-async function installMocks(page: Page) {
-  const requests = { trips: [] as URLSearchParams[], map: [] as URLSearchParams[], daily: [] as URLSearchParams[] };
+async function installMocks(page: Page, options: { tripsView?: string; holdPreferences?: boolean } = {}) {
+  let tripsView = options.tripsView ?? 'charts';
+  let releasePreferences = () => {};
+  const preferencesReady = options.holdPreferences
+    ? new Promise<void>((resolve) => { releasePreferences = resolve; })
+    : Promise.resolve();
+  const requests = {
+    trips: [] as URLSearchParams[],
+    map: [] as URLSearchParams[],
+    daily: [] as URLSearchParams[],
+    saved: [] as string[],
+    releasePreferences: () => releasePreferences(),
+  };
   await page.routeWebSocket('**/v1/vehicles/live**', (socket) => socket.close());
   await page.route('**/v2/auth/preferences/theme', (route) => route.fulfill({
     status: 200,
@@ -208,8 +304,15 @@ async function installMocks(page: Page) {
     if (path === '/v1/auth/preferences/chart-favorites') {
       return json(route, { chart_favorites: {} });
     }
+    if (path === '/v1/auth/preferences/trips-view') {
+      tripsView = (request.postDataJSON() as { trips_view: string }).trips_view;
+      requests.saved.push(tripsView);
+      return json(route, { trips_view: tripsView });
+    }
     if (path === '/v1/auth/preferences') {
+      await preferencesReady;
       return json(route, {
+        trips_view: tripsView,
         units: {
           mode: 'imperial',
           distance_unit: 'miles',

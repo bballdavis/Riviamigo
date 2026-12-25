@@ -35,7 +35,7 @@ interface ChartLinkRequest {
 }
 
 interface DashboardChartLinkChannel {
-  /** Widgets shown on this dashboard right now. */
+  /** Widgets on this dashboard right now, with any the page's view toggle is holding back. */
   widgets: readonly WidgetInstance[];
   dashboardSlug: string | undefined;
   requests: Readonly<Record<string, ChartLinkRequest>>;
@@ -50,6 +50,8 @@ const DashboardChartLinkContext = React.createContext<DashboardChartLinkChannel 
 export interface DashboardChartLinkProviderProps {
   widgets: readonly WidgetInstance[];
   dashboardSlug: string | undefined;
+  /** Called before a section's chart opens, so a section that is not on screen can be shown. */
+  onOpenSection?: ((sectionWidgetId: string) => void) | undefined;
   /** The dashboard's grid; a section is found by its `data-widget-id` cell inside it. */
   rootRef: React.RefObject<HTMLElement | null>;
   children: React.ReactNode;
@@ -59,6 +61,7 @@ export function DashboardChartLinkProvider({
   widgets,
   dashboardSlug,
   rootRef,
+  onOpenSection,
   children,
 }: DashboardChartLinkProviderProps) {
   const [requests, setRequests] = React.useState<Record<string, ChartLinkRequest>>({});
@@ -80,9 +83,10 @@ export function DashboardChartLinkProvider({
         ...current,
         [link.sectionWidgetId]: { chartSlug: link.chartSlug, seq },
       }));
+      onOpenSection?.(link.sectionWidgetId);
       reveal(link.sectionWidgetId);
     },
-    [reveal]
+    [onOpenSection, reveal]
   );
 
   const settle = React.useCallback((sectionWidgetId: string, seq: number) => {
@@ -224,6 +228,8 @@ function findSectionCell(root: HTMLElement | null, sectionWidgetId: string): HTM
   if (!root) return null;
   for (const cell of root.querySelectorAll<HTMLElement>('[data-widget-id]')) {
     if (cell.dataset.widgetId === sectionWidgetId) return cell;
+    // Two cards sharing one cell: it is the place for either, whichever is showing.
+    if (cell.dataset.widgetSlot?.split(' ').includes(sectionWidgetId)) return cell;
   }
   return null;
 }
