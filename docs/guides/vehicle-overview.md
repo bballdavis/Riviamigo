@@ -15,7 +15,7 @@ to any other dashboard from the editor's **Add widget** catalog.
 
 ## Cluster view
 
-![The Vehicle Overview in cluster view, with every door locked and the front left window open](../assets/guides/dashboards/vehicle-overview-cluster.webp)
+![The Vehicle Overview in cluster view, with the front left window open and the front right door unlocked](../assets/guides/dashboards/vehicle-overview-cluster.webp)
 
 The cluster view has three areas, left to right:
 
