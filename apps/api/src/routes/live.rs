@@ -384,8 +384,11 @@ async fn handle_socket(
                         break;
                     }
                     Err(_) => {
-                        warn!(vehicle_id = %vehicle_id, reason = "timeout", "live authorization check timed out");
-                        close_live(&mut sink, 1011, "Authorization unavailable").await;
+                        let (code, reason) = unanswered_check_close(expiry, tokio::time::Instant::now());
+                        if code == 1011 {
+                            warn!(vehicle_id = %vehicle_id, reason = "timeout", "live authorization check timed out");
+                        }
+                        close_live(&mut sink, code, reason).await;
                         break;
                     }
                 }
@@ -414,6 +417,19 @@ async fn handle_socket(
         }
     }
     debug!(vehicle_id = %vehicle_id, "live socket closed");
+}
+
+/// How to close when the authorization check got no answer in time. The check
+/// never outlasts the session, so it may be the session that ran out.
+fn unanswered_check_close(
+    expiry: tokio::time::Instant,
+    now: tokio::time::Instant,
+) -> (u16, &'static str) {
+    if now >= expiry {
+        (4401, "Session expired")
+    } else {
+        (1011, "Authorization unavailable")
+    }
 }
 
 async fn send_live(
