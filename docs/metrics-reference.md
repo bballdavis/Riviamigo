@@ -119,6 +119,8 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Metric | Unit | Source | Notes |
 |--------|------|--------|-------|
 | Avg efficiency (period) | Wh/mi | Aggregate | Configurable window; leaves out trips with a trailer unless a tag filter is on |
+| Avg gross efficiency (period) | Wh/mi | Aggregate | The same trips, with regenerated energy added back; empty when none of them has a regen reading |
+| Avg trip speed (period) | mph | Aggregate | Distance ÷ trip time, stops included, over every trip; the average in Overview's Speed popup |
 | Overall efficiency (incl. parked) | Wh/mi | Aggregate | (Usable energy at the start − at the end + energy charged into the battery) ÷ trip miles; empty under 48 h, 1 mi, or 5% of the pack, and with a tag filter |
 | P10 / P90 efficiency | Wh/mi | Aggregate | Distribution percentiles |
 | Efficiency by drive mode | Wh/mi | Aggregate | Grouped bar chart |

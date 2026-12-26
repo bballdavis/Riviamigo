@@ -22,10 +22,11 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
 
 - **Summary chips** for the period: **Avg Consumption (net)**, **Overall
   Efficiency (incl. parked)**, **Avg Consumption (gross)**, **Miles Driven**,
-  and **Avg Outside Temp**. Net
+  **Avg Speed**, and **Avg Outside Temp**. Net
   consumption is the battery energy a drive used per distance, after
   regenerative braking put some back. Gross consumption adds that regenerated
-  energy back, so it shows what the driving itself took. The outside
+  energy back, so it shows what the driving itself took: see
+  [Gross consumption](#gross-consumption). The outside
   temperature is an estimate along each trip's route.
 - **Efficiency Charts**, with a dropdown to switch between **Efficiency
   Trend** (each trip's efficiency with a rolling trend), **Efficiency by
@@ -41,8 +42,8 @@ miles are behind it.
 
 Towing can double what a drive uses, so trips with a trailer connected are left
 out of the average, gross, and net efficiency, the trend, and the temperature,
-speed, and trip length charts. They still count in **Miles Driven** and in
-**Overall Efficiency**, which covers all the energy used. When a period has
+speed, and trip length charts. They still count in **Miles Driven**,
+**Avg Speed**, and **Overall Efficiency**, which covers all the energy used. When a period has
 towing trips, the popup on **Avg Consumption (net)** says how many miles were
 left out and what they averaged. In **Efficiency by Drive Mode**, the
 **Towing** row keeps its trips.
@@ -55,6 +56,24 @@ wrong, such as a bike rack with plugged-in lights, correct the trip on
 
 Every chart follows the page's date range, trip tag filter, and units. The info
 icon beside the chart dropdown explains how to read the chart you have open.
+
+### Gross consumption
+
+**Avg Consumption (gross)** covers the same trips as **Avg Consumption (net)**,
+so the gap between the two is the energy that braking put back. A trip without
+a regen reading counts with nothing added.
+
+Many vehicles don't report regen. When no trip in the period has a reading, the
+card shows a dash, and its popup says that the vehicle hasn't reported regen.
+
+### Average speed
+
+**Avg Speed** is the distance driven divided by the total trip time, stops
+included, so it is lower than your cruising speed. It counts every trip in the
+period, with or without a trailer, and matches the average in the **Speed**
+popup on Overview for the same dates. Select the card to open **Efficiency by
+Speed** and see how that speed compares with others. With no trips in the
+period, it shows a dash.
 
 ## Overall Efficiency
 

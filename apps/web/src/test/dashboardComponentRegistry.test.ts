@@ -45,6 +45,16 @@ describe('dashboard component registry', () => {
     expect(topStats.some((widget) => widget.definitionId === 'trips.stat')).toBe(false);
   });
 
+  it('gives Efficiency two even rows of three cards, with speed beside distance', () => {
+    const widgets = DEFAULT_DASHBOARDS.find((item) => item.slug === 'efficiency')?.widgets ?? [];
+    const row = (y: number) => widgets
+      .filter((widget) => widget.layout.y === y)
+      .sort((a, b) => a.layout.x - b.layout.x)
+      .map((widget) => [widget.definitionId, widget.layout.x, widget.layout.w, widget.layout.h]);
+    expect(row(0)).toEqual([['avg_efficiency', 0, 4, 2], ['overall_efficiency', 4, 4, 2], ['avg_gross_efficiency', 8, 4, 2]]);
+    expect(row(2)).toEqual([['trip_miles', 0, 4, 2], ['avg_trip_speed_mph', 4, 4, 2], ['avg_outside_temp_c', 8, 4, 2]]);
+  });
+
   it('keeps the API trips seed aligned with the frontend default layout', () => {
     const apiTrips = JSON.parse(
       readFileSync(

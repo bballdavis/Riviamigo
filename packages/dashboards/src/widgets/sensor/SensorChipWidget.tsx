@@ -166,7 +166,7 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
   const { selectedIds, tripRegistry } = useTripSelection();
   const needsHealth = options.dataSource === 'batteryHealth';
   const needsCharging = options.dataSource === 'chargingSummary';
-  const needsEfficiency = metric === 'avg_efficiency' || options.dataSource === 'efficiencySummary';
+  const needsEfficiency = usesEfficiencySummary(metric) || options.dataSource === 'efficiencySummary';
   const needsStatus = options.dataSource === 'vehicleStatus' || usesStatus(options);
   const tripSelectionStat = (ctx.dashboardSlug === 'trips' || options.tripSelectionAware)
     ? getTripStatKind(metric)
@@ -447,6 +447,11 @@ function resolveInlineSecondary(
   return `${options.inlineSecondaryPrefix}${formatMetricValue(value, options.inlineSecondaryUnit)}`;
 }
 
+/** Net consumption reads the summary; gross needs it to say why it is missing. */
+function usesEfficiencySummary(metric: string | null) {
+  return metric === 'avg_efficiency' || metric === 'avg_gross_efficiency';
+}
+
 function usesStatus(options: Required<SensorChipOptions>) {
   return [
     options.valuePath,
@@ -549,7 +554,7 @@ function sensorDataRequirements(instance: WidgetInstance): DashboardDataRequirem
     } : {}),
     ...(options.dataSource === 'batteryHealth' ? { batteryHealth: true } : {}),
     ...(options.dataSource === 'chargingSummary' ? { chargingSummary: true } : {}),
-    ...(metric === 'avg_efficiency' || options.dataSource === 'efficiencySummary' ? { efficiencySummary: true } : {}),
+    ...(usesEfficiencySummary(metric) || options.dataSource === 'efficiencySummary' ? { efficiencySummary: true } : {}),
     ...(options.dataSource === 'vehicleStatus' || usesStatus(options) ? { status: true } : {}),
   };
 }

@@ -13,7 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChartDefinitionV1, ChartRecord } from '@riviamigo/types';
 import chartSeeds from '../../../../packages/dashboards/src/charts/defaults/defaults.json';
-import { DashboardRenderer, type DashboardConfig, type WidgetInstance } from '@riviamigo/dashboards';
+import { DEFAULT_DASHBOARDS, DashboardRenderer, type DashboardConfig, type WidgetInstance } from '@riviamigo/dashboards';
 import {
   ChartLinkResolver,
   DashboardChartLinkProvider,
@@ -412,6 +412,17 @@ describe('linked card in view mode', () => {
     expect(
       screen.getByRole('button', { name: 'Clear State of Charge as your default chart' })
     ).toBeInTheDocument();
+  });
+
+  it('opens Efficiency by Speed from Avg Speed on the built-in Efficiency page', () => {
+    const efficiency = DEFAULT_DASHBOARDS.find((item) => item.slug === 'efficiency')!;
+    render(<DashboardRenderer config={efficiency} ctx={{ ...CTX, dashboardSlug: 'efficiency' }} />);
+    const section = efficiency.widgets.find((widget) => widget.componentType === 'chart')!;
+    const picker = () => within(document.querySelector<HTMLElement>(`[data-widget-id="${section.id}"]`)!).getByRole('button', { name: 'Chart' });
+
+    expect(picker()).not.toHaveTextContent('Efficiency by Speed');
+    fireEvent.click(screen.getByRole('button', { name: 'Show Efficiency by Speed chart in Efficiency Charts' }));
+    expect(picker()).toHaveTextContent('Efficiency by Speed');
   });
 
   it('opens from the keyboard with Enter and Space', async () => {
