@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { chartPickStore } from './chartPicks';
 import { UNSIGNED_TOKEN } from './infoPopupHelpers';
 
 /**
@@ -511,6 +512,7 @@ async function installMocks(page: Page, options: {
     headers: { etag: '"theme-dark"' },
     body: JSON.stringify({ schemaVersion: 2, mode: options.mode ?? 'dark', selection: { kind: 'builtin', themeId: 'classic' } }),
   }));
+  const chartPicks = chartPickStore();
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -530,6 +532,7 @@ async function installMocks(page: Page, options: {
     if (path === '/v1/auth/preferences/chart-favorites') {
       return json(route, { chart_favorites: {} });
     }
+    if (path === '/v1/auth/preferences/chart-picks') return json(route, chartPicks.save(request));
     if (path === '/v1/auth/preferences/trips-view') {
       tripsView = (request.postDataJSON() as { trips_view: string }).trips_view;
       requests.saved.push(tripsView);
@@ -538,6 +541,7 @@ async function installMocks(page: Page, options: {
     if (path === '/v1/auth/preferences') {
       await preferencesReady;
       return json(route, {
+        chart_picks: chartPicks.picks,
         ...(tripsView === null ? {} : { trips_view: tripsView }),
         units: {
           mode: 'imperial',
