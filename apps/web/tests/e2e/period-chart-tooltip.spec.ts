@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { chartPickStore } from './chartPicks';
+import { NO_DRIVING_COST } from './drivingCost';
 
 /** The Charging Cost and Energy Charged tooltips: like values line up in columns, and nothing wraps. */
 
@@ -164,6 +165,7 @@ async function installMocks(page: Page) {
     if (path === '/v1/places') return json(route, []);
     if (path === '/v1/metrics/catalog') return json(route, { metrics: [] });
     if (path === '/v1/charging/summary') return json(route, {});
+    if (path === '/v1/trips/cost-per-mile') return json(route, NO_DRIVING_COST);
     return json(route, {});
   });
 }
