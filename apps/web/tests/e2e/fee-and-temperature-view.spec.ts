@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { chartPickStore } from './chartPicks';
 
 /** The session fee inside a charging cost, and the two views of Efficiency by Temperature. */
 
@@ -109,6 +110,12 @@ for (const viewport of VIEWPORTS) {
     await openTemperature(page);
     await expect(line).toHaveAttribute('aria-pressed', 'true');
     await expect(combo).toBeVisible();
+
+    // A refresh keeps the view too.
+    await page.reload();
+    await openTemperature(page);
+    await expect(line).toHaveAttribute('aria-pressed', 'true');
+    await expect(combo).toBeVisible();
   });
 }
 
@@ -175,6 +182,7 @@ async function installMocks(page: Page, temperatureView?: string) {
     headers: { etag: '"theme-dark"' },
     body: JSON.stringify({ schemaVersion: 2, mode: 'dark', selection: { kind: 'builtin', themeId: 'classic' } }),
   }));
+  const chartPicks = chartPickStore();
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -194,8 +202,10 @@ async function installMocks(page: Page, temperatureView?: string) {
     if (path === '/v1/auth/preferences/chart-favorites') {
       return json(route, { chart_favorites: {} });
     }
+    if (path === '/v1/auth/preferences/chart-picks') return json(route, chartPicks.save(request));
     if (path === '/v1/auth/preferences') {
       return json(route, {
+        chart_picks: chartPicks.picks,
         units: {
           mode: 'imperial',
           distance_unit: 'miles',
