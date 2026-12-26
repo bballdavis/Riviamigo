@@ -770,7 +770,7 @@ function TireGauge({
   status: string | null;
   valid: boolean | null;
   availability: StatusAvailabilitySummary | null;
-  /** What this tire needs, such as "3.0 psi low". */
+  /** What this tire needs, such as "3.0 low". */
   badge: string | null;
 }) {
   const state = getTireState(status, valid, availability);
@@ -802,8 +802,8 @@ function TireGauge({
       icon="lucide:gauge"
       valueTone={valueTone}
       valueSize="lg"
-      footnote={badge ? (
-        <span data-testid="tire-badge" className="mt-1.5 flex">
+      valueBadge={badge ? (
+        <span data-testid="tire-badge" className="flex">
           <Badge variant={valueTone === 'neutral' ? 'default' : valueTone} size="sm" className="whitespace-nowrap">
             {badge}
           </Badge>

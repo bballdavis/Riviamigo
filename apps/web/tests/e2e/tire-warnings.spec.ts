@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { installApiMocks } from './infoPopupHelpers';
 
-/** Each tire's warning sits in that tire's own card, whole and lined up with the others. */
+/** Each tire's warning sits at the right end of its reading's row, whole and lined up with the others. */
 // The sample vehicle's target is 40 psi.
 const CASES = {
   low: { status: { tire_fl_psi: 37, tire_fr_psi: 37, tire_rl_psi: 37.3, tire_rr_psi: 36.6 }, flagged: 4 },
@@ -31,7 +31,7 @@ for (const theme of ['light', 'dark'] as const) {
             && value === tone(chip.querySelector('[data-testid="tire-badge"]')!.firstElementChild!);
         }))).toBe(true);
         await expect(card.getByTestId('tire-target-note')).not.toContainText('below target');
-        for (const width of [320, 390, 470, 768, 1280]) {
+        for (const width of [320, 360, 375, 390, 470, 768, 1280]) {
           await page.setViewportSize({ width, height: 900 });
           await expect.poll(() => card.evaluate((root) => {
             const chips = [...root.querySelectorAll('[data-testid="sensor-chip"]')];
@@ -39,11 +39,17 @@ for (const theme of ['light', 'dark'] as const) {
             const inside = chips.every((chip) => {
               const outer = chip.getBoundingClientRect();
               const badge = chip.querySelector('[data-testid="tire-badge"]')!.firstElementChild!.getBoundingClientRect();
-              return badge.right <= outer.right - 8 && badge.bottom <= outer.bottom - 8 && badge.height < 30;
+              const value = chip.querySelector('[data-testid="sensor-chip-amount"]')!.getBoundingClientRect();
+              // Only the narrowest phones put it under the reading.
+              const placed = innerWidth < 375
+                ? badge.top >= value.bottom - 4
+                : badge.left >= value.right && badge.top >= value.top - 4 && badge.bottom <= value.bottom + 4
+                  && Math.abs(outer.right - badge.right - 13) < 2;
+              return placed && badge.right <= outer.right - 8 && badge.bottom <= outer.bottom - 8 && badge.height < 30;
             });
             return inside && Math.abs(tops[0]! - tops[1]!) < 1 && Math.abs(tops[2]! - tops[3]!) < 1;
           }), { message: `${width}px` }).toBe(true);
-          if (width === 390 || width === 470 || width === 1280) await card.screenshot({ path: info.outputPath(`${width}.png`) });
+          if (width === 320 || width === 375 || width === 390 || width === 470 || width === 1280) await card.screenshot({ path: info.outputPath(`${width}.png`) });
         }
       });
     }

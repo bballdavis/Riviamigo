@@ -41,6 +41,8 @@ export interface SensorChipCardProps {
   /** The value, usually a `SensorChipValue`. */
   value: React.ReactNode;
   inlineSecondary?: string;
+  /** A short badge at the right end of the value's row. Pair it with a `SensorChipValue` that has `besideBadge`. */
+  valueBadge?: React.ReactNode;
   /** Small line under the value, such as a selection or last-updated label. */
   footnote?: React.ReactNode;
   secondary?: React.ReactNode;
@@ -93,6 +95,7 @@ export function SensorChipCard({
   sprite,
   value,
   inlineSecondary,
+  valueBadge,
   footnote,
   secondary,
   centered = !sprite,
@@ -225,11 +228,13 @@ export function SensorChipCard({
             />
           </div>
 
-          <div className="mt-1.5 flex items-baseline gap-1">
+          <div className={cn('mt-1.5 flex items-baseline gap-1', valueBadge && 'flex-wrap justify-between')}>
             {value}
             {inlineSecondary ? (
               <span className="min-w-0 truncate font-mono text-sm tabular-nums text-fg-tertiary">{inlineSecondary}</span>
             ) : null}
+            {/* The narrowest chips have no room beside the value, so there every badge goes under it. */}
+            {valueBadge ? <span className="flex shrink-0 self-center @max-[7.25rem]/chip:basis-full">{valueBadge}</span> : null}
           </div>
           {footnote}
           {secondary ? <p className="mt-0.5 truncate text-xs text-fg-tertiary">{secondary}</p> : null}
@@ -244,7 +249,14 @@ export interface SensorChipValueProps {
   toneClass: string;
   style?: React.CSSProperties;
   size?: 'sm' | 'md' | 'lg';
+  /** Leaves room for the card's `valueBadge` on the same line. */
+  besideBadge?: boolean;
 }
+
+/** Room for a badge as long as "10.2 low", in rem. */
+const BADGE_ROOM_REM = 3.5;
+/** The smallest a value gets to make that room. */
+const BESIDE_BADGE_MIN_REM = 1;
 
 // Each size keeps its type-scale step (xl, 2xl, 3xl) as the ceiling and a
 // floor one step down. A text value takes the largest size between them at
@@ -288,13 +300,15 @@ export function valueWidthEm(value: string): number {
  * beside the number and never wraps away from it; assistive technology
  * reads the value as one phrase.
  */
-export function SensorChipValue({ children, toneClass, style, size = 'md' }: SensorChipValueProps) {
+export function SensorChipValue({ children, toneClass, style, size = 'md', besideBadge = false }: SensorChipValueProps) {
   const text = typeof children === 'string' ? children : null;
   const parts = text === null ? null : splitValueUnit(text);
   const widthEm = text === null ? 0 : valueWidthEm(text);
   // Options are stored untyped, so an imported dashboard can name a size that
   // does not exist; it gets the default rather than failing the page.
   const { min, max, className } = VALUE_SIZE[size] ?? VALUE_SIZE.md;
+  const room = besideBadge ? `(100cqi - ${BADGE_ROOM_REM}rem)` : '100cqi';
+  const smallest = besideBadge ? BESIDE_BADGE_MIN_REM : min;
   return (
     <span
       className={cn(
@@ -305,7 +319,7 @@ export function SensorChipValue({ children, toneClass, style, size = 'md' }: Sen
       )}
       style={{
         textShadow: 'var(--rm-value-halo)',
-        ...(widthEm > 0 ? { fontSize: `clamp(${min}rem, calc(100cqi / ${widthEm.toFixed(2)}), ${max}rem)` } : {}),
+        ...(widthEm > 0 ? { fontSize: `clamp(${smallest}rem, calc(${room} / ${widthEm.toFixed(2)}), ${max}rem)` } : {}),
         ...style,
       }}
     >

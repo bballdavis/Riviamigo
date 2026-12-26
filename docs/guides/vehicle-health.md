@@ -179,8 +179,8 @@ Some rows read differently by model:
   manage the vehicle, its **Change** button opens the vehicle in **Settings >
   Vehicles** with the **Target Tire Pressure** field selected; otherwise the
   chip names **Settings > Vehicles**. A tire 3 psi or more below the target
-  makes the badge **Check**, and its own card says how far off it is, such as
-  **5 psi low**; the other tires then show **OK**. Hover, focus, or tap a
+  makes the badge **Check**, and a tag beside its reading says how far off it
+  is, such as **5 low**; the other tires then show **OK**. Hover, focus, or tap a
   **Check** badge to see the reason.
 - **Doors & Windows** has a card for each opening your model has: the frunk,
   the liftgate or tailgate, and the four doors. A door's card shows the door

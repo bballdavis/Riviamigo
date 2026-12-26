@@ -715,7 +715,7 @@ describe('/vehicle-health page cleanup', () => {
       const cards = screen.getAllByTestId('sensor-chip');
       expect(cards).toHaveLength(4);
       for (const card of cards) {
-        expect(within(card).getByTestId('tire-badge')).toHaveTextContent('5.0 psi low');
+        expect(within(card).getByTestId('tire-badge')).toHaveTextContent('5.0 low');
       }
       for (const id of [
         'health-signal-freshness',
@@ -738,7 +738,7 @@ describe('/vehicle-health page cleanup', () => {
     try {
       render(<HealthContent />);
       expect(screen.getAllByTestId('tire-badge').map((badge) => badge.textContent)).toEqual([
-        'OK', '3.4 psi low', 'OK', 'OK',
+        'OK', '3.4 low', 'OK', 'OK',
       ]);
     } finally {
       mockUseCurrentVehicleStatus.mockImplementation(() => ({ data: statusBase }));
