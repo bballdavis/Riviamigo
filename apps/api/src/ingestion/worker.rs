@@ -42,12 +42,14 @@ mod charge_close_tests;
 mod cold_limit_tests;
 mod gnss_gate;
 mod lock_clock;
+mod mode_clock;
 #[cfg(test)]
 mod standby_tests;
 mod state_decisions;
 
 use gnss_gate::GnssClock;
 use lock_clock::LockClock;
+use mode_clock::ModeClock;
 use state_decisions::{is_synthetic_control, runtime_health_update_for_ws_control};
 
 /// `message_type` of a Parallax cabin temperature frame.
@@ -706,6 +708,7 @@ pub async fn run_vehicle_worker(
     let mut last_ws_inbound_at = tokio::time::Instant::now();
     let mut closure_motion = ClosureMotionTracker::default();
     let mut tire_validity = TireValidityGate::default();
+    let mut mode_clock = ModeClock::default();
     let mut lock_clock = LockClock::seeded(&pool, vehicle_id, Utc::now()).await;
     let mut drive_states = StateRecorder::new(Source::VehicleState);
     let mut state_reconcile_interval = tokio::time::interval(STATE_PERIOD_RECONCILE_INTERVAL);
@@ -908,8 +911,10 @@ pub async fn run_vehicle_worker(
         // Before anything reads the sample: a parked vehicle's "not valid"
         // tire flags must not reach the live stream or the stored status.
         tire_validity.observe(&mut event);
-        // Likewise a delayed lock report must not undo a newer one.
+        // Likewise a delayed lock report or a re-sent drive mode must not undo
+        // a newer one.
         lock_clock.observe(&mut event, snapshot_source_at, inbound.received_at);
+        mode_clock.observe(&mut event, snapshot_source_at, inbound.received_at);
         if !is_parallax {
             record_cold_limits(&pool, vehicle_id, &event, &mut drive_states).await;
         }

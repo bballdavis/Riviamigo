@@ -645,16 +645,18 @@ async fn load_trip_row(
     pool: &sqlx::PgPool,
     id: Uuid,
     vehicle_id: Uuid,
-    user_id: Uuid,
+    auth: &AuthUser,
 ) -> Result<TripRow, AppError> {
     let sql = format!("{} WHERE t.id=$1 AND t.vehicle_id=$2", trip_row_select(3));
-    sqlx::query_as::<_, TripRow>(sqlx::AssertSqlSafe(sql.as_str()))
+    let mut trip = sqlx::query_as::<_, TripRow>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .bind(vehicle_id)
-        .bind(user_id)
+        .bind(auth.user_id)
         .fetch_optional(pool)
         .await?
-        .ok_or(AppError::NotFound)
+        .ok_or(AppError::NotFound)?;
+    trip.drive_data.redact_for(auth);
+    Ok(trip)
 }
 
 async fn list_trips(
@@ -697,7 +699,7 @@ async fn list_trips(
             .unwrap_or_default()
             .order_by(p.sort_dir.unwrap_or_default()),
     );
-    let rows = sqlx::query_as::<_, TripRow>(sqlx::AssertSqlSafe(rows_sql.as_str()))
+    let mut rows = sqlx::query_as::<_, TripRow>(sqlx::AssertSqlSafe(rows_sql.as_str()))
         .bind(vid)
         .bind(from)
         .bind(to)
@@ -738,6 +740,9 @@ async fn list_trips(
         .await?;
 
     tx.rollback().await?;
+    for trip in &mut rows {
+        trip.drive_data.redact_for(&auth);
+    }
 
     Ok(Json(serde_json::json!({
         "data": rows,
@@ -835,7 +840,7 @@ async fn get_trip(
     require_vehicle_access(&auth, vid)?;
     require_vehicle_read_access(&state.pool, &auth, vid).await?;
 
-    let row = load_trip_row(&state.pool, id, vid, auth.user_id).await?;
+    let row = load_trip_row(&state.pool, id, vid, &auth).await?;
 
     Ok(Json(row))
 }
@@ -1007,7 +1012,7 @@ async fn get_trip_detail(
     require_vehicle_access(&auth, vid)?;
     require_vehicle_read_access(&state.pool, &auth, vid).await?;
 
-    let trip = load_trip_row(&state.pool, id, vid, auth.user_id).await?;
+    let trip = load_trip_row(&state.pool, id, vid, &auth).await?;
 
     let duration_seconds = trip
         .duration_seconds

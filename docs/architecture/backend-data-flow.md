@@ -133,6 +133,9 @@ re-sent Parallax snapshot by its source time, and any other reading by its
 frame. Locks are never compared with gear, power or door reports. A removed
 reading is not written to history.
 
+A drive mode in a re-sent Parallax snapshot is removed the same way when either
+feed has reported a newer one (`worker/mode_clock.rs`).
+
 Readings are ordered by that source time, also when it is ahead of a slow server
 clock. An unlock is accepted too when it is no older once both times are capped
 at their arrival, so a lock dated ahead cannot hold it off. A locked reading

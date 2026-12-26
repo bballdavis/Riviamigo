@@ -134,7 +134,7 @@ vehicle did not report it:
 | `pack_temp_avg_c`, `pack_temp_min_c`, `pack_temp_max_c` | High-voltage battery cells over the trip; the detail's `samples` has them over time under the same names |
 | `accel_limited_cold_seconds`, `regen_limited_cold_seconds`, `power_limited_cold_seconds` | Seconds the cold limited each one; `0` when it never did |
 | `trailer_connected`, `trailer_source` | `trailer_source` is `vehicle`, or `manual` once a user corrected it |
-| `driver_id`, `driver_name`, `driver_source` | `driver_name` is the user's name for the driver, or `Driver 2` |
+| `driver_id`, `driver_name`, `driver_source` | `driver_name` is the user's name for the driver, or `Driver 2`; always `null` with an API key |
 | `plan` | The navigation plan to the next stop: `planned_at`, `start_soc`, `arrival_soc`, `energy_kwh`, `distance_mi`, then `driven_mi` and `used_kwh` from there to the end of the trip, and `reached`: whether the trip ended about where the plan did, `null` when that is not known |
 
 `PATCH .../drive-data` takes `driver` (a driver's ID, `none`, or `vehicle`) and

@@ -482,4 +482,34 @@ async fn members_read_drivers_and_only_managers_change_anything() {
     .await
     .unwrap();
     assert_eq!(unchanged, (Some("Alex".into()), Some(false), None));
+
+    // A trip names its driver to people, not to an API key.
+    sqlx::query(
+        "UPDATE riviamigo.trips SET driver_id = $1, driver_source = 'vehicle' WHERE id = $2",
+    )
+    .bind(driver)
+    .bind(trip)
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    for (token, name) in [(&viewer, json!("Alex")), (&key, Value::Null)] {
+        for (path, row) in [
+            (
+                format!("/v1/trips?vehicle_id={vehicle}&lifetime=true"),
+                "/items/0",
+            ),
+            (format!("/v1/trips/{trip}?vehicle_id={vehicle}"), ""),
+            (
+                format!("/v1/trips/{trip}/detail?vehicle_id={vehicle}"),
+                "/trip",
+            ),
+        ] {
+            let body = app.ok(&path, token).await;
+            let row = body.pointer(row).expect("trip");
+            assert_eq!(row["trailer_connected"], json!(false), "{path}");
+            assert_eq!(row["driver_name"], name, "{path}");
+            assert_eq!(row["driver_id"].is_null(), name.is_null(), "{path}");
+            assert_eq!(row["driver_source"].is_null(), name.is_null(), "{path}");
+        }
+    }
 }
