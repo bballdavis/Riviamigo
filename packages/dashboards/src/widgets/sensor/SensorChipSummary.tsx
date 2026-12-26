@@ -29,6 +29,8 @@ export interface SensorChipSummaryProps {
   definitionId?: string;
   icon?: SensorIconKey;
   secondary?: React.ReactNode;
+  /** A second figure of the same kind, small and grey beside the value. */
+  inlineSecondary?: string | undefined;
   /** A short status badge at the right end of the value's row. */
   valueBadge?: React.ReactNode;
   labelSuffix?: string;
@@ -64,6 +66,7 @@ export function SensorChipSummary({
   definitionId,
   icon: iconProp,
   secondary,
+  inlineSecondary,
   valueBadge,
   labelSuffix,
   subtitle,
@@ -119,6 +122,7 @@ export function SensorChipSummary({
           {value}
         </SensorChipValue>
       }
+      {...(inlineSecondary ? { inlineSecondary } : {})}
       valueBadge={valueBadge}
       secondary={secondary ?? null}
       info={info}

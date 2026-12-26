@@ -36,8 +36,9 @@ From top to bottom:
   **DC Charging Curve Trend**. See [Charging charts](#charging-charts).
 - **Charging Sessions**, the table of sessions in the period.
 
-Select a day in **Daily Charge Sessions** to limit the table to that day.
-Select it again to clear the limit.
+Select a day in **Daily Charge Sessions** to limit the table to that day. The
+other bars dim, and a label above the table names the day; select its **×**, or
+the same bar again, to show every session.
 
 **Total Energy** adds up the energy Rivian reports the charger delivered. Its
 second line gives the part of it that went into the battery, for example
@@ -82,7 +83,7 @@ one. If some sessions had no energy recorded, **Avg / Session** counts them as
 
 **Energy Charged** and **Charging Cost** each draw one bar per day, week, or
 month. Pick the period with **Day**, **Week**, and **Month** in the top right corner of
-the chart. The pick lasts until you reload the page. To change the period a
+the chart. Your pick is saved to your account. To change the period a
 chart opens with, edit the chart: see
 [Default period](./chart-customization.md#default-period). Weeks start on
 Sunday, and a session counts on the day it started.

@@ -4,7 +4,7 @@ import {
   useAuth, useBasemapConfig, useResolvedVehicleSelection, useTripDetailData, useUpdateTripTagAssignments, useUserPreferences,
 } from '@riviamigo/hooks';
 import { useDocumentTheme } from '@riviamigo/ui/hooks';
-import { Button, PageLayout } from '@riviamigo/ui/primitives';
+import { Button, ChipRow, PageLayout } from '@riviamigo/ui/primitives';
 import { SensorChipSummary, TripTagPicker } from '@riviamigo/dashboards';
 import type { TripDetailSamples } from '@riviamigo/types';
 import { TripTagBadge } from '@riviamigo/ui/tables';
@@ -358,7 +358,7 @@ export function TripDetailContent() {
           />
         ) : (
           <>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <ChipRow>
               <SensorChipSummary title="Distance Driven" value={trip ? formatMiles(trip.distance_mi) : '—'} icon="lucide:map-pin" dataAccent="series-03" valueColor="data" info={missingStat(!trip, '')} />
               <SensorChipSummary
                 title={`Avg. Effic. (${getEfficiencyUnitLabel()})`}
@@ -368,10 +368,15 @@ export function TripDetailContent() {
                 valueColor="data"
                 info={missingStat(trip?.efficiency_wh_mi == null, "This trip doesn't have an efficiency figure.")}
               />
-              <SensorChipSummary title="Avg. Speed" value={avgSpeed != null ? formatMph(avgSpeed) : '—'} icon="lucide:car" info={missingStat(avgSpeed == null, 'This trip has no recorded duration to work out a speed from.')} />
-              <SensorChipSummary title="Top Speed" value={topSpeed != null ? formatMph(topSpeed) : '—'} icon="lucide:zap" info={missingStat(topSpeed == null, 'This trip was saved without speed readings.')} />
+              <SensorChipSummary
+                title="Avg. Speed"
+                value={avgSpeed != null ? formatMph(avgSpeed) : '—'}
+                icon="lucide:car"
+                inlineSecondary={topSpeed != null ? `Max ${formatMph(topSpeed)}` : undefined}
+                info={missingStat(avgSpeed == null, 'This trip has no recorded duration to work out a speed from.')}
+              />
               <SensorChipSummary title="Duration" value={durationMin !== undefined ? formatDuration(durationMin) : '—'} icon="lucide:clock-3" info={missingStat(durationMin === undefined, 'This trip has no recorded duration.')} />
-            </div>
+            </ChipRow>
 
             <section className="space-y-4">
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">

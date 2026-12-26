@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-import { DailyChargeSessionsChart, DailyEnergyBarChart, topRoundedBarPath } from '../../../../packages/ui/src/charts/DailyChargeSessionsChart';
+import { DailyChargeSessionsChart, DailyChargingBarChart, DailyEnergyBarChart, topRoundedBarPath } from '../../../../packages/ui/src/charts/DailyChargeSessionsChart';
+import { CHART_BAR_STYLE } from '../../../../packages/ui/src/charts/ChartProvider';
 
 function makeDays(count: number) {
   return Array.from({ length: count }, (_, index) => {
@@ -329,6 +330,38 @@ describe('DailyChargeSessionsChart', () => {
     pointerEvent('pointerup', 200, zoomedBar);
     fireEvent.click(zoomedBar);
     expect(onDayClick).toHaveBeenLastCalledWith('2024-01-02');
+  });
+
+  it('maps a drag to the bars under it when the chart is wider than its drawing', () => {
+    render(<DailyEnergyBarChart daily={makeDays(9)} height={528} />);
+    const chart = screen.getByTestId('daily-energy-chart');
+    // The drawing is 960 wide and centered, so 123 px stay empty on each side.
+    Object.defineProperty(chart, 'getBoundingClientRect', { value: () => ({ left: 0, width: 1206, height: 528 }) });
+    const middleOfBar = (bar: number) => 123 + 70 + ((960 - 70 - 24) / 9) * (bar - 0.5);
+    const pointerEvent = (type: string, clientX: number) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX });
+      Object.defineProperty(event, 'pointerId', { value: 1 });
+      fireEvent(chart, event);
+    };
+    const box = () => chart.querySelector('rect[stroke-dasharray]');
+
+    pointerEvent('pointerdown', middleOfBar(1));
+    pointerEvent('pointermove', middleOfBar(1) + 5);
+    expect(box()).toBeNull();
+    pointerEvent('pointermove', middleOfBar(4));
+    expect(Number(box()!.getAttribute('x'))).toBe(70);
+    pointerEvent('pointerup', middleOfBar(4));
+    expect(screen.getAllByRole('button', { name: /energy charged/ }).map((bar) => bar.getAttribute('aria-label')!.split(':')[0]))
+      .toEqual(['Jan 1', 'Jan 2', 'Jan 3', 'Jan 4']);
+  });
+
+  it('dims the days outside the filter, and none while no shown day is picked', () => {
+    const daily = makeDays(3);
+    const opacities = () => screen.getAllByTestId('daily-energy-bar').map((bar) => Number(bar.parentElement!.getAttribute('opacity')));
+    const { rerender } = render(<DailyChargingBarChart variant="total" daily={daily} selectedDayLocal="2024-01-02" />);
+    expect(opacities()).toEqual([CHART_BAR_STYLE.unselectedOpacity, CHART_BAR_STYLE.activeOpacity, CHART_BAR_STYLE.unselectedOpacity]);
+    rerender(<DailyChargingBarChart variant="total" daily={daily} selectedDayLocal="2023-12-31" />);
+    expect(new Set(opacities())).toEqual(new Set([CHART_BAR_STYLE.fillOpacity]));
   });
 
   it('keeps every sparse label and adaptively bounds dense labels without removing bars or details', () => {

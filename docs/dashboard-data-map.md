@@ -75,6 +75,15 @@ first time. Only the notices the API lists (`rivian-driver-account` and
 user can see are accepted: others get 422 and 403. The object lives in
 `user_preferences.dismissed_notices` (migration 0054).
 
+What a user picks on a chart's own switch, the view of **Efficiency by
+Temperature** or the period of **Energy Charged**, **Charging Cost** and
+**Daily Driving**, is account data too. `PUT /v1/auth/preferences/chart-picks`
+takes `{ "key": "view:<chart>", "authored": "bar", "value": "bar-line" }` or a
+`period:<chart>` key with `day`, `week` or `month`, and returns every pick in
+`chart_picks`, from `user_preferences.chart_picks` (migration 0067). `authored`
+is the chart's default at the time: once an editor changes that default, the
+pick no longer counts. Other keys and values get 422.
+
 The Trips page's **Charts** or **Map** choice is account data too.
 `PUT /v1/auth/preferences/trips-view` with `{ "trips_view": "charts" }` or
 `"map"` saves it for the signed-in user and answers with the same body; any

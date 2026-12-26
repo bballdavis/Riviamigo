@@ -10,7 +10,7 @@ import {
 } from '@riviamigo/hooks';
 import type { OwnershipCustomVehicle, OwnershipResponse } from '@riviamigo/types';
 import { CHART_COLORS } from '@riviamigo/ui/charts';
-import { Button, EmptyState, PageLayout, SelectPicker, Skeleton } from '@riviamigo/ui/primitives';
+import { Button, ChipRow, EmptyState, PageLayout, SelectPicker, Skeleton } from '@riviamigo/ui/primitives';
 import { SensorChipSummary } from '@riviamigo/dashboards';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
@@ -281,7 +281,7 @@ export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string;
         ) : null}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
+      <ChipRow twoOnPhones perRow={5}>
         <SensorChipSummary
           title="Total Spent"
           value={formatUsd(own.totals.spent)}
@@ -335,7 +335,7 @@ export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string;
             info={rank.of > 1 ? null : { value: 'N/A', reasons: ['There is no other vehicle turned on to compare with.'] }}
           />
         </div>
-      </div>
+      </ChipRow>
 
       <OwnershipCompareCard
         data={data}
