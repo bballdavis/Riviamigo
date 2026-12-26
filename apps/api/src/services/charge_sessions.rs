@@ -1671,6 +1671,12 @@ pub async fn canonicalize_charge_sessions(
                             WHEN canonical.cost_override_mode = 'automatic'
                              AND duplicate.cost_override_mode <> 'automatic' THEN duplicate.cost_usd
                             ELSE COALESCE(canonical.cost_usd, duplicate.cost_usd) END,
+                        -- The fee inside whichever cost was kept above.
+                        session_fee_usd = CASE
+                            WHEN (canonical.cost_override_mode = 'automatic'
+                                  AND duplicate.cost_override_mode <> 'automatic')
+                              OR canonical.cost_usd IS NULL THEN duplicate.session_fee_usd
+                            ELSE canonical.session_fee_usd END,
                         cost_method = CASE
                             WHEN canonical.cost_override_mode = 'automatic'
                              AND duplicate.cost_override_mode <> 'automatic' THEN duplicate.cost_method

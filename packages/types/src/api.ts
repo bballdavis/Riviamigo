@@ -477,6 +477,8 @@ export interface ChargeSession {
   peak_power_kw: number | null;
   cost_usd: number | null;
   cost_method?: string | null;
+  /** The session fee inside `cost_usd`; zero without one, null when it is not known. */
+  session_fee_usd?: number | null;
   /** The currency of `cost_usd`: Rivian's for its billed total, otherwise USD. */
   cost_currency?: string | null;
   source?: string | null;
@@ -649,6 +651,8 @@ export interface ChargingChartSessionPoint {
   started_at: string;
   energy_added_kwh: number | null;
   cost_usd: number | null;
+  /** The session fee inside `cost_usd`; zero without one, null when it is not known. */
+  session_fee_usd?: number | null;
   charger_type: ChargerType | null;
   location_name: string | null;
   /** Rivian's delivered energy and where it went; null where Rivian sent none. */
@@ -1535,6 +1539,10 @@ export interface UserPreferencesResponse {
   overview_view?: OverviewViewPreference;
   /** Whether the Vehicle Overview's location map is expanded; missing on older servers means collapsed. */
   overview_map_expanded?: boolean;
+  /** Card last shown on the Trips page; missing on older servers means the map. */
+  trips_view?: TripsViewPreference;
+  /** How the Overview shows the vehicle's doors and tires; missing on older servers means the corner chips. */
+  overview_vehicle_style?: OverviewVehicleStyle;
   /**
    * Notices the user hid for good, keyed `<notice>:<vehicle id>`, each with when it was hidden.
    * Missing on older servers means none.
@@ -1573,6 +1581,11 @@ export type TripSortColumn =
 export type ChargeSortColumn = 'started_at' | 'delivered_kwh' | 'peak_power_kw' | 'duration_min' | 'cost_usd';
 
 export type OverviewViewPreference = 'cluster' | 'map';
+
+export type TripsViewPreference = 'charts' | 'map';
+
+/** `chips` groups each tire with the door beside it; `labels` says only what needs attention. */
+export type OverviewVehicleStyle = 'chips' | 'labels';
 
 /** A notice a user can hide for one vehicle. Keep in step with `DISMISSIBLE_NOTICES` in the API. */
 export type DismissibleNotice = 'rivian-driver-account' | 'rivian-role-unknown';
@@ -2110,4 +2123,10 @@ export interface OwnershipLookupVehicle {
   kwh_per_mi: number | null;
   premium_fuel: boolean;
   fuel_description: string;
+}
+
+/** `GET`, `PUT` and `DELETE /v1/settings/sidebar-order`. */
+export interface SidebarPageOrderResponse {
+  /** Sidebar page keys in the order to show them; null is the app default. */
+  page_order: string[] | null;
 }

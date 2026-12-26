@@ -33,7 +33,9 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
   **Efficiency by Speed**, and **Efficiency by Trip Length**.
 
 Efficiency counts only trips with enough battery data to estimate it, so a trip
-without an estimate is left out of the averages.
+without an estimate is left out of the averages. Hover over a card with a small
+"i", or tap the "i", to see what the figure means in your units and how many
+miles are behind it.
 
 Every chart follows the page's date range, trip tag filter, and units. The info
 icon beside the chart dropdown explains how to read the chart you have open.
@@ -46,8 +48,8 @@ heating or cooling before a drive, Gear Guard, and the slow drain while parked.
 It is the number to use for what your miles really took.
 
 It looks worse than **Avg Consumption (net)**, and the less you drive the bigger
-the gap, because parked energy is spread over fewer miles. Hover over the info
-icon for the energy used and the miles behind the figure.
+the gap, because parked energy is spread over fewer miles. Hover over the card,
+or tap it, for the energy used and the miles behind the figure.
 
 Riviamigo works it out from the energy that went into the battery while charging
 and the change in battery level from the start of the period to the end. The
@@ -82,6 +84,15 @@ into one group, which is common in the first days or with a short date range.
 Each row's efficiency is weighted by distance, so a long drive counts for more
 than a short one. The trip count and distance beside a row show how much
 driving it rests on.
+
+**Efficiency by Temperature** has a second view. The two icons beside the info
+icon switch between **Bar chart** and **Bar + line chart**. The second shows the
+distance driven in each temperature band as bars, on the left axis, and the
+band's efficiency as a line, on the right axis, from cold to warm. The figures
+are the same in both. A band with no trips leaves a gap in the line. Your pick
+stays when you change the date range or leave the page and come back, until you
+reload it. To change the view the chart opens with, see
+[Default view](./chart-customization.md#default-view).
 
 ## Efficiency by Speed and Trip Length
 

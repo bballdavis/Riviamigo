@@ -30,6 +30,7 @@ export { SensorChipSummary } from './widgets/sensor/SensorChipSummary';
 export type { SensorChipSummaryProps } from './widgets/sensor/SensorChipSummary';
 export type { SensorDataAccent } from './widgets/sensor/sensorDefinitions';
 export { CurrentVehicleStatePanel } from './widgets/custom/OverviewVehicleWidget';
+export { OverviewVehicleStylePreview } from './widgets/custom/OverviewVehicleStylePreview';
 export {
   registerWidget,
   getWidget,
@@ -38,6 +39,7 @@ export {
   getWidgetEditorMeta,
 } from './registry';
 export type { WidgetDef, WidgetCtx, WidgetEditorMeta } from './registry';
+export type { TripPeriodSelection } from './widgets/table/tripPeriodFilter';
 export * from './schema';
 export * from './api';
 export * from './dashboardModel';
@@ -75,6 +77,7 @@ export {
   withEfficiencyTrendWindow,
   type EfficiencyTrendWindow,
 } from './charts/efficiencyTrendWindow';
+export { CHART_VIEW_LABELS, CHART_VIEWS, chartViewOf, isChartView, supportsChartView, withChartView } from './charts/chartView';
 export { isChartPeriod, periodGroupingOf, supportsPeriodGrouping, withPeriodGrouping } from './charts/periodGrouping';
 export {
   chartAxisStoredUnit,

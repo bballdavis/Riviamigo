@@ -2,9 +2,11 @@ import React from 'react';
 import { Zap } from 'lucide-react';
 import { AuthenticatedVehicleArtwork, getVehicleArtworkFallback, useAuth, useChargingSummary, useCurrentVehicleStatus, useVehicles } from '@riviamigo/hooks';
 import { formatKwh, formatNumber, formatPercent as formatDashboardPercent } from '@riviamigo/ui/lib/utils';
-import { AssistantWave } from '@riviamigo/ui/primitives';
+import { AssistantWave, InfoMark } from '@riviamigo/ui/primitives';
 import { isVehicleCharging } from '@riviamigo/types';
 import type { VehicleStatus } from '@riviamigo/types';
+import { StatInfo } from '../sensor/StatInfo';
+import { chargingReason, loadReason, statusReason } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { isVehiclePluggedIn } from '../../dashboardVisibility';
@@ -79,7 +81,7 @@ function ChargingConnectionWidget({
   const vehicleId = ctx.vehicleId ?? defaultVehicleId;
   const { data: status } = useCurrentVehicleStatus(vehicleId);
   const { data: vehicles } = useVehicles();
-  const { data: summary } = useChargingSummary(ctx.vehicleId, ctx.from, ctx.to);
+  const { data: summary, isFetching: summaryFetching } = useChargingSummary(ctx.vehicleId, ctx.from, ctx.to);
   const activeVehicle = vehicles?.find((vehicle) => vehicle.id === vehicleId);
   const pluggedIn = ctx.visibilityState
     ? ctx.visibilityState['vehicle-connection'] === 'plugged'
@@ -102,7 +104,8 @@ function ChargingConnectionWidget({
   const imageMode = 'side-charging';
   const displaySideLight = chargingSideLight ?? fallbackChargingSource;
   const displaySideDark = chargingSideDark ?? fallbackChargingSource;
-  const rows = [
+  const summaryReason = snapshot ? chargingReason(snapshot) : loadReason(summaryFetching ? 'loading' : 'absent');
+  const rows: Array<{ label: string; value: string; accent?: boolean; reason?: string | null }> = [
     {
       label: 'Status',
       value: charging ? 'Charging' : 'Standby',
@@ -111,6 +114,7 @@ function ChargingConnectionWidget({
     {
       label: 'Charge Efficiency',
       value: snapshot ? formatMaybePercent(snapshot.charging_efficiency_pct, 1) : '-',
+      reason: summaryReason,
     },
     {
       label: 'Avg / Session',
@@ -118,18 +122,24 @@ function ChargingConnectionWidget({
         snapshot && snapshot.session_count > 0 && snapshot.total_energy_kwh != null
           ? formatKwh(snapshot.total_energy_kwh / snapshot.session_count)
           : '-',
+      reason: summaryReason,
     },
     {
       label: 'Max Charge Rate',
       value: snapshot?.max_charge_rate_kw == null ? '-' : `${formatNumber(snapshot.max_charge_rate_kw, 1)} kW`,
+      reason: summaryReason,
     },
     {
       label: 'Max Charge Limit',
       value: formatMaybePercent(status?.battery_limit ?? snapshot?.max_charge_limit_pct ?? null, 0),
+      reason: statusReason('Max Charge Limit', status, [], false),
     },
     {
       label: 'Full In',
       value: formatTimeToFull(timeToFull),
+      reason: status && !charging
+        ? 'The vehicle is not charging right now.'
+        : statusReason('Time to full', status, [], false),
     },
   ];
 
@@ -158,7 +168,7 @@ function ChargingConnectionWidget({
           cell grows to fit (the narrow tiers) instead of clipping the last. */}
       <div className="relative z-10 ml-3 grid w-[40%] min-w-[180px] max-w-[260px] gap-2 pb-[max(12%,1.75rem)] pt-4">
         {rows.map((row) => (
-          <ChargingSummaryRow key={row.label} label={row.label} value={row.value} accent={row.accent === true} />
+          <ChargingSummaryRow key={row.label} label={row.label} value={row.value} accent={row.accent === true} reason={row.value === '-' ? row.reason ?? null : null} />
         ))}
       </div>
 
@@ -171,21 +181,27 @@ function ChargingSummaryRow({
   label,
   value,
   accent = false,
+  reason,
 }: {
   label: string;
   value: React.ReactNode;
   accent?: boolean;
+  reason: string | null;
 }) {
   return (
-    <div
+    <StatInfo
+      title={label}
+      value={value}
+      reason={reason}
       className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-border bg-bg-elevated/90 px-3 py-2 text-xs backdrop-blur-sm"
     >
-      <span className={`inline-flex min-w-0 items-center gap-2 truncate text-fg-tertiary`}>
+      <span className="inline-flex min-w-0 items-center gap-2 text-fg-tertiary">
         {accent ? <Zap className="h-3.5 w-3.5 shrink-0" /> : null}
-        {label}
+        <span className="min-w-0 truncate">{label}</span>
+        <InfoMark />
       </span>
       <span className={`shrink-0 font-mono font-medium tabular-nums ${accent ? 'text-accent' : 'text-fg'}`}>{value}</span>
-    </div>
+    </StatInfo>
   );
 }
 

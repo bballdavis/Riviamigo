@@ -88,7 +88,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 
 | Metric | Unit | Source | Notes |
 |--------|------|--------|-------|
-| Power state | enum | Live | Sleep / Ready / Go / Drive / Charging |
+| Power state | enum | Live | Sleep / Standby / Ready / Go / Drive / Charging; an unrecognized value is Unknown |
 | Speed | mph | Live | |
 | Gear | enum | Live | P / R / N / D |
 | Odometer | mi | Live | Cumulative |

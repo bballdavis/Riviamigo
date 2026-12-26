@@ -71,6 +71,8 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
       vehicles: [{ id: 'vehicle-1', display_name: 'Demo R1T', model: 'R1T' }],
     }),
     useMe: () => ({ data: { role: 'user' } }),
+    useUserPreferences: () => ({ data: {} }),
+    useUpdateTripsView: () => ({ mutate: vi.fn() }),
     useMetricCatalog: () => ({ data: [] }),
     useMetricBatch: () => ({ data: emptyMetricBatch, isFetching: false }),
     useCurrentVehicleStatus: () => ({
@@ -152,8 +154,10 @@ vi.mock('../components/layout/NoVehicleState', () => ({
 }));
 
 vi.mock('@riviamigo/ui/primitives', async () => {
-  const { Button, ResponsiveDialog } = await import('./mockPrimitives');
+  const { Button, InfoPopupsOff, ResponsiveDialog, SegmentedControl } = await import('./mockPrimitives');
   return {
+  SegmentedControl,
+  InfoPopupsOff,
   Button,
   ResponsiveDialog,
   PageLayout: ({

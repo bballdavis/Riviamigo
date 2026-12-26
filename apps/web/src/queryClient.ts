@@ -21,6 +21,7 @@ const PERSISTED_QUERY_ROOTS = new Set([
   'theme-preferences',
   'app-timezone',
   'unit-preferences',
+  'sidebar-page-order',
   // History and dashboard data.
   'vehicles',
   'stats',

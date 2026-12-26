@@ -1,4 +1,4 @@
-export { api, themeClient, historyImportClient, vehicleRivianAccessClient, setApiBaseUrl, resolveApiBaseUrl } from './api';
+export { api, themeClient, historyImportClient, rangeSummaryClient, vehicleRivianAccessClient, setApiBaseUrl, resolveApiBaseUrl } from './api';
 export type { VehicleRivianAccessResult } from './api';
 export { authClient, vehicleClient, tripClient, chargingClient, telemetryClient, analyticsClient, systemClient } from './api';
 export { queryKeys } from './queryKeys';
@@ -65,6 +65,7 @@ export { invalidateChargingData, useChargeSessions, useChargeSession, useSavedPl
 export { useEfficiencySummary, useEfficiencyByMode, useEfficiencyTrend, useEfficiencyVsTemp, useEfficiencyByTag, useEfficiencyBands, efficiencyBandUnits } from './useEfficiency';
 export type { TripTagFilters } from './useTrips';
 export { useSummaryStats } from './useStats';
+export { useOverviewRangeSummary, useChargingSummaryDetails } from './useRangeSummaries';
 export { useMetricCatalog, useMetricValue, useMetricSeries, useMetricBatch } from './useMetrics';
 export { useVehicles, useDefaultVehicleId } from './useVehicles';
 export { useVehicleHealth } from './useHealth';
@@ -84,10 +85,13 @@ export {
   useOwnershipEnabled,
   useUpdateMapStyle,
   useUpdateOverviewMapExpanded,
+  useUpdateOverviewVehicleStyle,
   useUpdateOverviewView,
+  useUpdateTripsView,
   useUpdateOwnershipPreference,
   useUserPreferences,
 } from './useUserPreferences';
+export { useSidebarPageOrder, useUpdateSidebarPageOrder } from './useSidebarPageOrder';
 export { useDocumentTheme } from './useDocumentTheme';
 export { AuthenticatedVehicleArtwork, useVehicleArtwork } from './useVehicleArtwork';
 export { clearVehicleArtworkCache } from './vehicleArtworkCache';

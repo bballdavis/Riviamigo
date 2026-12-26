@@ -1250,6 +1250,25 @@ mod tests {
         mk_event_base(power, speed, offset_secs)
     }
 
+    /// Standby used to be read as Unknown; naming it must not move a trip.
+    #[test]
+    fn standby_neither_starts_nor_ends_a_trip_just_like_unknown() {
+        for power in [PowerState::Standby, PowerState::Unknown] {
+            let mut parked = TripDetectorState::new(Uuid::new_v4());
+            let sample = mk_event(power.clone(), 35.0, 0);
+            assert_eq!(parked.start_decision(&sample), "power_not_awake");
+            assert!(matches!(parked.process(&sample), TripEvent::NoChange));
+
+            let mut driving = TripDetectorState::new(Uuid::new_v4());
+            driving.process(&mk_event(PowerState::Drive, 35.0, 0));
+            assert!(matches!(
+                driving.process(&mk_event(power, 0.0, 10)),
+                TripEvent::NoChange
+            ));
+            assert!(driving.active_trip_id().is_some());
+        }
+    }
+
     #[test]
     fn start_diagnostics_match_actual_detector_decisions() {
         let mut detector = TripDetectorState::new(Uuid::nil());

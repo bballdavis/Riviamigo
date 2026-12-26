@@ -304,6 +304,7 @@ export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string;
           secondary={`Over ${formatWholeDistance(own.totals.miles)}`}
           dataAccent="series-04"
           valueColor="data"
+          info={own.totals.netPerMile == null ? { value: 'N/A', reasons: ['No distance has been driven in this period.'] } : null}
         />
         <SensorChipSummary
           title={horizon === 'projected' ? 'Odometer at End' : 'Odometer'}
@@ -320,6 +321,7 @@ export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string;
           }
           dataAccent="series-05"
           valueColor="data"
+          info={ledger.odometerAtEndMi == null ? { value: 'N/A', reasons: ['There is no odometer reading to work this out from.'] } : null}
         />
         {/* Phones show two tiles a row, so the fifth takes the whole row. */}
         <div className="col-span-2 grid xl:col-span-1">
@@ -330,6 +332,7 @@ export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string;
             secondary={rank.of > 1 ? `Of ${rank.of} by net cost` : 'Turn on a vehicle to compare'}
             dataAccent="series-02"
             valueColor="data"
+            info={rank.of > 1 ? null : { value: 'N/A', reasons: ['There is no other vehicle turned on to compare with.'] }}
           />
         </div>
       </div>

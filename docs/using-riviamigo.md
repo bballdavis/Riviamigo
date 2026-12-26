@@ -31,7 +31,7 @@ Use this section after the installation is healthy and receiving vehicle data. I
 | Capture what Rivian sends, or search stored telemetry, when troubleshooting | [Raw data](./guides/raw-data.md) |
 | Review weather, map, geocoding, or proxy access | [External connections](./guides/external-connections.md) |
 | See how much charge your Rivian loses while parked, and read Rivian's Parked Energy next to Riviamigo's estimate | [Phantom Drain](./guides/phantom-drain.md) |
-| Check 12V, thermal, diagnostics, tires, doors, and software for your Rivian | [Vehicle Health](./guides/vehicle-health.md) |
+| Check 12V, thermal, diagnostics, tires, doors, windows, and software for your Rivian | [Vehicle Health](./guides/vehicle-health.md) |
 | Explore Rivian-reported parked energy and extended readings | [Extended Vehicle Telemetry](./guides/extended-vehicle-telemetry.md) |
 | Minimize optional external requests | [External connections](./guides/external-connections.md) and [Privacy](./privacy.md) |
 | See what your Rivian costs to own next to other vehicles (preview, off by default) | [Ownership costs](./guides/features.md#ownership-costs) |

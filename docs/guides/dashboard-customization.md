@@ -1,6 +1,6 @@
 ---
 title: Manage dashboards
-description: Understand system defaults and personal copies, and reset, export, or restore dashboards.
+description: Change the sidebar page order, understand system defaults and personal copies, and reset, export, or restore dashboards.
 slug: /using-riviamigo/dashboard-customization/
 sidebar_label: Manage dashboards
 app_page:
@@ -15,6 +15,31 @@ Riviamigo keeps an installation-wide system version of each built-in dashboard a
 To change what a dashboard shows, see [Edit a dashboard](./dashboard-editing.md), [Vehicle Overview](./vehicle-overview.md), and [Sensor chips](./sensor-chips.md).
 
 ![Settings > Dashboards, listing system defaults and personal dashboards](../assets/guides/dashboards/settings-dashboards.webp)
+
+## Change the sidebar page order
+
+Administrators and super users can put the pages in the sidebar, and in the phone menu, in any order. The order is shared by everyone on the installation.
+
+1. Open **Settings > Dashboards**. The **Page order** list is at the top.
+2. Move a page to its new place. Each row has a grip, the dotted handle on the left.
+3. Choose **Save**. **Discard** puts the list back as it was.
+
+- **Mouse:** drag a row, by its grip or anywhere else on it.
+- **Touch:** drag a row by its grip. Swiping anywhere else on the list scrolls the page. Holding a dragged row near the top or bottom of the screen scrolls too.
+- **Keyboard:** select a grip with Tab, then press **Space** or **Enter** to pick the page up. **Up** and **Down** move it, **Home** and **End** send it to the first or last place, and **Space** or **Enter** drops it. **Esc**, or tabbing away, puts it back.
+- **Without dragging or arrow keys** (screen reader, switch control, or a tap): activate a page's grip to pick it up, then activate the grip of the page whose place it should take. Activating the same grip again leaves it where it is.
+
+While dragging with a mouse or finger, **Esc** also puts the page back.
+
+Other people see the new order the next time their app loads it, at the latest when they reload.
+
+- Phantom Drain moves with Battery and cannot be moved on its own.
+- Users, Settings, and Sign out stay at the bottom.
+- Overview is still the page that opens first, wherever you put it.
+- Ownership is listed while you have it turned on. Turned off, it keeps its place in the saved order.
+- A page added by a later release appears at the end of your saved order.
+
+**Reset to app default**, the counter-clockwise arrow on the card, restores the order that ships with Riviamigo after you confirm. It changes only the order, not any dashboard.
 
 ## System defaults and personal copies
 
@@ -58,4 +83,4 @@ For the administrator performing the restore, the saved default for the restored
 managed Overview chart is also aligned with the chart in that bundle. Other
 users' chart preferences are unchanged.
 
-Resetting a personal copy does not restore or modify the system row. Resetting a system dashboard to the app default does not delete personal copies. Personal dashboards are never replaced by an upgrade: saved widgets, positions, and settings remain yours. A release may apply a narrow additive patch for a bundled widget explicitly marked as managed, preserving the existing layout while adding fixed page composition that is not editor-configurable. System edits survive ordinary restarts, but a release that intentionally ships a newer dashboard baseline updates the shared system row once; users with a same-slug personal copy continue to see their own version plus any managed composition additions.
+Resetting a personal copy does not restore or modify the system row. Resetting a system dashboard to the app default does not delete personal copies. Personal dashboards are never replaced by an upgrade: saved widgets, positions, and settings remain yours. A release may apply a narrow additive patch for a bundled widget explicitly marked as managed, preserving the existing layout while adding fixed page composition that is not editor-configurable. System edits survive ordinary restarts. When a release changes a built-in dashboard, a system row nobody edited takes the new version. One an administrator edited keeps its cards and layout and gains only the release's new card links; use **Reset to app default** to take the rest. Users with a same-slug personal copy continue to see their own version plus any managed composition additions.

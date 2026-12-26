@@ -1,5 +1,5 @@
 ﻿import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 
 vi.mock('@riviamigo/ui/primitives', async () => {
@@ -10,6 +10,7 @@ vi.mock('@riviamigo/ui/primitives', async () => {
 const mockNavigate = vi.fn();
 const mockSession = vi.hoisted(() => ({
   cost_usd: 8.75 as number | null,
+  session_fee_usd: null as number | null,
   location_name: 'Home Charger' as string,
   range_added_km: 88.4 as number | null,
   source: 'telemetry+rivian_api' as string,
@@ -46,11 +47,12 @@ vi.mock('@riviamigo/dashboards', () => ({
   ChargeSessionCurveDetail: ({ title, subtitle }: { title?: React.ReactNode; subtitle?: React.ReactNode }) => (
     <div data-testid="charge-curve-chart">{title}{subtitle}</div>
   ),
-  SensorChipSummary: ({ title, value, secondary }: { title: string; value: React.ReactNode; secondary?: string }) => (
+  SensorChipSummary: ({ title, value, secondary, info }: { title: string; value: React.ReactNode; secondary?: string; info?: { detail?: React.ReactNode } | null }) => (
     <div data-testid={`sensor-chip-${title.toLowerCase().replace(/\s+/g, '-')}`}>
       <span>{title}</span>
       <span>{value}</span>
       {secondary ? <span>{secondary}</span> : null}
+      {info?.detail ? <div data-testid="chip-info">{info.detail}</div> : null}
     </div>
   ),
 }));
@@ -74,6 +76,7 @@ vi.mock('@riviamigo/hooks', () => ({
       soc_end: mockSession.no_soc ? null : 80,
       peak_power_kw: 11.5,
       cost_usd: mockSession.cost_usd,
+      session_fee_usd: mockSession.session_fee_usd,
       duration_min: 75,
       source: mockSession.source,
       api_started_at: '2024-01-01T11:45:00Z',
@@ -148,6 +151,7 @@ describe('ChargeSessionContent', () => {
   beforeEach(() => {
     mockNavigate.mockClear();
     mockSession.cost_usd = 8.75;
+    mockSession.session_fee_usd = null;
     mockSession.location_name = 'Home Charger';
     mockSession.range_added_km = 88.4;
     mockSession.source = 'telemetry+rivian_api';
@@ -193,8 +197,8 @@ describe('ChargeSessionContent', () => {
     expect(screen.getByTestId('sensor-chip-cost')).toBeInTheDocument();
     expect(screen.getAllByText('$8.75').length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText('Telemetry + Rivian API')).not.toBeInTheDocument();
-    // The chip's one short line is the battery share; the range is in its hint.
-    expect(screen.getByTitle(/Range added: 88\.4 km/)).toBeInTheDocument();
+    // The chip's one short line is the battery share; the range is in its info popup.
+    expect(within(screen.getByTestId('sensor-chip-energy')).getByTestId('chip-info')).toHaveTextContent('Range added: 88.4 km');
     const sourceDetailsButton = screen.getByRole('button', { name: 'Show session source details' });
     expect(sourceDetailsButton).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(sourceDetailsButton);
@@ -265,6 +269,23 @@ describe('ChargeSessionContent', () => {
     expect(screen.getByText('Recorded coordinates: Unavailable')).toBeInTheDocument();
     expect(screen.queryByText('Original telemetry')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save charging corrections' })).toBeInTheDocument();
+  });
+
+  it('splits a cost with a session fee, and only that', () => {
+    mockSession.cost_usd = 9.21;
+    mockSession.session_fee_usd = 0.99;
+    const { unmount } = render(<ChargeSessionContent />);
+    expect(screen.getByTestId('sensor-chip-cost')).toHaveTextContent('$9.21');
+    expect(screen.getByTestId('sensor-chip-cost')).toHaveTextContent('$8.22 energy + $0.99 session fee');
+    unmount();
+
+    // No fee, as on a top-up, and an unknown one, as on a cost entered by hand.
+    for (const fee of [0, null]) {
+      mockSession.session_fee_usd = fee;
+      const view = render(<ChargeSessionContent />);
+      expect(screen.getByTestId('sensor-chip-cost')).not.toHaveTextContent('fee');
+      view.unmount();
+    }
   });
 
   it('hides the cost chip when a finished session has no cost, rather than showing a dash or zero dollars', () => {

@@ -2,6 +2,12 @@ import React from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import {
   CHART_SOURCE_MANIFESTS,
+  CHART_VIEW_LABELS,
+  CHART_VIEWS,
+  chartViewOf,
+  isChartView,
+  supportsChartView,
+  withChartView,
   DEFAULT_EFFICIENCY_TREND_WINDOW,
   EFFICIENCY_TREND_WINDOWS,
   efficiencyTrendWindowOf,
@@ -642,6 +648,7 @@ function CurvesSection({
           )}
           <EfficiencyTrendWindowField definition={definition} onChange={onChange} />
           <PeriodGroupingField slug={chartSlug} definition={definition} onChange={onChange} />
+          <DefaultViewField slug={chartSlug} definition={definition} onChange={onChange} />
           {mixed ? (
             <p className="rounded-lg border border-status-warning/30 bg-status-warning/10 p-3 text-xs text-status-warning">
               This chart uses mixed domains. Use Advanced to edit its exact field bindings.
@@ -1566,6 +1573,40 @@ function PeriodGroupingField({
         <option value="day">Day</option>
         <option value="week">Week</option>
         <option value="month">Month</option>
+      </select>
+    </EditorField>
+  );
+}
+
+/** The view a chart with a view switch opens in. A viewer's own pick on the chart is not saved here. */
+function DefaultViewField({
+  slug,
+  definition,
+  onChange,
+}: {
+  slug: string | null | undefined;
+  definition: ChartDefinitionV1;
+  onChange: (mutator: (definition: ChartDefinitionV1) => ChartDefinitionV1) => void;
+}) {
+  if (!supportsChartView(slug)) return null;
+  return (
+    <EditorField
+      label="Default view"
+      hint="How the chart is drawn when it opens. The view can still be switched on the chart."
+    >
+      <select
+        value={chartViewOf(definition)}
+        onChange={(event) => {
+          const view = event.target.value;
+          if (isChartView(view)) onChange((current) => withChartView(current, view));
+        }}
+        className="editor-input"
+      >
+        {CHART_VIEWS.map((view) => (
+          <option key={view} value={view}>
+            {CHART_VIEW_LABELS[view]}
+          </option>
+        ))}
       </select>
     </EditorField>
   );

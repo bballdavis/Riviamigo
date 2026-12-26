@@ -16,6 +16,8 @@ import {
   type DashboardPreviewState,
 } from './dashboardVisibility';
 
+import { useTripPageState } from './widgets/table/useTripPageState';
+
 const GridEditor = lazy(() => import('./GridEditor'));
 
 export interface DashboardRendererProps {
@@ -41,6 +43,7 @@ export function DashboardRenderer({
     setPreviewScenarioValue,
     visibilityTypes,
   } = useDashboardViewWidgets(config.id, widgets, ctx, mode);
+  useTripPageState(config.slug, ctx);
   const dataWidgets = mode === 'edit' ? previewWidgets : liveWidgets;
   const requirements = React.useMemo(
     () => collectDashboardDataRequirements(dataWidgets),

@@ -603,7 +603,7 @@ export class AuthenticatedTransport {
         detail,
         cause: error,
       });
-      if (reportErrors) {
+      if (reportErrors && !signal?.aborted) {
         this.reportFailure(detail, error instanceof Error ? error : networkError);
       }
       throw networkError;
@@ -2243,7 +2243,7 @@ export class AuthenticatedTransport {
 
 export const transport = new AuthenticatedTransport();
 
-function buildTimeframeParams(from: string | null, to: string | null, lifetime = false) {
+export function buildTimeframeParams(from: string | null, to: string | null, lifetime = false) {
   if (lifetime || (!from && !to)) {
     return { lifetime: 'true' };
   }

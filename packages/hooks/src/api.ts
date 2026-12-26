@@ -26,5 +26,6 @@ export {
 export { transport as api } from './api/transport';
 export { themeClient } from './api/themeClient';
 export { historyImportClient } from './api/historyImportClient';
+export { rangeSummaryClient } from './api/rangeSummaryClient';
 export { vehicleRivianAccessClient } from './api/vehicleRivianAccessClient';
 export type { VehicleRivianAccessResult } from './api/vehicleRivianAccessClient';

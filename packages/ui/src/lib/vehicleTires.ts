@@ -63,6 +63,11 @@ export function formatTireLabel(
   return status ? prettifyTireStatus(status) : '-';
 }
 
+/** Whether Rivian's own word for a tire asks for attention, such as "low" or "puncture". */
+export function isTireStatusFlagged(status: string | null | undefined): boolean {
+  return /(low|high|warn|critical|fault|puncture)/i.test(status ?? '');
+}
+
 export function getTireHealthTone({
   psi,
   status,
@@ -75,7 +80,7 @@ export function getTireHealthTone({
   const normalizedStatus = status?.trim().toLowerCase() ?? '';
   if (normalizedStatus.includes('invalid_sensor')) return 'neutral';
   if (psi === null || psi === undefined) {
-    if (/(low|high|warn|critical|fault)/i.test(normalizedStatus)) return 'warning';
+    if (isTireStatusFlagged(normalizedStatus)) return 'warning';
     return 'neutral';
   }
 
@@ -106,13 +111,6 @@ export function summarizeTireHealth(
           ? ('success' as const)
           : ('neutral' as const),
   };
-}
-
-export function tireHealthBorderClass(tone: TireHealthTone) {
-  if (tone === 'success') return 'border-status-positive/70';
-  if (tone === 'warning') return 'border-status-warning/70';
-  if (tone === 'danger') return 'border-status-danger/70';
-  return 'border-border';
 }
 
 /**

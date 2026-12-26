@@ -23,6 +23,15 @@ Appearance mode and theme are separate:
 Riviamigo does not copy a previous browser's local theme setting into the
 account. Before sign-in and after logout it uses Classic dark.
 
+## Doors and tires on Overview
+
+**Doors and tires on Overview** sets how the picture of your vehicle shows its
+doors, locks, windows, and tires: **Corner chips** keeps every reading in view,
+and **Labels when needed** uses words only when something needs attention. The
+picture above each choice shows a vehicle with one window open. Save to keep
+your pick; it follows your account. See
+[Doors and tires](./vehicle-overview.md#doors-and-tires).
+
 ## Help links
 
 **Show help links on pages** is off by default. Turn it on and save to add a

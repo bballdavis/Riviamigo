@@ -481,6 +481,8 @@ vi.mock('@riviamigo/hooks', () => ({
   useAuth: (selector?: (state: typeof settingsMocks.auth) => unknown) => selector ? selector(settingsMocks.auth) : settingsMocks.auth,
   useAuthReady: () => true,
   useOwnershipEnabled: () => true,
+  useSidebarPageOrder: () => ({ pageOrder: null, loaded: true, isError: false, refetch: vi.fn(), pending: false }),
+  useUpdateSidebarPageOrder: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateOwnershipPreference: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
   useMe: () => ({ data: settingsMocks.me }),
   useVehicles: () => ({ data: settingsMocks.vehicles }),
@@ -492,6 +494,7 @@ vi.mock('@riviamigo/hooks', () => ({
     isPending: false,
     isError: false,
   }),
+  useUpdateOverviewVehicleStyle: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateChargingNetworkPreference: () => ({
     mutate: vi.fn(),
     isPending: false,
@@ -519,6 +522,7 @@ vi.mock('@riviamigo/hooks', () => ({
 }));
 
 vi.mock('@riviamigo/dashboards', () => ({
+  OverviewVehicleStylePreview: () => null,
   downloadDashboardYaml: dashboardMocks.downloadDashboardYaml,
   getDefaultBySlug: (slug: string) => slug === 'dashboard'
     ? { id: '00000000-0000-0000-0000-000000000001' }
@@ -587,6 +591,7 @@ vi.mock('lucide-react', () => ({
   ChevronDown: () => <svg data-testid="icon-chevron-down" />,
   ChevronLeft: () => <svg data-testid="icon-chevron-left" />,
   ChevronRight: () => <svg data-testid="icon-chevron-right" />,
+  ChevronUp: () => <svg data-testid="icon-chevron-up" />,
   Clock3: () => <svg data-testid="icon-clock" />,
   Download: () => <svg data-testid="icon-download" />,
   Share: () => <svg data-testid="icon-share" />,
@@ -1136,6 +1141,16 @@ describe('Settings page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The Rivian connection is off for this server.');
   });
 
+  it.each([['admin', true], ['super_user', true], ['user', false]] as const)(
+    'offers the sidebar page order to an %s: %s',
+    (role, offered) => {
+      settingsMocks.me = { user_id: 'u1', email: 'someone@example.com', role, default_vehicle_id: 'v1' };
+      renderSettings({ section: 'dashboards' });
+      expect(screen.queryByRole('button', { name: 'Reorder Battery' }) !== null).toBe(offered);
+      expect(screen.queryByRole('button', { name: /^Move .* (up|down)$/ })).not.toBeInTheDocument();
+    },
+  );
+
   it('renders dashboard persistence controls and triggers dashboard actions for admins', async () => {
     settingsMocks.me = {
       user_id: 'u1',
@@ -1190,7 +1205,8 @@ describe('Settings page', () => {
 
     expect(screen.getByText('System Defaults')).toBeInTheDocument();
     expect(screen.getByText('My Dashboards')).toBeInTheDocument();
-    expect(screen.getByText('Overview')).toBeInTheDocument();
+    // Once in the page order list, once as a dashboard.
+    expect(screen.getAllByText('Overview')).toHaveLength(2);
     expect(screen.getByText('My Charging')).toBeInTheDocument();
     expect(screen.getByText('2 saved')).toBeInTheDocument();
     const ownershipDetails = screen

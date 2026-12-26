@@ -3,12 +3,12 @@ import type { BoundedPresetKey, DashboardTimeframe, DateRange, PresetKey } from 
 import {
   appDatePartsToDate,
   endOfAppDay,
-  formatAppDateTime,
   shiftAppCalendarDays,
   startOfAppDay,
 } from '@riviamigo/ui/lib/dateTime';
 
 export type { BoundedPresetKey, DashboardTimeframe, DateRange, PresetKey } from '@riviamigo/types';
+export { getTimeframeLabel, PRESET_LABELS } from '@riviamigo/ui/lib/timeframe';
 
 export const BOUNDED_PRESET_KEYS: readonly BoundedPresetKey[] = ['1h', '6h', '12h', '24h', '7d', '30d', '90d', '1y'];
 export const PRESET_KEYS: readonly PresetKey[] = [...BOUNDED_PRESET_KEYS, 'lifetime'];
@@ -83,17 +83,6 @@ export function timeframeToQuery(timeframe: DashboardTimeframe): {
     ? `preset:${timeframe.preset}`
     : `custom:${from}:${to}`;
   return { from, to, lifetime: false, cacheKey };
-}
-
-export function getTimeframeLabel(timeframe: DashboardTimeframe): string {
-  switch (timeframe.kind) {
-    case 'preset':
-      return PRESET_LABELS[timeframe.preset];
-    case 'lifetime':
-      return 'Lifetime';
-    case 'custom':
-      return `${formatRangeDisplay(timeframe.from)} - ${formatRangeDisplay(timeframe.to)}`;
-  }
 }
 
 export function normalizeDateRange(range: DateRange): DateRange {
@@ -224,25 +213,9 @@ export function parseTimeframeInput(value: string, fallback: Date): Date | null 
   return isValid(nativeDate) ? nativeDate : null;
 }
 
-export const PRESET_LABELS: Record<PresetKey, string> = {
-  '1h': 'Last 1h',
-  '6h': 'Last 6h',
-  '12h': 'Last 12h',
-  '24h': 'Last 24h',
-  '7d': 'Last 7 days',
-  '30d': 'Last 30 days',
-  '90d': 'Last 90 days',
-  '1y': 'Last year',
-  lifetime: 'Lifetime',
-};
-
 function parseStoredCustomRange(fromRaw: string, toRaw: string): DateRange | null {
   const from = new Date(fromRaw);
   const to = new Date(toRaw);
   if (!isValid(from) || !isValid(to)) return null;
   return normalizeDateRange({ from, to });
-}
-
-function formatRangeDisplay(value: Date) {
-  return formatAppDateTime(value);
 }

@@ -73,14 +73,14 @@ describe('Settings > Tables', () => {
     expect(previewHeaders()[0]).toBe('Destination');
   });
 
-  it('reorders by dragging', () => {
+  it('reorders by picking a column up by its grip, and keeps the arrow buttons', () => {
     render(section());
     fireEvent.click(screen.getByRole('button', { name: 'Edit Charging Sessions' }));
-    const row = (id: string) => screen.getAllByRole('listitem').find((item) => item.getAttribute('data-column-id') === id)!;
-    const dataTransfer = { setData: vi.fn(), effectAllowed: '' };
-    fireEvent.dragStart(row('cost_usd'), { dataTransfer });
-    fireEvent.dragOver(row('started_at'), { dataTransfer });
-    fireEvent.dragEnd(row('cost_usd'), { dataTransfer });
+    expect(screen.getByRole('button', { name: 'Move Cost up' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reorder Cost' }));
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Reorder Cost' }), { key: 'Home' });
+    expect(columnRows()[0]).toBe('started_at');
+    fireEvent.click(screen.getByRole('button', { name: 'Reorder Cost' }));
     expect(columnRows().slice(0, 2)).toEqual(['cost_usd', 'started_at']);
     expect(previewHeaders()[0]).toBe('Cost');
   });

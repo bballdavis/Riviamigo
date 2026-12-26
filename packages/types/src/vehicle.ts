@@ -1,7 +1,7 @@
 /** The Rivian account's role on a vehicle: the owner, or an Authorized Driver. */
 export type RivianAccountAccess = 'owner' | 'driver';
 
-export type PowerState = 'sleep' | 'ready' | 'go' | 'drive' | 'charging' | 'unknown';
+export type PowerState = 'sleep' | 'standby' | 'ready' | 'go' | 'drive' | 'charging' | 'unknown';
 export type ChargerState = 'Disconnected' | 'Connected' | 'Charging' | 'Done' | 'Unknown';
 export type DriveMode =
   | 'sport'

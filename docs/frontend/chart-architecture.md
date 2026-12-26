@@ -65,7 +65,29 @@ per-session rows; `packages/ui/src/lib/chartPeriods.ts` groups them in the
 browser, so switching the period makes no request. The period a chart opens with
 is the `grouping` parameter of its source, allowed only for sources and
 renderers with the `periodGrouping` capability and validated by the API. A
-viewer's pick is kept in memory and never saved.
+viewer's pick is kept in memory (`useViewerPick`) and never saved.
+
+A source can make bars selectable with `selectedStart` and `onSelectPeriod`, as
+Daily Driving does on a dashboard with Trip History or Trip Map. The pick lives
+in `DashboardPageShell` as `WidgetCtx.tripPeriodSelection`; the two widgets
+narrow their own `from`/`to` with `tripPeriodRange`, so the cards and chart keep
+the page's range.
+
+Recharts 3 remounts every rectangle whenever a `Bar` renders again, which drops
+the click or keyboard focus on a bar. In `PeriodBarChart` keep the `Bar`
+elements and axis props memoized, use a path string for `dataKey`, and pass
+anything that changes per render to the shapes through context.
+
+## Chart views
+
+Efficiency by Temperature is one chart with two views, for renderers with the
+`viewSwitch` capability. `DashboardChartFrame` draws `ChartViewSwitch`, keeps
+the viewer's pick with `useViewerPick`, and passes the view to the plot through
+`ChartViewContext`. The view a chart opens with is the `view` parameter of its
+source, validated by the API; a chart without one opens as bars, so the bundled
+definition and its baseline revision did not change. The chart editor's preview
+has no frame and always draws the saved default. Both views read one list of
+bands, so their figures cannot differ.
 
 ## Compatibility and verification
 

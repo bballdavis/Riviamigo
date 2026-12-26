@@ -9,13 +9,21 @@ pub fn poll_interval(power_state: Option<&PowerState>) -> Duration {
         Some(PowerState::Charging) => Duration::from_secs(30),
         Some(PowerState::Ready) => Duration::from_secs(300),
         Some(PowerState::Sleep) | None => Duration::from_secs(1800),
-        Some(PowerState::Unknown) => Duration::from_secs(1800),
+        Some(PowerState::Standby | PowerState::Unknown) => Duration::from_secs(1800),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standby_is_30min() {
+        assert_eq!(
+            poll_interval(Some(&PowerState::Standby)),
+            Duration::from_secs(1800)
+        );
+    }
 
     #[test]
     fn charging_is_30s() {

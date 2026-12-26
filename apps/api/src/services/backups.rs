@@ -1905,7 +1905,7 @@ async fn collect_cache_files(cache_root: &Path) -> Result<Vec<serde_json::Value>
 }
 
 #[cfg(test)]
-async fn write_recovery_archive(
+pub(super) async fn write_recovery_archive(
     artifact_path: &Path,
     dump_path: &Path,
     settings_path: &Path,
@@ -2014,7 +2014,7 @@ async fn write_recovery_archive_to_file(
     .map_err(AppError::from)
 }
 
-fn sha256_file(path: &Path) -> Result<String, anyhow::Error> {
+pub(super) fn sha256_file(path: &Path) -> Result<String, anyhow::Error> {
     let mut file = File::open(path)?;
     let mut hasher = Sha256::new();
     let mut buffer = [0_u8; 16 * 1024];

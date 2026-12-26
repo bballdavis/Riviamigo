@@ -5,6 +5,8 @@ import { Card } from '@riviamigo/ui/primitives';
 import { cn, formatKwh, formatMiles, formatNumber, formatPercent } from '@riviamigo/ui/lib/utils';
 import type { BatteryHealthSummary } from '@riviamigo/types';
 import type { VehicleStatus } from '@riviamigo/types';
+import { StatInfo, StatTitle } from '../sensor/StatInfo';
+import { batteryHealthReason, loadReason, loadStateOf } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 
@@ -16,6 +18,8 @@ interface BatteryStatDefinition {
   icon: string;
   accentBorder?: boolean;
   labelSuffix?: string;
+  /** The readings the value uses, so a missing one can be named. */
+  needs?: string;
   getValue: (ctx: StatCtx) => string;
   getInlineSecondary?: (ctx: StatCtx) => string | undefined;
   getSecondary?: (ctx: StatCtx) => string | undefined;
@@ -28,6 +32,7 @@ function fmt(value: number | null | undefined, fn: (v: number) => string): strin
 const BATTERY_STAT_DEFINITIONS: BatteryStatDefinition[] = [
   {
     id: 'health_pct',
+    needs: 'battery_health_pct',
     title: 'Battery Health',
     icon: 'lucide:shield-check',
     accentBorder: true,
@@ -35,12 +40,14 @@ const BATTERY_STAT_DEFINITIONS: BatteryStatDefinition[] = [
   },
   {
     id: 'estimated_degradation_pct',
+    needs: 'estimated_degradation_pct',
     title: 'Estimated Degradation',
     icon: 'lucide:trending-down',
     getValue: ({ health }) => fmt(health.estimated_degradation_pct, (v) => formatPercent(v, 1)),
   },
   {
     id: 'usable_capacity',
+    needs: 'usable_now_kwh',
     title: 'Capacity',
     icon: 'lucide:battery',
     labelSuffix: 'now/new',
@@ -50,6 +57,7 @@ const BATTERY_STAT_DEFINITIONS: BatteryStatDefinition[] = [
   },
   {
     id: 'max_range',
+    needs: 'status.range_miles status.battery_level',
     title: 'Max Range',
     icon: 'lucide:route',
     labelSuffix: 'now/new',
@@ -90,12 +98,14 @@ const BATTERY_STAT_DEFINITIONS: BatteryStatDefinition[] = [
   },
   {
     id: 'energy_added',
+    needs: 'total_energy_added_kwh',
     title: 'Energy Added',
     icon: 'lucide:bolt',
     getValue: ({ health }) => fmt(health.total_energy_added_kwh, formatKwh),
   },
   {
     id: 'charge_efficiency',
+    needs: 'charging_efficiency_pct',
     title: 'Charge Efficiency',
     icon: 'lucide:zap',
     getValue: ({ health }) => fmt(health.charging_efficiency_pct, (v) => formatPercent(v, 1)),
@@ -125,49 +135,55 @@ export function BatteryStatWidget({ instance, ctx }: { instance: WidgetInstance;
   const inlineSecondary = !isLoading && health ? definition.getInlineSecondary?.(statCtx) : undefined;
   const secondary = !isLoading && health ? definition.getSecondary?.(statCtx) : undefined;
 
+  const reason = value === '—' || isLoading
+    ? loadReason(loadStateOf(Boolean(health), isLoading)) ?? batteryHealthReason(definition.needs ?? '', statCtx.health, status)
+    : null;
+
   return (
-    <Card
-      padding="none"
-      className={cn(
-        'relative flex h-full min-h-[72px] flex-col overflow-hidden border p-3',
-        accentBorder
-          ? 'border-accent/60 shadow-[inset_0_0_0_1px_var(--rm-border-accent)]'
-          : 'border-border',
-      )}
-      data-testid="battery-stat-chip"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <p className="truncate text-xs font-medium uppercase tracking-wider text-fg-tertiary">
-          {title}
-          {definition.labelSuffix ? (
-            <span className="ml-1 text-[10px] font-normal normal-case tracking-normal">
-              ({definition.labelSuffix})
+    <StatInfo title={title} icon={definition.icon} value={value} reason={reason}>
+      <Card
+        padding="none"
+        className={cn(
+          'relative flex h-full min-h-[72px] flex-col overflow-hidden border p-3',
+          accentBorder
+            ? 'border-accent/60 shadow-[inset_0_0_0_1px_var(--rm-border-accent)]'
+            : 'border-border',
+        )}
+        data-testid="battery-stat-chip"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <StatTitle>
+            {title}
+            {definition.labelSuffix ? (
+              <span className="ml-1 text-[10px] font-normal normal-case tracking-normal">
+                ({definition.labelSuffix})
+              </span>
+            ) : null}
+          </StatTitle>
+          <Icon icon={definition.icon} className="h-4 w-4 shrink-0 text-accent" />
+        </div>
+
+        <div className="mt-1.5 flex items-baseline gap-1.5">
+          <span
+            className={cn(
+              'font-mono text-2xl font-semibold tabular-nums tracking-tight',
+              accentBorder ? 'text-accent' : 'text-fg',
+            )}
+          >
+            {value}
+          </span>
+          {inlineSecondary ? (
+            <span className="font-mono text-sm tabular-nums text-fg-tertiary">
+              {inlineSecondary}
             </span>
           ) : null}
-        </p>
-        <Icon icon={definition.icon} className="h-4 w-4 shrink-0 text-accent" />
-      </div>
+        </div>
 
-      <div className="mt-1.5 flex items-baseline gap-1.5">
-        <span
-          className={cn(
-            'font-mono text-2xl font-semibold tabular-nums tracking-tight',
-            accentBorder ? 'text-accent' : 'text-fg',
-          )}
-        >
-          {value}
-        </span>
-        {inlineSecondary ? (
-          <span className="font-mono text-sm tabular-nums text-fg-tertiary">
-            {inlineSecondary}
-          </span>
+        {secondary ? (
+          <p className="mt-0.5 truncate text-xs text-fg-tertiary">{secondary}</p>
         ) : null}
-      </div>
-
-      {secondary ? (
-        <p className="mt-0.5 truncate text-xs text-fg-tertiary">{secondary}</p>
-      ) : null}
-    </Card>
+      </Card>
+    </StatInfo>
   );
 }
 

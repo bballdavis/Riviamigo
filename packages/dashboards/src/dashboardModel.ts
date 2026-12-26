@@ -160,7 +160,7 @@ function expandUnpluggedChargingMixRow(
   });
 }
 
-function layoutsOverlap(a: WidgetLayout, b: WidgetLayout) {
+export function layoutsOverlap(a: WidgetLayout, b: WidgetLayout) {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 

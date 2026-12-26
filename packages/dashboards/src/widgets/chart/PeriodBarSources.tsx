@@ -10,6 +10,7 @@ import {
   type PeriodBarTooltipRow,
 } from '@riviamigo/ui/charts';
 import { useDocumentTheme } from '@riviamigo/ui/hooks';
+import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
 import { groupByPeriod, type ChartPeriod } from '@riviamigo/ui/lib/chartPeriods';
 import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
@@ -17,6 +18,7 @@ import { formatCurrency, formatDuration, formatKwh, formatMph, formatNumber, for
 import type { DashboardChartDefinition } from '../../charts/catalog';
 import { periodGroupingOf } from '../../charts/periodGrouping';
 import type { WidgetCtx } from '../../registry';
+import { useViewerPick } from './viewerPick';
 
 export interface PeriodBarSourceProps {
   definition: DashboardChartDefinition;
@@ -27,29 +29,8 @@ export interface PeriodBarSourceProps {
   interactionMode: 'standard' | 'touch-explore';
 }
 
-/** The period last picked on each chart, kept until the page reloads. The saved default is the chart's own. */
-const pickedPeriods = new Map<string, ChartPeriod>();
-
 function usePeriod(slug: string, definition: ChartDefinitionV1) {
-  const authored = periodGroupingOf(definition);
-  const [picked, setPicked] = React.useState(() => pickedPeriods.get(slug));
-  const [seen, setSeen] = React.useState(authored);
-  // Changing the default in the chart editor shows it, over an earlier pick.
-  if (seen !== authored) {
-    setSeen(authored);
-    setPicked(undefined);
-    pickedPeriods.delete(slug);
-  }
-  const setPeriod = (next: ChartPeriod) => {
-    pickedPeriods.set(slug, next);
-    setPicked(next);
-  };
-  return [picked ?? authored, setPeriod] as const;
-}
-
-/** Test seam: forgets every picked period. */
-export function resetPickedPeriods() {
-  pickedPeriods.clear();
+  return useViewerPick<ChartPeriod>('period', slug, periodGroupingOf(definition));
 }
 
 function seriesColor(definition: ChartDefinitionV1, field: string, isDark: boolean) {
@@ -195,6 +176,16 @@ function pricePerKwh(sessions: readonly ChargingChartSessionPoint[]) {
   return energy > 0 ? sum(priced, (session) => session.cost_usd) / energy : null;
 }
 
+/**
+ * The session fees inside a period's total. A fee is charged once per plug-in,
+ * to one of its sessions, so the sessions with a fee are the plug-ins.
+ */
+function feesIncluded(sessions: readonly ChargingChartSessionPoint[]) {
+  const fees = sessions.flatMap((session) => splitSessionFee(session)?.fee ?? []);
+  if (fees.length === 0) return undefined;
+  return `Includes ${formatCurrency(sum(fees, (fee) => fee))} in session fees (${count(fees.length, 'plug-in')})`;
+}
+
 /** The tooltip columns after the cost: energy, price per kWh, and sessions. */
 function costCells(sessions: readonly ChargingChartSessionPoint[]) {
   const perKwh = pricePerKwh(sessions);
@@ -242,6 +233,7 @@ export function buildCostBars(
         columns: ['Cost', 'kWh', 'Per kWh', 'Sessions'],
         rows,
         summary: priced.length > 0 ? [{ label: 'Total', value: formatCurrency(total), cells: costCells(items) }] : [],
+        detail: feesIncluded(items),
         ...(items.length === 0
           ? { note: 'No charging' }
           : missing > 0
@@ -333,6 +325,15 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
   const unitsVersion = useUnitPreferencesVersion();
   const isDark = useDocumentTheme();
   const [period, setPeriod] = usePeriod(definition.id, chartDefinition);
+  const select = ctx.setTripPeriodSelection;
+  const selectedStart = ctx.tripPeriodSelection?.period === period ? ctx.tripPeriodSelection.start : null;
+  // Another grouping has other bars, so the picked one no longer applies.
+  const previousPeriod = React.useRef(period);
+  React.useEffect(() => {
+    if (previousPeriod.current === period) return;
+    previousPeriod.current = period;
+    select?.(null);
+  }, [period, select]);
   const { data, isLoading } = useDrivingDays(ctx.vehicleId, ctx.from, ctx.to, ctx.tripTagFilter);
   const color = seriesColor(chartDefinition, 'distance_miles', isDark);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- unit preferences are read while building
@@ -346,6 +347,8 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
       {...bars}
       period={period}
       onPeriodChange={setPeriod}
+      selectedStart={selectedStart}
+      onSelectPeriod={select ? (start) => select(start === selectedStart ? null : { period, start }) : undefined}
       axisLabel={distance.unit ?? 'mi'}
       height={height}
       loading={isLoading}

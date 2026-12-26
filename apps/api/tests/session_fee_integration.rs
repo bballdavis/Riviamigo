@@ -5,9 +5,10 @@
 mod support;
 
 use chrono::{DateTime, Duration, Utc};
+use riviamigo_api::db::migrations::run_current_migrations;
 use riviamigo_api::services::cost::{
-    recompute_after_session_removed, recompute_charge_session_cost, recompute_charge_session_costs,
-    recompute_charging_costs, reprice_session_fees_per_plug_in,
+    fill_stored_session_fees, recompute_after_session_removed, recompute_charge_session_cost,
+    recompute_charge_session_costs, recompute_charging_costs, reprice_session_fees_per_plug_in,
 };
 use serde_json::{json, Value};
 use sqlx::{postgres::PgPoolOptions, PgPool};
@@ -571,4 +572,265 @@ async fn concurrent_repricing_leaves_one_fee() {
         .await
         .expect("bulk");
     f.assert_costs(&expected).await;
+}
+
+/// The fee recorded inside each session's cost. Whatever it is, the cost still
+/// holds it, so the energy part is never negative.
+async fn stored_fee(f: &Fixture, id: Uuid) -> Option<f64> {
+    let (cost, fee): (Option<f64>, Option<f64>) = sqlx::query_as(
+        "SELECT cost_usd, session_fee_usd FROM riviamigo.charge_sessions WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&f.pool)
+    .await
+    .expect("stored fee");
+    if let Some(fee) = fee {
+        assert!(cost.expect("a fee is part of a cost") + 1e-9 >= fee);
+    }
+    fee
+}
+
+#[tokio::test]
+async fn the_fee_inside_each_cost_is_recorded() {
+    let f = Fixture::per_kwh().await;
+    let first = f.charge(0, 100, 10.0).await;
+    let top_up = f.charge(200, 210, 1.0).await;
+    let manual = f.charge(300, 310, 1.0).await;
+    let free = f.charge(400, 410, 1.0).await;
+    let network = f.charge(500, 510, 1.0).await;
+    let empty = f.charge(600, 605, 0.0).await;
+    for (sql, id) in [
+        ("UPDATE riviamigo.charge_sessions SET cost_override_mode = 'manual', cost_override_usd = 7.5 WHERE id = $1", manual),
+        ("UPDATE riviamigo.charge_sessions SET cost_override_mode = 'free' WHERE id = $1", free),
+        ("UPDATE riviamigo.charge_sessions SET is_home = FALSE, is_rivian_network = TRUE, rivian_paid_total = 3.25 WHERE id = $1", network),
+    ] {
+        f.execute(sql, id).await;
+    }
+    f.price(&[first, top_up, manual, free, network, empty])
+        .await;
+    assert_eq!(stored_fee(&f, first).await, Some(FEE));
+    assert_eq!(stored_fee(&f, top_up).await, Some(0.0));
+    for other in [manual, free, network, empty] {
+        assert_eq!(stored_fee(&f, other).await, None);
+    }
+
+    // A cost entered by hand has no breakdown, and the fee moves on.
+    f.execute(
+        "UPDATE riviamigo.charge_sessions
+         SET cost_override_mode = 'manual', cost_override_usd = 1.99 WHERE id = $1",
+        first,
+    )
+    .await;
+    f.price(&[first]).await;
+    assert_eq!(stored_fee(&f, first).await, None);
+    assert_eq!(stored_fee(&f, top_up).await, Some(FEE));
+
+    // Restoring the automatic cost brings it back.
+    f.execute(
+        "UPDATE riviamigo.charge_sessions
+         SET cost_override_mode = 'automatic', cost_override_usd = NULL WHERE id = $1",
+        first,
+    )
+    .await;
+    f.price(&[first]).await;
+    assert_eq!(stored_fee(&f, first).await, Some(FEE));
+    assert_eq!(stored_fee(&f, top_up).await, Some(0.0));
+
+    // A rate for free charging ignores its fee.
+    f.execute(
+        "UPDATE riviamigo.cost_profiles SET billing_type = 'free' WHERE id = $1",
+        f.profile_id,
+    )
+    .await;
+    f.price(&[first]).await;
+    f.assert_costs(&[(first, 0.0), (top_up, 0.0)]).await;
+    assert_eq!(stored_fee(&f, first).await, Some(0.0));
+}
+
+/// Every stored cost column, to compare before and after byte for byte.
+async fn stored_costs(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT concat_ws('|', cs.id, encode(float8send(cs.cost_usd), 'hex'), cs.cost_method,
+                          cs.cost_profile_id, encode(float8send(copy.cost_usd), 'hex'))
+         FROM riviamigo.charge_sessions cs
+         LEFT JOIN riviamigo.charge_session_user_annotations copy ON copy.charge_session_id = cs.id
+         ORDER BY cs.started_at",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("stored costs")
+}
+
+#[tokio::test]
+async fn an_upgrade_from_schema_0059_finds_past_fees_and_changes_no_cost() {
+    // Per-minute readings price one session of each kind the exact way.
+    let f = Fixture::new(
+        "tou",
+        0.0,
+        json!([
+            { "label": "Day", "start_minute": 0, "end_minute": 720, "rate": 0.1 },
+            { "label": "Night", "start_minute": 720, "end_minute": 1440, "rate": 0.3 }
+        ]),
+    )
+    .await;
+    let first = f.charge(0, 60, 10.0).await;
+    let top_up = f.charge(300, 310, 1.0).await;
+    f.status(350, NOT_CONNECTED).await;
+    let measured = f.charge(420, 430, 2.0).await;
+    sqlx::query(
+        "INSERT INTO riviamigo.rivian_charge_curve_points
+             (vehicle_id, charge_session_id, ts, power_kw)
+         SELECT $1, $2, $3 + make_interval(mins => n), 7.0 + n FROM generate_series(0, 9) n",
+    )
+    .bind(f.vehicle_id)
+    .bind(measured)
+    .bind(at(420))
+    .execute(&f.pool)
+    .await
+    .expect("curve points");
+    f.status(500, NOT_CONNECTED).await;
+    let manual = f.charge(600, 610, 1.0).await;
+    f.status(650, NOT_CONNECTED).await;
+    let network = f.charge(700, 710, 1.0).await;
+    f.status(750, NOT_CONNECTED).await;
+    let old_rate = f.charge(800, 810, 1.0).await;
+    f.execute(
+        "UPDATE riviamigo.charge_sessions
+         SET cost_override_mode = 'manual', cost_override_usd = 7.5 WHERE id = $1",
+        manual,
+    )
+    .await;
+    f.execute(
+        "UPDATE riviamigo.charge_sessions
+         SET is_home = FALSE, is_rivian_network = TRUE, rivian_paid_total = 3.25 WHERE id = $1",
+        network,
+    )
+    .await;
+    f.price(&[first, top_up, measured, manual, network, old_rate])
+        .await;
+    // A cost the current rate does not explain.
+    f.execute(
+        "UPDATE riviamigo.charge_sessions SET cost_usd = 4.44 WHERE id = $1",
+        old_rate,
+    )
+    .await;
+
+    // Back to the released schema, with its costs in place.
+    sqlx::raw_sql(
+        "ALTER TABLE riviamigo.charge_sessions DROP COLUMN session_fee_usd;
+         ALTER TABLE riviamigo.user_preferences DROP COLUMN trips_view, DROP COLUMN overview_vehicle_style;
+         DELETE FROM public._sqlx_migrations WHERE version > 59;",
+    )
+    .execute(&f.pool)
+    .await
+    .expect("schema 0059");
+    let before = stored_costs(&f.pool).await;
+    assert_eq!(before.len(), 6);
+
+    run_current_migrations(&f.pool).await.expect("upgrade");
+    assert_eq!(stored_costs(&f.pool).await, before);
+    assert_eq!(stored_fee(&f, first).await, None);
+
+    // The worker's startup steps, in order.
+    assert_eq!(
+        reprice_session_fees_per_plug_in(&f.pool, f.vehicle_id)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        fill_stored_session_fees(&f.pool, f.vehicle_id)
+            .await
+            .unwrap(),
+        3
+    );
+    assert_eq!(stored_costs(&f.pool).await, before);
+    assert_eq!(stored_fee(&f, first).await, Some(FEE));
+    assert_eq!(stored_fee(&f, top_up).await, Some(0.0));
+    assert_eq!(stored_fee(&f, measured).await, Some(FEE));
+    for unknown in [manual, network, old_rate] {
+        assert_eq!(stored_fee(&f, unknown).await, None);
+    }
+
+    // A second start finds nothing more to do.
+    assert_eq!(
+        fill_stored_session_fees(&f.pool, f.vehicle_id)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(stored_costs(&f.pool).await, before);
+}
+
+/// A database that has only ever been migrated through 0059, with costs
+/// written as release 2026.12.10 stored them.
+#[tokio::test]
+async fn migration_0061_applies_on_top_of_0059_with_existing_sessions() {
+    let database = TestDatabase::create("riviamigo_test").await;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(database.url())
+        .await
+        .expect("db connect");
+    let mut released = sqlx::migrate!("./migrations");
+    released.migrations = released
+        .migrations
+        .iter()
+        .filter(|migration| migration.version <= 59)
+        .cloned()
+        .collect();
+    released.run(&pool).await.expect("schema 0059");
+    sqlx::raw_sql(
+        "INSERT INTO riviamigo.users (id, email)
+           VALUES ('00000000-0000-0000-0000-000000000001', 'old@example.test');
+         INSERT INTO riviamigo.user_preferences (user_id, overview_view)
+           VALUES ('00000000-0000-0000-0000-000000000001', 'map');
+         INSERT INTO riviamigo.vehicles (id, user_id, rivian_vehicle_id, model, name)
+           VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'old', 'R1T', 'Old');
+         INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
+           VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'owner', TRUE);
+         INSERT INTO riviamigo.cost_profiles (id, user_id, name, billing_type, rate, session_fee)
+           VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'Home', 'per_kwh', 0.3605, 0.99);
+         INSERT INTO riviamigo.charge_sessions
+           (vehicle_id, started_at, ended_at, source, kwh_added, cost_usd, cost_method, cost_profile_id)
+         VALUES
+           ('00000000-0000-0000-0000-000000000002', '2026-12-01T00:00Z', '2026-12-01T03:00Z', 'telemetry', 22.8,
+            22.8::float8 * 0.3605 + 0.99, 'profile', '00000000-0000-0000-0000-000000000003'),
+           ('00000000-0000-0000-0000-000000000002', '2026-12-02T00:00Z', '2026-12-02T01:00Z', 'telemetry', 2.8,
+            2.8::float8 * 0.3605, 'profile', '00000000-0000-0000-0000-000000000003'),
+           ('00000000-0000-0000-0000-000000000002', '2026-12-03T00:00Z', '2026-12-03T01:00Z', 'telemetry', 5, 2.5, 'profile',
+            '00000000-0000-0000-0000-000000000003'),
+           ('00000000-0000-0000-0000-000000000002', '2026-12-04T00:00Z', '2026-12-04T01:00Z', 'telemetry', 5, NULL, NULL, NULL);",
+    )
+    .execute(&pool)
+    .await
+    .expect("existing sessions");
+    let before = stored_costs(&pool).await;
+
+    run_current_migrations(&pool).await.expect("upgrade");
+    let vehicle_id = Uuid::from_u128(2);
+    fill_stored_session_fees(&pool, vehicle_id)
+        .await
+        .expect("fill");
+    assert_eq!(stored_costs(&pool).await, before);
+    let fees: Vec<Option<f64>> = sqlx::query_scalar(
+        "SELECT session_fee_usd FROM riviamigo.charge_sessions ORDER BY started_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(fees, [Some(0.99), Some(0.0), None, None]);
+
+    // Migrations 0063 and 0064: preferences saved before them start on the trip
+    // map and the corner chips.
+    let views: (String, String, String) = sqlx::query_as(
+        "SELECT overview_view, trips_view, overview_vehicle_style FROM riviamigo.user_preferences",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        views,
+        ("map".to_string(), "map".to_string(), "chips".to_string())
+    );
 }

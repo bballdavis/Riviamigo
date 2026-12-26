@@ -251,6 +251,7 @@ fn normalize_state(power_state: Option<&str>) -> String {
         Some(state) if state == "charging" => "charging".to_string(),
         Some(state) if state == "ready" => "ready".to_string(),
         Some(state) if state == "sleep" => "sleep".to_string(),
+        Some(state) if state == "standby" => "standby".to_string(),
         Some(state) if state == "offline" => "offline".to_string(),
         Some(state) if state == "updating" => "updating".to_string(),
         _ => "unknown".to_string(),
@@ -738,6 +739,13 @@ fn replay_power_is_change_only(event: &TelemetryEvent) -> bool {
 mod replay_power_tests {
     use super::*;
     use chrono::Duration;
+
+    #[test]
+    fn rebuilding_labels_only_recorded_standby() {
+        assert_eq!(normalize_state(Some("standby")), "standby");
+        assert_eq!(normalize_state(Some("unknown")), "unknown");
+        assert_eq!(normalize_state(None), "unknown");
+    }
 
     #[test]
     fn mixed_history_keeps_the_supplying_power_rows_policy() {

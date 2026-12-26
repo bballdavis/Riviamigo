@@ -1,7 +1,7 @@
 import React from 'react';
 import { LinkedChartOptionSchema, type LinkedChartOption, type WidgetInstance } from '../../schema';
 import { setTableSort } from '../../tables/tableSortStore';
-import { linkableTableId, readLinkedTable, resolveLinkSort, tableLinkLabel } from '../table/tableLinks';
+import { linkableTableId, linkedTableName, readLinkedTable, resolveLinkSort, tableLinkLabel } from '../table/tableLinks';
 import { isChartSectionWidget, useChartSectionCharts } from './chartSectionCatalog';
 
 /**
@@ -35,7 +35,7 @@ interface ChartLinkRequest {
 }
 
 interface DashboardChartLinkChannel {
-  /** Widgets shown on this dashboard right now. */
+  /** Widgets on this dashboard right now, with any the page's view toggle is holding back. */
   widgets: readonly WidgetInstance[];
   dashboardSlug: string | undefined;
   requests: Readonly<Record<string, ChartLinkRequest>>;
@@ -50,6 +50,8 @@ const DashboardChartLinkContext = React.createContext<DashboardChartLinkChannel 
 export interface DashboardChartLinkProviderProps {
   widgets: readonly WidgetInstance[];
   dashboardSlug: string | undefined;
+  /** Called before a section's chart opens, so a section that is not on screen can be shown. */
+  onOpenSection?: ((sectionWidgetId: string) => void) | undefined;
   /** The dashboard's grid; a section is found by its `data-widget-id` cell inside it. */
   rootRef: React.RefObject<HTMLElement | null>;
   children: React.ReactNode;
@@ -59,6 +61,7 @@ export function DashboardChartLinkProvider({
   widgets,
   dashboardSlug,
   rootRef,
+  onOpenSection,
   children,
 }: DashboardChartLinkProviderProps) {
   const [requests, setRequests] = React.useState<Record<string, ChartLinkRequest>>({});
@@ -80,9 +83,10 @@ export function DashboardChartLinkProvider({
         ...current,
         [link.sectionWidgetId]: { chartSlug: link.chartSlug, seq },
       }));
+      onOpenSection?.(link.sectionWidgetId);
       reveal(link.sectionWidgetId);
     },
-    [reveal]
+    [onOpenSection, reveal]
   );
 
   const settle = React.useCallback((sectionWidgetId: string, seq: number) => {
@@ -136,6 +140,8 @@ export interface ResolvedChartLink {
   target: 'chart' | 'table';
   /** Accessible name of the card's link, e.g. "Show Battery Health chart in Battery Charts". */
   label: string;
+  /** What opens, for the popup's button on touch, e.g. "Open Battery Health chart". */
+  openLabel: string;
   activate: () => void;
 }
 
@@ -168,6 +174,7 @@ export function ChartLinkResolver({
         {children({
           target: 'table',
           label: tableLinkLabel(tableId, table.title, tableLink.sort),
+          openLabel: `Open ${linkedTableName(tableId, table.title)}`,
           activate: () => {
             const sort = resolveLinkSort(tableId, tableLink.sort);
             if (sort) setTableSort(table.id, sort);
@@ -209,9 +216,10 @@ function SectionChartLink({
   const label = chart
     ? `Show ${chart.label} chart in ${section.title?.trim() || 'Charts'}`
     : null;
+  const openLabel = chart ? `Open ${chart.label} chart` : null;
   const resolved = React.useMemo<ResolvedChartLink | null>(
-    () => (label ? { target: 'chart', label, activate: () => open({ sectionWidgetId, chartSlug }) } : null),
-    [label, open, sectionWidgetId, chartSlug]
+    () => (label && openLabel ? { target: 'chart', label, openLabel, activate: () => open({ sectionWidgetId, chartSlug }) } : null),
+    [label, openLabel, open, sectionWidgetId, chartSlug]
   );
   return <>{children(resolved)}</>;
 }
@@ -220,6 +228,8 @@ function findSectionCell(root: HTMLElement | null, sectionWidgetId: string): HTM
   if (!root) return null;
   for (const cell of root.querySelectorAll<HTMLElement>('[data-widget-id]')) {
     if (cell.dataset.widgetId === sectionWidgetId) return cell;
+    // Two cards sharing one cell: it is the place for either, whichever is showing.
+    if (cell.dataset.widgetSlot?.split(' ').includes(sectionWidgetId)) return cell;
   }
   return null;
 }

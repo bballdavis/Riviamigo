@@ -19,6 +19,8 @@ import type { WidgetInstance, WidgetCtx } from '../../registry';
 import { usePageForSort, useTableView } from '../../tables/useTableView';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
 import { deriveCommonTagIds, TripTagBadges, TripTagPicker } from './TripTagPicker';
+import { TripPeriodChip } from './TripPeriodChip';
+import { tripPeriodRange } from './tripPeriodFilter';
 
 // One array: a new one each render would restage the tags, and so render again, for as long as trips load.
 const NO_TRIPS: TripRow[] = [];
@@ -110,7 +112,6 @@ import {
   useTripSelection,
   toggleTripSelection,
   clearTripSelection,
-  resetTripSelection,
   registerTripsInStore,
 } from './tripSelectionStore';
 import {
@@ -133,7 +134,8 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
   const [mapStyleOverride, setMapStyleOverride] = React.useState<MapStyleMode | null>(null);
   const effectiveMapStyle: MapStyleMode = mapStyleOverride ?? mapStyle;
   const deferredSearch = React.useDeferredValue(search);
-  const mapQuery = useTripMapRoutes(ctx.vehicleId, ctx.from, ctx.to, deferredSearch, ctx.tripTagFilter);
+  const shown = tripPeriodRange(ctx.tripPeriodSelection, ctx.from, ctx.to);
+  const mapQuery = useTripMapRoutes(ctx.vehicleId, shown.from, shown.to, deferredSearch, ctx.tripTagFilter);
   const routes = React.useMemo(
     () => (mapQuery.data?.routes ?? []).map((route) => ({
       id: route.trip_id,
@@ -147,11 +149,6 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
   const { ref, height } = useMeasuredWidgetHeight(360, 180);
   const basemap = useBasemapConfig();
   const userPreferences = useUserPreferences();
-
-  React.useEffect(() => {
-    resetTripSelection(`${ctx.vehicleId}::${ctx.from}::${ctx.to}`, { force: true });
-    resetTripTableState(`${ctx.vehicleId}::${ctx.from}::${ctx.to}`, { force: true });
-  }, [ctx.vehicleId, ctx.from, ctx.to]);
 
   const selectedRouteIds = React.useMemo(
     () => selectedIds.filter((id) => routeIds.has(id)),
@@ -182,7 +179,7 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
           <button
             onClick={() => setMapStyleOverride((s) => (s ?? mapStyle) === 'dark' ? 'light' : 'dark')}
             aria-label={effectiveMapStyle === 'dark' ? 'Switch to light map' : 'Switch to dark map'}
-            className="absolute bottom-2 right-2 z-10 flex h-8 w-8 items-center justify-center rounded-lg border border-accent bg-bg-surface text-accent shadow-lg transition-colors hover:bg-bg-elevated"
+            className="absolute bottom-7 right-2 z-10 flex h-8 w-8 items-center justify-center rounded-lg border border-accent bg-bg-surface text-accent shadow-lg transition-colors hover:bg-bg-elevated"
           >
             {effectiveMapStyle === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
@@ -237,7 +234,9 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
   const { selectedIds, tripRegistry } = useTripSelection();
   const [batchTagIds, setBatchTagIds] = React.useState<string[]>([]);
   const [pendingBatchAction, setPendingBatchAction] = React.useState<'clear' | 'add' | 'save' | null>(null);
-  const tripsQuery = useTrips(view.ready ? ctx.vehicleId : null, ctx.from, ctx.to, page, pageSize, deferredSearch.trim(), ctx.tripTagFilter, tripListSort(view.sort));
+  const periodSelection = ctx.tripPeriodSelection ?? null;
+  const shown = tripPeriodRange(periodSelection, ctx.from, ctx.to);
+  const tripsQuery = useTrips(view.ready ? ctx.vehicleId : null, shown.from, shown.to, page, pageSize, deferredSearch.trim(), ctx.tripTagFilter, tripListSort(view.sort));
   const { data } = tripsQuery;
   const isLoading = tripsQuery.isLoading || !view.ready;
   const updateAssignments = useUpdateTripTagAssignments(ctx.vehicleId);
@@ -267,6 +266,11 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
   React.useEffect(() => {
     resetTripTableState(`${ctx.vehicleId}::${ctx.from}::${ctx.to}`, { force: true });
   }, [ctx.from, ctx.to, ctx.vehicleId]);
+
+  // Picking or clearing a bar starts at the first page, keeping search and checked trips.
+  React.useEffect(() => {
+    setTripTablePage(1);
+  }, [periodSelection?.period, periodSelection?.start]);
 
   const selectedTrips = React.useMemo(
     () => selectedIds
@@ -343,7 +347,8 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
             className="h-9 w-full rounded-lg border border-border bg-bg-surface px-3 text-sm text-fg outline-none placeholder:text-fg-tertiary focus:border-accent focus:ring-0"
           />
         </label>
-        <div className="flex h-9 items-center gap-3">
+        <div className="flex min-h-9 flex-wrap items-center gap-3">
+          <TripPeriodChip ctx={ctx} />
           {selectedIds.length > 0 ? (
             <div className="inline-flex h-9 items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 text-xs text-fg-secondary">
               <span>{selectedIds.length} selected</span>

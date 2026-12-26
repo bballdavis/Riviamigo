@@ -250,6 +250,9 @@ struct BundledRendererCapability {
     /// The chart can add its days up into weeks or months.
     #[serde(default)]
     period_grouping: bool,
+    /// The chart has more than one view, with an editable default.
+    #[serde(default)]
+    view_switch: bool,
     x: BundledRendererX,
     curves: Vec<BundledRendererCurve>,
 }
@@ -426,6 +429,16 @@ pub fn parse_and_validate(value: &Value) -> Result<ChartDefinitionV1, Vec<ChartV
                     errors.push(error(
                         &format!("config.sources.{}.params.grouping", source.id),
                         "Period grouping must be day, week, or month",
+                    ));
+                }
+            }
+        }
+        if source.source_id == "efficiency.temperature" {
+            if let Some(view) = source.params.get("view") {
+                if !matches!(view.as_str(), Some("bar" | "bar-line")) {
+                    errors.push(error(
+                        &format!("config.sources.{}.params.view", source.id),
+                        "Chart view must be bar or bar-line",
                     ));
                 }
             }
@@ -671,12 +684,7 @@ fn validate_bundled_renderer_definition(
         ));
     }
     if capability.editing != "rich" {
-        let same_sources = if capability.period_grouping {
-            sources_without_grouping(value) == sources_without_grouping(canonical)
-        } else {
-            value.get("sources") == canonical.get("sources")
-        };
-        if !same_sources {
+        if fixed_sources(value, capability) != fixed_sources(canonical, capability) {
             errors.push(error(
                 "config.sources",
                 "This bundled renderer owns its data bindings; duplicate the chart to build a custom source configuration.",
@@ -854,12 +862,18 @@ fn validate_chart_color(
     }
 }
 
-/// The default period is the one source setting these charts let an owner edit.
-fn sources_without_grouping(value: &Value) -> Value {
+/// The sources without the settings an owner may edit: the default period and
+/// the default view, on the charts that have one.
+fn fixed_sources(value: &Value, capability: &BundledRendererCapability) -> Value {
     let mut sources = value.get("sources").cloned().unwrap_or(Value::Null);
     for source in sources.as_array_mut().into_iter().flatten() {
         if let Some(params) = source.get_mut("params").and_then(Value::as_object_mut) {
-            params.remove("grouping");
+            if capability.period_grouping {
+                params.remove("grouping");
+            }
+            if capability.view_switch {
+                params.remove("view");
+            }
         }
     }
     sources
@@ -1324,6 +1338,31 @@ mod tests {
         let mut other = definition_of("charging-sessions-energy");
         other["sources"][0]["params"]["grouping"] = "week".into();
         assert!(parse_and_validate_for_slug("charging-sessions-energy", &other).is_err());
+    }
+
+    #[test]
+    fn the_temperature_chart_can_change_only_its_default_view() {
+        let defaults: Vec<Value> = serde_json::from_str(BUNDLED_CHART_DEFAULTS).unwrap();
+        let definition_of = |slug: &str| {
+            defaults.iter().find(|chart| chart["slug"] == slug).unwrap()["definition"].clone()
+        };
+        let slug = "efficiency-temperature";
+        let mut config = definition_of(slug);
+        // The app default, and every copy saved before the setting, has none.
+        assert_eq!(config["sources"][0]["params"], serde_json::json!({}));
+        assert!(parse_and_validate_for_slug(slug, &config).is_ok());
+        for view in ["bar", "bar-line"] {
+            config["sources"][0]["params"]["view"] = view.into();
+            assert!(parse_and_validate_for_slug(slug, &config).is_ok(), "{view}");
+        }
+        config["sources"][0]["params"]["view"] = "pie".into();
+        assert!(parse_and_validate_for_slug(slug, &config).is_err());
+        config["sources"][0]["params"] = serde_json::json!({ "grouping": "week" });
+        assert!(parse_and_validate_for_slug(slug, &config).is_err());
+
+        let mut speed = definition_of("efficiency-trip-avg-speed");
+        speed["sources"][0]["params"]["view"] = "bar".into();
+        assert!(parse_and_validate_for_slug("efficiency-trip-avg-speed", &speed).is_err());
     }
 
     #[test]

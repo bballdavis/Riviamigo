@@ -168,7 +168,9 @@ impl TestApp {
         let body = if bytes.is_empty() {
             Value::Null
         } else {
-            serde_json::from_slice(&bytes).expect("json body")
+            // Axum's own extractor rejections are plain text.
+            serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()))
         };
 
         TestResponse {
@@ -454,6 +456,132 @@ async fn admin_can_update_app_timezone_and_invalid_zones_are_rejected() {
             .await
             .expect("backup timezone");
     assert_eq!(backup_timezone, "America/Chicago");
+}
+
+async fn demote(pool: &PgPool, user_id: Uuid) {
+    sqlx::query("UPDATE riviamigo.users SET role = 'user' WHERE id = $1")
+        .bind(user_id)
+        .execute(pool)
+        .await
+        .expect("demote");
+}
+
+async fn sidebar_order(app: &TestApp, token: &str) -> Value {
+    let read = app
+        .request(
+            Method::GET,
+            "/v1/settings/sidebar-order",
+            None,
+            Some(token),
+            None,
+        )
+        .await;
+    assert_eq!(read.status, StatusCode::OK);
+    read.body["page_order"].clone()
+}
+
+async fn put_sidebar_order(app: &TestApp, token: &str, body: Value) -> TestResponse {
+    app.request(
+        Method::PUT,
+        "/v1/settings/sidebar-order",
+        Some(body),
+        Some(token),
+        None,
+    )
+    .await
+}
+
+async fn delete_sidebar_order(app: &TestApp, token: Option<&str>) -> TestResponse {
+    app.request(
+        Method::DELETE,
+        "/v1/settings/sidebar-order",
+        None,
+        token,
+        None,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn an_admin_sets_and_resets_the_sidebar_page_order_for_everyone() {
+    let app = TestApp::new().await;
+    // Roles are read on every request, so one account serves as both.
+    let email = "page-order@example.com";
+    let token = register_and_login(&app, email).await;
+    let user_id = lookup_user_id(&app.pool, email).await;
+    promote_admin(&app.pool, user_id).await;
+    let dashboards_before: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, md5(row_to_json(d)::text) FROM riviamigo.dashboards d ORDER BY id",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .expect("dashboards");
+
+    assert_eq!(sidebar_order(&app, &token).await, Value::Null);
+
+    // A page this server has never heard of is kept, not refused.
+    let pages = json!(["trips", "a-later-page", "dashboard", "battery", "ownership"]);
+    let saved = put_sidebar_order(&app, &token, json!({ "page_order": pages })).await;
+    assert_eq!(saved.status, StatusCode::OK);
+    assert_eq!(saved.body["page_order"], pages);
+    demote(&app.pool, user_id).await;
+    assert_eq!(sidebar_order(&app, &token).await, pages);
+
+    let forbidden = put_sidebar_order(&app, &token, json!({"page_order": ["battery"]})).await;
+    assert_eq!(forbidden.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        delete_sidebar_order(&app, Some(&token)).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        delete_sidebar_order(&app, None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    promote_admin(&app.pool, user_id).await;
+    for invalid in [
+        json!({"page_order": []}),
+        json!({"page_order": ["trips", "trips"]}),
+        json!({"page_order": ["battery.phantom-drain"]}),
+        json!({"page_order": ["<script>"]}),
+        json!({"page_order": "trips"}),
+        json!({"page_order": null}),
+        json!({"page_order": ["trips"], "scope": "user"}),
+        json!({}),
+    ] {
+        let rejected = put_sidebar_order(&app, &token, invalid.clone()).await;
+        assert_eq!(
+            rejected.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{invalid}"
+        );
+    }
+    assert_eq!(sidebar_order(&app, &token).await, pages);
+
+    let reset = delete_sidebar_order(&app, Some(&token)).await;
+    assert_eq!(reset.status, StatusCode::OK);
+    assert_eq!(reset.body["page_order"], Value::Null);
+    assert_eq!(sidebar_order(&app, &token).await, Value::Null);
+
+    let dashboards_after: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, md5(row_to_json(d)::text) FROM riviamigo.dashboards d ORDER BY id",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .expect("dashboards");
+    assert_eq!(dashboards_after, dashboards_before);
+
+    let audited: Vec<String> = sqlx::query_scalar(
+        "SELECT event_type FROM riviamigo.security_events \
+         WHERE event_type LIKE 'sidebar_page_order_%' ORDER BY created_at",
+    )
+    .fetch_all(&app.pool)
+    .await
+    .expect("audit events");
+    assert_eq!(
+        audited,
+        ["sidebar_page_order_updated", "sidebar_page_order_reset"]
+    );
 }
 
 #[tokio::test]

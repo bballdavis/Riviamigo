@@ -51,9 +51,8 @@ for (const viewport of [
     await expect(card.getByTestId('sensor-chip-link-icon')).toBeVisible();
     await expect(link).toHaveCSS('cursor', 'pointer');
 
-    // The whole card is the target, and at least 44px tall. Its bottom edge hits the
-    // full-size button; the value takes the pointer itself, so a tooltip on it
-    // still shows, and a click there opens the chart too (below).
+    // The whole card is the target, and at least 44px tall. Its bottom edge
+    // hits the full-size button, and so does its value (below).
     const box = await card.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(44);
     const hit = await card.evaluate((element) => {

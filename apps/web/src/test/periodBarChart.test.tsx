@@ -1,11 +1,12 @@
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChargingChartSessionPoint, DrivingDay } from '@riviamigo/types';
 import { PeriodBarChart } from '@riviamigo/ui/charts';
 import { labelHitsTallerBar } from '../../../../packages/ui/src/charts/PeriodBarChart';
+import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
 import { groupByPeriod, periodAxisLabel, periodLabel, periodStart } from '@riviamigo/ui/lib/chartPeriods';
-import { setUnitPreferences } from '@riviamigo/ui/lib/utils';
+import { formatCurrency, setUnitPreferences } from '@riviamigo/ui/lib/utils';
 import {
   buildCostBars,
   buildDrivingBars,
@@ -114,6 +115,36 @@ describe('Charging Cost bars', () => {
     expect(segments.map((segment) => segment.label)).toEqual(['Home', 'Away AC', 'DC fast']);
   });
 
+  it.each(['day', 'week', 'month'] as const)('names the session fees inside a %s total', (period) => {
+    const sessions = [
+      session({ cost_usd: 9.21, session_fee_usd: 0.99 }),
+      session({ cost_usd: 1, session_fee_usd: 0 }),
+      session({ cost_usd: 5, session_fee_usd: null }),
+      session({ cost_usd: 4.21, session_fee_usd: 0.99 }),
+      session({}),
+    ];
+    const bar = buildCostBars(sessions, period, COST_COLORS).data[0]!;
+    expect(bar.totalLabel).toBe('$19.42');
+    expect(bar.tooltip.detail).toBe('Includes $1.98 in session fees (2 plug-ins)');
+    expect(bar.tooltip.note).toBe('1 session with no cost recorded');
+    expect(buildCostBars(sessions.slice(0, 2), period, COST_COLORS).data[0]!.tooltip.detail)
+      .toBe('Includes $0.99 in session fees (1 plug-in)');
+    expect(buildCostBars(sessions.slice(1, 3), period, COST_COLORS).data[0]!.tooltip.detail).toBeUndefined();
+  });
+
+  it('splits a cost into parts that add up to the cents shown', () => {
+    expect(splitSessionFee({ cost_usd: 9.2094, session_fee_usd: 0.99 })).toEqual({ energy: 8.22, fee: 0.99 });
+    // Rounded on their own the parts would be 1.01 and 1.01, against 2.01.
+    expect(splitSessionFee({ cost_usd: 2.012, session_fee_usd: 1.006 })).toEqual({ energy: 1, fee: 1.01 });
+    // Half cents, where toFixed and the shown currency round differently.
+    for (const cost of [1.005, 1.015, 2.675, 8.215]) {
+      const { energy, fee } = splitSessionFee({ cost_usd: cost, session_fee_usd: 0.5 })!;
+      expect(formatCurrency(energy + fee)).toBe(formatCurrency(cost));
+    }
+    for (const fee of [null, undefined, 0, 0.001]) expect(splitSessionFee({ cost_usd: 5, session_fee_usd: fee })).toBeNull();
+    expect(splitSessionFee({ cost_usd: null, session_fee_usd: 1 })).toBeNull();
+  });
+
   it('shows a free session as a cost of zero, not as missing', () => {
     const { data } = buildCostBars([session({ cost_usd: 0 })], 'day', COST_COLORS);
     expect(data[0]!.totalLabel).toBe('$0.00');
@@ -136,6 +167,68 @@ describe('Daily Driving bars', () => {
     expect(rows(buildDrivingBars(days, 'week', 'c').data[0]!)).toEqual({
       Distance: '40 mi', Trips: '3', 'Time driving': '1h 20m', 'Avg trip length': '13.3 mi', 'Avg speed': '30 mph', 'Top speed': '71 mph',
     });
+  });
+});
+
+describe('PeriodBarChart bar selection', () => {
+  const data = ['2026-06-14', '2026-06-15', '2026-06-16'].map((start, index) => ({
+    start,
+    values: { a: 10 + index },
+    total: index === 1 ? 0 : 10 + index,
+    totalLabel: String(10 + index),
+    tooltip: { rows: index === 1 ? [] : [{ label: 'A', value: '1' }], summary: [] },
+  }));
+  const segments = [{ key: 'a', label: 'A', color: 'red' }];
+  const chart = (selectedStart: string | null, onSelectPeriod: (start: string) => void) => (
+    <PeriodBarChart renderer="test" label="Distance" axisLabel="mi" period="day" onPeriodChange={() => {}}
+      segments={segments} data={data} selectedStart={selectedStart} onSelectPeriod={onSelectPeriod} />
+  );
+  let restore: () => void;
+  beforeEach(() => {
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ left: 0, top: 0, width: 640, height: 240, right: 640, bottom: 240, x: 0, y: 0, toJSON: () => ({}) });
+    restore = () => spy.mockRestore();
+  });
+  afterEach(() => restore());
+
+  const bars = () => [...document.querySelectorAll<SVGPathElement>('[data-testid="period-segment"]')];
+
+  it('keeps each bar in place when the selection changes, so focus and clicks are not lost', async () => {
+    const onSelect = vi.fn();
+    const view = render(chart(null, onSelect));
+    await waitFor(() => expect(bars()).toHaveLength(3));
+    const before = bars();
+    before[0]!.focus();
+    view.rerender(chart('2026-06-14', onSelect));
+
+    expect(bars()).toEqual(before);
+    expect(bars()[0]).toBe(before[0]);
+    expect(document.activeElement).toBe(before[0]);
+    expect(before[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(before[2]).toHaveAttribute('aria-pressed', 'false');
+    expect(Number(before[2]!.getAttribute('fill-opacity'))).toBeLessThan(Number(before[0]!.getAttribute('fill-opacity')));
+  });
+
+  it('selects from a bar by click or keyboard, and from anywhere in its column', async () => {
+    const onSelect = vi.fn();
+    render(chart(null, onSelect));
+    await waitFor(() => expect(bars()).toHaveLength(3));
+    fireEvent.click(bars()[2]!);
+    fireEvent.keyDown(bars()[0]!, { key: 'Enter' });
+    fireEvent.keyDown(bars()[0]!, { key: ' ' });
+    expect(onSelect.mock.calls.map(([start]) => start)).toEqual(['2026-06-16', '2026-06-14', '2026-06-14']);
+
+    onSelect.mockClear();
+    const plot = screen.getByRole('group', { name: / by day\./ });
+    fireEvent.click(plot, { clientX: 620 });
+    expect(onSelect).toHaveBeenLastCalledWith('2026-06-16');
+    onSelect.mockClear();
+    // A period with nothing in it, the axis, and the end of a drag select nothing.
+    fireEvent.click(plot, { clientX: 345 });
+    fireEvent.click(plot, { clientX: 5 });
+    fireEvent(plot, new MouseEvent('pointerdown', { bubbles: true, clientX: 100 }));
+    fireEvent.click(plot, { clientX: 620 });
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });
 

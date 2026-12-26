@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   api: { updateThemePreferences: vi.fn() },
   themeClient: { getCatalog: vi.fn(), getPreferences: vi.fn(), updatePreferences: vi.fn(), create: vi.fn() },
   updateMapStyle: vi.fn(),
+  updateOverviewVehicleStyle: vi.fn(),
 }));
 
 vi.mock('@tanstack/react-router', () => ({
@@ -26,6 +27,9 @@ vi.mock('@riviamigo/ui/lib/theme', async (importOriginal) => ({
   applyThemePreferences: mocks.apply,
 }));
 
+// The picture is drawn by the Overview's own components, which have tests of their own.
+vi.mock('@riviamigo/dashboards', () => ({ OverviewVehicleStylePreview: ({ style }: { style: string }) => <div data-testid={`preview-${style}`} /> }));
+
 vi.mock('@riviamigo/hooks', () => ({
   api: mocks.api,
   queryKeys: {
@@ -36,26 +40,29 @@ vi.mock('@riviamigo/hooks', () => ({
   themeClient: mocks.themeClient,
   useAuth: (selector: (state: { userId: string }) => unknown) => selector({ userId: 'user-1' }),
   useBasemapConfig: () => ({ data: mocks.basemap }),
-  // Mirrors the real hook: writes the new style into the preference cache before the request settles and rolls it back on failure.
-  useUpdateMapStyle: () => {
-    const queryClient = useQueryClient();
-    return {
-      isPending: false,
-      mutateAsync: async (style: string) => {
-        const key = ['unit-preferences'];
-        const previous = queryClient.getQueryData<UserPreferencesResponse>(key);
-        queryClient.setQueryData(key, { ...previous, map_style: style });
-        try {
-          await mocks.updateMapStyle(style);
-        } catch (error) {
-          queryClient.setQueryData(key, previous);
-          throw error;
-        }
-        return { map_style: style };
-      },
-    };
-  },
+  useUpdateMapStyle: () => useOptimisticPreference('map_style', mocks.updateMapStyle),
+  useUpdateOverviewVehicleStyle: () => useOptimisticPreference('overview_vehicle_style', mocks.updateOverviewVehicleStyle),
 }));
+
+/** Mirrors the real hooks: writes the new value into the preference cache before the request settles and rolls it back on failure. */
+function useOptimisticPreference(field: 'map_style' | 'overview_vehicle_style', save: (value: string) => Promise<unknown>) {
+  const queryClient = useQueryClient();
+  return {
+    isPending: false,
+    mutateAsync: async (value: string) => {
+      const key = ['unit-preferences'];
+      const previous = queryClient.getQueryData<UserPreferencesResponse>(key);
+      queryClient.setQueryData(key, { ...previous, [field]: value });
+      try {
+        await save(value);
+      } catch (error) {
+        queryClient.setQueryData(key, previous);
+        throw error;
+      }
+      return { [field]: value };
+    },
+  };
+}
 
 import { AppearanceSection } from './AppearanceSection';
 import { SettingsDraftProvider } from './drafts/SettingsDraftProvider';
@@ -101,6 +108,59 @@ describe('AppearanceSection staged draft', () => {
       etag: '"theme-preferences-2"',
     });
     mocks.updateMapStyle.mockResolvedValue({ map_style: 'liberty' });
+    mocks.updateOverviewVehicleStyle.mockResolvedValue({ overview_vehicle_style: 'labels' });
+  });
+
+  describe('Doors and tires on Overview', () => {
+    const choice = (name: string) => screen.getByRole('radio', { name });
+
+    it('starts on the corner chips when the server sends no choice, and shows both', async () => {
+      renderSection();
+      await themesReady();
+      expect(choice('Corner chips')).toHaveAttribute('aria-checked', 'true');
+      expect(choice('Labels when needed')).toHaveAttribute('aria-checked', 'false');
+      expect(screen.getByTestId('preview-chips')).toBeInTheDocument();
+      expect(screen.getByTestId('preview-labels')).toBeInTheDocument();
+      expect(bar()).not.toBeInTheDocument();
+    });
+
+    it('stages a pick, then Save sends it to the account', async () => {
+      renderSection();
+      await themesReady();
+      fireEvent.click(choice('Labels when needed'));
+      expect(choice('Labels when needed')).toHaveAttribute('aria-checked', 'true');
+      expect(bar()).toBeInTheDocument();
+      expect(mocks.updateOverviewVehicleStyle).not.toHaveBeenCalled();
+
+      fireEvent.click(saveButton());
+      await waitFor(() => expect(mocks.updateOverviewVehicleStyle).toHaveBeenCalledWith('labels'));
+      await waitFor(() => expect(bar()).not.toBeInTheDocument());
+      expect(choice('Labels when needed')).toHaveAttribute('aria-checked', 'true');
+      expect(mocks.updateMapStyle).not.toHaveBeenCalled();
+    });
+
+    it('Discard goes back to the saved choice without a save', async () => {
+      mocks.unitPreferences = { ...mocks.unitPreferences, overview_vehicle_style: 'labels' };
+      renderSection();
+      await themesReady();
+      await waitFor(() => expect(choice('Labels when needed')).toHaveAttribute('aria-checked', 'true'));
+      fireEvent.click(choice('Corner chips'));
+      fireEvent.click(discardButton());
+      expect(choice('Labels when needed')).toHaveAttribute('aria-checked', 'true');
+      expect(bar()).not.toBeInTheDocument();
+      expect(mocks.updateOverviewVehicleStyle).not.toHaveBeenCalled();
+    });
+
+    it('keeps the pick and the bar when the save fails', async () => {
+      mocks.updateOverviewVehicleStyle.mockRejectedValueOnce(new Error('offline'));
+      renderSection();
+      await themesReady();
+      fireEvent.click(choice('Labels when needed'));
+      fireEvent.click(saveButton());
+      expect(await screen.findByRole('alert')).toHaveTextContent('Unable to save how the Overview shows doors and tires.');
+      expect(bar()).toBeInTheDocument();
+      expect(choice('Labels when needed')).toHaveAttribute('aria-checked', 'true');
+    });
   });
 
   describe('Show help links on pages', () => {

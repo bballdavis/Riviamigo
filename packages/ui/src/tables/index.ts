@@ -22,3 +22,4 @@ export { chargingColumns } from './chargingColumns';
 export type { ChargeSessionRow } from './chargingColumns';
 export { phantomDrainColumns, PhantomDrainPeriodCard } from './phantomDrainColumns';
 export type { PhantomDrainRow } from './phantomDrainColumns';
+export { EstimateTip } from './EstimateTip';

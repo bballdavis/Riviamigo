@@ -1,29 +1,32 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Battery, Car, CheckCircle2, CircleAlert, Gauge, LocateFixed, Lock, Maximize2, Minimize2, Package, PackageOpen, Route, TriangleAlert, Unlock } from 'lucide-react';
+import { Battery, Car, Gauge, LocateFixed, Lock, Maximize2, Minimize2, Package, PackageOpen, Route, Unlock } from 'lucide-react';
 import { PiPlugsConnectedFill, PiPlugsFill } from 'react-icons/pi';
 import { AuthenticatedVehicleArtwork, resolveVehicleArtwork, useAuth, useCurrentVehicleStatus, useUpdateOverviewMapExpanded, useUpdateOverviewView, useUserPreferences, useVehicleNavigation, useVehicles, useVehicleArtwork } from '@riviamigo/hooks';
-import { formatMiles, formatPressure } from '@riviamigo/ui/lib/utils';
-import { DEFAULT_TARGET_TIRE_PRESSURE_PSI, formatTireLabel, getTireHealthLegend, getTireHealthTone, tireHealthBorderClass } from '@riviamigo/ui/lib/vehicleTires';
-import { AssistantWave, FrunkIcon, LiftgateIcon, Tooltip } from '@riviamigo/ui/primitives';
+import { formatMiles } from '@riviamigo/ui/lib/utils';
+import { AssistantWave, FrunkIcon, InfoMark, LiftgateIcon, Tooltip } from '@riviamigo/ui/primitives';
 import { isVehicleCharging } from '@riviamigo/types';
-import type { VehicleImages, VehicleNavigation, VehicleStatus } from '@riviamigo/types';
+import type { OverviewVehicleStyle, VehicleImages, VehicleNavigation, VehicleStatus } from '@riviamigo/types';
+import { StatInfo } from '../sensor/StatInfo';
+import { statusReason } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
-import { isVehiclePluggedIn } from '../../dashboardVisibility';
+import { isPlugStateKnown, isVehiclePluggedIn } from '../../dashboardVisibility';
 import { getDoorOverlayUrls, getOpenDoorStates } from './imageUtils';
 import { resolveOverviewStatIds } from './overviewStats';
 import { getOverviewStatRequirements, presentOverviewStat, type OverviewStatData } from './overviewStatDisplay';
 import { useOverviewStatData, useUnitPreferencesVersion } from './useOverviewStatData';
 import { resolveOverviewMapOptions, resolveVehicleFacingDeg, type OverviewMapOptions, type OverviewView } from './overviewMap';
+import { OverviewVehicleStatus } from './OverviewVehicleStatus';
+import { useOverviewVehicleStyle } from './useOverviewVehicleStyle';
+import { OverviewRangeStat, hasRangeSummary, type OverviewRange } from './OverviewRangeStat';
+import { rangeLabelOf } from '../sensor/rangeSummaryParts';
 import { OverviewLocationMap } from './OverviewLocationMap';
 import { createMapFrameSource, OverviewDriveWave } from './OverviewDriveWave';
 import { DRIVE_WAVE_HEIGHT } from './overviewDriveWaveLayout';
 import { resolveVehicleLocks, type VehicleLocks } from './overviewLocks';
-import { endBadgeMidpointPct, LARGE_END_BADGE_REM, R2_PICTURE_END_BADGES, resolveVehicleUnitTransform, SHARED_END_BADGES, SMALL_END_BADGE_REM, type VehicleEndBadges } from './overviewVehicleLayout';
+import { endBadgeMidpointPct, LARGE_END_BADGE_REM, R2_PICTURE_END_BADGES, resolveVehicleFrame, resolveVehicleUnitTransform, SHARED_END_BADGES, SMALL_END_BADGE_REM, type VehicleEndBadges, type VehicleFrame } from './overviewVehicleLayout';
 
 type AnchorSet = {
-  tire: { rl: string; fl: string; rr: string; fr: string };
-  doorLocks: { rl: string; fl: string; rr: string; fr: string };
   /** The rear gate and frunk badges. They also decide where the whole unit sits in its panel. */
   endBadges: VehicleEndBadges;
   sideBinLeftCover?: string;
@@ -35,8 +38,6 @@ type AnchorSet = {
 const R1T_OVERVIEW_FALLBACK_CROSS_AXIS_SCALE = 509 / 446;
 
 const SHARED_OVERVIEW_ANCHORS: AnchorSet = {
-  tire: { rl: 'left-[27%] top-[0%]', fl: 'left-[82%] top-[0%]', rr: 'left-[27%] top-[102%]', fr: 'left-[82%] top-[102%]' },
-  doorLocks: { rl: 'left-[43%] top-[-0%]', fl: 'left-[60%] top-[-0%]', rr: 'left-[43%] top-[102%]', fr: 'left-[60%] top-[102%]' },
   endBadges: SHARED_END_BADGES,
 };
 
@@ -106,8 +107,9 @@ const SPLIT_SECOND_ROW = '@max-[58rem]/dashboard:@min-[34rem]/overview:col-span-
 const SPLIT_MAP_PANEL = '@max-[58rem]/dashboard:@min-[34rem]/overview:rounded-r-xl @max-[58rem]/dashboard:@min-[34rem]/overview:border-r';
 const SPLIT_MAP_HEIGHT = '@max-[58rem]/dashboard:@min-[34rem]/overview:min-h-60';
 const SPLIT_EXPANDED_MAP_HEIGHT = '@max-[58rem]/dashboard:@min-[34rem]/overview:min-h-96';
-const SPLIT_STATS = '@max-[58rem]/dashboard:@min-[34rem]/overview:grid-cols-[repeat(auto-fit,minmax(6rem,1fr))]';
-const SPLIT_STAT_ROW = '@max-[58rem]/dashboard:@min-[34rem]/overview:rounded-r-xl @max-[58rem]/dashboard:@min-[34rem]/overview:border-r';
+// Each row takes the width its name and "i" need, and wraps rather than cuts them.
+const SPLIT_STATS = '@max-[58rem]/dashboard:@min-[34rem]/overview:flex @max-[58rem]/dashboard:@min-[34rem]/overview:flex-wrap';
+const SPLIT_STAT_ROW = '@max-[58rem]/dashboard:@min-[34rem]/overview:rounded-r-xl @max-[58rem]/dashboard:@min-[34rem]/overview:flex-auto @max-[58rem]/dashboard:@min-[34rem]/overview:border-r';
 const SOC_DEFAULT_COLUMNS = '@min-[34rem]/overview:grid-cols-[2.25rem_minmax(0,1fr)] @min-[58rem]/overview:grid-cols-[3.75rem_minmax(0,1fr)]';
 const SOC_RAIL_ONLY_COLUMNS = '@min-[34rem]/overview:grid-cols-[minmax(0,1fr)]';
 // One tab in the map panel's top-right corner. The group they sit in carries
@@ -136,6 +138,7 @@ function OverviewVehicleWidget({ instance, ctx }: { instance: WidgetInstance; ct
   const preferences = useUserPreferences().data;
   const savedView = preferences?.overview_view === 'map' ? 'map' : 'cluster';
   const savedMapExpanded = preferences?.overview_map_expanded === true;
+  const statusStyle = useOverviewVehicleStyle();
   const updateOverviewView = useUpdateOverviewView();
   const updateOverviewMapExpanded = useUpdateOverviewMapExpanded();
   const [chosenView, setChosenView] = useState<OverviewView | null>(null);
@@ -160,11 +163,13 @@ function OverviewVehicleWidget({ instance, ctx }: { instance: WidgetInstance; ct
       targetTirePressurePsi={activeVehicle?.target_tire_pressure_psi}
       statIds={statIds}
       statData={statData}
+      range={vehicleId ? { vehicleId, from: ctx.from, to: ctx.to, label: rangeLabelOf(ctx) } : undefined}
       mapOptions={resolveOverviewMapOptions(instance.options)}
       view={chosenView ?? savedView}
       onViewChange={changeView}
       mapExpanded={chosenMapExpanded ?? savedMapExpanded}
       onMapExpandedChange={changeMapExpanded}
+      statusStyle={statusStyle}
     />
   );
 }
@@ -179,11 +184,13 @@ export function CurrentVehicleStatePanel({
   targetTirePressurePsi,
   statIds,
   statData,
+  range,
   mapOptions,
   view: controlledView,
   onViewChange,
   mapExpanded: controlledMapExpanded,
   onMapExpandedChange,
+  statusStyle = 'chips',
 }: {
   status: VehicleStatus | null | undefined;
   /** The route the vehicle is navigating and its arrival time, while it has one. */
@@ -197,6 +204,8 @@ export function CurrentVehicleStatePanel({
   statIds?: unknown;
   /** Metric and summary values for rows that read more than live vehicle status. */
   statData?: OverviewStatData;
+  /** The page's date range. With it the default rows' popups summarize the range. */
+  range?: OverviewRange | undefined;
   /** Location map settings. Omitted or disabled, the panel offers no cluster/map toggle. */
   mapOptions?: OverviewMapOptions | undefined;
   /** Controlled cluster/map view (the widget saves it per user); uncontrolled starts on the cluster. */
@@ -205,6 +214,8 @@ export function CurrentVehicleStatePanel({
   /** Controlled map expansion (the widget saves it per user); uncontrolled starts collapsed. */
   mapExpanded?: boolean | undefined;
   onMapExpandedChange?: ((expanded: boolean) => void) | undefined;
+  /** How the doors and tires are shown around the vehicle. Null while the user's choice is loading: they wait for it. */
+  statusStyle?: OverviewVehicleStyle | null | undefined;
 }) {
   const [uncontrolledView, setUncontrolledView] = useState<OverviewView>('cluster');
   const view = controlledView ?? uncontrolledView;
@@ -273,12 +284,6 @@ export function CurrentVehicleStatePanel({
   const [mapFrames] = useState(createMapFrameSource);
   const [imageStageHeight, setImageStageHeight] = useState(0);
   const [imageStageWidth, setImageStageWidth] = useState(0);
-  const tires = {
-    fl: makeTireDisplay(status?.tire_fl_psi, status?.tire_fl_status, targetTirePressurePsi),
-    fr: makeTireDisplay(status?.tire_fr_psi, status?.tire_fr_status, targetTirePressurePsi),
-    rl: makeTireDisplay(status?.tire_rl_psi, status?.tire_rl_status, targetTirePressurePsi),
-    rr: makeTireDisplay(status?.tire_rr_psi, status?.tire_rr_status, targetTirePressurePsi),
-  };
   const stats = resolveOverviewStatIds(statIds).map((id) => ({ id, ...presentOverviewStat(id, status, statData) }));
   const rearGateLock = vehicleModel === 'R1T'
     ? status?.closure_tailgate_locked
@@ -359,16 +364,16 @@ export function CurrentVehicleStatePanel({
             data-testid="overview-soc-details"
             className={`min-w-0 flex-col justify-between gap-4 @min-[34rem]/overview:gap-3 @min-[58rem]/overview:gap-4 ${mapExpanded ? 'flex @min-[34rem]/overview:hidden' : 'flex'} ${SPLIT_SOC_DETAILS}`}
           >
-            <div>
-              <span className="text-xs uppercase tracking-[0.16em] text-fg-tertiary">SoC</span>
+            <StatInfo title="State of charge" icon={<Battery />} value="-" reason={statusReason('State of charge', status, [], status?.battery_level != null)} className="min-w-0">
+              <span className="flex items-center gap-1.5 text-xs uppercase tracking-[0.16em] text-fg-tertiary">SoC<InfoMark /></span>
               <p className="mt-1 font-mono text-4xl font-semibold tabular-nums text-fg @min-[34rem]/overview:text-3xl @min-[58rem]/overview:text-4xl">{formatPercent(status?.battery_level)}</p>
-            </div>
+            </StatInfo>
             <div className="grid gap-2 text-sm @min-[34rem]/overview:gap-1.5 @min-[58rem]/overview:gap-2">
-              <SocDatum label="Range" value={formatMiles(status?.range_miles)} />
-              <SocDatum label="Limit" value={formatPercent(status?.battery_limit)} />
+              <SocDatum label="Range" value={formatMiles(status?.range_miles)} reason={statusReason('Range', status, [], status?.range_miles != null)} />
+              <SocDatum label="Limit" value={formatPercent(status?.battery_limit)} reason={statusReason('Charge limit', status, [], status?.battery_limit != null)} />
               <ChargingStatus status={status} />
               {isCharging(status) ? (
-                <SocDatum label="To Limit" value={formatTimeToFull(status?.time_to_end_of_charge_min)} />
+                <SocDatum label="To Limit" value={formatTimeToFull(status?.time_to_end_of_charge_min)} reason={statusReason('Time to limit', status, [], Boolean(status?.time_to_end_of_charge_min))} />
               ) : null}
             </div>
           </div>
@@ -378,27 +383,25 @@ export function CurrentVehicleStatePanel({
           <div className="absolute inset-1 z-10 flex items-center justify-center">
             {overheadArtworkAvailable ? (
               <VehicleArtFrame artwork={overheadArtwork} fallbackSource={localOverheadFallback} heightPx={imageStageHeight} widthPx={imageStageWidth} endBadges={anchors.endBadges} unitTransform={unitTransform}>
-                <VehicleOverheadLayers base={baseOverheadLight ?? apiOverheadFallback} fallbackBase={localOverheadFallback} overlays={overlaysLight} darkClassName="dark:hidden" vehicleName={vehicleName} isR1tFallback={vehicleModel === 'R1T'} packagedArtCenterPct={packagedArtCenterPct} />
-                <VehicleOverheadLayers base={baseOverheadDark ?? apiOverheadFallback} fallbackBase={localOverheadFallback} overlays={overlaysDark} darkClassName="hidden dark:block" isR1tFallback={vehicleModel === 'R1T'} packagedArtCenterPct={packagedArtCenterPct} />
-                <VehicleLabel className={anchors.tire.rl} value={tires.rl.value} tone={tires.rl.tone} targetTirePressurePsi={targetTirePressurePsi} />
-                <VehicleLabel className={anchors.tire.fl} value={tires.fl.value} tone={tires.fl.tone} targetTirePressurePsi={targetTirePressurePsi} />
-                <VehicleLabel className={anchors.tire.rr} value={tires.rr.value} tone={tires.rr.tone} targetTirePressurePsi={targetTirePressurePsi} />
-                <VehicleLabel className={anchors.tire.fr} value={tires.fr.value} tone={tires.fr.tone} targetTirePressurePsi={targetTirePressurePsi} />
-                <LockLabel className={anchors.doorLocks.rl} locked={status?.door_rear_left_locked} title="Rear left door lock" />
-                <LockLabel className={anchors.doorLocks.fl} locked={status?.door_front_left_locked} title="Front left door lock" />
-                <LockLabel className={anchors.doorLocks.rr} locked={status?.door_rear_right_locked} title="Rear right door lock" />
-                <LockLabel className={anchors.doorLocks.fr} locked={status?.door_front_right_locked} title="Front right door lock" />
-                {vehicleModel === 'R1T' ? (
-                  <LockLabel className={REAR_BADGE_ANCHOR} locked={rearGateLock} title={rearGateLockTitle} />
-                ) : (
-                  <ClosureLabel className={REAR_BADGE_ANCHOR} closed={status?.closure_liftgate_closed} locked={status?.closure_liftgate_locked} title="Liftgate" icon={LiftgateIcon} description="The rear hatch that opens upward for cargo access." />
-                )}
-                <ClosureLabel className={FRONT_BADGE_ANCHOR} closed={status?.closure_frunk_closed} locked={status?.closure_frunk_locked} title="Frunk" icon={FrunkIcon} description="The front trunk under the hood." />
-                {vehicleModel === 'R1T' && anchors.sideBinLeftCover && (
-                  <ClosureLabel className={anchors.sideBinLeftCover} closed={status?.side_bin_left_closed} title="Left side bin cover" />
-                )}
-                {vehicleModel === 'R1T' && anchors.sideBinRightCover && (
-                  <ClosureLabel className={anchors.sideBinRightCover} closed={status?.side_bin_right_closed} title="Right side bin cover" />
+                {(frame) => (
+                  <>
+                    <VehicleOverheadLayers base={baseOverheadLight ?? apiOverheadFallback} fallbackBase={localOverheadFallback} overlays={overlaysLight} darkClassName="dark:hidden" vehicleName={vehicleName} isR1tFallback={vehicleModel === 'R1T'} packagedArtCenterPct={packagedArtCenterPct} />
+                    <VehicleOverheadLayers base={baseOverheadDark ?? apiOverheadFallback} fallbackBase={localOverheadFallback} overlays={overlaysDark} darkClassName="hidden dark:block" isR1tFallback={vehicleModel === 'R1T'} packagedArtCenterPct={packagedArtCenterPct} />
+                    {vehicleModel === 'R1T' ? (
+                      <LockLabel className={REAR_BADGE_ANCHOR} locked={rearGateLock} title={rearGateLockTitle} />
+                    ) : (
+                      <ClosureLabel className={REAR_BADGE_ANCHOR} closed={status?.closure_liftgate_closed} locked={status?.closure_liftgate_locked} title="Liftgate" icon={LiftgateIcon} description="The rear hatch that opens upward for cargo access." />
+                    )}
+                    <ClosureLabel className={FRONT_BADGE_ANCHOR} closed={status?.closure_frunk_closed} locked={status?.closure_frunk_locked} title="Frunk" icon={FrunkIcon} description="The front trunk under the hood." />
+                    {vehicleModel === 'R1T' && anchors.sideBinLeftCover && (
+                      <ClosureLabel className={anchors.sideBinLeftCover} closed={status?.side_bin_left_closed} title="Left side bin cover" />
+                    )}
+                    {vehicleModel === 'R1T' && anchors.sideBinRightCover && (
+                      <ClosureLabel className={anchors.sideBinRightCover} closed={status?.side_bin_right_closed} title="Right side bin cover" />
+                    )}
+                    {/* After the side bins, so a door near one keeps its whole touch target. */}
+                    {statusStyle ? <OverviewVehicleStatus style={statusStyle} status={status} frame={frame} vehicleModel={vehicleModel} targetTirePressurePsi={targetTirePressurePsi} /> : null}
+                  </>
                 )}
               </VehicleArtFrame>
             ) : (
@@ -467,23 +470,35 @@ export function CurrentVehicleStatePanel({
           </div>
         ) : (
         <div data-testid="overview-stats" className={`grid auto-rows-fr gap-2 @min-[34rem]/overview:gap-1.5 @min-[58rem]/overview:gap-2 ${SPLIT_SECOND_ROW} ${SPLIT_STATS}`}>
-          {stats.map((stat) => (
-            <div
-              key={stat.id}
-              className={`flex min-h-10 min-w-0 items-center justify-between gap-3 rounded-xl border border-border bg-bg-surface px-3 py-2 text-sm @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:rounded-r-none @min-[34rem]/overview:border-r-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:justify-center @min-[34rem]/overview:gap-0.5 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:justify-between @min-[58rem]/overview:gap-3 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_STAT_ROW}`}
-            >
-              <span className="inline-flex min-w-0 max-w-full items-center gap-2 truncate text-fg-tertiary @min-[34rem]/overview:gap-1.5 @min-[34rem]/overview:text-[11px] @min-[58rem]/overview:gap-2 @min-[58rem]/overview:text-sm">
-                {stat.icon}
-                <span className="truncate">{stat.label}</span>
-              </span>
-              <span
-                className="max-w-full shrink-0 truncate font-mono font-medium tabular-nums text-fg"
-                title={typeof stat.value === 'string' ? stat.value : undefined}
-              >
-                {stat.value}
-              </span>
-            </div>
-          ))}
+          {stats.map((stat) => {
+            const row = {
+              title: stat.label,
+              icon: stat.icon,
+              value: stat.value,
+              reason: stat.reason,
+              className: `flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-xl border border-border bg-bg-surface px-3 py-2 text-sm @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:rounded-r-none @min-[34rem]/overview:border-r-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:justify-center @min-[34rem]/overview:gap-0.5 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:justify-between @min-[58rem]/overview:gap-3 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_STAT_ROW}`,
+            };
+            const content = (
+              <>
+                <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 truncate text-fg-tertiary @min-[34rem]/overview:gap-1.5 @min-[34rem]/overview:text-[11px] @min-[58rem]/overview:gap-2 @min-[58rem]/overview:text-sm">
+                  {stat.icon}
+                  <span className="truncate">{stat.label}</span>
+                  <InfoMark />
+                </span>
+                <span
+                  className="max-w-full shrink-0 truncate font-mono font-medium tabular-nums text-fg"
+                  title={typeof stat.value === 'string' && !stat.reason ? stat.value : undefined}
+                >
+                  {stat.value}
+                </span>
+              </>
+            );
+            return range && hasRangeSummary(stat.id) ? (
+              <OverviewRangeStat key={stat.id} {...row} statId={stat.id} range={range}>{content}</OverviewRangeStat>
+            ) : (
+              <StatInfo key={stat.id} {...row}>{content}</StatInfo>
+            );
+          })}
         </div>
         )}
       </div>
@@ -549,23 +564,26 @@ function OverviewViewToggle({ view, onChange }: { view: OverviewView; onChange: 
   );
 }
 
-function SocDatum({ label, value }: { label: string; value: React.ReactNode }) {
+function SocDatum({ label, value, reason }: { label: string; value: React.ReactNode; reason: string | null }) {
   return (
-    <div className={`flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 leading-none @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:gap-1 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:gap-2 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_SOC_DATUM}`}>
-      <span className={`min-w-0 truncate text-sm text-fg-tertiary ${SPLIT_SOC_DATUM_LABEL}`}>{label}</span>
+    <StatInfo title={label} icon={<Battery />} value={value} reason={reason} className={`flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 leading-none @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:gap-1 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:gap-2 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_SOC_DATUM}`}>
+      <span className={`inline-flex min-w-0 max-w-full items-center gap-1.5 text-sm text-fg-tertiary ${SPLIT_SOC_DATUM_LABEL}`}>
+        <span className="min-w-0 truncate">{label}</span>
+        <InfoMark />
+      </span>
       <span className="shrink-0 font-mono text-sm font-medium tabular-nums text-fg">{value}</span>
-    </div>
+    </StatInfo>
   );
 }
 
-type ChargingState = 'charging' | 'complete' | 'standby' | 'connected' | 'disconnected';
+type ChargingState = 'unknown' | 'charging' | 'complete' | 'standby' | 'connected' | 'disconnected';
 
 // The words carry the state, so it reads at a glance and on touch screens,
 // where a hover tooltip never shows. Green means plugged in: a softer green
 // (the positive token eased toward the text color, so it stays readable on
 // both themes) while connected, the full token while power is flowing.
 const CONNECTED_TONE = 'text-[color-mix(in_oklab,var(--rm-status-positive)_60%,var(--rm-text-primary))]';
-const CHARGING_STATE_COPY: Record<ChargingState, { text: string; tone: string }> = {
+const CHARGING_STATE_COPY: Record<Exclude<ChargingState, 'unknown'>, { text: string; tone: string }> = {
   charging: { text: 'Charging', tone: 'text-status-positive' },
   complete: { text: 'Complete', tone: CONNECTED_TONE },
   // Rivian's own word for plugged in and waiting, such as for a charging schedule.
@@ -576,6 +594,7 @@ const CHARGING_STATE_COPY: Record<ChargingState, { text: string; tone: string }>
 
 function resolveChargingState(status: VehicleStatus | null | undefined): ChargingState {
   if (isCharging(status)) return 'charging';
+  if (!isPlugStateKnown(status)) return 'unknown';
   if (!isVehiclePluggedIn(status)) return 'disconnected';
   const chargerState = status?.charger_state?.toLowerCase();
   if (chargerState === 'done') return 'complete';
@@ -590,6 +609,13 @@ function resolveChargingState(status: VehicleStatus | null | undefined): Chargin
  */
 function ChargingStatus({ status }: { status: VehicleStatus | null | undefined }) {
   const state = resolveChargingState(status);
+  if (state === 'unknown') {
+    return (
+      <div data-testid="overview-charging-status" data-charging-state={state}>
+        <SocDatum label="Charger" value="-" reason={statusReason('The charger state', status, [], false)} />
+      </div>
+    );
+  }
   const { text, tone } = CHARGING_STATE_COPY[state];
   const Icon = state === 'disconnected' ? PiPlugsFill : PiPlugsConnectedFill;
   return (
@@ -606,37 +632,6 @@ function ChargingStatus({ status }: { status: VehicleStatus | null | undefined }
       <span className={`min-w-0 text-sm leading-tight @min-[34rem]/overview:text-xs @min-[58rem]/overview:text-sm ${SPLIT_CHARGING_STATUS_TEXT}`}>{text}</span>
       <Icon aria-hidden="true" className={`block h-4 w-4 shrink-0 @min-[34rem]/overview:h-3.5 @min-[34rem]/overview:w-3.5 @min-[58rem]/overview:h-4 @min-[58rem]/overview:w-4 ${SPLIT_CHARGING_STATUS_ICON}`} />
     </div>
-  );
-}
-
-function VehicleLabel({
-  className,
-  value,
-  tone,
-  targetTirePressurePsi,
-}: {
-  className: string;
-  value: string;
-  tone: ReturnType<typeof getTireHealthTone>;
-  targetTirePressurePsi?: number | null | undefined;
-}) {
-  return (
-    <Tooltip
-      className={`absolute z-30 -translate-x-1/2 -translate-y-1/2 ${className}`}
-      content={<TireHealthTooltipContent targetTirePressurePsi={targetTirePressurePsi} />}
-      contentClassName="w-64 rounded-xl border-border/80 bg-bg-elevated/95 px-3 py-3 text-xs shadow-2xl backdrop-blur"
-    >
-      <span
-        data-testid="overview-tire-label"
-        className={`inline-flex whitespace-nowrap rounded-lg border bg-bg-elevated/90 py-1 font-mono leading-none text-fg shadow-sm backdrop-blur ${tireHealthBorderClass(tone)}`}
-        style={{
-          fontSize: 'clamp(0.5625rem, 2.125cqw, 0.6875rem)',
-          paddingInline: 'clamp(0.25rem, 1.54cqw, 0.5rem)',
-        }}
-      >
-        {value}
-      </span>
-    </Tooltip>
   );
 }
 
@@ -771,14 +766,14 @@ function VehicleLockBadge({ locks }: { locks: VehicleLocks }) {
         </div>
       )}
     >
-      {/* The pseudo-element widens the touch target to 44px without growing the badge. */}
+      {/* The pseudo-element widens the touch target to 44px without growing the badge, out to the panel's corner. */}
       <span
         data-testid="overview-lock-badge"
         data-lock-state={locks.state}
         role="img"
         aria-label={`Vehicle locks: ${copy.headline.toLowerCase()}`}
         tabIndex={0}
-        className={`relative inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow-sm backdrop-blur before:absolute before:-inset-2 before:content-[''] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent ${copy.badge}`}
+        className={`relative inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow-sm backdrop-blur before:absolute before:-bottom-[5px] before:-left-[5px] before:-right-[13px] before:-top-[13px] before:content-[''] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent ${copy.badge}`}
       >
         <Icon className="h-3.5 w-3.5" aria-hidden="true" />
       </span>
@@ -804,7 +799,8 @@ function VehicleArtFrame({
   endBadges: VehicleEndBadges;
   /** Slides the frame so the unit, measured across those two badges, is centered in its panel. */
   unitTransform: string;
-  children: React.ReactNode;
+  /** Drawn once there is a picture, with the frame's size. */
+  children: (frame: VehicleFrame) => React.ReactNode;
 }) {
   const fallbackArtwork = useVehicleArtwork(fallbackSource);
   // Wait for the real artwork rather than flashing the packaged fallback; the
@@ -821,23 +817,17 @@ function VehicleArtFrame({
     };
     if (frameArtworkSrc) image.src = frameArtworkSrc;
   }, [frameArtworkSrc]);
-  const maxHeight = heightPx > 0 ? Math.max(120, (heightPx - 34) / 1.12) : 216;
-  // The compact tier's stage can be narrower than 260px; a larger floor would
-  // size the frame past the stage and clip the vehicle.
-  const maxWidth = widthPx > 0 ? Math.max(160, (widthPx - 34) / 1.04) : 520;
-  const frameHeight = Math.round(Math.min(maxHeight, maxWidth / rotatedAspectRatio));
-  const frameWidth = Math.round(frameHeight * rotatedAspectRatio);
+  const frame = resolveVehicleFrame(widthPx, heightPx, rotatedAspectRatio);
   return (
     <div
       data-testid="overview-vehicle-art-frame"
       className="relative"
       style={{
-        containerType: 'inline-size',
-        height: frameHeight,
-        width: frameWidth,
+        height: frame.height,
+        width: frame.width,
         transform: unitTransform,
-        '--vehicle-frame-height': `${frameHeight}px`,
-        '--vehicle-frame-width': `${frameWidth}px`,
+        '--vehicle-frame-height': `${frame.height}px`,
+        '--vehicle-frame-width': `${frame.width}px`,
         '--overview-rear-badge-x': `${endBadges.rearPct}%`,
         '--overview-front-badge-x': `${endBadges.frontPct}%`,
       } as React.CSSProperties}
@@ -846,7 +836,7 @@ function VehicleArtFrame({
         <div className="absolute inset-0 flex items-center">
           <AssistantWave label="Loading vehicle picture" />
         </div>
-      ) : frameArtworkSrc ? children : null}
+      ) : frameArtworkSrc ? children(frame) : null}
     </div>
   );
 }
@@ -934,45 +924,6 @@ function isCharging(status: VehicleStatus | null | undefined) {
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
-}
-
-function makeTireDisplay(psi: number | null | undefined, status: string | null | undefined, targetTirePressurePsi?: number | null) {
-  return {
-    value: formatTireLabel(psi, status),
-    tone: getTireHealthTone({ psi, status, targetPsi: targetTirePressurePsi }),
-  };
-}
-
-function TireHealthTooltipContent({ targetTirePressurePsi }: { targetTirePressurePsi?: number | null | undefined }) {
-  const entries = getTireHealthLegend(targetTirePressurePsi);
-  return (
-    <div className="grid gap-2">
-      <div className="grid gap-0.5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-fg-tertiary">Tire Pressure Health</p>
-        <p className="text-sm font-medium text-fg">Target: {formatPressure(targetTirePressurePsi ?? DEFAULT_TARGET_TIRE_PRESSURE_PSI)}</p>
-      </div>
-      {entries.map((entry) => (
-        <div key={entry.tone} className="flex items-start gap-2 rounded-lg border border-border/70 bg-bg-surface/65 px-2.5 py-2">
-          <span className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
-            entry.tone === 'success'
-              ? 'bg-status-positive/12 text-status-positive'
-              : entry.tone === 'warning'
-                ? 'bg-status-warning/12 text-status-warning'
-                : 'bg-status-danger/12 text-status-danger'
-          }`}>
-            {entry.tone === 'success' ? <CheckCircle2 className="h-3.5 w-3.5" /> : entry.tone === 'warning' ? <TriangleAlert className="h-3.5 w-3.5" /> : <CircleAlert className="h-3.5 w-3.5" />}
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-medium text-fg">{entry.label}</span>
-              <span className="font-mono text-[11px] text-fg-tertiary">{entry.rangeLabel}</span>
-            </div>
-            <p className="text-[11px] text-fg-secondary">{entry.detail}</p>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 registerWidget({

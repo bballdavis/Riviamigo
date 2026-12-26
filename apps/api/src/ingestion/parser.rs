@@ -8,6 +8,7 @@ use crate::models::telemetry::{
 };
 use chrono::{DateTime, Utc};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -233,6 +234,7 @@ pub fn parse_ws_message(raw: &str, vehicle_id: Uuid) -> Result<Option<TelemetryE
             .or_else(|| extract_str(state, "/vehicleInServiceMode/value"))
             .map(|s| matches!(s.to_lowercase().as_str(), "on" | "active" | "true")),
         closure_transitions: None,
+        lock_times: extract_lock_times(state),
     }))
 }
 
@@ -498,6 +500,39 @@ fn scalar_value(value: &Value) -> &Value {
 
 fn extract_timestamp(v: &Value, ptr: &str) -> Option<DateTime<Utc>> {
     v.pointer(ptr)?.as_str()?.parse::<DateTime<Utc>>().ok()
+}
+
+/// Locks with their own timestamps. A frame's `ts` is the newest time of any
+/// field in it, so it can be later than when a lock was reported.
+fn extract_lock_times(state: &Value) -> Option<BTreeMap<&'static str, DateTime<Utc>>> {
+    let times: BTreeMap<_, _> = [
+        ("door_front_left_locked", "/doorFrontLeftLocked/timeStamp"),
+        ("door_front_right_locked", "/doorFrontRightLocked/timeStamp"),
+        ("door_rear_left_locked", "/doorRearLeftLocked/timeStamp"),
+        ("door_rear_right_locked", "/doorRearRightLocked/timeStamp"),
+        ("closure_frunk_locked", "/closureFrunkLocked/timeStamp"),
+        (
+            "closure_liftgate_locked",
+            "/closureLiftgateLocked/timeStamp",
+        ),
+        (
+            "closure_tailgate_locked",
+            "/closureTailgateLocked/timeStamp",
+        ),
+        ("tonneau_locked", "/closureTonneauLocked/timeStamp"),
+        (
+            "side_bin_left_locked",
+            "/closureSideBinLeftLocked/timeStamp",
+        ),
+        (
+            "side_bin_right_locked",
+            "/closureSideBinRightLocked/timeStamp",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(name, ptr)| Some((name, extract_timestamp(state, ptr)?)))
+    .collect();
+    (!times.is_empty()).then_some(times)
 }
 
 fn extract_locked(v: &Value, ptr: &str) -> Option<bool> {
@@ -797,6 +832,10 @@ mod tests {
         );
         assert_eq!(ev.tire_fl_status.as_deref(), Some("OK"));
         assert_eq!(ev.door_front_left_locked, Some(true));
+        assert_eq!(
+            ev.lock_times.unwrap()["door_front_left_locked"].to_rfc3339(),
+            "2024-01-15T10:30:00+00:00"
+        );
         assert_eq!(ev.door_front_left_closed, Some(true));
         assert_eq!(ev.closure_frunk_closed, Some(false));
         assert_eq!(ev.ota_status.as_deref(), Some("up_to_date"));

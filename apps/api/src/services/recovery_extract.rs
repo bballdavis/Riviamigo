@@ -85,6 +85,8 @@ pub(crate) fn extract(
                 )));
             }
             if entry_type.is_dir() {
+                // Without artwork, this entry is all that says the directory exists.
+                std::fs::create_dir_all(destination.join(&path))?;
                 continue;
             }
             if std::time::Instant::now() >= deadline {
@@ -169,4 +171,56 @@ pub(crate) fn extract(
         tracing::debug!(files = created.len(), "recovery package extracted");
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::services::backups::{extract_recovery_package, sha256_file, write_recovery_archive};
+
+    /// A restore moves the extracted artwork directory into place, so it has to
+    /// exist when the backup held no artwork.
+    #[tokio::test]
+    async fn extracting_a_package_without_artwork_keeps_its_empty_directory() {
+        let root = tempfile::tempdir().expect("root");
+        let cache = root.path().join("cache");
+        let dump = root.path().join("database.dump");
+        let settings = root.path().join("backup-settings.json");
+        let history = root.path().join("operational-history.json");
+        let archive = root.path().join("backup.rma.tar.gz");
+        let staging = root.path().join("staging");
+        std::fs::create_dir_all(&cache).expect("cache directory");
+        std::fs::write(&dump, b"PGDMPdatabase").expect("dump");
+        std::fs::write(&settings, br#"{"present":false}"#).expect("settings");
+        std::fs::write(
+            &history,
+            br#"{"runs":[],"artifacts":[],"restore_requests":[]}"#,
+        )
+        .expect("history");
+        let manifest = serde_json::json!({
+            "format": "riviamigo-recovery-v1",
+            "format_version": 1,
+            "components": {
+                "database": { "path": "database.dump", "sha256": sha256_file(&dump).expect("dump checksum"), "size_bytes": std::fs::metadata(&dump).expect("dump metadata").len() },
+                "backup_settings": { "path": "backup-settings.json", "sha256": sha256_file(&settings).expect("settings checksum"), "size_bytes": std::fs::metadata(&settings).expect("settings metadata").len() },
+                "vehicle_image_cache": { "files": [] }
+            }
+        });
+        write_recovery_archive(
+            &archive,
+            &dump,
+            &settings,
+            &history,
+            &cache,
+            &serde_json::to_vec(&manifest).expect("manifest"),
+        )
+        .await
+        .expect("archive");
+
+        extract_recovery_package(&archive, &staging)
+            .await
+            .expect("extracted package");
+
+        assert!(staging.join("database.dump").is_file());
+        assert!(staging.join("vehicle-image-cache").is_dir());
+    }
 }

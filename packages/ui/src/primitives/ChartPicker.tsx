@@ -16,7 +16,16 @@ export interface ChartPickerProps<TValue extends string = string> {
   searchPlaceholder?: string;
   selectLabel?: string;
   className?: string;
+  /**
+   * A control before the search field, such as a page's view toggle. Under the
+   * `md` breakpoint it shares the first row with the search field, and the
+   * chart's name takes the second, where it has room. The search field matches
+   * its height: 44px on phones, 36px from `sm`.
+   */
+  leading?: React.ReactNode;
   trailing?: React.ReactNode;
+  /** A second group before `trailing`. On phones it sits above it, beside the search field, where there is room. */
+  accessory?: React.ReactNode;
   /** The option the widget opens on. */
   defaultValue?: TValue;
   onSetDefault?: (value: TValue) => void;
@@ -39,7 +48,9 @@ export function ChartPicker<TValue extends string = string>({
   searchPlaceholder = 'Search charts',
   selectLabel = 'Chart',
   className,
+  leading,
   trailing,
+  accessory,
   defaultValue,
   onSetDefault,
   favoriteValue,
@@ -185,26 +196,43 @@ export function ChartPicker<TValue extends string = string>({
     );
   }
 
+  const searchField = (
+    <label className={cn('relative', leading ? 'min-w-0 flex-1' : trailing && !accessory ? 'col-span-2 sm:col-span-1' : '')}>
+      <span className="sr-only">Search charts</span>
+      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-tertiary" />
+      <input
+        value={searchValue}
+        onFocus={() => setIsOpen(true)}
+        onChange={(event) => {
+          onSearchChange(event.target.value);
+          setIsOpen(true);
+        }}
+        placeholder={searchPlaceholder}
+        className={cn(
+          leading ? 'h-11 sm:h-9' : 'h-9',
+          'w-full rounded-lg border border-border bg-bg-surface pl-9 pr-3 text-sm text-fg',
+          'placeholder:text-fg-tertiary transition-colors',
+          'hover:border-border-strong focus:border-accent focus:outline-none focus:ring-0 focus-visible:!outline-none focus-visible:!outline-offset-0 focus-visible:ring-0',
+        )}
+      />
+    </label>
+  );
+  const accessoryGroup = accessory ? (
+    <div className={cn('flex items-center justify-end', leading ? 'md:col-start-4 md:row-start-1' : 'col-start-2 row-start-1 sm:col-start-3')}>{accessory}</div>
+  ) : null;
+  const leadingColumns = accessory
+    ? 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[auto_minmax(8rem,1fr)_minmax(0,3fr)_auto_auto]'
+    : 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[auto_minmax(8rem,1fr)_minmax(0,3fr)_auto]';
+
   return (
-    <div ref={rootRef} className={cn('relative mb-3 grid w-full gap-2', trailing ? 'grid-cols-[1fr_auto] sm:grid-cols-[1fr_minmax(0,3fr)_auto]' : 'grid-cols-1 sm:grid-cols-4', className)}>
-      <label className={cn('relative', trailing ? 'col-span-2 sm:col-span-1' : '')}>
-        <span className="sr-only">Search charts</span>
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-tertiary" />
-        <input
-          value={searchValue}
-          onFocus={() => setIsOpen(true)}
-          onChange={(event) => {
-            onSearchChange(event.target.value);
-            setIsOpen(true);
-          }}
-          placeholder={searchPlaceholder}
-          className={cn(
-            'h-9 w-full rounded-lg border border-border bg-bg-surface pl-9 pr-3 text-sm text-fg',
-            'placeholder:text-fg-tertiary transition-colors',
-            'hover:border-border-strong focus:border-accent focus:outline-none focus:ring-0 focus-visible:!outline-none focus-visible:!outline-offset-0 focus-visible:ring-0',
-          )}
-        />
-      </label>
+    <div ref={rootRef} className={cn('relative mb-3 grid w-full gap-2', leading ? leadingColumns : trailing ? cn('grid-cols-[minmax(0,1fr)_auto]', accessory ? 'sm:grid-cols-[1fr_minmax(0,3fr)_auto_auto]' : 'sm:grid-cols-[1fr_minmax(0,3fr)_auto]') : 'grid-cols-1 sm:grid-cols-4', className)}>
+      {leading ? (
+        <div className="col-span-2 flex min-w-0 items-center gap-2 md:contents">
+          {leading}
+          {searchField}
+          {accessoryGroup}
+        </div>
+      ) : searchField}
       <div>
         <span className="sr-only">{selectLabel}</span>
         <button
@@ -222,6 +250,7 @@ export function ChartPicker<TValue extends string = string>({
           <ChevronDown className={cn('h-4 w-4 shrink-0 text-fg-tertiary transition-transform', isOpen && 'rotate-180')} />
         </button>
       </div>
+      {leading ? null : accessoryGroup}
       {trailing ? <div className="flex items-center">{trailing}</div> : null}
 
       {isOpen ? (

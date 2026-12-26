@@ -107,6 +107,20 @@ describe('api client dashboard contracts', () => {
     expect(trip.end_lng).toBeNull();
   });
 
+  it.each([[0.99, 0.99], [0, 0], [null, null], [undefined, null]])('carries a session fee of %s through to the charge session and the chart', async (sent, expected) => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const row = { started_at: '2026-06-08T21:30:00Z', cost_usd: 9.21, session_fee_usd: sent };
+    for (const body of [{ session: { ...row, id: 'charge-1' } }, { daily_sessions: [{ ...row, session_id: 'charge-1' }] }]) {
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }) as Response
+      );
+    }
+
+    expect((await api.getChargeSession('charge-1', 'vehicle-1')).session_fee_usd).toBe(expected);
+    const series = await api.getChargingChartSeries('vehicle-1', null, null);
+    expect(series.daily_sessions[0]!.session_fee_usd).toBe(expected);
+  });
+
   it('preserves trip place and address labels while normalizing coordinates', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(

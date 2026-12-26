@@ -1,5 +1,4 @@
 import React from 'react';
-import { ChevronDown, ChevronUp, GripVertical } from 'lucide-react';
 import {
   DataTable,
   defaultTableWidthRem,
@@ -7,21 +6,13 @@ import {
   sortDirectionLabels,
   sortTableRows,
   tableWidthRem,
-  type ResolvedTableColumn,
   type ResolvedTableLayout,
   type TableInfo,
 } from '@riviamigo/ui/tables';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
-import { Button, SegmentedControl, SelectPicker, Switch } from '@riviamigo/ui/primitives';
+import { SegmentedControl, SelectPicker, Switch } from '@riviamigo/ui/primitives';
 import { settingsTarget } from '@/features/settings/search/settingsTarget';
-
-function moveColumn(columns: ResolvedTableColumn[], from: number, to: number) {
-  const moved = columns[from];
-  if (!moved || to < 0 || to >= columns.length || from === to) return columns;
-  const next = columns.filter((_, index) => index !== from);
-  next.splice(to, 0, moved);
-  return next;
-}
+import { moveItem, ReorderableList } from '../ReorderableList';
 
 /** Edits one table's columns, order and default sort, over a preview that follows every change. */
 export function TableLayoutEditor({ table, layout, disabled, onChange }: {
@@ -32,8 +23,6 @@ export function TableLayoutEditor({ table, layout, disabled, onChange }: {
 }) {
   // The preview's figures follow Settings > Units.
   const unitsVersion = useUnitPreferencesVersion();
-  const [dragged, setDragged] = React.useState<string | null>(null);
-  const [announcement, setAnnouncement] = React.useState('');
   const { columns, sort } = layout;
   const shownCount = columns.filter((column) => column.visible).length;
   const sortable = table.columns.filter((column) => column.sort);
@@ -46,13 +35,6 @@ export function TableLayoutEditor({ table, layout, disabled, onChange }: {
     [preview, sort, unitsVersion],
   );
   const widthRem = tableWidthRem(table.id, columns);
-
-  function move(from: number, to: number) {
-    const next = moveColumn(columns, from, to);
-    if (next === columns) return;
-    onChange({ ...layout, columns: next });
-    setAnnouncement(`${columns[from]?.label ?? ''} moved to position ${to + 1} of ${columns.length}`);
-  }
 
   return (
     <div className="grid min-w-0 gap-5">
@@ -139,50 +121,31 @@ export function TableLayoutEditor({ table, layout, disabled, onChange }: {
           reveal: 'tables-edit',
         })}>
         <h4 className="mb-2 text-xs font-medium uppercase tracking-wider text-fg-tertiary">Columns</h4>
-        <ol className="overflow-hidden rounded-xl border border-border">
-          {columns.map((column, index) => (
-            <li
-              key={column.id}
-              data-column-id={column.id}
-              draggable={!disabled}
-              onDragStart={(event) => {
-                setDragged(column.id);
-                event.dataTransfer.effectAllowed = 'move';
-                // Firefox starts a drag only when it carries data.
-                event.dataTransfer.setData('text/plain', column.id);
-              }}
-              onDragOver={(event) => {
-                if (!dragged) return;
-                event.preventDefault();
-                if (dragged !== column.id) move(columns.findIndex((entry) => entry.id === dragged), index);
-              }}
-              onDrop={(event) => event.preventDefault()}
-              onDragEnd={() => setDragged(null)}
-              className={`flex items-center gap-2 border-b border-border bg-bg px-3 py-2 last:border-0 ${dragged === column.id ? 'opacity-50' : ''}`}
-            >
-              <GripVertical className="hidden h-4 w-4 shrink-0 cursor-grab text-fg-tertiary sm:block" aria-hidden="true" />
-              <div className="min-w-0 flex-1">
-                <p className={`text-sm font-medium ${column.visible ? 'text-fg' : 'text-fg-tertiary'}`}>{column.label}</p>
-                {column.note ? <p className="text-xs text-fg-tertiary">{column.note}</p> : null}
-              </div>
-              <Button variant="secondary" size="sm" className="h-11 w-11 px-0 sm:h-8 sm:w-8" aria-label={`Move ${column.label} up`} title="Move up"
-                disabled={disabled || index === 0} iconLeft={<ChevronUp className="h-4 w-4" aria-hidden="true" />} onClick={() => move(index, index - 1)} />
-              <Button variant="secondary" size="sm" className="h-11 w-11 px-0 sm:h-8 sm:w-8" aria-label={`Move ${column.label} down`} title="Move down"
-                disabled={disabled || index === columns.length - 1} iconLeft={<ChevronDown className="h-4 w-4" aria-hidden="true" />} onClick={() => move(index, index + 1)} />
-              <Switch
-                checked={column.visible}
-                aria-label={`Show ${column.label}`}
-                disabled={disabled || (column.visible && shownCount === 1)}
-                {...(column.visible && shownCount === 1 ? { title: 'At least one column must stay visible' } : {})}
-                onChange={(visible) => onChange({
-                  ...layout,
-                  columns: columns.map((entry) => (entry.id === column.id ? { ...entry, visible } : entry)),
-                })}
-              />
-            </li>
-          ))}
-        </ol>
-        <p className="sr-only" aria-live="polite">{announcement}</p>
+        <ReorderableList
+          items={columns}
+          disabled={disabled}
+          moveButtons
+          onMove={(from, to) => onChange({ ...layout, columns: moveItem(columns, from, to) })}
+          rowProps={(column) => ({ 'data-column-id': column.id })}
+          renderContent={(column) => (
+            <>
+              <p className={`text-sm font-medium ${column.visible ? 'text-fg' : 'text-fg-tertiary'}`}>{column.label}</p>
+              {column.note ? <p className="text-xs text-fg-tertiary">{column.note}</p> : null}
+            </>
+          )}
+          renderTrailing={(column) => (
+            <Switch
+              checked={column.visible}
+              aria-label={`Show ${column.label}`}
+              disabled={disabled || (column.visible && shownCount === 1)}
+              {...(column.visible && shownCount === 1 ? { title: 'At least one column must stay visible' } : {})}
+              onChange={(visible) => onChange({
+                ...layout,
+                columns: columns.map((entry) => (entry.id === column.id ? { ...entry, visible } : entry)),
+              })}
+            />
+          )}
+        />
       </section>
     </div>
   );

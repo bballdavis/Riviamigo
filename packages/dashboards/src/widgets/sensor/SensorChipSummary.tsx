@@ -13,7 +13,7 @@ import {
   type SensorIconKey,
   type SensorValueColor,
 } from './sensorDefinitions';
-import { SensorChipCard, SensorChipValue } from './SensorChipCard';
+import { SensorChipCard, SensorChipValue, type SensorChipInfo } from './SensorChipCard';
 
 type SensorChipHistoryPoint = { ts?: string; value: number | null | undefined };
 type SensorValueTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info';
@@ -40,6 +40,8 @@ export interface SensorChipSummaryProps {
   historyColor?: string;
   historyDomain?: MiniSparklineYDomain;
   historyTimeFilter?: TimeFilterWindow;
+  /** The chip's info popup, such as why a value is missing. It adds the "i". */
+  info?: SensorChipInfo | null | undefined;
 }
 
 const TONE_CLASS: Record<Exclude<SensorValueTone, 'neutral'>, string> = {
@@ -71,6 +73,7 @@ export function SensorChipSummary({
   historyColor,
   historyDomain,
   historyTimeFilter,
+  info,
 }: SensorChipSummaryProps) {
   const definition = getSensorDefinition(definitionId);
   const icon = iconProp ?? definition?.icon;
@@ -114,6 +117,7 @@ export function SensorChipSummary({
         </SensorChipValue>
       }
       secondary={secondary ?? null}
+      info={info}
     />
   );
 }

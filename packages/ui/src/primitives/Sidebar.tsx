@@ -29,6 +29,11 @@ export interface SidebarProps {
   activeKey: string;
   onNavigate: (href: string) => void;
   items?: NavItem[];
+  /**
+   * Holds the unpinned entries' space without showing them while their order is
+   * still loading, so they never appear in one order and jump to another.
+   */
+  itemsPending?: boolean;
   logo?: React.ReactNode;
   mobileHeaderSlot?: React.ReactNode;
   bottomSlot?: React.ReactNode | ((context: {
@@ -46,6 +51,7 @@ export function Sidebar({
   activeKey,
   onNavigate,
   items = DEFAULT_NAV_ITEMS,
+  itemsPending = false,
   logo,
   mobileHeaderSlot,
   bottomSlot,
@@ -290,7 +296,7 @@ export function Sidebar({
           </div>
 
           <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4" aria-label="Primary navigation">
-            <div className="w-full space-y-1">
+            <div className={cn('w-full space-y-1', itemsPending && 'invisible')}>
               {regularItems.map((item) => renderItem(item, true))}
             </div>
             {pinnedItems.length > 0 && (
@@ -368,7 +374,7 @@ export function Sidebar({
 
         {/* Nav items */}
         <nav className={cn('flex-1 py-3 overflow-y-auto flex flex-col', collapsed && 'items-center')}>
-          <div className={cn('w-full', collapsed && 'flex flex-col items-center')}>
+          <div className={cn('w-full', collapsed && 'flex flex-col items-center', itemsPending && 'invisible')}>
             {regularItems.map((item) => renderItem(item))}
           </div>
           {pinnedItems.length > 0 && (

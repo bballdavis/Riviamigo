@@ -17,7 +17,7 @@ pub struct VehicleStatePeriod {
     pub duration_seconds: Option<i32>,
 }
 
-/// Valid state values (mirrors the CHECK constraint in migration 0009).
+/// Valid state values (mirrors the CHECK constraint in migration 0060).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum VehicleState {
@@ -25,6 +25,7 @@ pub enum VehicleState {
     Charging,
     Ready,
     Sleep,
+    Standby,
     Offline,
     Updating,
     Unknown,
@@ -37,6 +38,7 @@ impl std::fmt::Display for VehicleState {
             VehicleState::Charging => "charging",
             VehicleState::Ready => "ready",
             VehicleState::Sleep => "sleep",
+            VehicleState::Standby => "standby",
             VehicleState::Offline => "offline",
             VehicleState::Updating => "updating",
             VehicleState::Unknown => "unknown",
@@ -54,6 +56,7 @@ impl std::str::FromStr for VehicleState {
             "charging" => Ok(Self::Charging),
             "ready" => Ok(Self::Ready),
             "sleep" => Ok(Self::Sleep),
+            "standby" => Ok(Self::Standby),
             "offline" => Ok(Self::Offline),
             "updating" => Ok(Self::Updating),
             "unknown" => Ok(Self::Unknown),

@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const overviewMocks = vi.hoisted(() => ({
@@ -8,6 +8,7 @@ const overviewMocks = vi.hoisted(() => ({
   batteryLevel: 64,
   hasApiArtwork: true,
   isDemo: false,
+  extra: {} as Record<string, unknown>,
 }));
 
 const overheadImageFixtures = {
@@ -58,6 +59,10 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
         tire_fl_psi: 32,
         tire_rr_psi: 33,
         tire_fr_psi: 34,
+        door_rear_left_closed: true,
+        door_front_left_closed: true,
+        door_rear_right_closed: true,
+        door_front_right_closed: true,
         door_rear_left_locked: true,
         door_front_left_locked: true,
         door_rear_right_locked: true,
@@ -72,6 +77,7 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
         side_bin_right_locked: true,
         side_bin_left_closed: true,
         side_bin_right_closed: false,
+        ...overviewMocks.extra,
       },
     }),
     useVehicles: () => ({ data: [{ id: 'vehicle-1', model: overviewMocks.model, images: overviewMocks.hasApiArtwork ? overheadImageFixtures : undefined, is_demo: overviewMocks.isDemo, target_tire_pressure_psi: 48 }] }),
@@ -113,17 +119,7 @@ const config: DashboardConfig = {
 
 const expectedAnchors = {
   R1T: {
-    tires: {
-      rl: 'left-[27%] top-[0%]',
-      fl: 'left-[82%] top-[0%]',
-      rr: 'left-[27%] top-[102%]',
-      fr: 'left-[82%] top-[102%]',
-    },
-    locks: {
-      rl: 'left-[43%] top-[-0%]',
-      fl: 'left-[60%] top-[-0%]',
-      rr: 'left-[43%] top-[102%]',
-      fr: 'left-[60%] top-[102%]',
+    badges: {
       rearGate: '4%',
       frunk: '102%',
       sideBinLeft: 'left-[36%] top-[24%]',
@@ -131,17 +127,7 @@ const expectedAnchors = {
     },
   },
   R2: {
-    tires: {
-      rl: 'left-[27%] top-[0%]',
-      fl: 'left-[82%] top-[0%]',
-      rr: 'left-[27%] top-[102%]',
-      fr: 'left-[82%] top-[102%]',
-    },
-    locks: {
-      rl: 'left-[43%] top-[-0%]',
-      fl: 'left-[60%] top-[-0%]',
-      rr: 'left-[43%] top-[102%]',
-      fr: 'left-[60%] top-[102%]',
+    badges: {
       // Real R2 artwork has more canvas behind the rear gate.
       rearGate: '8.8%',
       frunk: '102%',
@@ -159,6 +145,10 @@ function renderOverviewForModel(model: 'R1T' | 'R1S' | 'R2') {
   );
 }
 
+const pill = (door: string) => screen.getByRole('button', { name: new RegExp(`^${door}: door`) });
+const part = (door: string, which: 'door' | 'lock' | 'window') => pill(door).querySelector(`[data-part="${which}"]`)!;
+const tire = (wheel: string) => screen.getByRole('button', { name: new RegExp(`^${wheel} tire: `) });
+
 describe('overview vehicle anchors', () => {
   beforeEach(() => {
     overviewMocks.model = 'R1T';
@@ -166,50 +156,35 @@ describe('overview vehicle anchors', () => {
     overviewMocks.batteryLevel = 64;
     overviewMocks.hasApiArtwork = true;
     overviewMocks.isDemo = false;
+    overviewMocks.extra = {};
   });
 
   it.each([
     ['R1T'],
     ['R2'],
-  ] as const)('keeps tire and lock overlays aligned for %s', (model) => {
+  ] as const)('keeps tire, lock and badge overlays for %s', (model) => {
     renderOverviewForModel(model);
 
     const anchors = expectedAnchors[model];
 
-    expect(screen.getByText('31 psi').parentElement?.parentElement).toHaveClass(anchors.tires.rl);
-    expect(screen.getByText('32 psi').parentElement?.parentElement).toHaveClass(anchors.tires.fl);
-    expect(screen.getByText('33 psi').parentElement?.parentElement).toHaveClass(anchors.tires.rr);
-    expect(screen.getByText('34 psi').parentElement?.parentElement).toHaveClass(anchors.tires.fr);
-    expect(screen.getByText('31 psi')).toHaveClass('border-status-danger/70');
-    expect(screen.getByText('32 psi')).toHaveClass('border-status-danger/70');
-    expect(screen.getByText('33 psi')).toHaveClass('border-status-danger/70');
-    expect(screen.getByText('34 psi')).toHaveClass('border-status-danger/70');
-    expect(screen.getByTestId('overview-vehicle-art-frame')).toHaveStyle({ containerType: 'inline-size' });
-    for (const label of screen.getAllByTestId('overview-tire-label')) {
-      expect(label).toHaveClass('whitespace-nowrap');
-      expect(label).toHaveStyle({
-        fontSize: 'clamp(0.5625rem, 2.125cqw, 0.6875rem)',
-        paddingInline: 'clamp(0.25rem, 1.54cqw, 0.5rem)',
-      });
+    for (const [wheel, psi] of [['Rear left', 31], ['Front left', 32], ['Rear right', 33], ['Front right', 34]] as const) {
+      expect(tire(wheel)).toHaveTextContent(`${psi}psi`);
+      expect(tire(wheel)).toHaveAttribute('data-tone', 'danger');
     }
     expect(screen.queryByText('To Limit')).not.toBeInTheDocument();
 
-    expect(screen.getByTitle('Rear left door lock')).toHaveClass(anchors.locks.rl);
-    expect(screen.getByTitle('Front left door lock')).toHaveClass(anchors.locks.fl);
-    expect(screen.getByTitle('Rear right door lock')).toHaveClass(anchors.locks.rr);
-    expect(screen.getByTitle('Front right door lock')).toHaveClass(anchors.locks.fr);
     // The two end badges read their position from the frame, which also centers the unit by them.
     const frame = screen.getByTestId('overview-vehicle-art-frame');
-    expect(frame.style.getPropertyValue('--overview-rear-badge-x')).toBe(anchors.locks.rearGate);
-    expect(frame.style.getPropertyValue('--overview-front-badge-x')).toBe(anchors.locks.frunk);
+    expect(frame.style.getPropertyValue('--overview-rear-badge-x')).toBe(anchors.badges.rearGate);
+    expect(frame.style.getPropertyValue('--overview-front-badge-x')).toBe(anchors.badges.frunk);
     const rearGateTitle = model === 'R1T' ? 'Tailgate lock' : 'Liftgate: closed';
     expect((model === 'R1T' ? screen.getByTitle(rearGateTitle) : screen.getByLabelText(rearGateTitle).closest('[class*="left-["]'))).toHaveClass('left-[var(--overview-rear-badge-x)]', 'top-1/2');
     expect(screen.getByLabelText('Frunk: open').closest('[class*="left-["]')).toHaveClass('left-[var(--overview-front-badge-x)]', 'top-1/2');
     expect(screen.queryByTitle('Tonneau lock')).not.toBeInTheDocument();
-    expect(screen.getByTitle('Rear left door lock')).toHaveClass('text-status-positive');
-    expect(screen.getByTitle('Front left door lock')).toHaveClass('text-status-positive');
-    expect(screen.getByTitle('Rear right door lock')).toHaveClass('text-status-positive');
-    expect(screen.getByTitle('Front right door lock')).toHaveClass('text-status-positive');
+    expect(part('Rear left', 'lock')).toHaveClass('text-status-positive');
+    expect(part('Front left', 'lock')).toHaveClass('text-status-positive');
+    expect(part('Rear right', 'lock')).toHaveClass('text-status-positive');
+    expect(part('Front right', 'lock')).toHaveClass('text-status-positive');
 
     if (model === 'R1T') {
       expect(screen.getByTitle('Left side bin cover: closed')).toHaveClass('left-[36%]', 'top-[24%]', 'text-status-positive');
@@ -218,6 +193,41 @@ describe('overview vehicle anchors', () => {
       expect(screen.queryByTitle('Left side bin cover: closed')).not.toBeInTheDocument();
       expect(screen.queryByTitle('Right side bin cover: open')).not.toBeInTheDocument();
     }
+  });
+
+  it('shows a lock and a window per door, whatever they are', () => {
+    overviewMocks.extra = {
+      window_fl_closed: false, window_rl_closed: true, door_front_right_locked: false, window_fr_closed: false,
+      door_rear_right_locked: null, door_rear_right_closed: null,
+    };
+    renderOverviewForModel('R1S');
+    expect(screen.getAllByTestId('overview-door-pill')).toHaveLength(4);
+    expect(pill('Front left')).toHaveAccessibleName('Front left: door closed, lock locked, window open');
+    expect(part('Front left', 'lock')).toHaveClass('text-status-positive');
+    expect(part('Front left', 'window')).toHaveClass('text-accent');
+    expect(part('Front left', 'window').querySelector('svg')).toHaveAttribute('data-window', 'open');
+    expect(part('Rear left', 'window')).toHaveClass('text-status-positive');
+    expect(part('Rear left', 'window').querySelector('svg')).toHaveAttribute('data-window', 'closed');
+    expect(part('Front right', 'lock')).toHaveClass('text-accent');
+    // Nothing reported: gray, not closed, with the door in its lock's place.
+    expect(part('Rear right', 'door')).toHaveClass('text-fg-tertiary');
+    expect(part('Rear right', 'window')).toHaveClass('text-fg-tertiary');
+
+    fireEvent.pointerEnter(pill('Front left').parentElement!, { pointerType: 'mouse' });
+    const popup = screen.getByRole('tooltip');
+    expect(popup).toHaveTextContent('Front leftDoorClosedLockLockedWindowOpen');
+    expect(popup).toHaveTextContent('Rivian reports a vented window as \u201copen\u201d.');
+    fireEvent.pointerEnter(pill('Rear right').parentElement!, { pointerType: 'mouse' });
+    expect(screen.getByRole('tooltip')).toHaveTextContent('No report from your Rivian yet.');
+  });
+
+  it.each([{ charger_state: null, charger_status: null }, { charger_state: 'unknown', charger_status: null }])('does not say "Unplugged" when the plug is unknown', (extra) => {
+    overviewMocks.extra = extra;
+    renderOverviewForModel('R1S');
+    const chip = screen.getByTestId('overview-charging-status');
+    expect(chip).toHaveAttribute('data-charging-state', 'unknown');
+    expect(chip).not.toHaveTextContent('Unplugged');
+    expect(within(chip).getByRole('button', { name: 'About Charger' })).toBeInTheDocument();
   });
 
   it('shows time to limit only while charging', () => {
@@ -274,7 +284,7 @@ describe('overview vehicle anchors', () => {
     expect(text).toHaveTextContent('Unplugged');
     expect(icon?.tagName.toLowerCase()).toBe('svg');
     // Unplugged takes the same grey as the "Range" and "Limit" labels.
-    expect(screen.getByText('Range')).toHaveClass('text-fg-tertiary');
+    expect(screen.getByText('Range').parentElement).toHaveClass('text-fg-tertiary');
     expect(status).toHaveClass('text-fg-tertiary');
   });
 
@@ -285,7 +295,8 @@ describe('overview vehicle anchors', () => {
 
     const split = '@max-[58rem]/dashboard:@min-[34rem]/overview:';
     expect(screen.getByTestId('overview-layout').className).toContain(`${split}grid-cols-[12.5rem_minmax(0,1fr)]`);
-    const range = screen.getByText('Range');
+    // The label and, when the value is missing, its "i".
+    const range = screen.getByText('Range').parentElement!;
     // The one-row tier still stacks label over value; the split tier undoes it
     // and lets a value too long for the line wrap instead of truncating the label.
     expect(range.parentElement).toHaveClass('@min-[34rem]/overview:flex-col', `${split}flex-row`, `${split}flex-wrap`);
@@ -302,14 +313,11 @@ describe('overview vehicle anchors', () => {
   it.each(['R1T', 'R2'] as const)('keeps Rivian-provided %s demo artwork on its original coordinates', (model) => {
     overviewMocks.isDemo = true;
     renderOverviewForModel(model);
-    const anchors = expectedAnchors[model];
     // A demo vehicle never takes the real-R2 anchors, so its end badges stay at 4% and 102%.
     expect(screen.getByTestId('overview-vehicle-art-frame').style.getPropertyValue('--overview-rear-badge-x')).toBe('4%');
     for (const image of Array.from(document.querySelectorAll('img[src^="/rivian/overhead"]'))) {
       expect(image).toHaveStyle({ left: '50%' });
     }
-    expect(screen.getByText('31 psi').parentElement?.parentElement).toHaveClass(anchors.tires.rl);
-    expect(screen.getByTitle('Rear left door lock')).toHaveClass(anchors.locks.rl);
   });
 
   it.each([

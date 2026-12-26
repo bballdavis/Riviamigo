@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SensorChipValue, splitValueUnit, valueWidthEm } from '../../../../packages/dashboards/src/widgets/sensor/SensorChipCard';
 
@@ -103,6 +103,7 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
     useEfficiencySummary: () => ({ data: metricMocks.efficiencySummary, isLoading: false }),
     useBatteryHealth: () => ({ data: metricMocks.batteryHealth, isLoading: false }),
     useChargingSummary: () => ({ data: metricMocks.chargingSummary, isLoading: false }),
+    useChargingSummaryDetails: () => ({ data: undefined, isError: false }),
     useCurrentVehicleStatus: () => ({ data: metricMocks.vehicleStatus, isLoading: false }),
     useMetricCatalog: () => ({ data: [] }),
   };
@@ -487,6 +488,19 @@ describe('dashboard sensor chips', () => {
     expect(layer.querySelector('canvas')).not.toBeNull();
   });
 
+  it('without a graph, shows a value from the range and says why one from outside it is left out', () => {
+    metricMocks.series = [];
+    const off = config(true, false, { chartType: 'none', timeframeScope: 'range' });
+    const { unmount } = render(<DashboardRenderer config={off} ctx={defaultCtx} />);
+    expect(screen.getByTestId('sensor-chip')).toHaveTextContent('12,345');
+    unmount();
+    metricMocks.value = { ...metricMocks.value, ts: '2026-04-01T00:00:00Z' };
+    render(<DashboardRenderer config={off} ctx={defaultCtx} />);
+    expect(screen.getByTestId('sensor-chip')).not.toHaveTextContent('12,345');
+    fireEvent.click(screen.getByRole('button', { name: 'About Total Distance' }), { detail: 0 });
+    expect(screen.getByRole('tooltip')).toHaveTextContent('The latest reading is from outside the selected date range.');
+  });
+
   it('shows an empty sprite state when both series and value are missing', () => {
     metricMocks.value = { ...metricMocks.value, value: null };
     metricMocks.series = [];
@@ -597,7 +611,7 @@ describe('dashboard sensor chips', () => {
     expect(screen.getByText('99%')).toBeInTheDocument();
     expect(screen.getByText('1,200 mi / 1,211 mi')).toBeInTheDocument();
 
-    act(() => screen.getByRole('button', { name: 'Consumption Data Coverage help' }).focus());
+    act(() => screen.getByRole('button', { name: 'About Consumption Data Coverage' }).focus());
     expect(screen.getByRole('tooltip')).toHaveTextContent('Share of miles in this range');
   });
 
@@ -606,14 +620,14 @@ describe('dashboard sensor chips', () => {
     const renderOverall = (ctx: React.ComponentProps<typeof DashboardRenderer>['ctx'] = defaultCtx) =>
       render(<DashboardRenderer config={config(false, false, {}, 'overall_efficiency', 'Overall')} ctx={ctx} />);
     const help = () => {
-      act(() => screen.getByRole('button', { name: 'Overall help' }).focus());
+      act(() => screen.getByRole('button', { name: 'About Overall' }).focus());
       return screen.getByRole('tooltip');
     };
 
     metricMocks.efficiencySummary = { ...summary, overall: { wh_per_mi: 500, energy_used_kwh: 50, miles: 100 } };
     let view = renderOverall();
     expect(screen.getByText('2.0 mi/kWh')).toBeInTheDocument();
-    expect(help()).toHaveTextContent('50.0 kWh used over 100 mi.');
+    expect(help()).toHaveTextContent('50.0 kWh used over 100 mi');
     view.unmount();
 
     metricMocks.efficiencySummary = { ...summary, overall: null };
@@ -645,9 +659,9 @@ describe('dashboard sensor chips', () => {
 
     render(<DashboardRenderer config={config(false, false, {}, 'avg_efficiency', 'Avg Consumption')} ctx={defaultCtx} />);
 
-    act(() => screen.getByRole('button', { name: 'Avg Consumption help' }).focus());
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Total estimated battery energy used ÷ miles driven');
-    expect(screen.getByRole('tooltip')).toHaveTextContent('1,200 mi of 1,211 mi');
+    act(() => screen.getByRole('button', { name: 'About Avg Consumption' }).focus());
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Miles driven ÷ estimated battery energy used, across all trips in this range.');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Based on 1,200 mi of 1,211 mi driven');
   });
 
   it('passes bounded timeframe bounds into metric series for latest-mode sensor chips', () => {

@@ -389,13 +389,20 @@ export function DailyChargingBarChart({
   const valueLabelIndexSet = new Set(valueLabelIndices);
   const axisLabelIndexSet = new Set(axisLabelIndices);
 
+  // Capture retargets the click that follows to the svg, so a press is only
+  // captured once it is a drag; a plain click then still reaches its bar.
+  const captureDrag = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) return;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
   const onChartPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
+    // A drag's own click lands on the svg, so nothing else clears this.
+    suppressDayClickRef.current = false;
     if (visibleDays.length < 2) return;
     const index = getDayIndexFromEvent(event);
     if (index == null) return;
     selectionRef.current = { pointerId: event.pointerId, start: index, current: index };
     setSelection([index, index]);
-    event.currentTarget.setPointerCapture?.(event.pointerId);
   };
   const onChartPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
     const active = selectionRef.current;
@@ -403,8 +410,13 @@ export function DailyChargingBarChart({
     const index = getDayIndexFromEvent(event);
     if (index == null || index === active.current) return;
     active.current = index;
+    captureDrag(event);
     setSelection([active.start, index]);
     event.preventDefault();
+  };
+  // A press that leaves the chart is captured too, or its release would be missed.
+  const onChartPointerLeave = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (selectionRef.current?.pointerId === event.pointerId) captureDrag(event);
   };
   const finishChartSelection = (event: React.PointerEvent<SVGSVGElement>) => {
     const active = selectionRef.current;
@@ -524,6 +536,7 @@ export function DailyChargingBarChart({
         className={interactionMode === 'touch-explore' ? 'touch-none' : undefined}
         onPointerDown={onChartPointerDown}
         onPointerMove={onChartPointerMove}
+        onPointerLeave={onChartPointerLeave}
         onPointerUp={finishChartSelection}
         onPointerCancel={() => {
           selectionRef.current = null;
@@ -615,6 +628,7 @@ export function DailyChargingBarChart({
                   onKeyDown={(event) => {
                     if (event.key !== 'Enter' && event.key !== ' ') return;
                     event.preventDefault();
+                    suppressDayClickRef.current = false;
                     handleDaySelect(day.day_local);
                   }}
                   aria-label={

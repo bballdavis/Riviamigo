@@ -61,6 +61,7 @@ fn normalize_state(power_state: Option<&str>) -> String {
         Some(state) if state == "charging" => "charging".to_string(),
         Some(state) if state == "ready" => "ready".to_string(),
         Some(state) if state == "sleep" => "sleep".to_string(),
+        Some(state) if state == "standby" => "standby".to_string(),
         Some(state) if state == "offline" => "offline".to_string(),
         Some(state) if state == "updating" => "updating".to_string(),
         _ => "unknown".to_string(),
@@ -72,7 +73,7 @@ async fn process_vehicle(pool: &PgPool, vehicle_id: Uuid) -> Result<()> {
         TelemetryRow,
         r#"SELECT ts, power_state
            FROM timeseries.telemetry
-           WHERE vehicle_id = $1 AND import_id IS NULL
+           WHERE vehicle_id = $1 AND power_state IS NOT NULL AND import_id IS NULL
            ORDER BY ts"#,
         vehicle_id
     )
@@ -124,4 +125,16 @@ async fn process_vehicle(pool: &PgPool, vehicle_id: Uuid) -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_state;
+
+    #[test]
+    fn only_recorded_standby_becomes_standby() {
+        assert_eq!(normalize_state(Some("standby")), "standby");
+        assert_eq!(normalize_state(Some("unknown")), "unknown");
+        assert_eq!(normalize_state(None), "unknown");
+    }
 }

@@ -112,3 +112,45 @@ describe('TripsTableWidget sorting and layout', () => {
     expect(screen.getByRole('table').style.minWidth).toBe('68.75rem');
   });
 });
+
+describe('TripsTableWidget filtered to a Daily Driving bar', () => {
+  beforeEach(() => {
+    hooks.request.mockClear();
+    hooks.preferences = { data: { table_layouts: {} }, fetchStatus: 'idle' };
+    act(() => setTableSort('trip-table', null));
+  });
+  const picked = { period: 'day' as const, start: '2026-01-05' };
+  const filtered = (selection: typeof picked | null, clear = vi.fn()) => (
+    <TripsTableWidget
+      instance={{ id: 'trip-table' } as never}
+      ctx={{ ...ctx, from: null, to: null, tripPeriodSelection: selection, setTripPeriodSelection: clear }}
+    />
+  );
+  const request = () => {
+    const [, from, to, page, , search, , sort] = hooks.request.mock.lastCall ?? [];
+    return { from, to, page, search, sort };
+  };
+
+  it('asks for that day alone from page 1, keeping search and sort, and names it', () => {
+    const clear = vi.fn();
+    const view = render(filtered(null));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Office' } });
+    fireEvent.click(screen.getByRole('columnheader', { name: 'Distance' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    view.rerender(filtered(picked, clear));
+    expect(request()).toMatchObject({
+      from: '2026-01-05T00:00:00.000Z',
+      to: '2026-01-05T23:59:59.999999Z',
+      page: 1,
+      search: 'Office',
+      sort: { by: 'distance_mi', direction: 'desc' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Clear Jan 5.* filter$/ }));
+    expect(clear).toHaveBeenCalledWith(null);
+
+    view.rerender(filtered(null));
+    expect(request()).toMatchObject({ from: null, to: null, page: 1, search: 'Office' });
+    expect(screen.queryByRole('button', { name: /filter$/ })).not.toBeInTheDocument();
+  });
+});

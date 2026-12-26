@@ -139,7 +139,7 @@ mod timeframe_tests {
     }
 }
 
-fn resolve_time_bounds(
+pub(super) fn resolve_time_bounds(
     from: Option<DateTime<Utc>>,
     to: Option<DateTime<Utc>>,
     lifetime: bool,

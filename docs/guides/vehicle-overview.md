@@ -15,7 +15,7 @@ to any other dashboard from the editor's **Add widget** catalog.
 
 ## Cluster view
 
-![The Vehicle Overview in cluster view](../assets/guides/dashboards/vehicle-overview-cluster.webp)
+![The Vehicle Overview in cluster view, with the front left window open and the front right door unlocked](../assets/guides/dashboards/vehicle-overview-cluster.webp)
 
 The cluster view has three areas, left to right:
 
@@ -24,9 +24,10 @@ The cluster view has three areas, left to right:
   plugged in **Standby** (waiting, such as for a charging schedule),
   **Connected** or **Complete** once the charge has finished, all in a soft
   green, or **Charging** in a brighter green. While it charges, the time to full appears here too.
-- **Vehicle.** An overhead image of your vehicle with a pressure reading at
-  each tire, outlined in green, amber, or red by tire health. Lock icons sit on
-  each door, the frunk, and the rear gate, plus the side bins on an R1T. The
+  Until the vehicle has reported its plug, the row shows a dash.
+- **Vehicle.** An overhead image of your vehicle with the state of its doors,
+  locks, windows, and tires around it. You choose how they look; see
+  [Doors and tires](#doors-and-tires). Icons also mark the frunk and the rear gate, plus the side bins on an R1T. The
   padlock in the corner shows whether the vehicle is locked: green and closed
   when every lock is locked, open when any is not. Hover over it, or tap it on
   a phone, to see each lock by name. With Rivian's own vehicle artwork, open
@@ -34,6 +35,58 @@ The cluster view has three areas, left to right:
 - **Stat rows.** Five current readings, such as driver mode, altitude, cabin
   temperature, speed, and software update status. You choose which five; see
   [Choose the stat rows](#choose-the-stat-rows).
+
+### Doors and tires
+
+There are two ways to show them. Pick one in **Settings > Appearance**, under
+**Doors and tires on Overview**, then press **Save**. The choice is saved to
+your account, so it is the same on every device.
+
+- **Corner chips**, which everyone starts with. Each corner of the vehicle has
+  one chip: the tire and its pressure on the outside, then the door's lock, then
+  its window. When all is well the icons are green. A lock or window that needs
+  attention turns orange, and so does its chip's border. If a door is open, the
+  chip says **Open** where the lock was. If the vehicle has not reported the
+  door, a gray, dashed door takes the lock's place, unless the lock is known to
+  be unlocked.
+- **Labels when needed.** A thin line runs along each door: green when the door
+  is closed and locked with its window up, orange when something needs
+  attention. Only then does a label appear and say what it is, such as **Window
+  open**, **Unlocked**, or **Door open**. If both doors on a side have the same
+  problem, one label covers them, such as **Both unlocked**. If one door has
+  several, the label names the most important and shows icons for the others.
+
+In both, a tire's color shows its health: green, amber, or red. A window's glass
+fills its icon when closed and sits partway down when open. Rivian reports a
+vented window as open. Anything the vehicle has not reported is gray with a
+dashed icon, or a gray line.
+
+Hover over a door or a tire, focus it, or tap it for the details: the door, its
+lock, and its window, or the tire's pressure and your target. Where space
+is short, such as on a very small screen, the pressure unit is left out, and the
+details still show it.
+
+### What each row did over the date range
+
+The row shows the current reading. Its popup also summarizes the date range
+picked at the top of the page, and names it, such as **Last 30 days**. Hover
+over the row, or tap it on a phone:
+
+| Row | The popup shows for the range |
+|---|---|
+| **Driver mode** | A table of each mode used: distance, time, and share of the distance. Trips with no mode recorded are listed last as **Unknown**. |
+| **Altitude** | The lowest and highest. |
+| **Cabin** | The lowest, highest, and average temperature. It covers only the time the vehicle was awake and reporting. |
+| **Speed** | The top speed and the average driving speed. |
+| **Software** | The current version and when it was installed, whatever the range, then any other versions installed in the range. |
+
+Drive modes and speed come from completed trips. A trip counts whole, as the
+mode it used most, and its time runs from start to end, stops included, so the
+average driving speed includes stops too. For the oldest version Riviamigo has
+on record, the popup says when it was **First seen**, since it may have been
+installed earlier. Two builds with one version number are told apart by their
+build hash. On a long range the summary can take a moment to load. Only these
+five rows have a summary; a row you swap in does not.
 
 The panel picks its layout from its own width. Narrower placements tighten the
 spacing, and on a phone the three areas stack.

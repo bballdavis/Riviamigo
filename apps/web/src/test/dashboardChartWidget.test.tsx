@@ -1846,6 +1846,8 @@ import {
   DashboardChartWidget,
   DashboardChartRenderer,
 } from '../../../../packages/dashboards/src/widgets/chart/DashboardChartWidget';
+import { toTemperatureBandData } from '../../../../packages/dashboards/src/widgets/chart/EfficiencyTemperatureSource';
+import { resetViewerPicks } from '../../../../packages/dashboards/src/widgets/chart/viewerPick';
 
 const CTX = {
   vehicleId: 'vehicle-1',
@@ -2566,6 +2568,109 @@ describe('DashboardChartWidget — efficiency_temperature', () => {
     mockEfficiencyVsTemp.mockReturnValueOnce({ data: [], isLoading: false });
     renderChart('efficiency-temperature');
     expectChartEmpty('No outside-temperature telemetry is available for this range yet');
+  });
+});
+
+describe('DashboardChartWidget — efficiency_temperature views', () => {
+  const bands = [
+    { temp_c_low: 20, temp_c_high: 25, avg_efficiency_wh_mi: 290, trip_count: 2, total_miles: 7.6, avg_speed_mph: 31.2 },
+    { temp_c_low: 5, temp_c_high: 10, avg_efficiency_wh_mi: 310, trip_count: 1, total_miles: 12.2, avg_speed_mph: null },
+    { temp_c_low: 0, temp_c_high: 5, avg_efficiency_wh_mi: null, trip_count: 1, total_miles: 4.4, avg_speed_mph: 20.1 },
+  ];
+  const slug = 'efficiency-temperature';
+  const bandChart = () => screen.queryByRole('img', { name: /Outside temperature/ });
+  const viewButton = (name: string) => screen.getByRole('button', { name });
+  const withView = (view: string) => {
+    const record = chartRecord(slug);
+    const config = structuredClone(record.config);
+    config.sources[0]!.params = { view };
+    return { ...record, id: 'personal', isDefault: false, config };
+  };
+  beforeEach(() => {
+    resetViewerPicks();
+    mockEfficiencyVsTemp.mockReturnValue({ data: bands, isLoading: false });
+  });
+  afterEach(() => {
+    resetViewerPicks();
+    mockEfficiencyVsTemp.mockReset();
+  });
+
+  it('opens as bars and switches to distance bars under an efficiency line', () => {
+    renderChart(slug);
+    expect(screen.getByTestId('efficiency-pill-chart')).toBeTruthy();
+    expect(viewButton('Bar chart')).toHaveAttribute('aria-pressed', 'true');
+    expect(viewButton('Bar chart')).toHaveAttribute('title', 'Bar chart');
+    expect(viewButton('Bar + line chart')).toHaveAttribute('title', 'Bar + line chart');
+
+    fireEvent.click(viewButton('Bar + line chart'));
+    expect(screen.queryByTestId('efficiency-pill-chart')).toBeNull();
+    const label = bandChart()!.getAttribute('aria-label')!;
+    // Cold to warm, with the band that has no efficiency left out as in the bar view.
+    expect(label.indexOf(formatTemp(5))).toBeLessThan(label.indexOf(formatTemp(20)));
+    expect(label).toContain(`${formatTemp(20)}: 3.4 mi/kWh, 8 mi, 2 trips`);
+    expect(label).toContain(`${formatTemp(5)}: 3.2 mi/kWh, 12 mi, 1 trip`);
+
+    fireEvent.click(viewButton('Bar chart'));
+    expect(screen.getByTestId('efficiency-pill-chart')).toBeTruthy();
+  });
+
+  it('keeps the picked view across a date-range change and a return to the page', () => {
+    const view = renderChart(slug);
+    fireEvent.click(viewButton('Bar + line chart'));
+    view.rerender(<DashboardChartWidget instance={makeInstance(slug)} ctx={{ ...CTX, from: '2023-06-01T00:00:00Z' }} />);
+    expect(bandChart()).toBeTruthy();
+    cleanup();
+    renderChart(slug);
+    expect(bandChart()).toBeTruthy();
+    // The pick is this chart's own.
+    cleanup();
+    renderChart('efficiency-trip-length');
+    expect(screen.queryByRole('group', { name: 'Chart view' })).toBeNull();
+  });
+
+  it('opens in an edited default view, which a changed default takes over a pick', () => {
+    const show = (view: string) => {
+      mockEffectiveCharts.mockReturnValue({ data: [withView(view)], isSuccess: true, isLoading: false, isError: false });
+      return renderWidget({ ...makeInstance(slug, true), managed: true, managedKey: 'efficiency.chart-catalog', options: { ...makeInstance(slug, true).options, page: 'efficiency' as const } });
+    };
+    show('bar-line');
+    expect(bandChart()).toBeTruthy();
+    fireEvent.click(viewButton('Bar chart'));
+    expect(bandChart()).toBeNull();
+    // The pick stands while the default it was made over does.
+    cleanup();
+    show('bar-line');
+    expect(bandChart()).toBeNull();
+
+    cleanup();
+    resetViewerPicks();
+    show('bar');
+    fireEvent.click(viewButton('Bar + line chart'));
+    fireEvent.click(viewButton('Bar chart'));
+    cleanup();
+    show('bar-line');
+    expect(bandChart()).toBeTruthy();
+  });
+
+  it('draws the saved default in the chart editor preview, without a switch', () => {
+    render(<DashboardChartRenderer chartId={slug} managedDefinition={withView('bar-line').config} ctx={CTX} height={320} />);
+    expect(bandChart()).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Chart view' })).toBeNull();
+  });
+
+  it('leaves a gap for a temperature band without trips', () => {
+    expect(toTemperatureBandData(bands).map(({ label, efficiency }) => [label, efficiency == null])).toEqual([
+      [formatTemp(5), false], [formatTemp(10), true], [formatTemp(15), true], [formatTemp(20), false],
+    ]);
+  });
+
+  it('explains the bar + line view in its own words', async () => {
+    renderChart(slug);
+    fireEvent.click(viewButton('Bar + line chart'));
+    const trigger = screen.getByRole('button', { name: /^How to read / });
+    fireEvent.mouseEnter(trigger);
+    act(() => trigger.focus());
+    expect(await screen.findByText(/distance driven in each temperature band/)).toBeTruthy();
   });
 });
 

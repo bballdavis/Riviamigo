@@ -75,6 +75,22 @@ first time. Only the notices the API lists (`rivian-driver-account` and
 user can see are accepted: others get 422 and 403. The object lives in
 `user_preferences.dismissed_notices` (migration 0054).
 
+The Trips page's **Charts** or **Map** choice is account data too.
+`PUT /v1/auth/preferences/trips-view` with `{ "trips_view": "charts" }` or
+`"map"` saves it for the signed-in user and answers with the same body; any
+other value gets 422. `GET /v1/auth/preferences` returns it in `trips_view`,
+from `user_preferences.trips_view` (migration 0063, `map` by default). The
+web app shows the map when an older API leaves the field out.
+
+So is how the Overview shows the vehicle's doors and tires (**Settings >
+Appearance > Doors and tires on Overview**).
+`PUT /v1/auth/preferences/overview-vehicle-style` with
+`{ "overview_vehicle_style": "chips" }` or `"labels"` saves it for the
+signed-in user and answers with the same body; any other value gets 422.
+`GET /v1/auth/preferences` returns it in `overview_vehicle_style`, from
+`user_preferences.overview_vehicle_style` (migration 0064, `chips` by default).
+The web app shows the corner chips when an older API leaves the field out.
+
 Table layouts (**Settings > Tables**) are account data as well.
 `PUT /v1/auth/preferences/table-layouts` takes
 `{ "table_id": "trips", "layout": { "columns": [{ "id", "visible" }], "sort": { "column_id", "desc" } } }`
@@ -126,11 +142,49 @@ favorites that earlier deletions left behind.
   Rivian reported the delivered figure, those readings are scaled so they add
   up to it, keeping when the energy flowed.
 
+### Range summary semantics
+
+`GET /v1/dashboard/overview/{vehicle_id}/range-summary`
+(`routes/overview/range_summary.rs`, `useOverviewRangeSummary`) is what the
+Overview's stat rows did over the selected range:
+
+- **Drive modes** and **speed** come from completed trips, each counted whole in
+  the range it started in and under its most-used mode. Trips without a mode are
+  `unknown`. Average speed is miles over the trips' start-to-end time, stops
+  included; top speed skips trips saved without speed readings. Imported history
+  makes no trips, so it has neither.
+- **Altitude** and **cabin temperature** are the lowest and highest stored
+  readings, imported ones included. Readings outside -1,000 to 20,000 m and -80
+  to 100 °C are skipped.
+- **Average cabin temperature** covers only the time the vehicle was awake and
+  reporting one (`covered_minutes`). Each 5-minute period with a reading counts
+  once, at that period's own average. Every distinct Parallax cabin sample is
+  stored, so averaging rows would let a burst of samples outweigh hours of
+  slower ones. The cost is that a reading stands for one period only: a long
+  park with few reports weighs little.
+- **Software** is the version running now, plus others whose install was seen in
+  the range. `first_recorded` marks the oldest version on record, which may have
+  been installed before it was first seen.
+
+It scans the vehicle's telemetry between the range's bounds once, on the
+`(vehicle_id, ts)` index. `telemetry_1min` cannot answer it: it has no altitude,
+averages the cabin's extremes away, and is not refreshed for rows that arrive
+more than seven days late.
+
+`GET /v1/charging/summary/details` (`routes/charging/summary_details.rs`,
+`useChargingSummaryDetails`) is what is behind the charging cards. It reads the
+same rows as `/v1/charging/summary` (`charging_sql::SUMMARY_SESSIONS`), so its
+values equal the cards'. When sessions tie, the newest is named. Its energy
+totals cover only the sessions Charge Efficiency counts, so they can be smaller
+than **Total Energy**.
+
+Both hooks fetch only while their `enabled` argument is true.
+
 ### Charging chart semantics
 
 - `Energy Charged` (`charging-weekly-energy`) draws one bar per local day, week (from Sunday), or month of session starts, stacked into battery, battery heating, and vehicle use where Rivian reported the split and `Not split` elsewhere. Its charge efficiency covers only sessions with both figures, as the Charge Efficiency card does.
-- `Charging Cost` (`charging-cost`) uses the same bars for the stored session cost, grouped `home` (`is_home`, whatever the charger), `away_ac`, `dc`, or `unknown`. The average per kWh divides by the energy of priced sessions only, and the tooltip counts sessions with no cost. Both charts read `daily_sessions` from the chart-series endpoint, so one request serves both.
-- `Daily Driving` (`daily-driving`, source `trips.daily`) reads `GET /v1/trips/daily`: completed trips summed per local start day. Averages for a week or month are derived from its totals, never averaged from daily averages.
+- `Charging Cost` (`charging-cost`) uses the same bars for the stored session cost, grouped `home` (`is_home`, whatever the charger), `away_ac`, `dc`, or `unknown`. The average per kWh divides by the energy of priced sessions only, and the tooltip counts sessions with no cost. Its session-fee line adds up `session_fee_usd` and counts the sessions that carry one, which is one per plug-in; sessions whose fee is not known (NULL) are left out. Both charts read `daily_sessions` from the chart-series endpoint, so one request serves both.
+- `Daily Driving` (`daily-driving`, source `trips.daily`) reads `GET /v1/trips/daily`: completed trips summed per local start day. Averages for a week or month are derived from its totals, never averaged from daily averages. Selecting a bar narrows the `from`/`to` sent to `GET /v1/trips` and `GET /v1/trips/map` to that period in the app timezone, clipped to the page range.
 - `Daily Charge Sessions` (`charging-sessions-energy`) is a daily stacked bar chart. Each local start-date bar is composed of AC, DC, and Unknown session groups, with legend, grouped hover details including the sum of recorded USD costs per charger type, and optional day selection for the charging table.
 - `DC Charging Curve Trend` uses only completed, non-home sessions canonically classified as DC. It shows every telemetry-backed session/SoC point, collapsing only duplicate readings from the same session at the same exact SoC. Evidence points fade from accent orange at lower power to green at higher power. The in-chart trend control can show a smooth local observed regression or a local upper-quartile best-observed regression, or hide that line entirely. Direct Rivian kW is preferred; when unavailable, power is derived from observed SoC change and elapsed time. Saved Rivian curve points with interpolated SoC remain visibly marked as estimated history and never affect either summary.
 - The period charts share `PeriodBarChart`; `Daily Charge Sessions` keeps its own per-session segments because it answers a different question and filters the table.

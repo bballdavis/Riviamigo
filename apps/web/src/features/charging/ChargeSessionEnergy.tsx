@@ -13,6 +13,9 @@ import {
   type ChargeEnergyBreakdownPart,
 } from '@riviamigo/ui/lib/chargeEnergy';
 
+/** Why a chip of a running session says Pending. */
+export const PENDING_REASON = "The session is still in progress, and this hasn't been reported yet.";
+
 /**
  * The session's one Energy chip: the energy Rivian delivered (or, without
  * Rivian's figure, the battery-level estimate marked with "≈"), and under it
@@ -43,7 +46,7 @@ export function ChargeSessionEnergyChip({ session }: { session: ChargeSession })
   const liveLine = delivered.live && delivered.kwh != null ? 'Live' : null;
 
   // One short line under the value. Whatever does not fit on it is in the
-  // hint (the chip's tooltip), so nothing is lost.
+  // chip's info popup, so nothing is lost.
   const lines = [batteryLine, estimateLine, rangeLine, liveLine].filter((line): line is string => line != null);
   const [first, ...rest] = lines;
   return (
@@ -51,9 +54,12 @@ export function ChargeSessionEnergyChip({ session }: { session: ChargeSession })
       definitionId="charging_total_delivered"
       title="Energy"
       value={value}
-      secondary={first == null ? undefined : rest.length > 0
-        ? <span title={lines.join('\n')}>{first}</span>
-        : first}
+      secondary={first}
+      info={value === 'Pending'
+        ? { value, reasons: [PENDING_REASON] }
+        : rest.length > 0
+          ? { value, detail: <span className="grid gap-1">{lines.map((line) => <span key={line}>{line}</span>)}</span> }
+          : null}
     />
   );
 }

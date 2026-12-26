@@ -73,6 +73,14 @@ pub fn metadata_router() -> Router<AppState> {
             axum::routing::put(update_overview_map_expanded),
         )
         .route(
+            "/auth/preferences/trips-view",
+            axum::routing::put(update_trips_view),
+        )
+        .route(
+            "/auth/preferences/overview-vehicle-style",
+            axum::routing::put(update_overview_vehicle_style),
+        )
+        .route(
             "/auth/preferences/dismissed-notices",
             axum::routing::put(update_dismissed_notice),
         )
@@ -1057,6 +1065,11 @@ struct PreferencesResponse {
     overview_view: String,
     /// Whether the Vehicle Overview's location map is expanded; off by default.
     overview_map_expanded: bool,
+    /// The card the Trips page last showed: `map` (default) or `charts`.
+    trips_view: String,
+    /// How the Overview shows the vehicle's doors and tires: `chips` (default)
+    /// or `labels`.
+    overview_vehicle_style: String,
     /// Notices hidden for good, keyed `<notice>:<vehicle id>`, each with when
     /// it was hidden.
     dismissed_notices: serde_json::Value,
@@ -1093,6 +1106,24 @@ struct OverviewViewBody {
 
 fn is_valid_overview_view(value: &str) -> bool {
     matches!(value, "cluster" | "map")
+}
+
+#[derive(Deserialize, Serialize)]
+struct TripsViewBody {
+    trips_view: String,
+}
+
+fn is_valid_trips_view(value: &str) -> bool {
+    matches!(value, "charts" | "map")
+}
+
+#[derive(Deserialize, Serialize)]
+struct OverviewVehicleStyleBody {
+    overview_vehicle_style: String,
+}
+
+fn is_valid_overview_vehicle_style(value: &str) -> bool {
+    matches!(value, "chips" | "labels")
 }
 
 #[derive(Deserialize, Serialize)]
@@ -1788,7 +1819,7 @@ async fn get_preferences(
                 custom_pressure_unit, custom_altitude_unit, custom_place_radius_unit, \
                 custom_efficiency_display, theme_mode, theme_palette, map_style, \
                 ownership_enabled, overview_view, overview_map_expanded, \
-                dismissed_notices, table_layouts \
+                trips_view, overview_vehicle_style, dismissed_notices, table_layouts \
          FROM riviamigo.user_preferences WHERE user_id = $1",
     )
     .bind(auth.user_id)
@@ -1814,6 +1845,16 @@ async fn get_preferences(
         .as_ref()
         .and_then(|row| row.try_get::<bool, _>("overview_map_expanded").ok())
         .unwrap_or(false);
+    let trips_view = row
+        .as_ref()
+        .and_then(|row| row.try_get::<String, _>("trips_view").ok())
+        .filter(|value| is_valid_trips_view(value))
+        .unwrap_or_else(|| "map".to_string());
+    let overview_vehicle_style = row
+        .as_ref()
+        .and_then(|row| row.try_get::<String, _>("overview_vehicle_style").ok())
+        .filter(|value| is_valid_overview_vehicle_style(value))
+        .unwrap_or_else(|| "chips".to_string());
     let dismissed_notices = row
         .as_ref()
         .and_then(|row| {
@@ -1906,6 +1947,8 @@ async fn get_preferences(
         ownership_enabled,
         overview_view,
         overview_map_expanded,
+        trips_view,
+        overview_vehicle_style,
         dismissed_notices,
         table_layouts,
     }))
@@ -2109,6 +2152,51 @@ async fn update_overview_map_expanded(
         overview_map_expanded = body.overview_map_expanded,
         "overview map expanded updated"
     );
+    Ok(Json(body))
+}
+
+async fn update_trips_view(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<TripsViewBody>,
+) -> Result<Json<TripsViewBody>, AppError> {
+    if !is_valid_trips_view(&body.trips_view) {
+        return Err(AppError::Validation("invalid trips view".into()));
+    }
+    sqlx::query(
+        "INSERT INTO riviamigo.user_preferences (user_id, trips_view, updated_at) \
+         VALUES ($1, $2, now()) \
+         ON CONFLICT (user_id) DO UPDATE SET trips_view = EXCLUDED.trips_view, updated_at = now()",
+    )
+    .bind(auth.user_id)
+    .bind(&body.trips_view)
+    .execute(&state.pool)
+    .await?;
+    tracing::debug!(user_id = %auth.user_id, "trips view updated");
+    Ok(Json(body))
+}
+
+async fn update_overview_vehicle_style(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<OverviewVehicleStyleBody>,
+) -> Result<Json<OverviewVehicleStyleBody>, AppError> {
+    if !is_valid_overview_vehicle_style(&body.overview_vehicle_style) {
+        return Err(AppError::Validation(
+            "invalid overview vehicle style".into(),
+        ));
+    }
+    sqlx::query(
+        "INSERT INTO riviamigo.user_preferences (user_id, overview_vehicle_style, updated_at) \
+         VALUES ($1, $2, now()) \
+         ON CONFLICT (user_id) DO UPDATE SET \
+             overview_vehicle_style = EXCLUDED.overview_vehicle_style, updated_at = now()",
+    )
+    .bind(auth.user_id)
+    .bind(&body.overview_vehicle_style)
+    .execute(&state.pool)
+    .await?;
+    tracing::debug!(user_id = %auth.user_id, "overview vehicle style updated");
     Ok(Json(body))
 }
 
