@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { centerOf, finger } from './dragHelpers';
+import { NO_DRIVING_COST } from './drivingCost';
 
 const DEFAULT = ['Overview', 'Battery', 'Charging', 'Trips', 'Efficiency', 'Health', 'Ownership'];
 
@@ -315,6 +316,7 @@ async function installMocks(page: Page) {
     if (path === '/v1/trips/map') return json(route, { routes: [], total_trips: 0, missing_route_count: 0 });
     if (path.endsWith('/images')) return json(route, { all: [] });
     if (/\/(places|charts|effective|series|trip-tags|chart-sources|daily)$/.test(path)) return json(route, []);
+    if (path === '/v1/trips/cost-per-mile') return json(route, NO_DRIVING_COST);
     return json(route, {});
   });
   return server;

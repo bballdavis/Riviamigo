@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page, type Route } from '@playwright/t
 import { readFileSync } from 'node:fs';
 import { chartPickStore } from './chartPicks';
 import { UNSIGNED_TOKEN } from './infoPopupHelpers';
+import { NO_DRIVING_COST } from './drivingCost';
 
 /**
  * Picking a chart bar filters the list below it (issues #278, #279). A real
@@ -666,6 +667,7 @@ async function installMocks(page: Page, options: {
     if (path === '/v1/metrics/catalog') return json(route, { metrics: [] });
     if (path === '/v1/charging/summary') return json(route, {});
     if (path === '/v1/efficiency/vs-temp') return json(route, []);
+    if (path === '/v1/trips/cost-per-mile') return json(route, NO_DRIVING_COST);
     return json(route, {});
   });
   return requests;

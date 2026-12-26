@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { chartPickStore } from './chartPicks';
+import { NO_DRIVING_COST } from './drivingCost';
 
 /** The session fee inside a charging cost, and the two views of Efficiency by Temperature. */
 
@@ -269,6 +270,7 @@ async function installMocks(page: Page, temperatureView?: string) {
     if (path === '/v1/places') return json(route, []);
     if (path === '/v1/metrics/catalog') return json(route, { metrics: [] });
     if (path === '/v1/charging/summary') return json(route, {});
+    if (path === '/v1/trips/cost-per-mile') return json(route, NO_DRIVING_COST);
     return json(route, {});
   });
 }
