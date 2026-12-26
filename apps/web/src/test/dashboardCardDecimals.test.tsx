@@ -167,6 +167,7 @@ describe('formatters with decimals', () => {
     expect(resolveTemplate('[charging_cycles:plural:cycle:cycles]', values, 1)).toBe('1.0 cycles');
     expect(resolveTemplate('[charging_cycles:plural:cycle:cycles]', values, 0)).toBe('1 cycle');
     expect(resolveTemplate('[total_kwh:int] / [total_kwh:number]', values, 2)).toBe('5 / 5.00');
+    expect(resolveTemplate('[charging_cycles:int] of [charging_cycles:number]', { charging_cycles: 0.7 }, 1)).toBe('0 of 0.7');
   });
 });
 
@@ -177,7 +178,8 @@ describe('charge cycle cards', () => {
     [1, '0.7'],
     [2, '0.70'],
     ['1', '0'],
-    [3, '0'],
+    [3, '0.700'],
+    [4, '0'],
     [-1, '0'],
     [1.5, '0'],
   ])('shows the Battery card with decimals %s as %s', (decimals, expected) => {

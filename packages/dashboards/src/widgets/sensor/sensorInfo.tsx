@@ -190,7 +190,9 @@ function reasonFor(input: SensorInfoInput): string | null {
     return batteryHealthReason(`${options.valuePath} ${options.fallbackValuePath} ${options.valueFormula}`, health, status);
   }
   if (input.metric === 'avg_gross_efficiency') {
-    return (efficiency && efficiencyReason(efficiency, tagFiltered)) || regenReason(input.range, tagFiltered);
+    // Until the summary says there were trips to compare, missing regen is only a guess.
+    if (!efficiency) return loadReason('loading');
+    return efficiencyReason(efficiency, tagFiltered) || regenReason(input.range, tagFiltered);
   }
   if (input.metric === 'avg_trip_speed_mph') return averageSpeedReason(input.range, tagFiltered);
   return metricReason({ metric: input.metric, outsideRange: input.outsideRange === true, seriesRequested: options.chartType !== 'none', range: input.range, tagFiltered });

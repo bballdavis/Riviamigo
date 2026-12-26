@@ -549,12 +549,13 @@ export function getRichTimeSeriesXLayout(
   const lonePoint = !isBarChart && xValues.length > 0 && xValues[0] === xValues[xValues.length - 1];
   // Lines run edge to edge: without an explicit range the x scale covers only
   // where a drawn series has values. Bars get half a slot at each end, so the
-  // first and last are whole, and a lone bar or point gets its own day (one
-  // unit on a numeric axis) rather than the thousand days uPlot would invent.
+  // first and last are whole, and a lone bar or dated point gets its own day
+  // rather than the thousand days uPlot would invent. uPlot's own range already
+  // suits a lone point on a numeric axis.
   const plottedXRange = !xRange && !isBarChart && !lonePoint
     ? getPlottedXExtent(aligned, series, hiddenKeys)
     : null;
-  const slottedXRange = !xRange && (isBarChart || lonePoint)
+  const slottedXRange = !xRange && (isBarChart || (lonePoint && xTime))
     ? getBarXExtent(xValues, isBarChart ? barSlot : getBarSlotWidth(xValues, xTime))
     : null;
   const barXRange = isBarChart ? slottedXRange : null;

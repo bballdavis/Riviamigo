@@ -51,7 +51,7 @@ export function costPerMileInfo({ card, load, selectedTrips, tagFiltered }: {
   const unit = distanceUnitWord();
   const reason = summary ? missingReason(summary, selectedTrips > 0, tagFiltered) : loadReason(load);
   const notes = [
-    summary?.earlierPrice ? 'No charge in this period has a recorded cost, so this uses the last one before it.' : null,
+    summary?.earlierPrice && summary.drivePerMile != null ? 'No charge in this period has both a cost and an energy reading, so this uses the last one before it.' : null,
     summary && !parkedIncluded
       ? `Parked energy belongs to no trip, so it is left out while ${selectedTrips > 0 ? 'trips are selected' : 'a tag filter is on'}.`
       : null,

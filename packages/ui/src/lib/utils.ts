@@ -330,10 +330,10 @@ export function distanceUnitWord(): string {
 }
 
 /** A cost per mile, as `$0.07 per mile` or `$0.04 per km`. */
-export function formatCostPerMile(usdPerMile: number | null | undefined): string {
+export function formatCostPerMile(usdPerMile: number | null | undefined, digits?: number): string {
   if (usdPerMile === null || usdPerMile === undefined || !Number.isFinite(usdPerMile)) return '-';
   const value = getUnitPreferences().distance_unit === 'kilometers' ? usdPerMile / MILES_TO_KM : usdPerMile;
-  return `${formatCurrency(value)} per ${distanceUnitWord()}`;
+  return `${formatCurrency(value, null, digits)} per ${distanceUnitWord()}`;
 }
 
 export function formatDuration(minutes: number | null | undefined): string {

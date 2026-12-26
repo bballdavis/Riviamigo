@@ -2,9 +2,9 @@
  * The `decimals` card option: how many places a card's figures show. Without
  * it each figure keeps its own automatic form.
  */
-export type CardDecimals = 0 | 1 | 2;
+export type CardDecimals = 0 | 1 | 2 | 3;
 
-export const DECIMAL_CHOICES: readonly CardDecimals[] = [0, 1, 2];
+export const DECIMAL_CHOICES: readonly CardDecimals[] = [0, 1, 2, 3];
 
 /** Options are stored untyped, so anything but a listed choice counts as unset. */
 export function readDecimals(options: Record<string, unknown> | undefined): CardDecimals | undefined {

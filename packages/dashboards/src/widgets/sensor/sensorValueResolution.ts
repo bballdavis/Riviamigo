@@ -110,7 +110,11 @@ function resolveRequiredTemplate(
         missingValue = true;
         return '';
       }
-      return formatTemplateValue(value, rawFormat, figureDigits(rawPath.trim(), decimals));
+      const path = rawPath.trim();
+      // A cycle counts once it is complete, so its whole number never rounds up.
+      const whole = rawFormat === 'int' || rawFormat === 'integer';
+      const figure = whole && /(^|\.)charging_cycles$/.test(path) ? Math.floor(value) : value;
+      return formatTemplateValue(figure, rawFormat, figureDigits(path, decimals));
     },
   );
   return missingValue ? '' : resolved;

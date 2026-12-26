@@ -97,9 +97,9 @@ describe('RichTimeSeriesChart with a single point', () => {
     await waitFor(() => expect(xScale()).toEqual([TRIP - DAY / 2, TRIP + DAY / 2]));
   });
 
-  it.each([0, 12_345])('gives a numeric x axis one unit around a point at %s', async (x) => {
+  it.each([0, 12_345])('leaves a numeric x axis to uPlot for a point at %s, so its labels stay distinct', async (x) => {
     render(<Chart xs={[x]} xTime={false} />);
-    await waitFor(() => expect(xScale()).toEqual([x - 0.5, x + 0.5]));
+    await waitFor(() => expect(xScale()![1]! - xScale()![0]!).toBeGreaterThan(10));
     expect(marksPoints()).toBe(true);
   });
 
