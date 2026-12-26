@@ -49,6 +49,10 @@ for (const theme of ['light', 'dark'] as const) {
             });
             return inside && Math.abs(tops[0]! - tops[1]!) < 1 && Math.abs(tops[2]! - tops[3]!) < 1;
           }), { message: `${width}px` }).toBe(true);
+          // No gap under the tires when the section beside them is taller.
+          expect(await card.evaluate((root) =>
+            root.getBoundingClientRect().bottom - root.querySelector('[data-testid="tire-grid"]')!.getBoundingClientRect().bottom,
+          )).toBeLessThan(26);
           if (width === 320 || width === 375 || width === 390 || width === 470 || width === 1280) await card.screenshot({ path: info.outputPath(`${width}.png`) });
         }
       });
