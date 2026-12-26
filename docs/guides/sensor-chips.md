@@ -31,7 +31,8 @@ Using **Usable Capacity** (top row, third from left) as the example:
 - **Background graph**, an optional line, area, or bar graph behind the value,
   such as the bars behind Total Distance on the Overview.
 - **Badges.** **Lifetime** marks a chip that counts your whole history instead
-  of the dashboard's selected dates. A **?** beside a title opens an
+  of the dashboard's selected dates. A narrow chip with a long title leaves the
+  badge out and says it in its explanation instead. A **?** beside a title opens an
   explanation of how that value is calculated.
 - **Chart icon.** A small chart icon after the title marks a chip linked to a
   chart on the same dashboard. Click or tap the chip to show that chart. See

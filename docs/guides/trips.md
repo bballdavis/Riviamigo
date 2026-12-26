@@ -180,19 +180,23 @@ Tags also drive the **Efficiency by Tag** chart and the tag filters on
 ## Trip details
 
 Select a trip's info button, or **Open trip** on the map, to see the whole
-drive. The arrow beside the title returns to Trips. The page shows **Distance
-Driven**, **Avg. Effic.**, **Avg. Speed** with the top speed
-beside it, and **Duration**, then:
+drive. The arrow beside the title returns to Trips. The chips at the top show:
+
+- **Distance**, **Avg. Effic.**, **Avg. Speed** with the top speed beside it, and
+  **Duration**.
+- **Driver** and **Battery Temp**, when they are known. See
+  [Driver, trailer, and battery temperature](#driver-trailer-and-battery-temperature).
+- **Battery**, from the start of the trip to the end, and **Energy Used**. On
+  trips with little else to show, the energy is the small figure on the
+  **Battery** chip. When the vehicle was navigating, both also show how the
+  drive compared with its plan. See [Planned and actual](#planned-and-actual).
+
+Below them are:
 
 - **Route Map** of the drive.
 - **Drive Chart**, with power in kilowatts and speed. Where the vehicle sent no
   power readings, the power is worked out between battery-level updates and
   labeled as estimated; negative values are net regeneration.
-- **Drive Conditions**: who drove, whether a trailer was connected, how warm
-  the battery was, and what the cold held back. See
-  [Drive conditions](#drive-conditions).
-- **Planned vs Actual**, when the vehicle was navigating. See
-  [Planned vs actual](#planned-vs-actual).
 - **Speed Histogram**, the approximate time spent in each speed band.
 - **Temperature** readings during the drive: outside, cabin, driver setpoint,
   and the battery when the vehicle reported it. When the outside temperature is
@@ -205,45 +209,65 @@ other charts. A chart with no readings for the trip says so instead of drawing
 an empty plot.
 
 Owners and managers also see a tag button beside the title. It opens a tag
-editor for just this trip; save it with the save button.
+editor for just this trip; save it with the save button. The trailer icon next to
+it says whether a trailer was connected.
 
-### Drive conditions
+### Driver, trailer, and battery temperature
 
-Rivian sends these only while Riviamigo is connected, so most trips from before
-you upgraded to a version with this card, and vehicles that do not report one,
-show **Not reported**. The same goes for a drive made while the extended
-telemetry connection was down. Once it is back, Riviamigo fills in the driver and
-the trailer if neither has changed since before the drive, and otherwise leaves
-them out rather than guess.
+Rivian sends these only while Riviamigo is connected. Trips from before you
+upgraded to a version that keeps them, and vehicles that do not report one, go
+without that chip. The same goes for a drive made while the extended telemetry
+connection was down. Once it is back, Riviamigo fills in the driver and the
+trailer if neither has changed since before the drive, and otherwise leaves them
+out rather than guess.
 
 - **Driver** is the driver profile in use. Rivian tells Riviamigo that two
   profiles differ, not whose they are, so they start out as **Driver 1**,
-  **Driver 2**, and so on. To name them, open **Settings > Vehicles** and select
-  **Edit vehicle** (the pencil).
-- **Trailer** says whether something was plugged into the trailer socket for at
-  least half of the drive. A trip with a trailer is left out of your average
-  efficiency; see [Trips with a trailer](./efficiency.md#trips-with-a-trailer).
-  A bike rack or cargo carrier with plugged-in lights can count as a trailer.
-- **Battery temperature** is the average over the trip, with the coldest and
-  hottest cell under it. A cold battery is a common reason for poor efficiency
-  on a short winter trip.
-- **Limited by the cold** lists how long the vehicle held back regen,
-  acceleration, or power because the battery was cold.
+  **Driver 2**, and so on. The pencil on the chip, or **Add name** while the
+  driver has none, takes owners and managers to the names in **Settings >
+  Vehicles**.
+- **Trailer** is the trailer icon beside the title. It is orange when something
+  was plugged into the trailer socket for at least half of the drive, and grey
+  when nothing was or the vehicle did not say. A trip with a trailer is left out
+  of your average efficiency, and its **Avg. Effic.** chip says so; see
+  [Trips with a trailer](./efficiency.md#trips-with-a-trailer). A bike rack or
+  cargo carrier with plugged-in lights can count as a trailer.
+- **Battery Temp** is the average over the trip. Its popup has the coldest and
+  hottest cell. A cold battery is a common reason for poor efficiency on a short
+  winter trip.
+- **Limited by cold**, a blue snowflake on the same chip, means the vehicle held
+  back regen, acceleration, or power because the battery was cold. The popup
+  lists how long each one was held back. Narrow chips show less of the label.
 
-Owners and managers can correct the driver and the trailer by picking another
-value. The change saves at once and shows **Corrected by hand**. To go back,
-pick **Use what the vehicle reported**. You can also mark a trailer on an older
-trip that has no report.
+Owners and managers can correct the driver and the trailer. Select the name on
+the **Driver** chip, which reads **Set driver** when none is known, or the
+trailer icon, and pick another value. The change saves at once, and the chip's
+popup or the icon's label says it was corrected by hand. To go back, pick **Use
+what the vehicle reported**. You can also mark a trailer on an older trip that
+has no report. Other members see the driver, and see the trailer icon only on a
+trip with a trailer.
 
-### Planned vs actual
+### Planned and actual
 
-When the vehicle navigated somewhere, this card compares what its planner
-expected with what the drive took: the battery level on arrival, the energy, and
-the distance. The plan is the one in effect as the trip began, or the first one
-made during it, and everything is counted from that moment. The energy used is
-worked out from the change in battery level.
+When the vehicle navigated somewhere, a small route icon on **Battery** and
+**Energy Used** shows how the drive compared with what its planner expected.
+**Distance** has one only when the distance was different too.
+
+- **Battery** compares the level on arrival, in percentage points: **+1 pt** is
+  70% where 69% was planned.
+- **Energy Used** and **Distance** compare as a share of the plan: **−8%** is 8%
+  less than planned.
+
+Green is better than planned, red is worse, and grey is as planned. Distance is
+always grey. Hover over the chip, or tap it, for the planned and actual figures
+and when the plan was made.
+
+The plan is the one in effect as the trip began, or the first one made during
+it, and the comparison counts from that moment. For a plan made partway, the
+actual figure in the popup is therefore smaller than the one on the chip. The
+energy used is worked out from the change in battery level.
 
 The comparison covers the drive to the next stop. If the trip ended somewhere
-else, or there are too few readings to tell, the card shows the plan and says
-there is nothing to compare. Riviamigo
-keeps only these figures, never the destination or the route it planned.
+else, or there are too few readings to tell, one chip shows the icon in grey
+without a figure, and its popup has the plan and the reason. Riviamigo keeps
+only these figures, never the destination or the route it planned.

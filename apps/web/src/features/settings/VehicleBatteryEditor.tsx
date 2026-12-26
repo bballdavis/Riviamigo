@@ -14,6 +14,9 @@ import { revealElement } from './search/settingsSearchJump';
 import { VehicleDriversFields } from './VehicleDriversFields';
 import { VehicleRivianAccountControl, rivianDriverControlNeeded } from './VehicleRivianAccount';
 
+/** A part of the editor a link can put in view. */
+export type VehicleEditFocus = 'tire-pressure' | 'drivers';
+
 type BatteryGen = 'gen1' | 'gen2';
 
 const RIVIAN_BATTERY_PRESETS: Record<BatteryGen, Array<{ key: string; label: string; kwh: number | null }>> = {
@@ -137,17 +140,17 @@ function vehicleBatteryForm(vehicle: Vehicle): VehicleBatteryForm {
 export function VehicleBatteryEditor({
   vehicle,
   onDone,
-  revealTirePressure = false,
+  reveal,
 }: {
   vehicle: Vehicle;
   onDone: () => void;
-  /** Scroll to the tire pressure field, focus it and ring it once (from the Health page's Change button). */
-  revealTirePressure?: boolean;
+  /** Scroll to this part, focus it and ring it once, for links from the Health and trip pages. */
+  reveal?: VehicleEditFocus;
 }) {
   const tirePressureRef = React.useRef<HTMLLabelElement | null>(null);
   React.useEffect(() => {
-    if (revealTirePressure && tirePressureRef.current) revealElement(tirePressureRef.current, { ring: true });
-  }, [revealTirePressure]);
+    if (reveal === 'tire-pressure' && tirePressureRef.current) revealElement(tirePressureRef.current, { ring: true });
+  }, [reveal]);
   const queryClient = useQueryClient();
   const requestLeave = useSettingsLeaveGuard();
   // The tire pressure field shows the user's pressure unit; re-derive the saved form when it changes.
@@ -396,6 +399,7 @@ export function VehicleBatteryEditor({
             drivers={drivers}
             names={value.driverNames}
             onChange={editDriverName}
+            reveal={reveal === 'drivers'}
           />
         )}
         {showRivianAccount && (

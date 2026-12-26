@@ -45,6 +45,7 @@ import { InstallAppCard } from './InstallAppCard';
 import { UnitsSection } from './UnitsSection';
 import { ApiAccessSection } from './ApiAccessSection';
 import { VehiclesSection } from './VehiclesSection';
+import type { VehicleEditFocus } from './VehicleBatteryEditor';
 import { SettingsDraftProvider, useSettingsDraft, useSettingsLeaveGuard } from './drafts/SettingsDraftProvider';
 import { useStagedValue } from './drafts/useStagedValue';
 import { saveFailure } from './drafts/saveFailure';
@@ -210,6 +211,8 @@ type SettingsContentProps = {
   initialSection?: SettingsSection;
   /** From `?edit=`: the vehicle whose editor opens in Settings > Vehicles. */
   initialEditVehicleId?: string;
+  /** From `?focus=`: the part of that editor to put in view; tire pressure unless set. */
+  initialEditFocus?: VehicleEditFocus;
   oidcFeedback?: string;
   oidcFeedbackKind?: 'success' | 'error';
 };
@@ -222,7 +225,7 @@ export function SettingsContent(props: SettingsContentProps = {}) {
   );
 }
 
-function SettingsContentInner({ initialSection, initialEditVehicleId, oidcFeedback, oidcFeedbackKind }: SettingsContentProps) {
+function SettingsContentInner({ initialSection, initialEditVehicleId, initialEditFocus, oidcFeedback, oidcFeedbackKind }: SettingsContentProps) {
   const requestLeave = useSettingsLeaveGuard();
   const { accessToken, clearSession, logout, defaultVehicleId } = useAuth();
   const authReady = useAuthReady();
@@ -615,6 +618,7 @@ function SettingsContentInner({ initialSection, initialEditVehicleId, oidcFeedba
                 latestInviteToken={latestInviteToken}
                 onLatestInviteTokenChange={setLatestInviteToken}
                 {...(initialEditVehicleId ? { initialEditVehicleId } : {})}
+                {...(initialEditFocus ? { initialEditFocus } : {})}
               />
             )}
             {activeSection === 'dashboards' && (

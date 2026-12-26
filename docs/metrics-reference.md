@@ -73,7 +73,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Limited by the cold | s | Per trip | How long regen, acceleration, and power were each held back |
 | Trailer | bool | Per trip | Connected for at least half the trip, or corrected by a user |
 | Driver | name | Per trip | The driver profile in use a minute after setting off, or corrected by a user |
-| Planned vs actual | %, kWh, mi | Per trip | Navigation plan to the next stop beside the drive from then on |
+| Planned and actual | points, % | Per trip | Navigation plan to the next stop beside the drive from then on |
 | Elevation gain | ft / m | Per trip | From GPS track |
 | Route map (GPS track) | path | Per trip | Lat/lng polyline. It begins and ends at the trip's stored start and end points when the first or last position fix lands more than 25 m from them, as the trip list map does. `GET /v1/trips/{id}/track` adds those points at `started_at` and `ended_at` with no speed or altitude; a trip with no fixes returns an empty track. Track points are the stored position samples: a new GPS fix is stored at least 5 s after the last one and only when the vehicle is moving or has moved 100 m, so a once-a-minute source gives about one point per minute while driving; see [Telemetry persistence gate](./architecture/backend-data-flow.md#telemetry-persistence-gate). |
 | Speed profile | mph over time | Per trip | For speed-over-elapsed chart |

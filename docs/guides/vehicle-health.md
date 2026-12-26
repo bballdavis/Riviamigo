@@ -85,7 +85,7 @@ On the right are these compact panels:
   cold** (regen, acceleration, or power held back because the battery is cold),
   and **Trailer**. Each is the last value sent, so they stay as they were while
   the vehicle sleeps. The same readings for a past drive are on
-  [its trip page](./trips.md#drive-conditions).
+  [its trip page](./trips.md#driver-trailer-and-battery-temperature).
 - **Signal Freshness** shows **Live**, **Recent**, **Stale**, or **Old**, the
   last vehicle event, when the page's data was generated, and the extended
   telemetry **Acquisition** state. The last vehicle event is the last time the

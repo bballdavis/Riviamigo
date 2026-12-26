@@ -4,8 +4,8 @@ import {
   useAuth, useBasemapConfig, useResolvedVehicleSelection, useTripDetailData, useUpdateTripTagAssignments, useUserPreferences,
 } from '@riviamigo/hooks';
 import { useDocumentTheme } from '@riviamigo/ui/hooks';
-import { Button, ChipRow, PageLayout } from '@riviamigo/ui/primitives';
-import { SensorChipSummary, TripTagPicker } from '@riviamigo/dashboards';
+import { Button, PageLayout } from '@riviamigo/ui/primitives';
+import { TripTagPicker } from '@riviamigo/dashboards';
 import type { TripDetailSamples } from '@riviamigo/types';
 import { TripTagBadge } from '@riviamigo/ui/tables';
 import {
@@ -17,12 +17,7 @@ import {
 import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
 import {
-  formatMiles,
-  formatDuration,
-  formatEfficiencyValue,
-  formatMph,
   formatTemp,
-  getEfficiencyUnitLabel,
   getUnitPreferences,
 } from '@riviamigo/ui/lib/utils';
 import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
@@ -31,10 +26,14 @@ import { anchorRouteEndpoints, resolveTripLocation, TRIP_LOCATION_UNAVAILABLE_CO
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { parseISO } from 'date-fns';
 import { ArrowLeft, Eraser, Save, Tag } from 'lucide-react';
-import { TripConditions } from './TripConditions';
-import { TripPlanCard } from './TripPlanCard';
+import { TripSummaryChips } from './TripSummaryChips';
+import { TripTrailerFlag } from './TripTrailerFlag';
+import { buildSpeedHistogram } from './tripSpeedHistogram';
 
 const TRIP_PRIMARY_CHART_HEIGHT = 360;
+
+/** The icon buttons after the page title. */
+const TITLE_BUTTON = 'inline-flex h-11 w-11 items-center justify-center rounded-md text-fg-tertiary/80 transition-colors hover:bg-bg-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg-page disabled:opacity-50';
 
 export function TripDetailContent() {
   const { accessToken } = useAuth();
@@ -82,10 +81,6 @@ export function TripDetailContent() {
   const [tagSaveError, setTagSaveError] = React.useState('');
   const samples = detailData?.samples;
   const hasVehicle = !!effectiveVehicleId;
-  // Why a stat shows a dash, for its info popup.
-  const missingStat = (missing: boolean, reason: string) => missing
-    ? { value: '—', reasons: [trip ? reason : detailLoading ? 'Still loading.' : "This trip hasn't loaded."] }
-    : null;
   const chartLoading = detailLoading;
   const trackLoading = detailLoading;
   const mapStyle = isDark ? 'dark' : 'light';
@@ -258,7 +253,7 @@ export function TripDetailContent() {
       aria-label={isEditingTags ? 'Close trip tag editor' : 'Show trip tags'}
       title={isEditingTags ? 'Close trip tag editor' : 'Show trip tags'}
       aria-expanded={isEditingTags}
-      className="inline-flex h-11 w-11 items-center justify-center rounded-md text-fg-tertiary/80 transition-colors hover:bg-bg-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg-page disabled:opacity-50"
+      className={TITLE_BUTTON}
       onClick={() => {
         if (isEditingTags) {
           setIsEditingTags(false);
@@ -346,7 +341,12 @@ export function TripDetailContent() {
         subtitle={tripSubtitle}
         titleAction={backButton}
         titleActionPosition="left"
-        titleActionAfter={editTagsButton}
+        titleActionAfter={trip ? (
+          <div className="flex shrink-0">
+            {editTagsButton}
+            <TripTrailerFlag trip={trip} vehicleId={effectiveVehicleId} canEdit={canManageTrip} className={TITLE_BUTTON} />
+          </div>
+        ) : editTagsButton}
       >
         {tagEditor}
         {!authReady || !vehicleSelectionReady ? (
@@ -358,25 +358,15 @@ export function TripDetailContent() {
           />
         ) : (
           <>
-            <ChipRow>
-              <SensorChipSummary title="Distance Driven" value={trip ? formatMiles(trip.distance_mi) : '—'} icon="lucide:map-pin" dataAccent="series-03" valueColor="data" info={missingStat(!trip, '')} />
-              <SensorChipSummary
-                title={`Avg. Effic. (${getEfficiencyUnitLabel()})`}
-                value={trip?.efficiency_wh_mi != null ? formatEfficiencyValue(trip.efficiency_wh_mi) : '—'}
-                icon="lucide:gauge"
-                dataAccent="series-04"
-                valueColor="data"
-                info={missingStat(trip?.efficiency_wh_mi == null, "This trip doesn't have an efficiency figure.")}
-              />
-              <SensorChipSummary
-                title="Avg. Speed"
-                value={avgSpeed != null ? formatMph(avgSpeed) : '—'}
-                icon="lucide:car"
-                inlineSecondary={topSpeed != null ? `Max ${formatMph(topSpeed)}` : undefined}
-                info={missingStat(avgSpeed == null, 'This trip has no recorded duration to work out a speed from.')}
-              />
-              <SensorChipSummary title="Duration" value={durationMin !== undefined ? formatDuration(durationMin) : '—'} icon="lucide:clock-3" info={missingStat(durationMin === undefined, 'This trip has no recorded duration.')} />
-            </ChipRow>
+            <TripSummaryChips
+              trip={trip}
+              loading={detailLoading}
+              vehicleId={effectiveVehicleId}
+              canEdit={canManageTrip}
+              avgSpeed={avgSpeed}
+              topSpeed={topSpeed}
+              durationMin={durationMin}
+            />
 
             <section className="space-y-4">
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -436,13 +426,6 @@ export function TripDetailContent() {
                 </div>
 
               </div>
-
-              {trip ? (
-                <div className={`grid grid-cols-1 gap-4 ${trip.plan ? 'xl:grid-cols-2' : ''}`}>
-                  <TripConditions trip={trip} vehicleId={effectiveVehicleId} canEdit={canManageTrip} wide={!trip.plan} />
-                  {trip.plan ? <TripPlanCard trip={trip} plan={trip.plan} /> : null}
-                </div>
-              ) : null}
 
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                 <div className="rounded-xl border border-border bg-bg-surface p-4">
@@ -578,15 +561,6 @@ interface TimelinePoint {
   lng: number | null;
 }
 
-interface HistogramBin {
-  label: string;
-  min: number;
-  max: number;
-  count: number;
-  duration_seconds: number;
-  sample_elapsed_s: number | null;
-}
-
 function formatElapsed(seconds: number) {
   const min = Math.floor(seconds / 60);
   const sec = Math.max(0, Math.floor(seconds % 60));
@@ -623,48 +597,4 @@ function buildTimeline(
     lat: samples.lat[index] ?? null,
     lng: samples.lng[index] ?? null,
   }));
-}
-
-/**
- * Bins trip speeds in the display speed unit. `toDisplaySpeed` converts the
- * stored mph value, so bin edges and labels are whole numbers in mph or km/h.
- */
-function buildSpeedHistogram(
-  timeline: TimelinePoint[],
-  sampleIntervalSeconds = 10,
-  toDisplaySpeed: (speedMph: number) => number = (speedMph) => speedMph,
-  binSize = 5,
-): HistogramBin[] {
-  const speedRows = timeline
-    .filter((point) => point.speed_mph != null && point.speed_mph >= 0)
-    .map((point) => ({ elapsed_s: point.elapsed_s, speed: toDisplaySpeed(point.speed_mph ?? 0) }));
-  if (speedRows.length === 0) return [];
-
-  const maxSpeed = Math.max(...speedRows.map((row) => row.speed));
-  const maxEdge = Math.ceil(maxSpeed / binSize) * binSize + binSize;
-  const bins: HistogramBin[] = [];
-
-  for (let min = 0; min < maxEdge; min += binSize) {
-    bins.push({
-      label: `${min}-${min + binSize}`,
-      min,
-      max: min + binSize,
-      count: 0,
-      duration_seconds: 0,
-      sample_elapsed_s: null,
-    });
-  }
-
-  for (const row of speedRows) {
-    const index = Math.min(bins.length - 1, Math.floor(row.speed / binSize));
-    const bin = bins[index];
-    if (!bin) continue;
-    bin.count += 1;
-    bin.duration_seconds += sampleIntervalSeconds;
-    if (bin.sample_elapsed_s == null) {
-      bin.sample_elapsed_s = row.elapsed_s;
-    }
-  }
-
-  return bins;
 }
