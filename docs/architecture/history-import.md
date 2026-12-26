@@ -250,9 +250,10 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
   `recorder/statistics_during_period`, `period: "hour"`, `types: ["mean",
   "min", "max", "state"]`, in 30-day chunks, with `units` set so Home
   Assistant converts to one known unit per kind of reading. Altitude shares the
-  odometer's unit there, miles, and is converted to meters on arrival; imports
-  before 2026.12.12 stored it unconverted, which migration 0066 corrects.
-  Measurement sensors use the hourly
+  odometer's unit there, miles, and is converted to meters on arrival. Imports
+  before 2026.12.12 stored it unconverted. Migration 0066 corrects those only on
+  clear evidence of the unit; undoing the import and running it again fixes the
+  rest, while Home Assistant still has the history. Measurement sensors use the hourly
   `mean`, placed mid-hour. An hour whose `min` or `max` is a "no reading"
   placeholder is skipped as no reading, because a placeholder that lasted part
   of the hour skews the mean; one whose `min` or `max` fails the plausibility

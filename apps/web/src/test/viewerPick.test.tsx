@@ -12,14 +12,16 @@ vi.mock('../../../../packages/hooks/src/useAuthState', async (importOriginal) =>
   useAuthReady: () => true,
 }));
 
+import { queryKeys } from '../../../../packages/hooks/src/queryKeys';
 import { useViewerPick } from '../../../../packages/dashboards/src/widgets/chart/viewerPick';
 
 /** Opens the chart in a new page: nothing is remembered but what the server returns. */
 function openPage(authored: 'bar' | 'bar-line' = 'bar') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return renderHook(() => useViewerPick('view', 'efficiency-temperature', authored), {
+  const page = renderHook(() => useViewerPick('view', 'efficiency-temperature', authored), {
     wrapper: ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   });
+  return { ...page, saved: () => client.getQueryData(queryKeys.unitPreferences.current) };
 }
 
 describe('useViewerPick', () => {
@@ -47,10 +49,11 @@ describe('useViewerPick', () => {
     await waitFor(() => expect(reloaded.result.current[0]).toBe('bar-line'));
     reloaded.unmount();
 
-    act(() => { saved = { 'view:efficiency-temperature': { authored: 'bar-line', value: 'bar' } }; });
-    const changed = openPage('bar');
-    await waitFor(() => expect(apiFetch).toHaveBeenLastCalledWith('GET', '/v1/auth/preferences'));
-    expect(changed.result.current[0]).toBe('bar');
+    // The page's default changed since, so the pick no longer applies.
+    saved = { 'view:efficiency-temperature': { authored: 'bar', value: 'bar' } };
+    const changed = openPage('bar-line');
+    await waitFor(() => expect(changed.saved()).toEqual({ chart_picks: saved }));
+    expect(changed.result.current[0]).toBe('bar-line');
   });
 
   it('opens in the default for someone who never picked', async () => {
