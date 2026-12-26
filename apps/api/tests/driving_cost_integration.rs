@@ -184,12 +184,13 @@ async fn only_usable_trips_and_priced_charges_count_on_their_local_day() {
     f.charge(18, Some(40.0), Some(8.0)).await;
     f.charge(22, Some(10.0), Some(0.0)).await;
     f.charge(23, Some(500.0), None).await;
-    // A cost with no energy sets no price, as in the Charging Cost chart.
+    // A cost with no energy sets no price, alone or beside other charges.
+    f.charge(20, Some(0.0), Some(4.0)).await;
     f.charge(60, Some(0.0), Some(4.0)).await;
 
     let cost = f.load(0, 100).await;
     assert_eq!(cost.earlier_price_per_kwh, Some(0.3));
-    assert_eq!(cost.days.len(), 2);
+    assert_eq!(cost.days.len(), 1, "a cost with no energy adds no day");
     let day = &cost.days[0];
     assert_eq!(day.day_local, "2026-06-01");
     assert_eq!(day.day_start.to_rfc3339(), "2026-06-01T00:00:00+00:00");
@@ -197,11 +198,6 @@ async fn only_usable_trips_and_priced_charges_count_on_their_local_day() {
     close(day.drive_energy_kwh, 4.0 + 16.0);
     assert_eq!((day.priced_cost_usd, day.priced_energy_kwh), (8.0, 50.0));
     assert_eq!(day.last_price_per_kwh, Some(0.0), "the free session");
-    let later = &cost.days[1];
-    assert_eq!(
-        (later.priced_cost_usd, later.last_price_per_kwh),
-        (4.0, None)
-    );
 }
 
 #[tokio::test]

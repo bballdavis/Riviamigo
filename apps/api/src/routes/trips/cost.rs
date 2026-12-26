@@ -88,7 +88,7 @@ pub async fn load_driving_cost(
              SELECT cs.started_at, NULL, NULL, NULL, cs.cost_usd::float8, ({SESSION_KWH})::float8
              FROM riviamigo.charge_sessions cs
              WHERE cs.vehicle_id=$1 AND cs.started_at>=$2 AND cs.started_at<=$3
-               AND cs.cost_usd IS NOT NULL
+               AND cs.cost_usd IS NOT NULL AND {SESSION_KWH} > 0
          )
          SELECT TO_CHAR((at AT TIME ZONE COALESCE(
                     (SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'

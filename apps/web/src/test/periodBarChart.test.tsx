@@ -115,6 +115,16 @@ describe('Charging Cost bars', () => {
     expect(segments.map((segment) => segment.label)).toEqual(['Home', 'Away AC', 'DC fast']);
   });
 
+  it('leaves a cost with no energy reading out of the price, not out of the total', () => {
+    const bar = buildCostBars(
+      [session({ cost_usd: 8, energy_added_kwh: 40 }), session({ cost_usd: 4, energy_added_kwh: null })],
+      'month',
+      COST_COLORS,
+    ).data[0]!;
+    expect(bar.totalLabel).toBe('$12.00');
+    expect(bar.caption).toBe('$0.20/kWh');
+  });
+
   it.each(['day', 'week', 'month'] as const)('names the session fees inside a %s total', (period) => {
     const sessions = [
       session({ cost_usd: 9.21, session_fee_usd: 0.99 }),

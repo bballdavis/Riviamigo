@@ -347,8 +347,9 @@ export function formatDuration(minutes: number | null | undefined): string {
 export function formatTemp(celsius: number | null | undefined, digits?: number): string {
   if (celsius === null || celsius === undefined || Number.isNaN(celsius)) return '-';
   const prefs = getUnitPreferences();
-  // Rounded rather than fixed to zero places, which would print "-0".
-  const round = (value: number) => (digits ? value.toFixed(digits) : `${Math.round(value)}`);
+  // Neither form prints a negative zero: adding 0 turns -0 into 0.
+  const round = (value: number) =>
+    digits ? (Number(value.toFixed(digits)) + 0).toFixed(digits) : `${Math.round(value)}`;
   if (prefs.temperature_unit === 'celsius') return `${round(celsius)} C`;
   return `${round(celsius * 9 / 5 + 32)} F`;
 }

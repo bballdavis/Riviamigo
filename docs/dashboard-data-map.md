@@ -142,7 +142,7 @@ favorites that earlier deletions left behind.
   energy added count energy into the battery (Rivian's figure, else the
   estimate), not delivered energy. `charging_cycles` is rounded down;
   `charging_cycles_exact` is the same figure unrounded, which a card reads when
-  its `decimals` option is 1 or 2.
+  its `decimals` option is 1 or more.
 - While a session is open, the list and detail return in `delivered_kwh` this
   session's share of Rivian's running totals so far, never the plug-in's whole
   running total. `total_energy_used_kwh` is Σ delivered where

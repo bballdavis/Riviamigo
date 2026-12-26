@@ -143,8 +143,7 @@ range.
 
 If you changed your Trips page, your layout stays as it is and does not gain the
 card. To add it, edit the page and pick **Cost per Mile** from the sensor chips.
-To have it open the chart, tick **Cost per Mile** in the chart section's
-**Available charts**, then set it as the card's **Linked chart**.
+To have it open the chart, set **Cost per Mile** as the card's **Linked chart**.
 
 ## Trip history
 

@@ -219,8 +219,8 @@ stand out, like Total Distance on the Overview.
 
 ### Decimals
 
-**Decimals** sets how many decimal places the chip shows: **0**, **1**, or
-**2**. **Automatic**, the default, lets each figure keep its usual form, such as
+**Decimals** sets how many decimal places the chip shows: **0**, **1**,
+**2**, or **3**. **Automatic**, the default, lets each figure keep its usual form, such as
 `143 mi`, `134.1 kWh`, or `$12.00`.
 
 The choice covers the main value, the inline value, and the figures in the
@@ -232,7 +232,7 @@ versions, and status words are not changed. A chip that shows nothing else has
 no **Decimals** setting.
 
 For charge cycles, **Automatic** and **0** show the whole cycles completed, so
-0.7 of a cycle shows as `0`. With **1** or **2** the chip shows the part cycle,
+0.7 of a cycle shows as `0`. With **1** or more the chip shows the part cycle,
 such as `0.7`.
 
 Other cards that show figures have the same setting under **Appearance**: the

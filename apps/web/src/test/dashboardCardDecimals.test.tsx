@@ -142,6 +142,8 @@ describe('formatters with decimals', () => {
     ['metric', 'Wh/mi', 400, '4.0 km/kWh'],
     ['imperial', 'C', 20, '68.0 F'],
     ['metric', 'C', 20, '20.0 C'],
+    ['metric', 'C', -0.04, '0.0 C'],
+    ['metric', 'C', -0.06, '-0.1 C'],
     ['imperial', 'psi', 48, '48.0 psi'],
     ['metric', 'psi', 48, '330.9 kPa'],
     ['imperial', 'mph', 30, '30.0 mph'],
