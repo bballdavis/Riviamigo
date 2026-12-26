@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChargingChartSessionPoint, DrivingDay } from '@riviamigo/types';
 import { PeriodBarChart } from '@riviamigo/ui/charts';
-import { labelHitsTallerBar, plotTopFor } from '../../../../packages/ui/src/charts/PeriodBarChart';
+import { labelHitsTallerBar, plotTopFor } from '../../../../packages/ui/src/charts/periodBarLayout';
 import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
 import { groupByPeriod, periodAxisLabel, periodLabel, periodStart } from '@riviamigo/ui/lib/chartPeriods';
 import { formatCurrency, setUnitPreferences } from '@riviamigo/ui/lib/utils';

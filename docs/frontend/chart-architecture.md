@@ -71,10 +71,21 @@ A source can make bars selectable with `selectedStart` and `onSelectPeriod`, as
 Daily Driving does on a dashboard with Trip History or Trip Map. The pick lives
 in `DashboardPageShell` as `WidgetCtx.tripPeriodSelection`; the two widgets
 narrow their own `from`/`to` with `tripPeriodRange`, so the cards and chart keep
-the page's range.
+the page's range. `markedStarts` lights up periods without picking them. Daily
+Driving fills it from the trips selected in `tripSelectionStore`.
+
+`PeriodBarChart` only puts its parts together. In `packages/ui/src/charts`:
+
+- `periodBarLayout.ts`: the measurements, as plain functions.
+- `usePeriodBarLayout.ts`: measures the plot and places everything in it.
+- `usePeriodZoom.ts`: dragging to zoom, and telling a drag from a click.
+- `PeriodBarControls.tsx`: the Day, Week, Month control and the legend.
+- `PeriodBarPlot.tsx`: the Recharts drawing.
+- `periodBarShape.tsx`: one bar, its data type, and how it is picked or marked.
+- `PeriodTooltip.tsx`: the tooltip table.
 
 Recharts 3 remounts every rectangle whenever a `Bar` renders again, which drops
-the click or keyboard focus on a bar. In `PeriodBarChart` keep the `Bar`
+the click or keyboard focus on a bar. In these files keep the `Bar`
 elements and axis props memoized, use a path string for `dataKey`, and pass
 anything that changes per render to the shapes through context.
 
