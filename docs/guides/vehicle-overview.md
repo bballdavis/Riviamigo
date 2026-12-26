@@ -60,8 +60,9 @@ vented window as open. Anything the vehicle has not reported is gray with a
 dashed icon, or a gray line.
 
 Hover over a door or a tire, focus it, or tap it for the details: the door, its
-lock, and its window, or the tire's pressure and your target. On a very small
-screen the pressure unit is left out, and the details still show it.
+lock, and its window, or the tire's pressure and your target. Where space
+is short, such as on a very small screen, the pressure unit is left out, and the
+details still show it.
 
 ### What each row did over the date range
 
