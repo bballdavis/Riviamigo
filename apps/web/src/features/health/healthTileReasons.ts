@@ -181,8 +181,10 @@ export type TireFinding = {
   psi: number | null;
   /** psi below the target, for a tire that is low. */
   belowPsi: number | null;
-  /** One line for the Tire Pressure card, such as "Front Left: 43 psi, 5 psi below target". */
+  /** The full sentence for the reasons, such as "Front Left: 43 psi, 5 psi below target". */
   line: string;
+  /** The badge beside the tire's reading, such as "5 low", in the reading's unit. */
+  badge: string;
 };
 
 export type TireExplanation = HealthTileExplanation & {
@@ -219,7 +221,7 @@ export function explainTires(
   for (const wheel of wheels) {
     if (wheel.valid === false) {
       const line = `${wheel.label}: sensor is reporting invalid data.`;
-      findings.push({ position: wheel.position, label: wheel.label, psi: wheel.psi, belowPsi: null, line });
+      findings.push({ position: wheel.position, label: wheel.label, psi: wheel.psi, belowPsi: null, line, badge: 'Check' });
       reasons.push(line);
       continue;
     }
@@ -227,7 +229,7 @@ export function explainTires(
     if (tone !== 'warning' && tone !== 'danger') continue;
     if (wheel.psi === null) {
       const line = `${wheel.label} reports "${titleCase(wheel.status ?? 'unknown')}".`;
-      findings.push({ position: wheel.position, label: wheel.label, psi: null, belowPsi: null, line });
+      findings.push({ position: wheel.position, label: wheel.label, psi: null, belowPsi: null, line, badge: 'Check' });
       reasons.push(line);
       continue;
     }
@@ -239,6 +241,7 @@ export function explainTires(
       psi: wheel.psi,
       belowPsi,
       line: `${wheel.label}: ${formatPressure(wheel.psi, psiDigits)}, ${formatPressure(belowPsi, psiDigits)} below target`,
+      badge: `${formatPressure(belowPsi, psiDigits).split(' ')[0]} low`,
     });
   }
 

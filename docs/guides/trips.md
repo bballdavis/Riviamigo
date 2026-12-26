@@ -17,8 +17,9 @@ The date range picker at the top sets the period. With more than one vehicle, a
 vehicle picker sits beside it, and the efficiency button switches how
 efficiency is shown on this device. Trips is an editable dashboard, so you can
 rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
-While you edit, **Trip Charts** and **Trip Map** both show as separate cards. If
-you remove one, the other stays and the buttons to switch go away.
+While you edit, **Trip Charts** and **Trip Map** both show as separate cards.
+Without **Trip Charts**, the page still offers the built-in charts in the map's
+place. Without **Trip Map**, the charts stay and the buttons to switch go away.
 
 ## What the page shows
 
@@ -52,11 +53,30 @@ trip history, **Avg Efficiency** sorts it by the least efficient trip, and **Avg
 Duration** by the longest. You can change or remove those links: see
 [Link a card to a table](./dashboard-editing.md#link-a-card-to-a-table).
 
+### If the Charts and Map buttons are missing
+
+The buttons need Riviamigo 2026.12.11 or later and a **Trip Map** card on the
+page. In 2026.12.11 they are also missing if you customized Trips before
+2026.12.10, because your saved copy has no charts. Updating to 2026.12.12 or
+later fixes that without changing your layout.
+
+If you cannot update, or you removed the map, reset your own copy of the page:
+
+1. Open **Settings > Dashboards**.
+2. Find the **Trips** row that is yours, marked **User** and **Active for you**.
+   The **App default** row is the shared version, and resetting that one does
+   not change your copy.
+3. Choose **Reset to default**, the counter-clockwise arrow, and confirm. This
+   removes your changes to the Trips page.
+
+If they are still missing, reload the page. If a banner offers a new version,
+accept it.
+
 ## Daily Driving
 
 **Daily Driving** draws one bar per day, week, or month for the distance you
-drove. Switch the period with **Day**, **Week**, and **Month** at the top right
-of the chart. Weeks start on Sunday, and a trip counts on the day it started, in
+drove. Switch the period with **Day**, **Week**, and **Month** in the chart's
+top right corner. Weeks start on Sunday, and a trip counts on the day it started, in
 your time zone. Days without a trip keep their empty place, so gaps in your
 driving stay visible.
 
@@ -79,6 +99,14 @@ date range, the vehicle, or **Day**, **Week**, or **Month**. Search, sorting,
 and tag filters still apply while it is on. The date range, the summary chips,
 and the chart do not change. Trips you have selected stay selected.
 
+### Find a selected trip in the chart
+
+Select a trip in **Trip History** or on the map, and **Daily Driving** marks the
+day, week, or month it started in: that bar keeps its full color with a tint
+behind it, and the rest fade. Select more trips to mark each of their days. This
+only marks the chart. It does not filter **Trip History**. Clear the selection to
+bring every bar back.
+
 ## Trip history
 
 Type in **Search start, destination, or tag** to filter by where a trip started
@@ -89,7 +117,7 @@ choose the columns (including **Average Speed** and **Top Speed**), their order,
 and the default sort for good, see [Customize a table](./table-customization.md).
 On a narrow screen the table becomes a list of cards.
 
-Selecting a row selects that trip on the map too; switch to **Map** to see it. The info button at the end of
+Selecting a row selects that trip on the map too; switch to **Map** to see it. **Daily Driving** marks its day. The info button at the end of
 a row opens its details.
 
 ### Tags

@@ -29,6 +29,8 @@ export interface SensorChipSummaryProps {
   definitionId?: string;
   icon?: SensorIconKey;
   secondary?: React.ReactNode;
+  /** A short status badge at the right end of the value's row. */
+  valueBadge?: React.ReactNode;
   labelSuffix?: string;
   subtitle?: string;
   accentBorder?: boolean;
@@ -62,6 +64,7 @@ export function SensorChipSummary({
   definitionId,
   icon: iconProp,
   secondary,
+  valueBadge,
   labelSuffix,
   subtitle,
   accentBorder: accentBorderProp,
@@ -112,10 +115,11 @@ export function SensorChipSummary({
           }
         : {})}
       value={
-        <SensorChipValue toneClass={valueToneClass} {...(valueStyle ? { style: valueStyle } : {})} size={valueSize}>
+        <SensorChipValue toneClass={valueToneClass} {...(valueStyle ? { style: valueStyle } : {})} size={valueSize} besideBadge={Boolean(valueBadge)}>
           {value}
         </SensorChipValue>
       }
+      valueBadge={valueBadge}
       secondary={secondary ?? null}
       info={info}
     />

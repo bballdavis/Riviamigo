@@ -507,8 +507,10 @@ export function VehicleHealthContent() {
               </CardContent>
             </Card>
 
+            {/* Side by side, the shorter card's rows share the extra height evenly
+                instead of leaving a gap under them. */}
             <section className="grid gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
-              <Card id={HEALTH_TILE_TARGETS.tires.id} tabIndex={-1} className={TILE_TARGET_CLASS}>
+              <Card id={HEALTH_TILE_TARGETS.tires.id} tabIndex={-1} className={`flex flex-col ${TILE_TARGET_CLASS}`}>
                 <CardHeader className="flex-wrap items-start gap-x-3 gap-y-2">
                   <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1">
                     <CardTitle>Tire Pressure</CardTitle>
@@ -528,7 +530,7 @@ export function VehicleHealthContent() {
                     reasons={loadProblem && !status ? [loadProblem] : tireExplanation.reasons}
                   />
                 </CardHeader>
-                <CardContent>
+                <CardContent className="flex flex-1 flex-col">
                   {isLoading ? (
                     <HealthGridSkeleton />
                   ) : !data?.tires ? (
@@ -536,7 +538,7 @@ export function VehicleHealthContent() {
                   ) : (
                     <>
                     <TireTargetNote explanation={tireExplanation} onChangeTarget={openTireTargetSettings} />
-                    <div className="grid grid-cols-2 gap-3">
+                    <div data-testid="tire-grid" className="grid flex-1 auto-rows-fr grid-cols-2 gap-3">
                       {tireWheels.map((wheel) => (
                         <TireGauge
                           key={wheel.position}
@@ -546,6 +548,11 @@ export function VehicleHealthContent() {
                           status={wheel.status}
                           valid={wheel.valid}
                           availability={wheel.availability}
+                          badge={
+                            tireExplanation.findings.find((finding) => finding.position === wheel.position)?.badge
+                            // Keeps all four cards lined up when only some tires are flagged.
+                            ?? (tireExplanation.findings.length > 0 ? (wheel.psi === null ? 'No reading' : 'OK') : null)
+                          }
                         />
                       ))}
                     </div>
@@ -554,8 +561,6 @@ export function VehicleHealthContent() {
                 </CardContent>
               </Card>
 
-              {/* Beside the taller Tire Pressure card, the rows share the extra height
-                  evenly instead of leaving a gap under them. */}
               <Card className="flex flex-col">
                 <CardHeader>
                   <CardTitle>Doors &amp; Windows</CardTitle>
@@ -757,6 +762,7 @@ function TireGauge({
   status,
   valid,
   availability,
+  badge,
 }: {
   label: string;
   value: number | null;
@@ -764,6 +770,8 @@ function TireGauge({
   status: string | null;
   valid: boolean | null;
   availability: StatusAvailabilitySummary | null;
+  /** What this tire needs, such as "3.0 low". */
+  badge: string | null;
 }) {
   const state = getTireState(status, valid, availability);
   const displayValue =
@@ -794,6 +802,13 @@ function TireGauge({
       icon="lucide:gauge"
       valueTone={valueTone}
       valueSize="lg"
+      valueBadge={badge ? (
+        <span data-testid="tire-badge" className="flex">
+          <Badge variant={valueTone === 'neutral' ? 'default' : valueTone} size="sm" className="whitespace-nowrap">
+            {badge}
+          </Badge>
+        </span>
+      ) : null}
       info={reason ? { value: displayValue, reasons: [reason], updated: state.lastUpdatedLabel } : null}
     />
   );

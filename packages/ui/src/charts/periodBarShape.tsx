@@ -49,6 +49,9 @@ export interface PeriodBarDatum {
 export const BarSelectionContext = React.createContext<{
   period: ChartPeriod;
   highlighted: string | null;
+  /** Periods that hold something selected elsewhere on the page, and how to say so. */
+  marked?: ReadonlySet<string> | undefined;
+  markedLabel?: string | undefined;
   onSelectPeriod?: ((start: string) => void) | undefined;
 }>({ period: 'day', highlighted: null });
 
@@ -70,10 +73,12 @@ export interface PeriodBarShapeProps {
 }
 
 export function PeriodBarShape({ x = 0, y = 0, width = 0, height = 0, fill, fillOpacity, payload, segment, segments }: PeriodBarShapeProps) {
-  const { period, highlighted, onSelectPeriod } = React.useContext(BarSelectionContext);
+  const { period, highlighted, marked, markedLabel, onSelectPeriod } = React.useContext(BarSelectionContext);
   if (!payload || !(height > 0) || !(width > 0)) return null;
   const isTop = topSegmentKey(payload, segments) === segment.key;
   const selected = highlighted === payload.start;
+  const isMarked = marked?.has(payload.start) ?? false;
+  const anyLit = highlighted != null || (marked?.size ?? 0) > 0;
   // One control per bar: its top segment stands for the whole of it.
   const select = isTop && onSelectPeriod ? () => onSelectPeriod(payload.start) : undefined;
   return (
@@ -82,14 +87,14 @@ export function PeriodBarShape({ x = 0, y = 0, width = 0, height = 0, fill, fill
       data-segment={segment.key}
       d={topRoundedBarPath(x, y, width, height, isTop ? CHART_BAR_STYLE.radius : 0)}
       fill={fill}
-      fillOpacity={highlighted == null ? fillOpacity : selected ? CHART_BAR_STYLE.activeOpacity : CHART_BAR_STYLE.unselectedOpacity}
+      fillOpacity={!anyLit ? fillOpacity : selected || isMarked ? CHART_BAR_STYLE.activeOpacity : CHART_BAR_STYLE.unselectedOpacity}
       {...(selected ? { stroke: 'var(--rm-text-primary)', strokeWidth: 2 } : {})}
       {...(select
         ? {
             role: 'button',
             tabIndex: 0,
             'aria-pressed': selected,
-            'aria-label': `${periodLabel(payload.start, period)}: ${payload.totalLabel ?? '0'}`,
+            'aria-label': `${periodLabel(payload.start, period)}: ${payload.totalLabel ?? '0'}${isMarked && markedLabel ? `, ${markedLabel}` : ''}`,
             className: 'cursor-pointer focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent',
             onClick: (event: React.MouseEvent) => {
               event.stopPropagation();

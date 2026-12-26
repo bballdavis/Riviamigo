@@ -247,6 +247,7 @@ export type TripRouteCoordinate = [lng: number, lat: number];
 
 export interface TripMapRoute {
   trip_id: string;
+  started_at: string;
   coordinates: TripRouteCoordinate[];
   tags: TripTag[];
 }
