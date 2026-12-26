@@ -57,12 +57,14 @@ import { ChartLinkResolver, type ResolvedChartLink } from '../chart/chartLinks';
 import { ChargingDetails, type ChargingCardDetails, type ChargingCardKind } from '../charging/ChargingDetails';
 import {
   buildSourceValues,
+  configuredValuePath,
   formatMetricValue,
   resolveConfiguredValue,
   resolveFormula,
   resolveNumberPath,
   resolveTemplate,
 } from './sensorValueResolution';
+import { figureDigits, isCountFigure, readDecimals, withExactCycles, type CardDecimals } from '../decimals';
 
 interface SensorChipOptions {
   metric?: string;
@@ -129,7 +131,8 @@ function readOptions(instance: WidgetInstance, automaticColor: ChartColorToken =
     inlineSecondaryUnit: options.inlineSecondaryUnit ?? definition.inlineSecondaryUnit ?? null,
     inlineSecondaryPrefix: options.inlineSecondaryPrefix ?? definition.inlineSecondaryPrefix ?? '',
     secondaryTemplate: options.secondaryTemplate ?? definition.secondaryTemplate ?? '',
-    helpText: options.helpText ?? definition.helpText ?? '',
+    // Cards added before their definition had help text stored it empty.
+    helpText: options.helpText || definition.helpText || '',
     labelSuffix: options.labelSuffix ?? definition.labelSuffix ?? '',
     showSprite: options.showSprite ?? true,
     showSubtitle: options.showSubtitle ?? false,
@@ -223,7 +226,14 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
   const chargingSummary = dashboardDataAvailable ? dashboardCharging : fetchedChargingSummary;
   const status = dashboardDataAvailable ? dashboardStatus : fetchedStatus;
   const title = instance.title ?? definition?.title ?? value?.label ?? options.metric;
-  const sourceValues = buildSourceValues(options.dataSource, health, chargingSummary, efficiencySummary, status);
+  const decimals = readDecimals(instance.options);
+  const sourceValues = buildSourceValues(
+    options.dataSource,
+    withExactCycles(health, decimals),
+    withExactCycles(chargingSummary, decimals),
+    efficiencySummary,
+    status,
+  );
   const timeframeScope = options.timeframeScope;
   const isLifetimeTimeframe = ctx.timeframe?.kind === 'lifetime';
   const allowLatestFallback = timeframeScope !== 'range' || isLifetimeTimeframe;
@@ -262,22 +272,29 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
     : isLoading
       ? '...'
       : activeTripSelectionStat
-        ? formatTripStat(activeTripSelectionStat, selectionValue)
-        : formatMetricValue(resolvedValue, unit);
+        ? formatTripStat(activeTripSelectionStat, selectionValue, decimals)
+        : formatMetricValue(
+            resolvedValue,
+            unit,
+            figureDigits(
+              options.dataSource === 'metric' ? options.metric : configuredValuePath(options, sourceValues),
+              decimals,
+            ),
+          );
   const inlineSecondary = statusPresentation
     ? ''
     : isLoading
       ? ''
       : activeTripSelectionStat
         ? ''
-        : resolveInlineSecondary(options, sourceValues);
+        : resolveInlineSecondary(options, sourceValues, decimals);
   const secondary = statusPresentation
     ? (statusPresentation.secondaryText ?? '')
     : isLoading
       ? ''
       : activeTripSelectionStat
         ? ''
-        : resolveTemplate(options.secondaryTemplate, sourceValues);
+        : resolveTemplate(options.secondaryTemplate, sourceValues, decimals);
   const lastUpdatedLabel = activeTripSelectionStat ? null : statusPresentation?.lastUpdatedLabel ?? null;
   // A stale reading with a secondary line would stack two small lines under the
   // value and overflow a default-height chip; share one line instead.
@@ -433,10 +450,11 @@ function hasTripTagFilter(ctx: WidgetCtx) {
 
 function resolveInlineSecondary(
   options: Required<SensorChipOptions>,
-  values: Record<string, unknown>
+  values: Record<string, unknown>,
+  decimals: CardDecimals | undefined
 ) {
   if (options.inlineSecondaryTemplate) {
-    return resolveTemplate(options.inlineSecondaryTemplate, values);
+    return resolveTemplate(options.inlineSecondaryTemplate, values, decimals);
   }
 
   const value = options.inlineSecondaryFormula
@@ -444,7 +462,27 @@ function resolveInlineSecondary(
     : resolveNumberPath(values, options.inlineSecondaryPath);
 
   if (value == null) return '';
-  return `${options.inlineSecondaryPrefix}${formatMetricValue(value, options.inlineSecondaryUnit)}`;
+  const digits = figureDigits(options.inlineSecondaryFormula ? '' : options.inlineSecondaryPath, decimals);
+  return `${options.inlineSecondaryPrefix}${formatMetricValue(value, options.inlineSecondaryUnit, digits)}`;
+}
+
+/** Whether any figure on the chip can carry decimals: counts, durations and words cannot. */
+function hasDecimalFigures(options: Required<SensorChipOptions>) {
+  // Vehicle status chips show the status in words.
+  if (options.dataSource === 'vehicleStatus') return false;
+  const main = options.dataSource === 'metric'
+    ? options.metric !== 'avg_trip_duration' && !isCountFigure(options.metric)
+    : options.unit !== 'min' && (Boolean(options.valueFormula) || !isCountFigure(options.valuePath));
+  const inline = options.inlineSecondaryTemplate
+    ? templateHasDecimalFigures(options.inlineSecondaryTemplate)
+    : options.inlineSecondaryUnit !== 'min' && (Boolean(options.inlineSecondaryFormula)
+      || (Boolean(options.inlineSecondaryPath) && !isCountFigure(options.inlineSecondaryPath)));
+  return main || inline || templateHasDecimalFigures(options.secondaryTemplate);
+}
+
+function templateHasDecimalFigures(template: string) {
+  return Array.from(template.matchAll(/\[([^\]:]+)(?::([^\]]+))?\]/g)).some(([, path = '', format]) =>
+    !isCountFigure(path.trim()) && format !== 'int' && format !== 'integer' && format !== 'min');
 }
 
 function usesStatus(options: Required<SensorChipOptions>) {
@@ -598,6 +636,7 @@ for (const definition of SENSOR_DEFINITIONS) {
           : 'Resizable sensor chip backed by dashboard summary data.',
     },
     dataRequirements: sensorDataRequirements,
+    supportsDecimals: (instance) => hasDecimalFigures(readOptions(instance)),
     component: SensorChipWidget,
   });
 }

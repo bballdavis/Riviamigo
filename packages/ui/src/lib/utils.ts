@@ -169,18 +169,23 @@ export function formatSmartNumber(value: number | null | undefined, decimals = 1
   });
 }
 
-export function formatMiles(value: number | null | undefined): string {
+/*
+ * The `digits` argument of the formatters below fixes the number of decimals
+ * where someone has chosen one. Without it each keeps its own.
+ */
+
+export function formatMiles(value: number | null | undefined, digits?: number): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '-';
   const prefs = getUnitPreferences();
-  if (prefs.distance_unit === 'kilometers') return `${formatNumber(value * MILES_TO_KM, 1)} km`;
-  return `${formatNumber(value, 0)} mi`;
+  if (prefs.distance_unit === 'kilometers') return `${formatNumber(value * MILES_TO_KM, digits ?? 1)} km`;
+  return `${formatNumber(value, digits ?? 0)} mi`;
 }
 
-export function formatDistanceKm(value: number | null | undefined): string {
+export function formatDistanceKm(value: number | null | undefined, digits?: number): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '-';
   const prefs = getUnitPreferences();
-  if (prefs.distance_unit === 'kilometers') return `${formatNumber(value, 1)} km`;
-  return `${formatNumber(value / MILES_TO_KM, 0)} mi`;
+  if (prefs.distance_unit === 'kilometers') return `${formatNumber(value, digits ?? 1)} km`;
+  return `${formatNumber(value / MILES_TO_KM, digits ?? 0)} mi`;
 }
 
 export function formatPercent(value: number, decimals = 0): string {
@@ -191,9 +196,9 @@ export function formatSmartPercent(value: number, decimals = 0): string {
   return `${formatSmartNumber(value, decimals)}%`;
 }
 
-export function formatKwh(value: number | null | undefined): string {
+export function formatKwh(value: number | null | undefined, digits?: number): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '-';
-  return `${formatNumber(value, 1)} kWh`;
+  return `${formatNumber(value, digits ?? 1)} kWh`;
 }
 
 /**
@@ -201,33 +206,36 @@ export function formatKwh(value: number | null | undefined): string {
  * speed unit (Settings > Units, including a Custom mix), for layouts that set
  * the unit apart from the number. Returns null when there is no speed.
  */
-export function formatSpeedParts(valueMph: number | null | undefined): { value: string; unit: string } | null {
+export function formatSpeedParts(
+  valueMph: number | null | undefined,
+  digits?: number,
+): { value: string; unit: string } | null {
   if (valueMph === null || valueMph === undefined || Number.isNaN(valueMph)) return null;
-  if (getUnitPreferences().speed_unit === 'kmh') return { value: formatNumber(valueMph * MPH_TO_KMH, 0), unit: 'km/h' };
-  return { value: formatNumber(valueMph, 0), unit: 'mph' };
+  if (getUnitPreferences().speed_unit === 'kmh') return { value: formatNumber(valueMph * MPH_TO_KMH, digits ?? 0), unit: 'km/h' };
+  return { value: formatNumber(valueMph, digits ?? 0), unit: 'mph' };
 }
 
-export function formatMph(value: number | null | undefined): string {
-  const parts = formatSpeedParts(value);
+export function formatMph(value: number | null | undefined, digits?: number): string {
+  const parts = formatSpeedParts(value, digits);
   return parts ? `${parts.value} ${parts.unit}` : '-';
 }
 
-export function formatEfficiency(value: number | null | undefined): string {
-  const formatted = formatEfficiencyValue(value);
+export function formatEfficiency(value: number | null | undefined, digits?: number): string {
+  const formatted = formatEfficiencyValue(value, digits);
   if (formatted === '-') return '-';
   return `${formatted} ${getEfficiencyUnitLabel()}`;
 }
 
-export function formatEfficiencyFromWhPerKm(value: number | null | undefined): string {
+export function formatEfficiencyFromWhPerKm(value: number | null | undefined, digits?: number): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '-';
-  return formatEfficiency(value * MILES_TO_KM);
+  return formatEfficiency(value * MILES_TO_KM, digits);
 }
 
-export function formatMassKg(value: number | null | undefined): string {
+export function formatMassKg(value: number | null | undefined, digits?: number): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '-';
   const prefs = getUnitPreferences();
-  if (prefs.distance_unit === 'kilometers') return `${formatNumber(value, 0)} kg`;
-  return `${formatNumber(value * 2.2046226218, 0)} lb`;
+  if (prefs.distance_unit === 'kilometers') return `${formatNumber(value, digits ?? 0)} kg`;
+  return `${formatNumber(value * 2.2046226218, digits ?? 0)} lb`;
 }
 
 export function getEfficiencyUnitLabel(): string {
@@ -238,26 +246,26 @@ export function getEfficiencyUnitLabel(): string {
   return prefs.distance_unit === 'kilometers' ? 'km/kWh' : 'mi/kWh';
 }
 
-export function formatEfficiencyValue(value: number | null | undefined): string {
+export function formatEfficiencyValue(value: number | null | undefined, digits?: number): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '-';
   const prefs = getUnitPreferences();
   if (prefs.efficiency_display === 'energy_per_distance') {
-    if (prefs.distance_unit === 'kilometers') return formatNumber(value / MILES_TO_KM, 0);
-    return formatNumber(value, 0);
+    if (prefs.distance_unit === 'kilometers') return formatNumber(value / MILES_TO_KM, digits ?? 0);
+    return formatNumber(value, digits ?? 0);
   }
   if (prefs.distance_unit === 'kilometers') {
     const converted = whPerMileToKmPerKwh(value);
-    return converted === null ? '-' : formatNumber(converted, 1);
+    return converted === null ? '-' : formatNumber(converted, digits ?? 1);
   }
   const converted = whPerMileToMiPerKwh(value);
-  return converted === null ? '-' : formatNumber(converted, 1);
+  return converted === null ? '-' : formatNumber(converted, digits ?? 1);
 }
 
-export function formatEnergyPerDistance(value: number | null | undefined): string {
+export function formatEnergyPerDistance(value: number | null | undefined, digits?: number): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '-';
   const prefs = getUnitPreferences();
-  if (prefs.distance_unit === 'kilometers') return `${formatNumber(value / MILES_TO_KM, 0)} Wh/km`;
-  return `${formatNumber(value, 0)} Wh/mi`;
+  if (prefs.distance_unit === 'kilometers') return `${formatNumber(value / MILES_TO_KM, digits ?? 0)} Wh/km`;
+  return `${formatNumber(value, digits ?? 0)} Wh/mi`;
 }
 
 export function whPerMileToMiPerKwh(value: number | null | undefined): number | null {
@@ -277,37 +285,43 @@ export function whPerMileToWhPerKm(value: number | null | undefined): number | n
 
 /**
  * `psiDigits` adds decimals to psi where the difference between tires matters.
- * kPa stays whole: 1 kPa is already finer than the sensor's step.
+ * kPa stays whole unless `kpaDigits` asks otherwise: 1 kPa is already finer
+ * than the sensor's step.
  */
-export function formatPressure(value: number | null | undefined, psiDigits = 0): string {
+export function formatPressure(value: number | null | undefined, psiDigits = 0, kpaDigits = 0): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '-';
   const prefs = getUnitPreferences();
-  if (prefs.pressure_unit === 'kpa') return `${formatNumber(value * PSI_TO_KPA, 0)} kPa`;
+  if (prefs.pressure_unit === 'kpa') return `${formatNumber(value * PSI_TO_KPA, kpaDigits)} kPa`;
   return `${formatNumber(value, psiDigits)} psi`;
 }
 
-export function formatAltitude(valueMeters: number | null | undefined): string {
+export function formatAltitude(valueMeters: number | null | undefined, digits?: number): string {
   if (valueMeters === null || valueMeters === undefined || Number.isNaN(valueMeters)) return '-';
   const prefs = getUnitPreferences();
-  if (prefs.altitude_unit === 'meters') return `${formatNumber(valueMeters, 0)} m`;
-  return `${formatNumber(valueMeters * METERS_TO_FEET, 0)} ft`;
+  if (prefs.altitude_unit === 'meters') return `${formatNumber(valueMeters, digits ?? 0)} m`;
+  return `${formatNumber(valueMeters * METERS_TO_FEET, digits ?? 0)} ft`;
 }
 
 /**
  * Format an amount of money. Amounts are US dollars unless `currency` names
  * another ISO 4217 code, such as the currency Rivian billed a session in.
  */
-export function formatCurrency(value: number | null | undefined, currency?: string | null): string {
+export function formatCurrency(
+  value: number | null | undefined,
+  currency?: string | null,
+  digits?: number,
+): string {
   if (value === null || value === undefined || Number.isNaN(value)) return '-';
+  const fixed = digits === undefined ? {} : { minimumFractionDigits: digits, maximumFractionDigits: digits };
   const code = currency?.trim().toUpperCase();
   if (code && code !== 'USD' && /^[A-Z]{3}$/.test(code)) {
     try {
-      return value.toLocaleString('en-US', { style: 'currency', currency: code });
+      return value.toLocaleString('en-US', { style: 'currency', currency: code, ...fixed });
     } catch {
       // An unknown code falls back to US dollars.
     }
   }
-  return value.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+  return value.toLocaleString('en-US', { style: 'currency', currency: 'USD', ...fixed });
 }
 
 export function formatDuration(minutes: number | null | undefined): string {
@@ -318,9 +332,11 @@ export function formatDuration(minutes: number | null | undefined): string {
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
-export function formatTemp(celsius: number | null | undefined): string {
+export function formatTemp(celsius: number | null | undefined, digits?: number): string {
   if (celsius === null || celsius === undefined || Number.isNaN(celsius)) return '-';
   const prefs = getUnitPreferences();
-  if (prefs.temperature_unit === 'celsius') return `${Math.round(celsius)} C`;
-  return `${Math.round(celsius * 9 / 5 + 32)} F`;
+  // Rounded rather than fixed to zero places, which would print "-0".
+  const round = (value: number) => (digits ? value.toFixed(digits) : `${Math.round(value)}`);
+  if (prefs.temperature_unit === 'celsius') return `${round(celsius)} C`;
+  return `${round(celsius * 9 / 5 + 32)} F`;
 }

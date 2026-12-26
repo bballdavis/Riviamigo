@@ -1827,6 +1827,7 @@ export class AuthenticatedTransport {
       ac_kwh: acKwh,
       dc_kwh: dcKwh,
       charging_cycles: summary.charging_cycles ?? null,
+      charging_cycles_exact: summary.charging_cycles_exact ?? null,
       charging_efficiency_pct: summary.charging_efficiency_pct ?? null,
       total_energy_used_kwh: summary.total_energy_used_kwh ?? null,
       ...chargingEnergyTotals(summary),

@@ -758,3 +758,21 @@ describe('charging connection custom widget', () => {
     expect(screen.queryByRole('switch', { name: 'Force show charging connection' })).toBeNull();
   });
 });
+
+describe('charging connection decimals', () => {
+  it('fixes every figure at the chosen places', () => {
+    chargingMocks.forcePluggedState = 'Charging';
+    render(
+      <DashboardRenderer
+        config={{ ...baseConfig, widgets: [{ ...baseConfig.widgets[0]!, options: { decimals: 2 } }] }}
+        ctx={{ vehicleId: 'vehicle-1', from: null, to: null }}
+      />
+    );
+
+    const card = screen.getByTestId('charging-connection-chip');
+    // The time to full is a duration.
+    for (const figure of ['92.50%', '40.00 kWh', '164.20 kW', '1h 35m']) {
+      expect(card).toHaveTextContent(figure);
+    }
+  });
+});

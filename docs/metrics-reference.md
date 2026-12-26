@@ -38,6 +38,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Charger type | AC/L2/DCFC | Per session | |
 | Charger power (live) | kW | Time-series | Peak and live |
 | Energy added | kWh | Per session | |
+| Charge cycles | cycles | Aggregate | Energy into the battery ÷ usable capacity when new. The API gives it rounded down (`charging_cycles`) and exact (`charging_cycles_exact`) |
 | SoC start → end | % | Per session | |
 | Duration | min | Per session | |
 | Charge cost | $ | Per session | Calculated from rate × kWh, plus the place's session fee on the first session of each plug-in |
@@ -114,7 +115,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 
 ---
 
-## 5. Efficiency & Performance
+## 5. Efficiency and Performance
 
 | Metric | Unit | Source | Notes |
 |--------|------|--------|-------|
@@ -132,7 +133,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 
 ---
 
-## 6. Climate & Environment
+## 6. Climate and Environment
 
 | Metric | Unit | Source | Notes |
 |--------|------|--------|-------|
@@ -143,7 +144,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 
 ---
 
-## 7. Odometer & Lifetime Stats
+## 7. Odometer and Lifetime Stats
 
 | Metric | Unit | Source | Notes |
 |--------|------|--------|-------|

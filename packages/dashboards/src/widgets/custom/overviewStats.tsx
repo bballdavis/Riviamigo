@@ -15,7 +15,7 @@ export interface OverviewStatDefinition {
   /** Longer name used in the editor picker. */
   description: string;
   icon: (props: { className?: string; style?: React.CSSProperties }) => React.ReactElement;
-  format: (status: VehicleStatus | null | undefined) => React.ReactNode;
+  format: (status: VehicleStatus | null | undefined, decimals?: number) => React.ReactNode;
 }
 
 function icon(Icon: React.ComponentType<{ className?: string; style?: React.CSSProperties }>, color: string) {
@@ -26,28 +26,28 @@ function icon(Icon: React.ComponentType<{ className?: string; style?: React.CSSP
 
 export const OVERVIEW_STAT_DEFINITIONS: readonly OverviewStatDefinition[] = [
   { id: 'driver_mode', label: 'Driver mode', description: 'Driver mode', icon: icon(Car, 'var(--rm-dm-everyday)'), format: (s) => renderDriverMode(s?.drive_mode, s?.gear_status) },
-  { id: 'altitude', label: 'Altitude', description: 'Altitude', icon: icon(MapPin, 'var(--rm-chart-teal)'), format: (s) => formatAltitude(s?.altitude_m) },
-  { id: 'cabin_temp', label: 'Cabin', description: 'Cabin temperature', icon: icon(Thermometer, 'var(--rm-chart-sky)'), format: (s) => formatTemp(s?.cabin_temp_c) },
-  { id: 'speed', label: 'Speed', description: 'Speed', icon: icon(Gauge, 'var(--rm-chart-sky)'), format: (s) => formatMph(s?.speed_mph) },
+  { id: 'altitude', label: 'Altitude', description: 'Altitude', icon: icon(MapPin, 'var(--rm-chart-teal)'), format: (s, d) => formatAltitude(s?.altitude_m, d) },
+  { id: 'cabin_temp', label: 'Cabin', description: 'Cabin temperature', icon: icon(Thermometer, 'var(--rm-chart-sky)'), format: (s, d) => formatTemp(s?.cabin_temp_c, d) },
+  { id: 'speed', label: 'Speed', description: 'Speed', icon: icon(Gauge, 'var(--rm-chart-sky)'), format: (s, d) => formatMph(s?.speed_mph, d) },
   { id: 'software', label: 'Software', description: 'Software update status', icon: icon(Cpu, 'var(--rm-status-positive)'), format: (s) => formatSoftware(s) },
-  { id: 'outside_temp', label: 'Outside', description: 'Outside temperature', icon: icon(Thermometer, 'var(--rm-chart-amber)'), format: (s) => formatTemp(s?.outside_temp_c) },
-  { id: 'driver_temp', label: 'Driver zone', description: 'Driver zone temperature', icon: icon(Thermometer, 'var(--rm-chart-orange)'), format: (s) => formatTemp(s?.driver_temp_c) },
-  { id: 'odometer', label: 'Odometer', description: 'Odometer', icon: icon(Route, 'var(--rm-chart-violet)'), format: (s) => formatMiles(s?.odometer_miles) },
+  { id: 'outside_temp', label: 'Outside', description: 'Outside temperature', icon: icon(Thermometer, 'var(--rm-chart-amber)'), format: (s, d) => formatTemp(s?.outside_temp_c, d) },
+  { id: 'driver_temp', label: 'Driver zone', description: 'Driver zone temperature', icon: icon(Thermometer, 'var(--rm-chart-orange)'), format: (s, d) => formatTemp(s?.driver_temp_c, d) },
+  { id: 'odometer', label: 'Odometer', description: 'Odometer', icon: icon(Route, 'var(--rm-chart-violet)'), format: (s, d) => formatMiles(s?.odometer_miles, d) },
   { id: 'power_state', label: 'Power', description: 'Power state', icon: icon(Power, 'var(--rm-chart-emerald)'), format: (s) => prettify(s?.power_state) },
   { id: 'heading', label: 'Heading', description: 'Compass heading', icon: icon(Compass, 'var(--rm-chart-teal)'), format: (s) => formatHeading(s?.heading_deg) },
-  { id: 'tire_min', label: 'Lowest tire', description: 'Lowest tire pressure', icon: icon(CircleGauge, 'var(--rm-chart-amber)'), format: (s) => formatTireLabel(s?.tire_min_psi) },
+  { id: 'tire_min', label: 'Lowest tire', description: 'Lowest tire pressure', icon: icon(CircleGauge, 'var(--rm-chart-amber)'), format: (s, d) => formatTireLabel(s?.tire_min_psi, null, d, d) },
   { id: 'twelve_volt', label: '12V battery', description: '12V battery health', icon: icon(BatteryCharging, 'var(--rm-chart-rose)'), format: (s) => prettify(s?.twelve_volt_health) },
-  { id: 'charge_limit', label: 'Charge limit', description: 'Charge limit', icon: icon(BatteryFull, 'var(--rm-chart-emerald)'), format: (s) => formatPercentValue(s?.battery_limit) },
+  { id: 'charge_limit', label: 'Charge limit', description: 'Charge limit', icon: icon(BatteryFull, 'var(--rm-chart-emerald)'), format: (s, d) => formatPercentValue(s?.battery_limit, d) },
   { id: 'charger_state', label: 'Charger', description: 'Charger state', icon: icon(Plug, 'var(--rm-chart-sky)'), format: (s) => prettify(s?.charger_state ?? s?.charger_status) },
   { id: 'time_to_full', label: 'Time to full', description: 'Time to end of charge', icon: icon(Timer, 'var(--rm-chart-amber)'), format: (s) => formatDuration(s?.time_to_end_of_charge_min) },
   { id: 'doors_locked', label: 'Doors', description: 'Door lock state', icon: icon(Lock, 'var(--rm-status-positive)'), format: (s) => formatDoorsLocked(s?.doors_locked) },
   { id: 'open_closures', label: 'Open', description: 'Open doors and closures', icon: icon(DoorOpen, 'var(--rm-chart-orange)'), format: (s) => formatOpenClosures(s?.open_closures) },
-  { id: 'battery_level', label: 'Battery', description: 'Battery level', icon: icon(Battery, 'var(--rm-status-positive)'), format: (s) => formatPercentValue(s?.battery_level) },
-  { id: 'range', label: 'Range', description: 'Estimated range', icon: icon(Route, 'var(--rm-chart-teal)'), format: (s) => formatMiles(s?.range_miles) },
-  { id: 'tire_fl', label: 'Tire FL', description: 'Front left tire pressure', icon: icon(CircleGauge, 'var(--rm-chart-amber)'), format: (s) => formatTireLabel(s?.tire_fl_psi, s?.tire_fl_status) },
-  { id: 'tire_fr', label: 'Tire FR', description: 'Front right tire pressure', icon: icon(CircleGauge, 'var(--rm-chart-amber)'), format: (s) => formatTireLabel(s?.tire_fr_psi, s?.tire_fr_status) },
-  { id: 'tire_rl', label: 'Tire RL', description: 'Rear left tire pressure', icon: icon(CircleGauge, 'var(--rm-chart-amber)'), format: (s) => formatTireLabel(s?.tire_rl_psi, s?.tire_rl_status) },
-  { id: 'tire_rr', label: 'Tire RR', description: 'Rear right tire pressure', icon: icon(CircleGauge, 'var(--rm-chart-amber)'), format: (s) => formatTireLabel(s?.tire_rr_psi, s?.tire_rr_status) },
+  { id: 'battery_level', label: 'Battery', description: 'Battery level', icon: icon(Battery, 'var(--rm-status-positive)'), format: (s, d) => formatPercentValue(s?.battery_level, d) },
+  { id: 'range', label: 'Range', description: 'Estimated range', icon: icon(Route, 'var(--rm-chart-teal)'), format: (s, d) => formatMiles(s?.range_miles, d) },
+  { id: 'tire_fl', label: 'Tire FL', description: 'Front left tire pressure', icon: icon(CircleGauge, 'var(--rm-chart-amber)'), format: (s, d) => formatTireLabel(s?.tire_fl_psi, s?.tire_fl_status, d, d) },
+  { id: 'tire_fr', label: 'Tire FR', description: 'Front right tire pressure', icon: icon(CircleGauge, 'var(--rm-chart-amber)'), format: (s, d) => formatTireLabel(s?.tire_fr_psi, s?.tire_fr_status, d, d) },
+  { id: 'tire_rl', label: 'Tire RL', description: 'Rear left tire pressure', icon: icon(CircleGauge, 'var(--rm-chart-amber)'), format: (s, d) => formatTireLabel(s?.tire_rl_psi, s?.tire_rl_status, d, d) },
+  { id: 'tire_rr', label: 'Tire RR', description: 'Rear right tire pressure', icon: icon(CircleGauge, 'var(--rm-chart-amber)'), format: (s, d) => formatTireLabel(s?.tire_rr_psi, s?.tire_rr_status, d, d) },
   { id: 'tire_status', label: 'Tires', description: 'Tire pressure status', icon: icon(CircleGauge, 'var(--rm-chart-amber)'), format: (s) => prettify(s?.tire_pressure_status) },
   { id: 'connection', label: 'Connection', description: 'Vehicle connection', icon: icon(Wifi, 'var(--rm-chart-sky)'), format: (s) => formatOnline(s?.is_online) },
 ];
@@ -169,8 +169,9 @@ function formatOnline(online: boolean | null | undefined) {
   return online ? 'Online' : 'Offline';
 }
 
-function formatPercentValue(value: number | null | undefined) {
-  return value === null || value === undefined || Number.isNaN(value) ? '-' : `${Math.round(value)}%`;
+function formatPercentValue(value: number | null | undefined, decimals?: number) {
+  if (value === null || value === undefined || Number.isNaN(value)) return '-';
+  return decimals ? `${value.toFixed(decimals)}%` : `${Math.round(value)}%`;
 }
 
 function formatDoorsLocked(locked: boolean | null | undefined) {

@@ -91,6 +91,11 @@ In the overview response, `live` holds the last known value of each field. The
 fields can differ in age: `ts` is the time of the newest vehicle event, not of
 every field.
 
+`GET /v1/battery/health` (every recorded charge) and `GET /v1/charging/summary`
+(the chosen range) give full-battery charge cycles twice: `charging_cycles`,
+rounded down to whole cycles, and `charging_cycles_exact`, the same figure not
+rounded, such as `0.7`. Both are `null` without the data to work them out.
+
 The range summary and the charging summary details take the same `from`, `to`,
 and `lifetime` as the other range endpoints. In both, `null` means the range has
 no data for that value (counts and total energy are 0 instead); `drive_modes` is an empty list without

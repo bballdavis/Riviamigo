@@ -47,6 +47,7 @@ import {
   type OverviewMapMode,
   type OverviewMapStyle,
 } from '../widgets/custom/overviewMap';
+import { DECIMAL_CHOICES, readDecimals } from '../widgets/decimals';
 import { IconPicker } from './IconPicker';
 import { LinkedChartField } from './LinkedChartField';
 import { LinkedTableField, offersLinkedTable } from './LinkedTableField';
@@ -86,6 +87,7 @@ export function WidgetEditForm({
   const chartMode = widget.componentType === 'chart';
   const customMode = widget.componentType === 'custom';
   const sensorDefinition = sensorMode ? getSensorDefinition(widget.definitionId) : undefined;
+  const decimalsSupported = def?.supportsDecimals?.(widget) === true;
 
   const options = (widget.options ?? {}) as Record<string, unknown>;
   const overviewVehicleMode = customMode && widget.definitionId === 'overview.vehicle';
@@ -598,13 +600,29 @@ export function WidgetEditForm({
           </Section>
         ) : null}
 
-        {sensorMode ? (
+        {sensorMode || decimalsSupported ? (
           <Section title="Appearance">
-            <ToggleSwitch
-              label="Orange accent border"
-              checked={accentBorder}
-              onChange={(c) => patch({ accentBorder: c })}
-            />
+            {decimalsSupported ? (
+              <Field label="Decimals">
+                <SelectPicker
+                  className="w-full"
+                  value={String(readDecimals(options) ?? 'auto')}
+                  onChange={(value) => (value === 'auto' ? clearOption('decimals') : patch({ decimals: Number(value) }))}
+                  aria-label="Decimals"
+                  options={[
+                    { value: 'auto', label: 'Automatic' },
+                    ...DECIMAL_CHOICES.map((choice) => ({ value: String(choice), label: String(choice) })),
+                  ]}
+                />
+              </Field>
+            ) : null}
+            {sensorMode ? (
+              <ToggleSwitch
+                label="Orange accent border"
+                checked={accentBorder}
+                onChange={(c) => patch({ accentBorder: c })}
+              />
+            ) : null}
           </Section>
         ) : null}
 

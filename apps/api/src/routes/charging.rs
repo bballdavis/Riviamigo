@@ -1615,13 +1615,14 @@ async fn get_summary_response(
     let total_energy_used_kwh = agg.total_energy_used_kwh.unwrap_or(0.0);
     // Cycles count energy into the battery, not charging losses.
     let battery_kwh = agg.battery_kwh.unwrap_or(0.0);
-    let charging_cycles = capacity_kwh.and_then(|cap| {
+    let charging_cycles_exact = capacity_kwh.and_then(|cap| {
         if cap > 0.0 {
-            Some((battery_kwh / cap).floor())
+            Some(battery_kwh / cap)
         } else {
             None
         }
     });
+    let charging_cycles = charging_cycles_exact.map(f64::floor);
     if let (Some(cycles), Some(cap)) = (charging_cycles, capacity_kwh) {
         if cycles >= 500.0 {
             // Per summary read, so a data anomaly stays at debug rather than warn.
@@ -1655,6 +1656,7 @@ async fn get_summary_response(
             "dc_kwh":   agg.dc_kwh,
         },
         "charging_cycles": charging_cycles,
+        "charging_cycles_exact": charging_cycles_exact,
         "charging_efficiency_pct": charging_efficiency_pct,
         "total_energy_used_kwh": total_energy_used_kwh,
         "total_delivered_kwh": agg.total_delivered_kwh,

@@ -809,7 +809,10 @@ export interface ChargingSummary {
   unknown_location_kwh?: number;
   ac_kwh?: number;
   dc_kwh?: number;
+  /** Full-battery cycles, rounded down. */
   charging_cycles?: number | null;
+  /** The same figure unrounded; absent from an older API. */
+  charging_cycles_exact?: number | null;
   charging_efficiency_pct?: number | null;
   total_energy_used_kwh?: number | null;
   /** Sum of Rivian-reported delivered energy, over `delivered_session_count` sessions. */
@@ -846,7 +849,10 @@ export interface BatteryHealthSummary {
   usable_new_kwh: number | null;
   battery_health_pct: number | null;
   estimated_degradation_pct: number | null;
+  /** Full-battery cycles, rounded down. */
   charging_cycles: number | null;
+  /** The same figure unrounded; absent from an older API. */
+  charging_cycles_exact?: number | null;
   charge_count: number;
   total_energy_added_kwh: number | null;
   total_energy_used_kwh: number | null;

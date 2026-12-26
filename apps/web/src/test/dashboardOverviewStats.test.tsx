@@ -128,6 +128,26 @@ describe('overview stat rows', () => {
   });
 });
 
+describe('overview decimals', () => {
+  it('applies to the battery panel and the stat rows', () => {
+    const stats = renderOverview({ decimals: 1, stats: ['odometer', 'cabin_temp', 'tire_fl', 'heading', 'battery_health_pct'] });
+    for (const figure of ['12,345.0 mi', '69.8 F', '48.0 psi', 'E 92°', '93.0%']) {
+      expect(stats.getByText(figure)).toBeInTheDocument();
+    }
+    const panel = within(screen.getByTestId('overview-soc-details'));
+    for (const figure of ['64.0%', '188.0 mi', '80.0%']) {
+      expect(panel.getByText(figure)).toBeInTheDocument();
+    }
+  });
+
+  it('keeps the automatic figures for a stored value it does not know', () => {
+    renderOverview({ decimals: 9 });
+    const panel = within(screen.getByTestId('overview-soc-details'));
+    expect(panel.getByText('64%')).toBeInTheDocument();
+    expect(panel.getByText('188 mi')).toBeInTheDocument();
+  });
+});
+
 describe('resolveOverviewStatIds', () => {
   it('returns the defaults for missing or non-array input', () => {
     expect(resolveOverviewStatIds(undefined)).toEqual([...DEFAULT_OVERVIEW_STAT_IDS]);

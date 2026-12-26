@@ -68,6 +68,8 @@ export interface WidgetDef {
   /** Declares the compact shared data this widget needs in dashboard view. */
   dataRequirements?: (instance: WidgetInstance) => DashboardDataRequirements | undefined;
   editor?: Partial<WidgetEditorMeta>;
+  /** Whether the card shows figures, so its editor offers the `decimals` option. */
+  supportsDecimals?: (instance: WidgetInstance) => boolean;
   /**
    * The widget shows all of its content instead of scrolling inside its box,
    * as a table does with a long page of rows. In the saved 12-column layout the

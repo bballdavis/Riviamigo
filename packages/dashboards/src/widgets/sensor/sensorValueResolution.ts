@@ -12,6 +12,7 @@ import {
   formatTemp,
 } from '@riviamigo/ui/lib/utils';
 import { resolveSafeExpression } from '../../charts/expressions';
+import { figureDigits, type CardDecimals } from '../decimals';
 import type { SensorDataSource } from './sensorDefinitions';
 
 /**
@@ -78,17 +79,27 @@ export function resolveConfiguredValue(spec: SensorValueSpec, values: Record<str
   return resolveNumberPath(values, spec.fallbackValuePath);
 }
 
-export function resolveTemplate(template: string, values: Record<string, unknown>) {
+/** The path `resolveConfiguredValue` reads; empty for a formula. */
+export function configuredValuePath(spec: SensorValueSpec, values: Record<string, unknown>) {
+  if (spec.valueFormula) return '';
+  return resolveNumberPath(values, spec.valuePath) != null ? spec.valuePath : spec.fallbackValuePath;
+}
+
+export function resolveTemplate(template: string, values: Record<string, unknown>, decimals?: CardDecimals) {
   if (!template) return '';
   // `{ text [path] }` is an optional part: it is left out, not the whole
   // template, when a value in it is missing.
   const withOptional = template.replace(/\{([^{}]*)\}/g, (_match, part: string) =>
-    resolveRequiredTemplate(part, values),
+    resolveRequiredTemplate(part, values, decimals),
   );
-  return resolveRequiredTemplate(withOptional, values);
+  return resolveRequiredTemplate(withOptional, values, decimals);
 }
 
-function resolveRequiredTemplate(template: string, values: Record<string, unknown>) {
+function resolveRequiredTemplate(
+  template: string,
+  values: Record<string, unknown>,
+  decimals: CardDecimals | undefined,
+) {
   let missingValue = false;
   const resolved = template.replace(
     /\[([^\]:]+)(?::([^\]]+))?\]/g,
@@ -98,24 +109,24 @@ function resolveRequiredTemplate(template: string, values: Record<string, unknow
         missingValue = true;
         return '';
       }
-      return formatTemplateValue(value, rawFormat);
+      return formatTemplateValue(value, rawFormat, figureDigits(rawPath.trim(), decimals));
     },
   );
   return missingValue ? '' : resolved;
 }
 
-function formatTemplateValue(value: number, format: string | undefined) {
-  if (!format) return formatMetricValue(value, undefined);
+function formatTemplateValue(value: number, format: string | undefined, digits: number | undefined) {
+  if (!format) return formatMetricValue(value, undefined, digits);
   if (format === 'int' || format === 'integer') return value.toFixed(0);
   // A plain figure with one decimal and no unit, for a line that already names it.
-  if (format === 'number') return formatNumber(value, 1);
+  if (format === 'number') return formatNumber(value, digits ?? 1);
   // `plural:cycle:cycles` reads "1 cycle", "3 cycles".
   if (format.startsWith('plural:')) {
     const [, singular = '', plural = singular] = format.split(':');
-    const count = value.toFixed(0);
+    const count = value.toFixed(digits ?? 0);
     return `${count} ${count === '1' ? singular : plural}`;
   }
-  return formatMetricValue(value, format);
+  return formatMetricValue(value, format, digits);
 }
 
 export function resolveNumberPath(values: Record<string, unknown>, path: string) {
@@ -136,20 +147,26 @@ export function resolveFormula(formula: string, values: Record<string, unknown>)
   return resolveSafeExpression(formula, values);
 }
 
-export function formatMetricValue(value: number | null | undefined, unit: string | null | undefined) {
+/** `digits` fixes the decimals; durations have none to fix. */
+export function formatMetricValue(
+  value: number | null | undefined,
+  unit: string | null | undefined,
+  digits?: number,
+) {
   if (value == null || !Number.isFinite(value)) return '-';
-  if (unit === 'mi') return formatMiles(value);
-  if (unit === 'km') return formatDistanceKm(value);
-  if (unit === 'kWh') return formatKwh(value);
-  if (unit === 'USD') return formatCurrency(value);
-  if (unit === 'Wh/mi') return formatEfficiency(value);
+  if (unit === 'mi') return formatMiles(value, digits);
+  if (unit === 'km') return formatDistanceKm(value, digits);
+  if (unit === 'kWh') return formatKwh(value, digits);
+  if (unit === 'USD') return formatCurrency(value, null, digits);
+  if (unit === 'Wh/mi') return formatEfficiency(value, digits);
   if (unit === 'min') return formatDuration(value);
-  if (unit === '%') return `${value.toFixed(value >= 10 ? 0 : 1)}%`;
-  if (unit === 'psi') return formatPressure(value);
-  if (unit === 'mph') return formatMph(value);
-  if (unit === 'kW') return `${value.toFixed(1)} kW`;
-  if (unit === 'C') return formatTemp(value);
-  if (unit === 'm') return formatAltitude(value);
+  if (unit === '%') return `${value.toFixed(digits ?? (value >= 10 ? 0 : 1))}%`;
+  if (unit === 'psi') return formatPressure(value, digits, digits);
+  if (unit === 'mph') return formatMph(value, digits);
+  if (unit === 'kW') return `${value.toFixed(digits ?? 1)} kW`;
+  if (unit === 'C') return formatTemp(value, digits);
+  if (unit === 'm') return formatAltitude(value, digits);
+  if (digits !== undefined) return value.toFixed(digits);
   if (!unit && Number.isInteger(value)) return value.toFixed(0);
   return Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(1);
 }
