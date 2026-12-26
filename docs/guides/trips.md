@@ -26,8 +26,8 @@ place. Without **Trip Map**, the charts stay and the buttons to switch go away.
 From top to bottom:
 
 - **Summary chips** for the period: **Miles Driven**, **Trips**, **Avg
-  Efficiency**, and **Avg Duration**. Select trips on the map or in the history
-  and the chips total just those trips.
+  Duration**, **Avg Efficiency**, and [Cost per Mile](#cost-per-mile). Select
+  trips on the map or in the history and the chips cover just those trips.
 - **Map** or **Charts**, one at a time. Trips opens on the map. The **Charts**
   and **Map** buttons in the top left corner switch between them (on a phone they
   are icons), and your account remembers the last one you chose, on every
@@ -43,14 +43,14 @@ From top to bottom:
   recorded GPS route are counted below the map instead of drawn. On a phone or
   tablet, use two fingers to move or zoom the map; one finger scrolls the page.
 - **Charts** opens on [Daily Driving](#daily-driving). Its dropdown has the
-  other charts assigned to **Trips**.
+  other charts assigned to **Trips**, such as [Cost per Mile](#cost-per-mile).
 - **Trip History**, the table of trips in the period.
 
 Selecting **Miles Driven** shows **Daily Driving**, switching from the map to
 the charts if needed; that switch is for this visit and does not change the
 view your account remembers. **Trips** brings up the
 trip history, **Avg Efficiency** sorts it by the least efficient trip, and **Avg
-Duration** by the longest. You can change or remove those links: see
+Duration** by the longest. **Cost per Mile** shows the chart of the same name. You can change or remove those links: see
 [Link a card to a table](./dashboard-editing.md#link-a-card-to-a-table).
 
 ### If the Charts and Map buttons are missing
@@ -106,6 +106,43 @@ day, week, or month it started in: that bar keeps its full color with a tint
 behind it, and the rest fade. Select more trips to mark each of their days. This
 only marks the chart. It does not filter **Trip History**. Clear the selection to
 bring every bar back.
+
+## Cost per Mile
+
+The **Cost per Mile** card shows what the energy for your driving cost:
+
+> energy used driving × average price paid ÷ miles driven
+
+With kilometers chosen in **Settings > Units**, the card and chart say **Cost
+per km** and count in kilometers.
+
+- **Average price paid** is the cost of your charging sessions divided by the
+  energy they added, the same as in the **Charging Cost** chart. Free charging
+  counts as a price of zero. Sessions with no cost are left out.
+- When no session in the period has a cost, the last one before it sets the
+  price, and the card's popup says so.
+- Trips with no usable energy reading are left out of both the energy and the
+  miles, so the miles here can be lower than in **Miles Driven**. Trips with a
+  trailer count.
+- The card shows a dash when there are no miles or no price. Its popup says
+  which.
+
+Open the card's info button for the miles, energy, and price behind the figure,
+and for the cost per mile with energy used while parked added.
+
+The chart has one bar per day, week, or month, and opens on **Week**. Energy
+used while parked is stacked on driving. The total is above each bar, and the
+cost of driving alone is under the date. Hover over a bar for the cost and
+energy of each part, the miles driven, and the average price. Each bar uses the
+price paid in its own period, or the last price before it. Parked energy is the
+same as in **Phantom Drain**, and counts on the day the vehicle parked.
+
+Parked energy belongs to no trip. With a tag filter on, or with trips selected,
+only driving is counted. Selected trips use the average price of the whole date
+range.
+
+If you changed your Trips page, your layout stays as it is and does not gain the
+card. To add it, edit the page and pick **Cost per Mile** from the sensor chips.
 
 ## Trip history
 

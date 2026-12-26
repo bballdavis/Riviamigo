@@ -1,10 +1,12 @@
 import { useEffectiveCharts } from '@riviamigo/hooks';
 import type { ChartRecord } from '@riviamigo/types';
+import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import {
   getChartDefinitions,
   getChartOptions,
   type DashboardChartPage,
 } from '../../charts/catalog';
+import { unitAwareTitle } from '../../charts/unitAwareTitle';
 import type { WidgetInstance } from '../../schema';
 
 /**
@@ -154,7 +156,8 @@ export function availableAssignedCharts(
 export function fixedChartSectionOptions(
   catalog: Pick<ChartSectionCatalog, 'page' | 'chartIds'>
 ): ChartSectionChartOption[] {
-  return getChartOptions(catalog.page).filter((option) => catalog.chartIds.includes(option.value));
+  return getChartOptions(catalog.page).filter((option) => catalog.chartIds.includes(option.value))
+    .map((option) => ({ ...option, label: unitAwareTitle(option.label) }));
 }
 
 /**
@@ -173,6 +176,9 @@ export function useChartSectionCharts(
     catalog && assigned ? chartSectionPlacement(catalog, dashboardSlug) : null
   );
 
+  // Chart names can carry the distance unit.
+  useUnitPreferencesVersion();
+
   if (!catalog) return { status: 'none', charts: [] };
   if (!assigned) return { status: 'ready', charts: fixedChartSectionOptions(catalog) };
   if (effective.data !== undefined) {
@@ -180,7 +186,7 @@ export function useChartSectionCharts(
       status: 'ready',
       charts: availableAssignedCharts(effective.data, catalog.requiredChartSlugs).map((chart) => ({
         value: chart.slug,
-        label: chart.name,
+        label: unitAwareTitle(chart.name),
       })),
     };
   }

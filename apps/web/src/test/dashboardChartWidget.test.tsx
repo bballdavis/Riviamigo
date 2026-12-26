@@ -199,6 +199,7 @@ describe('DashboardChartWidget - smoothing controls', () => {
               expected.source === 'charging_curve_analysis' ? 'charging.curve-analysis' :
                 expected.source === 'charging_sessions_energy' || expected.source === 'charging_weekly_energy' || expected.source === 'charging_cost' ? 'charging.sessions' :
                   expected.source === 'daily_driving' ? 'trips.daily' :
+                  expected.source === 'cost_per_mile' ? 'trips.cost-per-mile' :
                   expected.source === 'efficiency_mode' ? 'efficiency.drive-mode' :
                     expected.source === 'efficiency_tags' ? 'efficiency.trip-tags' :
                     expected.source === 'efficiency_speed' ? 'efficiency.speed' :
@@ -1382,6 +1383,17 @@ const mockChargingChartSeries = vi.fn(() => ({
   },
   isLoading: false,
 }));
+const mockDrivingCost = vi.fn((..._args: unknown[]) => ({
+  data: {
+    days: [
+      { day_local: '2024-01-01', day_start: '2024-01-01T00:00:00Z', distance_miles: 40, drive_energy_kwh: 20, parked_energy_kwh: 2, priced_cost_usd: 10, priced_energy_kwh: 50, last_price_per_kwh: 0.2 },
+      { day_local: '2024-01-09', day_start: '2024-01-09T00:00:00Z', distance_miles: 20, drive_energy_kwh: 9, parked_energy_kwh: 0, priced_cost_usd: 0, priced_energy_kwh: 0, last_price_per_kwh: null },
+    ],
+    earlier_price_per_kwh: null,
+    parked_included: true,
+  },
+  isLoading: false,
+}));
 const mockDrivingDays = vi.fn((..._args: unknown[]) => ({
   data: [
     { day_local: '2024-01-01', day_start: '2024-01-01T00:00:00Z', trip_count: 2, distance_miles: 30, duration_seconds: 3600, max_speed_mph: 70 },
@@ -1661,6 +1673,7 @@ vi.mock('@riviamigo/hooks', async () => {
   useEfficiencyByTag: (...args: unknown[]) => mockEfficiencyByTag(...args),
   useEfficiencyBands: (...args: unknown[]) => mockEfficiencyBands(...args),
   useDrivingDays: (...args: unknown[]) => mockDrivingDays(...args),
+  useDrivingCost: (...args: unknown[]) => mockDrivingCost(...args),
   efficiencyBandUnits: (dimension: string) => mockEfficiencyBandUnits(dimension),
   useEfficiencyVsTemp: () => mockEfficiencyVsTemp(),
   useTripTags: (...args: unknown[]) => mockTripTags(...args),
@@ -2125,6 +2138,13 @@ describe('DashboardChartWidget — charging_cost and daily_driving', () => {
     });
     renderChart('charging-cost');
     expectChartEmpty('No charging costs for this period');
+  });
+
+  it('opens Cost per Mile by week and asks for costs with the page tag filter', () => {
+    render(<DashboardChartRenderer chartId="cost-per-mile" ctx={{ ...CTX, tripTagFilter: { tagIds: ['tag-1'], tagMatch: 'all', untagged: false } }} height={320} />);
+    expect(mockDrivingCost).toHaveBeenLastCalledWith(CTX.vehicleId, CTX.from, CTX.to, expect.objectContaining({ tagIds: ['tag-1'] }));
+    expect(screen.getByTestId('period-bar-chart')).toHaveAttribute('data-period', 'week');
+    expect(screen.getByTestId('period-bar-chart')).toHaveAttribute('data-bar-count', '2');
   });
 
   it('asks for driving days with the page tag filter', () => {

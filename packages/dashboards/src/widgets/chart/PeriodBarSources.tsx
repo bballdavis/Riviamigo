@@ -31,11 +31,11 @@ export interface PeriodBarSourceProps {
   interactionMode: 'standard' | 'touch-explore';
 }
 
-function usePeriod(slug: string, definition: ChartDefinitionV1) {
+export function usePeriod(slug: string, definition: ChartDefinitionV1) {
   return useViewerPick<ChartPeriod>('period', slug, periodGroupingOf(definition));
 }
 
-function seriesColor(definition: ChartDefinitionV1, field: string, isDark: boolean) {
+export function seriesColor(definition: ChartDefinitionV1, field: string, isDark: boolean) {
   const color = definition.series.find((series) => series.y.field === field)?.color;
   if (!color) return CHART_COLORS.accent;
   return color.mode === 'token' ? getChartColor(color.token) : isDark ? color.dark : color.light;

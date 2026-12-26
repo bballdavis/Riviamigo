@@ -1,6 +1,7 @@
 import { useQueries } from '@tanstack/react-query';
 import type { ChartDataset, ChartDatasetField, ChartDefinitionV1, ChartSourceBinding } from '@riviamigo/types';
-import { api } from './api';
+import { costByPeriod } from '@riviamigo/ui/lib/costPerMile';
+import { api, drivingCostClient } from './api';
 import { useAuthReady } from './useAuthState';
 import { efficiencyBandUnits } from './useEfficiency';
 import type { TripTagFilters } from './useTrips';
@@ -54,6 +55,20 @@ export const CHART_SOURCE_ADAPTERS: Readonly<Record<string, ChartSourceAdapter>>
   'efficiency.speed': adapter('efficiency.speed', ({ context }) => context.vehicleId ? api.getEfficiencyBands(context.vehicleId, 'speed', efficiencyBandUnits('speed'), context.from, context.to, lifetimeOf(context), context.tripTagFilter) : Promise.resolve([])),
   'efficiency.trip-length': adapter('efficiency.trip-length', ({ context }) => context.vehicleId ? api.getEfficiencyBands(context.vehicleId, 'trip-length', efficiencyBandUnits('trip-length'), context.from, context.to, lifetimeOf(context), context.tripTagFilter) : Promise.resolve([])),
   'trips.tire-pressure-timeline': adapter('trips.tire-pressure-timeline', ({ context }) => context.vehicleId ? api.getTirePressureTimeline(context.vehicleId, context.from, context.to, lifetimeOf(context), context.tripTagFilter) : Promise.resolve({ samples: [], trips: [] })),
+  'trips.cost-per-mile': adapter('trips.cost-per-mile', async ({ context }) => {
+    if (!context.vehicleId) return [];
+    const [from, to] = lifetimeOf(context) ? [null, null] : [context.from, context.to];
+    const cost = await drivingCostClient.get(context.vehicleId, from, to, context.tripTagFilter);
+    return costByPeriod(cost, 'day').map((day) => ({
+      day_start: `${day.start}T00:00:00Z`,
+      driving_cost_per_mi: day.drivePerMile,
+      parked_cost_per_mi: day.parkedPerMile,
+      price_per_kwh: day.pricePerKwh,
+      distance_miles: day.miles,
+      drive_energy_kwh: day.driveKwh,
+      parked_energy_kwh: day.parkedKwh,
+    }));
+  }),
   'trips.daily': adapter('trips.daily', ({ context }) => context.vehicleId ? api.getDrivingDays(context.vehicleId, context.from, context.to, lifetimeOf(context), context.tripTagFilter) : Promise.resolve([])),
 };
 

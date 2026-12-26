@@ -310,6 +310,18 @@ export function formatCurrency(value: number | null | undefined, currency?: stri
   return value.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 }
 
+/** The distance unit in a price: `mile` or `km`. */
+export function distanceUnitWord(): string {
+  return getUnitPreferences().distance_unit === 'kilometers' ? 'km' : 'mile';
+}
+
+/** A cost per mile, as `$0.07 per mile` or `$0.04 per km`. */
+export function formatCostPerMile(usdPerMile: number | null | undefined): string {
+  if (usdPerMile === null || usdPerMile === undefined || !Number.isFinite(usdPerMile)) return '-';
+  const value = getUnitPreferences().distance_unit === 'kilometers' ? usdPerMile / MILES_TO_KM : usdPerMile;
+  return `${formatCurrency(value)} per ${distanceUnitWord()}`;
+}
+
 export function formatDuration(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined || Number.isNaN(minutes)) return '-';
   if (minutes < 60) return `${Math.round(minutes)}m`;

@@ -24,6 +24,7 @@ use crate::{
     },
 };
 
+pub mod cost;
 pub mod daily;
 mod pack_temperature;
 
@@ -42,6 +43,7 @@ pub fn router() -> Router<AppState> {
         .route("/trips/{id}/power", get(get_power_profile))
         .route("/trips/{id}/series", get(get_trip_series))
         .route("/trips/daily", get(daily::get_driving_days))
+        .route("/trips/cost-per-mile", get(cost::get_driving_cost))
         .route("/trips/map", get(get_trip_map))
         .route(
             "/vehicles/{vehicle_id}/drives/{id}/power",

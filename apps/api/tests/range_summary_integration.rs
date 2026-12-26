@@ -281,6 +281,10 @@ fn overview(vehicle: Uuid, query: &str) -> String {
     format!("/v1/dashboard/overview/{vehicle}/range-summary?{query}")
 }
 
+fn cost_per_mile(vehicle: Uuid, query: &str) -> String {
+    format!("/v1/trips/cost-per-mile?vehicle_id={vehicle}&{query}")
+}
+
 fn details(vehicle: Uuid, query: &str) -> String {
     format!("/v1/charging/summary/details?vehicle_id={vehicle}&{query}")
 }
@@ -747,6 +751,7 @@ async fn only_members_read_a_vehicle() {
     for path in [
         overview(vehicle, &range(0, DAY)),
         details(vehicle, &range(0, DAY)),
+        cost_per_mile(vehicle, &range(0, DAY)),
     ] {
         assert_eq!(app.get(&path, None).await.0, StatusCode::UNAUTHORIZED);
         for token in [&owner, &own_key] {
@@ -767,6 +772,7 @@ async fn only_members_read_a_vehicle() {
     for path in [
         overview(other, &range(0, DAY)),
         details(other, &range(0, DAY)),
+        cost_per_mile(other, &range(0, DAY)),
     ] {
         for token in [&owner, &own_key, &foreign_key] {
             assert_eq!(
@@ -789,6 +795,7 @@ async fn only_members_read_a_vehicle() {
     for path in [
         overview(vehicle, &range(0, DAY)),
         details(vehicle, &range(0, DAY)),
+        cost_per_mile(vehicle, &range(0, DAY)),
     ] {
         assert_eq!(
             app.get(&path, Some(&viewer)).await.0,

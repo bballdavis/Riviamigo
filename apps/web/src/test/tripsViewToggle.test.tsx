@@ -143,8 +143,16 @@ describe('Trips view toggle', () => {
     expect(cell(CHARTS_ID)).not.toBeNull();
     expect(cell(MAP_ID)).toBeNull();
     expect(mocks.mapRoutes).not.toHaveBeenCalled();
-    expect(row(CHARTS_ID)).toBe('3 / span 10');
-    expect(row(TABLE_ID)).toBe('13 / span 14');
+    expect(row(CHARTS_ID)).toBe('5 / span 10');
+    expect(row(TABLE_ID)).toBe('15 / span 14');
+  });
+
+  it('shows the Cost per Mile chart from its card', async () => {
+    mocks.preferences = { data: { trips_view: 'map' } };
+    render(<DashboardRenderer config={trips} ctx={ctx} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Show Cost per Mile chart in Trip Charts' }));
+    expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent('Cost per Mile'));
   });
 
   it('opens on the saved map, without mounting or fetching the charts', () => {
@@ -153,8 +161,8 @@ describe('Trips view toggle', () => {
     expect(option('Map')).toHaveAttribute('aria-pressed', 'true');
     expect(cell(CHARTS_ID)).toBeNull();
     expect(mocks.drivingDays).not.toHaveBeenCalled();
-    expect(row(MAP_ID)).toBe('3 / span 10');
-    expect(row(TABLE_ID)).toBe('13 / span 14');
+    expect(row(MAP_ID)).toBe('5 / span 10');
+    expect(row(TABLE_ID)).toBe('15 / span 14');
   });
 
   it.each([

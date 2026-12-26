@@ -226,6 +226,7 @@ const SOURCE_IDS: &[&str] = &[
     "efficiency.trip-length",
     "trips.tire-pressure-timeline",
     "trips.daily",
+    "trips.cost-per-mile",
 ];
 const FORBIDDEN_KEYS: &[&str] = &[
     "url",
@@ -422,7 +423,7 @@ pub fn parse_and_validate(value: &Value) -> Result<ChartDefinitionV1, Vec<ChartV
         }
         if matches!(
             source.source_id.as_str(),
-            "charging.sessions" | "trips.daily"
+            "charging.sessions" | "trips.daily" | "trips.cost-per-mile"
         ) {
             if let Some(grouping) = source.params.get("grouping") {
                 if !matches!(grouping.as_str(), Some("day" | "week" | "month")) {
@@ -710,6 +711,7 @@ fn validate_bundled_renderer_definition(
                 | "daily-energy-bars"
                 | "charging-cost-bars"
                 | "daily-driving-bars"
+                | "cost-per-mile-bars"
                 | "phantom-drain"
                 | "tire-pressure-timeline"
         ) {
@@ -977,6 +979,15 @@ fn source_fields(source_id: &str) -> &'static [&'static str] {
             "duration_seconds",
             "max_speed_mph",
         ],
+        "trips.cost-per-mile" => &[
+            "day_start",
+            "driving_cost_per_mi",
+            "parked_cost_per_mi",
+            "price_per_kwh",
+            "distance_miles",
+            "drive_energy_kwh",
+            "parked_energy_kwh",
+        ],
         "charging.charge-curve" => &[
             "timestamp",
             "elapsed_minutes",
@@ -1046,7 +1057,7 @@ fn marks_for_source(source_id: &str) -> &'static [&'static str] {
         "efficiency.drive-mode" | "efficiency.trip-tags" => &["bar"],
         "efficiency.speed" | "efficiency.trip-length" => &["bar", "line", "scatter"],
         "trips.tire-pressure-timeline" => &["line", "area", "step", "scatter"],
-        "trips.daily" => &["bar", "line", "area", "scatter"],
+        "trips.daily" | "trips.cost-per-mile" => &["bar", "line", "area", "scatter"],
         _ => &[],
     }
 }
@@ -1321,7 +1332,12 @@ mod tests {
         let definition_of = |slug: &str| {
             defaults.iter().find(|chart| chart["slug"] == slug).unwrap()["definition"].clone()
         };
-        for slug in ["charging-weekly-energy", "charging-cost", "daily-driving"] {
+        for slug in [
+            "charging-weekly-energy",
+            "charging-cost",
+            "daily-driving",
+            "cost-per-mile",
+        ] {
             let mut config = definition_of(slug);
             for grouping in ["day", "week", "month"] {
                 config["sources"][0]["params"]["grouping"] = grouping.into();
