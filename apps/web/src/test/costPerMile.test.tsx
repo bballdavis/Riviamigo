@@ -222,7 +222,7 @@ describe('Cost per Mile card', () => {
     expect(card).toHaveTextContent('Miles driven160 mi');
     expect(card).toHaveTextContent('Energy used driving65.0 kWh');
     expect(card).toHaveTextContent('Average price paid$0.30 per kWh');
-    expect(card).toHaveTextContent('Including energy used while parked$0.13 per mile');
+    expect(card).toHaveTextContent('With parked energy$0.13 per mile');
   });
 
   it('names kilometers in the title, the value and the popup', async () => {
@@ -244,7 +244,7 @@ describe('Cost per Mile card', () => {
     expect(query.calls).toHaveBeenLastCalledWith('vehicle-1', ctx.from, ctx.to, tripTagFilter);
     const card = await popup();
     expect(card).toHaveTextContent('left out while a tag filter is on');
-    expect(card).not.toHaveTextContent('Including energy used while parked');
+    expect(card).not.toHaveTextContent('With parked energy');
   });
 
   it('changes to the selected trips', async () => {

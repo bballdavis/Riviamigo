@@ -64,7 +64,7 @@ export function costPerMileInfo({ card, load, selectedTrips, tagFiltered }: {
         <SummaryRow label="Energy used driving" value={formatKwh(summary.driveKwh)} />
         <SummaryRow label="Average price paid" value={summary.pricePerKwh == null ? '-' : `${formatCurrency(summary.pricePerKwh)} per kWh`} />
         {parkedIncluded ? (
-          <SummaryRow label="Including energy used while parked" value={formatCostPerMile(summary.totalPerMile)} />
+          <SummaryRow label="With parked energy" value={formatCostPerMile(summary.totalPerMile)} />
         ) : null}
       </SummaryBox>
     ) : null,
