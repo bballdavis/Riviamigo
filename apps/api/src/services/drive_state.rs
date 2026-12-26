@@ -89,24 +89,32 @@ impl StateRecorder {
         Self { source, held: None }
     }
 
-    /// The feed was down from `since` until now, so nothing it said before is
-    /// certain after that. A report dated before the gap settles it again: see
-    /// [`Self::observe`].
+    /// The feed was down from `since`, so nothing it said before is certain
+    /// after that. What it has said since stands. A report dated before the
+    /// gap settles it again: see [`Self::observe`].
     pub async fn feed_was_down(
         &mut self,
         pool: &PgPool,
         vehicle_id: Uuid,
         since: DateTime<Utc>,
     ) -> Result<(), sqlx::Error> {
-        let source = self.source;
-        for (signal, state) in self.held(pool, vehicle_id).await? {
-            if state.value.is_none() {
-                continue;
-            }
-            let at = since.max(state.at + Duration::milliseconds(1));
-            store(pool, vehicle_id, *signal, source, None, at).await?;
-            *state = Held { at, value: None };
-        }
+        self.held = None;
+        sqlx::query(
+            "INSERT INTO timeseries.vehicle_drive_state_changes
+                 (vehicle_id, signal, source, source_at, received_at, value)
+             SELECT $1, signal, $2, GREATEST($3, source_at + interval '1 millisecond'), now(), NULL
+             FROM (SELECT DISTINCT ON (signal) signal, source_at, value
+                   FROM timeseries.vehicle_drive_state_changes
+                   WHERE vehicle_id = $1 AND source = $2 AND source_at <= $3
+                   ORDER BY signal, source_at DESC) held
+             WHERE value IS NOT NULL
+             ON CONFLICT (vehicle_id, signal, source, source_at) DO NOTHING",
+        )
+        .bind(vehicle_id)
+        .bind(self.source.as_str())
+        .bind(since)
+        .execute(pool)
+        .await?;
         Ok(())
     }
 

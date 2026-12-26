@@ -41,7 +41,16 @@ impl Feed {
     async fn reports(&mut self, minute: i64) {
         let at = self.at(minute);
         record_heard(&self.pool, self.vehicle, at, &mut self.seen).await;
+        record_news(&self.pool, self.vehicle, at, &mut self.seen).await;
         record_vehicle_reported(&self.pool, self.vehicle, at, &mut self.seen).await;
+    }
+
+    /// The socket re-sends what it had, every minute, and nothing new.
+    async fn only_repeats(&mut self, from: i64, to: i64) {
+        for minute in from..=to {
+            let at = self.at(minute);
+            record_heard(&self.pool, self.vehicle, at, &mut self.seen).await;
+        }
     }
 
     async fn trailer(&mut self, connected: bool, changed: i64) {
@@ -73,6 +82,17 @@ impl Feed {
         .fetch_one(&self.pool)
         .await
         .unwrap();
+        // The main feed sees the vehicle move whatever Parallax does.
+        for minute in from..to {
+            sqlx::query(
+                "INSERT INTO timeseries.telemetry (vehicle_id, ts, speed_mph) VALUES ($1, $2, 40)",
+            )
+            .bind(self.vehicle)
+            .bind(self.at(minute))
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        }
         settle(&self.pool, trip).await.unwrap();
         trip
     }
@@ -221,4 +241,85 @@ async fn a_live_feed_repeating_itself_counts_over_a_quiet_one() {
     let next_day = parallax.observe(&pool, vehicle, regen, flag(true), at(300));
     assert!(next_day.await.unwrap().is_some());
     pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn a_drive_heard_only_as_repeats_is_an_outage() {
+    let (_database, pool) = test_pool("riviamigo_feed_stale_test").await;
+    let mut feed = Feed::new(pool).await;
+    feed.reports(0).await;
+    feed.trailer(false, -30).await;
+    feed.only_repeats(1, 180).await;
+    // A trailer was on for this drive, and off again at minute 175.
+    let towing = feed.drives(60, 90).await;
+    assert_eq!(feed.towed(towing).await, None);
+
+    // The first thing told is the change itself, before anything live.
+    feed.reports(180).await;
+    feed.trailer(false, 175).await;
+    feed.reports(181).await;
+    feed.heartbeat(181).await;
+    assert_eq!(feed.towed(towing).await, None);
+    assert_eq!(
+        feed.stored().await,
+        [Some("false".to_owned()), None, Some("false".to_owned())]
+    );
+    feed.pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn a_state_unchanged_through_a_drive_heard_only_as_repeats_is_restored() {
+    let (_database, pool) = test_pool("riviamigo_feed_stale_same_test").await;
+    let mut feed = Feed::new(pool).await;
+    let changed = feed.at(-30);
+    feed.reports(0).await;
+    feed.trailer(true, -30).await;
+    feed.seen
+        .remember(drive_data::TRAILER_TOPIC, changed, b"same");
+    feed.only_repeats(1, 119).await;
+    let trip = feed.drives(60, 90).await;
+
+    // Also across a restart, when only the database knows the last report.
+    feed.heartbeat(119).await;
+    feed.seen.continuity.news_at = None;
+    feed.reports(120).await;
+    feed.heartbeat(120).await;
+    assert_eq!(feed.towed(trip).await, None);
+    assert!(!feed
+        .seen
+        .is_repeat(drive_data::TRAILER_TOPIC, changed, b"same"));
+
+    feed.trailer(true, -30).await;
+    feed.heartbeat(121).await;
+    assert_eq!(feed.towed(trip).await, Some(true));
+    assert_eq!(feed.stored().await, [Some("true".to_owned())]);
+    feed.pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn an_outage_noticed_late_leaves_what_was_told_since() {
+    let (_database, pool) = test_pool("riviamigo_feed_late_mark_test").await;
+    let mut feed = Feed::new(pool).await;
+    feed.reports(0).await;
+    feed.trailer(true, -30).await;
+    let trip = feed.drives(60, 90).await;
+    // The new state was stored before the gap could be.
+    feed.trailer(false, 115).await;
+    let since = feed.at(0);
+    feed.seen
+        .drive_data
+        .feed_was_down(&feed.pool, feed.vehicle, since)
+        .await
+        .unwrap();
+    feed.reports(120).await;
+    feed.heartbeat(120).await;
+    assert_eq!(feed.towed(trip).await, None);
+    assert_eq!(
+        feed.stored().await,
+        [Some("true".to_owned()), None, Some("false".to_owned())]
+    );
+    feed.pool.close().await;
 }

@@ -5,6 +5,10 @@
 //! as the feed would have told of the next one. While it was down it could
 //! not. Rivian re-sends every state when the feed is back, each with the time
 //! it last changed, and that settles what held through the gap.
+//!
+//! A busy socket is not proof of listening: it can go on re-sending what it
+//! had while the vehicle drives on. So the feed also counts as down for as
+//! long as the vehicle was driving and nothing new came.
 
 use chrono::{DateTime, Duration, Utc};
 use sqlx::PgPool;
@@ -16,6 +20,9 @@ use crate::services::trip_drive_data;
 /// The socket carries something at least every ten minutes, even from a
 /// sleeping vehicle; the watchdog asks again when it does not.
 const FEED_GAP: Duration = Duration::minutes(15);
+/// Driving is taken as missed only this far from the last news and from the
+/// next, since the main feed can be a little ahead or behind.
+const MISSED_DRIVE_MARGIN: Duration = Duration::minutes(2);
 /// How far back the first report after a start looks for trips to settle
 /// again, in case the last run stopped between saving one and settling it.
 const RESTART_LOOKBACK: Duration = Duration::days(1);
@@ -32,6 +39,8 @@ const SWEEP_BACK: Duration = Duration::hours(3);
 #[derive(Debug, Default)]
 pub(super) struct Continuity {
     heard_at: Option<DateTime<Utc>>,
+    /// When something new last came, rather than a snapshot sent again.
+    news_at: Option<DateTime<Utc>>,
     swept_at: Option<DateTime<Utc>>,
 }
 
@@ -54,7 +63,9 @@ pub(super) async fn record_heard(
         Some(at) => Ok(Some(at)),
         // The first frame since a start: the last run left its own time.
         None => sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
-            "SELECT last_heard_at FROM riviamigo.parallax_collector_state WHERE vehicle_id = $1",
+            // A run that stopped before its first heartbeat left no time.
+            "SELECT COALESCE(last_heard_at, last_vehicle_reported_at)
+             FROM riviamigo.parallax_collector_state WHERE vehicle_id = $1",
         )
         .bind(vehicle_id)
         .fetch_optional(pool)
@@ -63,12 +74,7 @@ pub(super) async fn record_heard(
     };
     let marked = match previous {
         Ok(Some(previous)) if now - previous >= FEED_GAP => {
-            for topic in drive_data::HELD_STATE_TOPICS {
-                seen.last.remove(topic);
-            }
-            seen.drive_data
-                .feed_was_down(pool, vehicle_id, previous)
-                .await
+            mark_down(pool, vehicle_id, previous, seen).await
         }
         Ok(_) => Ok(()),
         Err(error) => Err(error),
@@ -80,6 +86,84 @@ pub(super) async fn record_heard(
             tracing::debug!(vehicle_id = %vehicle_id, error = %error, "parallax feed gap could not be recorded");
         }
     }
+}
+
+async fn mark_down(
+    pool: &PgPool,
+    vehicle_id: Uuid,
+    since: DateTime<Utc>,
+    seen: &mut CollectorMemory,
+) -> Result<(), sqlx::Error> {
+    for topic in drive_data::HELD_STATE_TOPICS {
+        seen.last.remove(topic);
+    }
+    seen.drive_data.feed_was_down(pool, vehicle_id, since).await
+}
+
+/// Note that something new came. If the vehicle was driving since the last
+/// time, the feed missed that drive, whatever the socket carried meanwhile.
+/// Call it before [`record_vehicle_reported`], which moves the time a fresh
+/// start goes by.
+pub(super) async fn record_news(
+    pool: &PgPool,
+    vehicle_id: Uuid,
+    now: DateTime<Utc>,
+    seen: &mut CollectorMemory,
+) {
+    let previous = match seen.continuity.news_at {
+        Some(at) => Ok(Some(at)),
+        None => sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
+            "SELECT last_vehicle_reported_at FROM riviamigo.parallax_collector_state
+             WHERE vehicle_id = $1",
+        )
+        .bind(vehicle_id)
+        .fetch_optional(pool)
+        .await
+        .map(Option::flatten),
+    };
+    let marked = match previous {
+        Ok(Some(previous)) => {
+            // Until this succeeds it is the time to go back to.
+            seen.continuity.news_at = Some(previous);
+            match drove_between(pool, vehicle_id, previous, now).await {
+                Ok(true) => mark_down(pool, vehicle_id, previous, seen).await,
+                Ok(false) => Ok(()),
+                Err(error) => Err(error),
+            }
+        }
+        Ok(None) => Ok(()),
+        Err(error) => Err(error),
+    };
+    match marked {
+        Ok(()) => seen.continuity.news_at = Some(now),
+        // Tried again with the next report.
+        Err(error) => {
+            tracing::debug!(vehicle_id = %vehicle_id, error = %error, "missed parallax drive could not be checked");
+        }
+    }
+}
+
+/// Whether the main feed saw the vehicle move well inside a span in which
+/// Parallax told nothing new.
+async fn drove_between(
+    pool: &PgPool,
+    vehicle_id: Uuid,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Result<bool, sqlx::Error> {
+    let (from, to) = (from + MISSED_DRIVE_MARGIN, to - MISSED_DRIVE_MARGIN);
+    if from >= to {
+        return Ok(false);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM timeseries.telemetry
+                        WHERE vehicle_id = $1 AND ts > $2 AND ts < $3 AND speed_mph > 0)",
+    )
+    .bind(vehicle_id)
+    .bind(from)
+    .bind(to)
+    .fetch_one(pool)
+    .await
 }
 
 /// Record the newest time the vehicle itself reported, separate from when the

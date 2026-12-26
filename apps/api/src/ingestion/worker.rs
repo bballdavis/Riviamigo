@@ -38,6 +38,8 @@ use crate::{
 
 #[cfg(test)]
 mod charge_close_tests;
+#[cfg(test)]
+mod cold_limit_tests;
 mod gnss_gate;
 mod lock_clock;
 #[cfg(test)]
@@ -57,6 +59,10 @@ const WS_WATCHDOG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 const LEGACY_MOTION_MPH: f64 = 5.0;
 /// Working out a trip's drive data takes milliseconds; ingestion never waits longer than this.
 const TRIP_SETTLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// A cold limit that changed this long ago has only now been told.
+const LATE_COLD_LIMIT: chrono::Duration = chrono::Duration::minutes(5);
+/// Telemetry waits while trips are settled again after one.
+const LATE_SETTLE_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
 const CHARGE_DETECTOR_REHYDRATE_LOOKBACK_HOURS: i32 = 12;
 const CHARGE_DETECTOR_REHYDRATE_STALENESS_MINUTES: i32 = 120;
 const STATE_PERIOD_RECONCILE_LOOKBACK_HOURS: i64 = 24;
@@ -3661,15 +3667,34 @@ async fn record_cold_limits(
     ] {
         let Some(limited) = limited else { continue };
         let at = at.unwrap_or(event.ts).min(Utc::now());
-        if let Err(error) = states
+        let known_from = match states
             .observe(pool, vehicle_id, signal, flag(limited), at)
             .await
+        {
+            Ok(known_from) => known_from,
+            Err(error) => {
+                tracing::warn!(
+                    vehicle_id=%vehicle_id,
+                    signal=signal.as_str(),
+                    error=%error,
+                    "cold limit could not be stored; it is retried when the vehicle reports it again"
+                );
+                continue;
+            }
+        };
+        // Told late, after this feed was away: trips since then counted the
+        // old value.
+        let Some(since) = known_from.filter(|at| Utc::now() - *at >= LATE_COLD_LIMIT) else {
+            continue;
+        };
+        if let Err(error) =
+            trip_drive_data::settle_ended_since(pool, vehicle_id, since, LATE_SETTLE_BUDGET).await
         {
             tracing::warn!(
                 vehicle_id=%vehicle_id,
                 signal=signal.as_str(),
                 error=%error,
-                "cold limit could not be stored; it is retried when the vehicle reports it again"
+                "trips could not be settled again after a late cold limit"
             );
         }
     }
