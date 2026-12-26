@@ -19,7 +19,7 @@ export function ClosureCard({ closure }: { closure: ClosureCardModel }) {
     </span>
   );
   return (
-    <InfoPopup label={label} content={<HealthInfoCard info={info} />} className="grid min-w-0">
+    <InfoPopup label={label} content={<HealthInfoCard info={info} />} className="@container grid min-w-0">
       <InfoPopupTrigger
         aria-label={[label, ...(glass ? [partText(main), partText(glass)] : [main.label])].join(', ')}
         data-testid={`closure-card-${closure.id}`}
@@ -27,7 +27,7 @@ export function ClosureCard({ closure }: { closure: ClosureCardModel }) {
       >
         {heading}
         {glass ? (
-          <span className="flex min-w-0 flex-wrap gap-1.5">
+          <span className="flex min-w-0 gap-1.5" data-testid="closure-parts">
             <PartBadge part={main} icon={closure.kind === 'door' ? <ClosureGlyph closure={closure} /> : null} />
             <PartBadge part={glass} icon={<WindowIcon open={glass.closed === false} className="h-3.5 w-3.5" />} />
           </span>
@@ -46,11 +46,12 @@ function partText({ kind, label }: ClosurePart) {
   return `${PART_NAME[kind]}${label === 'No data' ? ':' : ''} ${label.toLowerCase()}`;
 }
 
+/** The door and its window always share a row: a narrow card gives up the icons so the words keep their size. */
 function PartBadge({ part, icon }: { part: ClosurePart; icon: React.ReactNode }) {
   return (
-    <Badge variant={part.variant} size="sm" className="gap-1.5 whitespace-nowrap">
-      {icon ? <span aria-hidden="true" className="inline-flex [&_svg]:h-3.5 [&_svg]:w-3.5">{icon}</span> : null}
-      {partText(part)}
+    <Badge variant={part.variant} size="sm" className="min-w-0 gap-1.5 @max-[17rem]:px-1">
+      {icon ? <span aria-hidden="true" className="inline-flex shrink-0 @max-[17rem]:hidden [&_svg]:h-3.5 [&_svg]:w-3.5">{icon}</span> : null}
+      <span className="truncate">{partText(part)}</span>
     </Badge>
   );
 }

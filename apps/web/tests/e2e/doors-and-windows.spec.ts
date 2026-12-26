@@ -146,6 +146,46 @@ for (const vehicleStyle of STYLES) {
   }
 }
 
+/** Every door state with every window state, one pair to a door. */
+const PART_STATES = { closed: true, open: false, 'no data': null, 'opening…': 'opening', 'closing…': 'closing' } as const;
+const PART_WORDS = Object.keys(PART_STATES) as (keyof typeof PART_STATES)[];
+const PAIRS = PART_WORDS.flatMap((door) => PART_WORDS.map((window) => [door, window] as const));
+const DOOR_FIELDS = [
+  ['door_front_left_closed', 'window_fl_closed'], ['door_front_right_closed', 'window_fr_closed'],
+  ['door_rear_left_closed', 'window_rl_closed'], ['door_rear_right_closed', 'window_rr_closed'],
+] as const;
+
+// A fresh page for each group: the app keeps the last status it saw.
+for (let start = 0; start < PAIRS.length; start += DOOR_FIELDS.length) {
+  const group = PAIRS.slice(start, start + DOOR_FIELDS.length);
+  test(`Health: door and window share a row at every width (${group.map((pair) => pair.join(' + ')).join(', ')})`, async ({ page }) => {
+    const status: Record<string, unknown> = { ...STATUS };
+    const motion: Record<string, string> = {};
+    const expected: string[] = [];
+    group.forEach((pair, index) => pair.forEach((word, side) => {
+      const field = DOOR_FIELDS[index]![side]!;
+      const state = PART_STATES[word];
+      status[field] = typeof state === 'string' ? false : state;
+      if (typeof state === 'string') motion[field] = state;
+      expected.push(`${side ? 'Window' : 'Door'}${state === null ? ':' : ''} ${word}`);
+    }));
+    await installApiMocks(page, 'dark', { model: 'R1S', status: { ...status, closure_motion: motion }, health: { extended_telemetry: extended() } });
+    await page.goto('/vehicle-health');
+    for (const text of expected) await expect(page.getByTestId('closure-grid')).toContainText(text);
+    for (const width of [320, 360, 390, 640, 768, 1024, 1280, 1366, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      const faults = () => page.getByTestId('closure-parts').evaluateAll((rows) => rows.flatMap((row) => {
+        const chips = [...row.children].map((chip) => chip.getBoundingClientRect());
+        const cut = [...row.querySelectorAll('span')].some((part) => part.scrollWidth > part.clientWidth + 1);
+        const apart = chips.length !== 2 || Math.abs(chips[0]!.top - chips[1]!.top) > 1;
+        return cut || apart || chips[1]!.right > row.getBoundingClientRect().right + 0.5 ? [row.textContent] : [];
+      }));
+      // The layout settles a moment after the resize.
+      await expect.poll(faults, { message: `${width}px` }).toEqual([]);
+    }
+  });
+}
+
 test('one label speaks for both doors on a side, and answers a finger', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await installApiMocks(page, 'dark', { model: 'R1S', vehicleStyle: 'labels', status: { ...STATUS, window_fl_closed: true, door_front_left_locked: false, door_rear_left_locked: false } });
