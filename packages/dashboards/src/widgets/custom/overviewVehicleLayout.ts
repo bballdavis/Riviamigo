@@ -1,8 +1,8 @@
 /**
  * Where the Vehicle Overview's vehicle sits in its panel.
  *
- * The vehicle picture, its tire labels and its lock icons are one unit: a
- * frame the size of the picture, with every label placed in percent of it.
+ * The vehicle picture, its door and tire status and its badges are one unit: a
+ * frame the size of the picture, with everything placed from it.
  * The unit's outermost parts are the two end badges, the rear gate on the
  * left and the frunk on the right, so those two decide where the unit goes.
  */
@@ -57,34 +57,24 @@ function round(value: number): number {
   return Math.round(value * 10_000) / 10_000;
 }
 
-/** Below this frame width a row has no room for two tire labels and two door pills side by side. */
-const DOOR_PILLS_BESIDE_TIRES_PX = 320;
-/** From a tire label's middle to the middle of a door pill in a row of its own. */
-const DOOR_PILL_RISE_PX = 28;
-/** Half a pill, and a little room to the panel's edge. */
-const DOOR_PILL_CLEARANCE_PX = 14;
-/** The pills' resting distance, in percent of the frame's width (43% to 60%). */
-const DOOR_PILL_GAP_PCT = 17;
-/** Far enough apart for two 44px touch targets and a gap. */
-const DOOR_PILL_MIN_GAP_PX = 50;
+/** The size of the vehicle's frame, in pixels. */
+export interface VehicleFrame {
+  width: number;
+  height: number;
+  /** From the frame to the panel's edge, above and below. */
+  outsideRoom: number;
+}
 
-/**
- * Fits the vehicle's frame into its panel. In a narrow frame, such as on a
- * phone, the door pills move to a row of their own outside the tire labels, and
- * apart from each other, so nothing overlaps and each can be tapped.
- */
-export function resolveVehicleFrame(panelWidth: number, panelHeight: number, aspectRatio: number) {
-  const fit = (reserved: number) => {
-    const maxHeight = panelHeight > 0 ? Math.max(120, Math.min((panelHeight - 34) / 1.12, panelHeight - reserved)) : 216;
-    // The compact tier's stage can be narrower than 260px; a larger floor would
-    // size the frame past the stage and clip the vehicle.
-    const maxWidth = panelWidth > 0 ? Math.max(160, (panelWidth - 34) / 1.04) : 520;
-    const height = Math.round(Math.min(maxHeight, maxWidth / aspectRatio));
-    return { height, width: Math.round(height * aspectRatio) };
+/** Fits the vehicle's frame into its panel, with room outside it for the doors' and tires' status. */
+export function resolveVehicleFrame(panelWidth: number, panelHeight: number, aspectRatio: number): VehicleFrame {
+  const maxHeight = panelHeight > 0 ? Math.max(120, (panelHeight - 34) / 1.12) : 216;
+  // The compact tier's stage can be narrower than 260px; a larger floor would
+  // size the frame past the stage and clip the vehicle.
+  const maxWidth = panelWidth > 0 ? Math.max(160, (panelWidth - 34) / 1.04) : 520;
+  const height = Math.round(Math.min(maxHeight, maxWidth / aspectRatio));
+  return {
+    height,
+    width: Math.round(height * aspectRatio),
+    outsideRoom: panelHeight > 0 ? Math.max(0, (panelHeight - height) / 2) : 40,
   };
-  const beside = fit(0);
-  if (beside.width >= DOOR_PILLS_BESIDE_TIRES_PX) return { ...beside, doorRise: 0, doorSpread: 0 };
-  const frame = fit(2 * (DOOR_PILL_RISE_PX + DOOR_PILL_CLEARANCE_PX));
-  const spread = Math.max(0, (DOOR_PILL_MIN_GAP_PX - (frame.width * DOOR_PILL_GAP_PCT) / 100) / 2);
-  return { ...frame, doorRise: DOOR_PILL_RISE_PX, doorSpread: Math.round(spread) };
 }

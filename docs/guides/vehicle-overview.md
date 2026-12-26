@@ -25,14 +25,9 @@ The cluster view has three areas, left to right:
   **Connected** or **Complete** once the charge has finished, all in a soft
   green, or **Charging** in a brighter green. While it charges, the time to full appears here too.
   Until the vehicle has reported its plug, the row shows a dash.
-- **Vehicle.** An overhead image of your vehicle with a pressure reading at
-  each tire, outlined in green, amber, or red by tire health. Each door has a
-  pill with its lock on the left and its window on the right: green when locked
-  or closed, orange when unlocked or open, and gray when the vehicle has not
-  reported it. The window's glass fills its icon when closed and sits partway
-  down when open. Rivian reports a vented window as open. Hover over a pill,
-  focus it, or tap it for the door, its lock, and its window. Icons also mark
-  the frunk and the rear gate, plus the side bins on an R1T. The
+- **Vehicle.** An overhead image of your vehicle with the state of its doors,
+  locks, windows, and tires around it. You choose how they look; see
+  [Doors and tires](#doors-and-tires). Icons also mark the frunk and the rear gate, plus the side bins on an R1T. The
   padlock in the corner shows whether the vehicle is locked: green and closed
   when every lock is locked, open when any is not. Hover over it, or tap it on
   a phone, to see each lock by name. With Rivian's own vehicle artwork, open
@@ -40,6 +35,33 @@ The cluster view has three areas, left to right:
 - **Stat rows.** Five current readings, such as driver mode, altitude, cabin
   temperature, speed, and software update status. You choose which five; see
   [Choose the stat rows](#choose-the-stat-rows).
+
+### Doors and tires
+
+There are two ways to show them. Pick one in **Settings > Appearance**, under
+**Doors and tires on Overview**, then press **Save**. The choice is saved to
+your account, so it is the same on every device.
+
+- **Corner chips**, which everyone starts with. Each corner of the vehicle has
+  one chip: the tire and its pressure on the outside, then the door's lock, then
+  its window. When all is well the icons are green. A lock or window that needs
+  attention turns orange, and so does its chip's border. If a door is open, the
+  chip says **Open** where the lock was.
+- **Labels when needed.** A thin line runs along each door: green when the door
+  is closed and locked with its window up, orange when something needs
+  attention. Only then does a label appear and say what it is, such as **Window
+  open**, **Unlocked**, or **Door open**. If both doors on a side have the same
+  problem, one label covers them, such as **Both unlocked**. If one door has
+  several, the label names the most important and shows icons for the others.
+
+In both, a tire's color shows its health: green, amber, or red. A window's glass
+fills its icon when closed and sits partway down when open. Rivian reports a
+vented window as open. Anything the vehicle has not reported is gray with a
+dashed icon, or a gray line.
+
+Hover over a door or a tire, focus it, or tap it for the details: the door, its
+lock, and its window, or the tire's pressure and your target. On a very small
+screen the pressure unit is left out, and the details still show it.
 
 ### What each row did over the date range
 

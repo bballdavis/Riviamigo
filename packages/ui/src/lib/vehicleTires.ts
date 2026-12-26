@@ -113,13 +113,6 @@ export function summarizeTireHealth(
   };
 }
 
-export function tireHealthBorderClass(tone: TireHealthTone) {
-  if (tone === 'success') return 'border-status-positive/70';
-  if (tone === 'warning') return 'border-status-warning/70';
-  if (tone === 'danger') return 'border-status-danger/70';
-  return 'border-border';
-}
-
 /**
  * Health bands around the target. Band edges are psi offsets from the target;
  * the labels read in the user's pressure unit (psi or kPa).

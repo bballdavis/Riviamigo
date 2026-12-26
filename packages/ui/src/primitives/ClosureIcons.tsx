@@ -46,15 +46,30 @@ export function DoorIcon({ className, right = false }: ClosureIconProps & { righ
   return <TbCarDoor aria-hidden="true" className={className} style={right ? { transform: 'scaleX(-1)' } : undefined} />;
 }
 
-/** A door's window. The shape tells the state too: the glass fills it when closed, and sits partway down when open. */
-export function WindowIcon({ className, open = false }: ClosureIconProps & { open?: boolean }) {
+/**
+ * A door's window. The shape tells the state too: the glass fills it when
+ * closed, sits partway down when open, and a dashed, empty frame means nothing
+ * has been reported.
+ */
+export function WindowIcon({ className, open = false }: ClosureIconProps & { open?: boolean | null }) {
   const frame = 'M3 18.5 V14.5 L10 6.6 Q10.6 6 11.5 6 H19.5 Q21 6 21 7.5 V18.5 Z';
   return (
-    <svg className={className} {...svgProps} aria-hidden="true" data-window={open ? 'open' : 'closed'}>
+    <svg className={className} {...svgProps} aria-hidden="true" data-window={open === null ? 'unknown' : open ? 'open' : 'closed'}>
       {open ? (
         <path d="M3 18.5 V14.5 L4.3 13 H21 V18.5 Z" fill="currentColor" fillOpacity={0.35} />
       ) : null}
-      <path d={frame} {...(open ? {} : { fill: 'currentColor', fillOpacity: 0.35 })} />
+      <path d={frame} {...(open === null ? { strokeDasharray: '2.5 3' } : open ? {} : { fill: 'currentColor', fillOpacity: 0.35 })} />
+    </svg>
+  );
+}
+
+/** A tire on its wheel, seen from the side. */
+export function TireIcon({ className }: ClosureIconProps) {
+  return (
+    <svg className={className} {...svgProps} strokeWidth={2} aria-hidden="true">
+      <circle cx="12" cy="12" r="9.5" />
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5 V5.5 M12 18.5 V21.5 M2.5 12 H5.5 M18.5 12 H21.5" />
     </svg>
   );
 }

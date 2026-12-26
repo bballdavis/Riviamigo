@@ -72,7 +72,7 @@ export type { ResponsiveDialogProps } from './ResponsiveDialog';
 export { ColorPicker } from './ColorPicker';
 export type { ColorPickerProps, ColorPickerSwatch } from './ColorPicker';
 
-export { DoorIcon, FrunkIcon, LiftgateIcon, WindowIcon } from './ClosureIcons';
+export { DoorIcon, FrunkIcon, LiftgateIcon, TireIcon, WindowIcon } from './ClosureIcons';
 
 export { UnsavedChangesBar, UnsavedChangesBarSpacer } from './UnsavedChangesBar';
 export type { UnsavedChangesBarProps } from './UnsavedChangesBar';

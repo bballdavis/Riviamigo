@@ -2,9 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { expectInside, hoverAt, installApiMocks, tap } from './infoPopupHelpers';
 
 /**
- * Doors and windows (issue #287) in a browser: the pills around the vehicle on
- * Overview must never touch a tire label, a badge, or each other, and the
- * Health page shows each door with its window.
+ * Doors and windows (issue #287) in a browser: whichever way the user has the
+ * doors and tires around the vehicle on Overview, they must never touch a badge
+ * or each other, and the Health page shows each door with its window.
  */
 
 const SEEN_AT = '2026-12-01T14:00:00Z';
@@ -28,13 +28,23 @@ const STATUS = {
   }])),
 };
 
+/** Everything wrong at once, and two different problems on a side: the most the picture ever has to hold. */
+const WORST = {
+  ...STATUS,
+  door_front_left_closed: false, door_rear_right_closed: false, door_front_right_closed: false,
+  door_front_left_locked: false, door_rear_left_locked: false, door_rear_right_locked: false,
+  window_rl_closed: false, window_rr_closed: false, window_fr_closed: false,
+  tire_fl_psi: 33,
+};
+const STYLES = ['chips', 'labels'] as const;
+
 test.use({ hasTouch: true });
 
 for (const { width, height, theme } of [
   { width: 1280, height: 800, theme: 'dark' },
   { width: 1280, height: 800, theme: 'light' },
-  { width: 375, height: 740, theme: 'dark' },
-  { width: 375, height: 740, theme: 'light' },
+  { width: 390, height: 844, theme: 'dark' },
+  { width: 390, height: 844, theme: 'light' },
   { width: 320, height: 640, theme: 'dark' },
   { width: 320, height: 640, theme: 'light' },
 ] as const) {
@@ -43,33 +53,48 @@ for (const { width, height, theme } of [
       await page.setViewportSize({ width, height });
     });
 
-    test('Overview: a pill per door, clear of everything, with a popup by mouse, finger, and keyboard', async ({ page }, info) => {
-      await installApiMocks(page, theme, { model: 'R1S', status: STATUS });
-      await page.goto('/');
-      await expectClearPills(page);
-      const stage = page.getByTestId('overview-image-stage');
-      await stage.screenshot({ path: info.outputPath('pills.png') });
+    for (const vehicleStyle of STYLES) {
+      test(`Overview ${vehicleStyle}: every door and tire is clear of everything, with a popup by mouse, finger, and keyboard`, async ({ page }, info) => {
+        await installApiMocks(page, theme, { model: 'R1S', status: STATUS, vehicleStyle });
+        await page.goto('/');
+        await expectClearStatus(page);
+        await expect(page.getByTestId('overview-corner-chip')).toHaveCount(vehicleStyle === 'chips' ? 4 : 0);
+        const stage = page.getByTestId('overview-image-stage');
+        await stage.screenshot({ path: info.outputPath('status.png') });
+        if (vehicleStyle === 'labels') {
+          await expect(stage.locator('[data-status-label]')).toHaveText(['Window open', 'Unlocked']);
+          await expect(door(page, 'rear_right').locator('[data-door-line]')).toHaveAttribute('data-door-line', 'unknown');
+        }
 
-      const popup = page.getByRole('tooltip');
-      await hoverAt(page, pill(page, 'front_left'), 0.5, 0.5);
-      await expect(popup).toContainText('Front left');
-      await expect(popup).toContainText('Rivian reports a vented window as “open”.');
-      await expectInside(page, popup);
-      await page.screenshot({ path: info.outputPath('pill-popup.png') });
-      await page.mouse.move(1, 1);
-      await expect(popup).toHaveCount(0);
+        const popup = page.getByRole('tooltip');
+        await hoverAt(page, door(page, 'front_left'), 0.5, 0.5);
+        await expect(popup).toContainText('Front left');
+        await expect(popup).toContainText('Rivian reports a vented window as “open”.');
+        await expectInside(page, popup);
+        await page.screenshot({ path: info.outputPath('door-popup.png') });
+        await page.mouse.move(1, 1);
+        await expect(popup).toHaveCount(0);
 
-      await tap(page, pill(page, 'rear_right'));
-      await expect(popup).toContainText('Rear right');
-      await expect(popup).toContainText('No data');
-      await expectInside(page, popup);
-      await page.keyboard.press('Escape');
-      await expect(popup).toHaveCount(0);
+        await tap(page, door(page, 'rear_right'));
+        await expect(popup).toContainText('Rear right');
+        await expect(popup).toContainText('No data');
+        await expectInside(page, popup);
+        await page.keyboard.press('Escape');
+        await expect(popup).toHaveCount(0);
 
-      await page.keyboard.press('Tab');
-      await pill(page, 'front_right').focus();
-      await expect(popup).toContainText('Unlocked');
-    });
+        await tap(page, page.getByRole('button', { name: /^Rear left tire: / }));
+        await expect(popup).toContainText('Tire Pressure Health');
+        await expectInside(page, popup);
+        await page.keyboard.press('Escape');
+        await expect(popup).toHaveCount(0);
+
+        await page.keyboard.press('Tab');
+        await door(page, 'front_right').focus();
+        await expect(popup).toContainText('Unlocked');
+        await page.getByRole('button', { name: /^Front left tire: / }).focus();
+        await expect(popup).toContainText('Target: ');
+      });
+    }
 
     test('Health: each card explains itself, and open windows leave Secured alone', async ({ page }, info) => {
       await installApiMocks(page, theme, { model: 'R2', status: { ...STATUS, window_rear_closed: true }, health: { extended_telemetry: extended() } });
@@ -108,16 +133,59 @@ for (const { width, height, theme } of [
   });
 }
 
-for (const model of ['R1T', 'R1S', 'R2']) {
-  test(`${model}: the pills stay clear at every width, also with longer pressures`, async ({ page }) => {
-    await installApiMocks(page, 'dark', { model, pressureUnit: 'kpa', status: STATUS });
-    await page.goto('/');
-    for (const width of [320, 360, 414, 560, 640, 768, 900, 1024, 1180, 1366, 1600, 1920]) {
-      await page.setViewportSize({ width, height: 900 });
-      await expectClearPills(page);
-    }
-  });
+for (const vehicleStyle of STYLES) {
+  for (const model of ['R1T', 'R1S', 'R2']) {
+    test(`${model} ${vehicleStyle}: stays clear at every width with everything wrong and longer pressures`, async ({ page }) => {
+      await installApiMocks(page, 'dark', { model, pressureUnit: 'kpa', status: WORST, vehicleStyle });
+      await page.goto('/');
+      for (const width of [320, 360, 390, 414, 560, 640, 768, 900, 1024, 1180, 1366, 1600, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expectClearStatus(page);
+      }
+    });
+  }
 }
+
+test('one label speaks for both doors on a side, and answers a finger', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installApiMocks(page, 'dark', { model: 'R1S', vehicleStyle: 'labels', status: { ...STATUS, window_fl_closed: true, door_front_left_locked: false, door_rear_left_locked: false } });
+  await page.goto('/');
+  await expectClearStatus(page);
+  const label = page.getByRole('button', { name: 'Left side: both unlocked' });
+  await expect(label).toHaveText('Both unlocked');
+  await tap(page, label);
+  await expect(page.getByRole('tooltip')).toContainText('Front leftUnlockedRear leftUnlocked');
+});
+
+test('Appearance: pick a look, save it, and the Overview follows', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installApiMocks(page, 'dark', { model: 'R1S', status: STATUS });
+  let saved: string | null = null;
+  await page.route('**/v1/auth/preferences/overview-vehicle-style', async (route) => {
+    saved = (route.request().postDataJSON() as { overview_vehicle_style: string }).overview_vehicle_style;
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ overview_vehicle_style: saved }) });
+  });
+  await page.route('**/v1/auth/preferences', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+      units: {
+        mode: 'imperial', distance_unit: 'miles', speed_unit: 'mph', temperature_unit: 'fahrenheit', pressure_unit: 'psi',
+        altitude_unit: 'feet', place_radius_unit: 'feet', efficiency_display: 'distance_per_energy',
+      },
+      ...(saved ? { overview_vehicle_style: saved } : {}),
+    }) });
+  });
+  await page.goto('/settings?section=appearance');
+  const labels = page.getByRole('radio', { name: 'Labels when needed' });
+  await expect(page.getByRole('radio', { name: 'Corner chips' })).toHaveAttribute('aria-checked', 'true');
+  await labels.click();
+  expect(saved).toBeNull();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => saved).toBe('labels');
+  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+  await page.goto('/');
+  await expectClearStatus(page);
+  await expect(page.getByTestId('overview-corner-chip')).toHaveCount(0);
+});
 
 test('a popup taller than the window can be read to its end, by mouse and by keyboard', async ({ page }, info) => {
   await page.setViewportSize({ width: 850, height: 450 });
@@ -165,38 +233,61 @@ test('scrolling a card grid under a still mouse opens nothing', async ({ page })
   expect(await page.evaluate(() => (window as unknown as { popups: { count: number } }).popups.count)).toBeLessThanOrEqual(1);
 });
 
-function pill(page: Page, door: string) {
-  return page.locator(`[data-testid="overview-door-pill"][data-door="${door}"]`);
+function door(page: Page, id: string) {
+  return page.locator(`[data-testid="overview-door-pill"][data-door="${id}"]`);
 }
 
-async function expectClearPills(page: Page) {
+/**
+ * Checks what is drawn (chips, readings, labels, badges) and, separately, what
+ * answers a finger: every target is at least 44px, answers over that whole
+ * area, and shares none of it with another.
+ */
+async function expectClearStatus(page: Page) {
   await expect(page.getByTestId('overview-door-pill')).toHaveCount(4);
   await page.getByTestId('overview-image-stage').scrollIntoViewIfNeeded();
   await expect(async () => {
     const problems = await page.evaluate(() => {
+      type Rect = { left: number; top: number; right: number; bottom: number };
       const stage = document.querySelector('[data-testid="overview-image-stage"]')!;
-      const pills = [...stage.querySelectorAll<HTMLElement>('[data-testid="overview-door-pill"]')];
-      const badges = [...stage.querySelectorAll<HTMLElement>('[role="img"][aria-label^="Frunk"], [role="img"][aria-label^="Liftgate"], [title$=" lock"], [title*="side bin"]')];
-      const others = [...stage.querySelectorAll<HTMLElement>('[data-testid="overview-tire-label"], [data-testid="overview-lock-badge"]'), ...badges];
-      const found: string[] = [];
-      if (others.length < 7) found.push(`only ${others.length} tire labels and badges`);
-      const name = (element: Element) => element.getAttribute('aria-label') ?? element.getAttribute('title') ?? element.textContent;
+      const all = (selector: string) => [...stage.querySelectorAll<HTMLElement>(selector)];
+      const name = (element: Element) => element.getAttribute('aria-label') ?? element.getAttribute('title') ?? element.textContent ?? '';
       const bounds = stage.getBoundingClientRect();
-      pills.forEach((pill, index) => {
-        const a = pill.getBoundingClientRect();
-        if (a.left < bounds.left || a.right > bounds.right || a.top < bounds.top || a.bottom > bounds.bottom) found.push(`${name(pill)} leaves the panel`);
-        for (const other of [...pills.slice(index + 1), ...others]) {
-          const b = other.getBoundingClientRect();
-          if (a.left < b.right + 1 && b.left < a.right + 1 && a.top < b.bottom + 1 && b.top < a.bottom + 1) found.push(`${name(pill)} touches ${name(other)}`);
+      const found: string[] = [];
+      const touches = (a: Rect, b: Rect, room: number) => a.left < b.right + room && b.left < a.right + room && a.top < b.bottom + room && b.top < a.bottom + room;
+      const chips = all('[data-testid="overview-corner-chip"]');
+      const labels = all('[data-status-label]');
+      const readings = all('[data-tire-reading] > span');
+      const badges = all('[role="img"][aria-label^="Frunk"], [role="img"][aria-label^="Liftgate"], [title$=" lock"], [title*="side bin"], [data-testid="overview-lock-badge"]');
+      if (badges.length < 3) found.push(`only ${badges.length} badges`);
+      if (chips.length + readings.length !== 4) found.push(`${chips.length} chips and ${readings.length} readings`);
+
+      const drawn = [...chips, ...labels, ...readings];
+      drawn.forEach((element, index) => {
+        const a = element.getBoundingClientRect();
+        if (a.left < bounds.left || a.right > bounds.right || a.top < bounds.top || a.bottom > bounds.bottom) found.push(`${name(element)} leaves the panel`);
+        for (const other of [...drawn.slice(index + 1), ...badges]) {
+          if (touches(a, other.getBoundingClientRect(), 1)) found.push(`${name(element)} touches ${name(other)}`);
         }
-        // The whole 44px target answers, not only the drawn pill.
-        const target = getComputedStyle(pill, '::before');
-        if (parseFloat(target.height) < 43.5 || parseFloat(target.width) < 43.5) found.push(`${name(pill)} target is ${target.width} by ${target.height}`);
-        const x = (a.left + a.right) / 2;
-        const outward = pill.dataset['door']!.endsWith('left') ? a.top - 9 : a.bottom + 9;
-        for (const [px, py] of [[x, (a.top + a.bottom) / 2], [a.left + 1, (a.top + a.bottom) / 2], [a.right - 1, (a.top + a.bottom) / 2], [x, outward]] as const) {
-          if (py < bounds.top || py > bounds.bottom || py < 0 || py > innerHeight) continue;
-          if (!pill.contains(document.elementFromPoint(px, py))) found.push(`${name(pill)} does not answer at ${Math.round(px)},${Math.round(py)}: ${document.elementFromPoint(px, py)?.outerHTML.slice(0, 160)} (${innerWidth}px)`);
+      });
+      for (const element of [...labels, ...readings, ...all('[data-part]')]) {
+        if (element.scrollWidth > element.clientWidth + 1) found.push(`${name(element)} is cut off`);
+      }
+
+      // The box itself, or the larger area its ::before takes.
+      const targets = all('[data-testid="overview-door-pill"], [data-testid="overview-tire-label"], [data-testid="overview-side-label"], [data-testid="overview-lock-badge"]').map((element) => {
+        const box = element.getBoundingClientRect();
+        const before = getComputedStyle(element, '::before');
+        const grow = before.content === 'none' ? { top: 0, bottom: 0, left: 0, right: 0 } : { top: -parseFloat(before.top) - element.clientTop, bottom: -parseFloat(before.bottom) - element.clientTop, left: -parseFloat(before.left) - element.clientLeft, right: -parseFloat(before.right) - element.clientLeft };
+        return { element, left: box.left - grow.left, right: box.right + grow.right, top: box.top - grow.top, bottom: box.bottom + grow.bottom };
+      });
+      targets.forEach((target, index) => {
+        if (target.right - target.left < 43.5 || target.bottom - target.top < 43.5) found.push(`${name(target.element)} target is ${target.right - target.left} by ${target.bottom - target.top}`);
+        for (const other of targets.slice(index + 1)) if (touches(target, other, -0.5)) found.push(`the targets of ${name(target.element)} and ${name(other.element)} overlap`);
+        const middle = { x: (target.left + target.right) / 2, y: (target.top + target.bottom) / 2 };
+        for (const [x, y] of [[middle.x, middle.y], [target.left + 1, middle.y], [target.right - 1, middle.y], [middle.x, target.top + 1], [middle.x, target.bottom - 1]] as const) {
+          if (y < bounds.top || y > bounds.bottom || y < 0 || y > innerHeight) continue;
+          const hit = document.elementFromPoint(x, y);
+          if (!target.element.contains(hit)) found.push(`${name(target.element)} does not answer at ${Math.round(x)},${Math.round(y)}: ${hit?.outerHTML.slice(0, 160)} (${innerWidth}px)`);
         }
       });
       return found;
