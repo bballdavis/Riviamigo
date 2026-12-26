@@ -44,6 +44,12 @@ async fn a_limit_told_late_corrects_the_trips_since() {
 
     // It is back, and the limit had ended after half an hour.
     record_cold_limits(&pool, vehicle, &regen(false, 5), &mut states).await;
+    for _ in 0..100 {
+        if limited().await == Some(0) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     assert_eq!(limited().await, Some(0));
     pool.close().await;
 }

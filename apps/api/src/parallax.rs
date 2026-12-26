@@ -2555,7 +2555,7 @@ async fn persist_envelope(
     if let Some(reported_at) = reported_at.filter(|at| {
         *at <= received_at + chrono::Duration::seconds(SOURCE_FUTURE_TOLERANCE_SECONDS)
     }) {
-        continuity::record_news(pool, vehicle_id, received_at, seen).await;
+        continuity::record_news(pool, vehicle_id, reported_at, received_at, seen).await;
         continuity::record_vehicle_reported(pool, vehicle_id, reported_at, seen).await;
     }
     let result = persist_allowlisted_envelope(

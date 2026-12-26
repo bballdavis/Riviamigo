@@ -61,8 +61,9 @@ const LEGACY_MOTION_MPH: f64 = 5.0;
 const TRIP_SETTLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// A cold limit that changed this long ago has only now been told.
 const LATE_COLD_LIMIT: chrono::Duration = chrono::Duration::minutes(5);
-/// Telemetry waits while trips are settled again after one.
-const LATE_SETTLE_BUDGET: std::time::Duration = std::time::Duration::from_secs(2);
+/// Trips older than this keep what they have.
+const LATE_COLD_LIMIT_MAX_AGE: chrono::Duration = chrono::Duration::days(30);
+const LATE_SETTLE_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
 const CHARGE_DETECTOR_REHYDRATE_LOOKBACK_HOURS: i32 = 12;
 const CHARGE_DETECTOR_REHYDRATE_STALENESS_MINUTES: i32 = 120;
 const STATE_PERIOD_RECONCILE_LOOKBACK_HOURS: i64 = 24;
@@ -3687,16 +3688,28 @@ async fn record_cold_limits(
         let Some(since) = known_from.filter(|at| Utc::now() - *at >= LATE_COLD_LIMIT) else {
             continue;
         };
-        if let Err(error) =
-            trip_drive_data::settle_ended_since(pool, vehicle_id, since, LATE_SETTLE_BUDGET).await
-        {
-            tracing::warn!(
-                vehicle_id=%vehicle_id,
-                signal=signal.as_str(),
-                error=%error,
-                "trips could not be settled again after a late cold limit"
-            );
-        }
+        // Beside the telemetry, which must not wait for a list of trips.
+        let since = since.max(Utc::now() - LATE_COLD_LIMIT_MAX_AGE);
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            match trip_drive_data::settle_ended_since(&pool, vehicle_id, since, LATE_SETTLE_BUDGET)
+                .await
+            {
+                Ok(None) => {}
+                Ok(Some(rest)) => tracing::warn!(
+                    vehicle_id=%vehicle_id,
+                    signal=signal.as_str(),
+                    rest=%rest,
+                    "later trips keep an old cold limit; there were too many to settle again"
+                ),
+                Err(error) => tracing::warn!(
+                    vehicle_id=%vehicle_id,
+                    signal=signal.as_str(),
+                    error=%error,
+                    "trips could not be settled again after a late cold limit"
+                ),
+            }
+        });
     }
 }
 

@@ -23,6 +23,9 @@ const FEED_GAP: Duration = Duration::minutes(15);
 /// Driving is taken as missed only this far from the last news and from the
 /// next, since the main feed can be a little ahead or behind.
 const MISSED_DRIVE_MARGIN: Duration = Duration::minutes(2);
+/// The stored vehicle time can lag the newest report by this much, so after a
+/// start a snapshot must beat it by as much to be new.
+const NEWS_STEP: Duration = Duration::seconds(5);
 /// How far back the first report after a start looks for trips to settle
 /// again, in case the last run stopped between saving one and settling it.
 const RESTART_LOOKBACK: Duration = Duration::days(1);
@@ -39,9 +42,18 @@ const SWEEP_BACK: Duration = Duration::hours(3);
 #[derive(Debug, Default)]
 pub(super) struct Continuity {
     heard_at: Option<DateTime<Utc>>,
-    /// When something new last came, rather than a snapshot sent again.
-    news_at: Option<DateTime<Utc>>,
+    news: Option<News>,
     swept_at: Option<DateTime<Utc>>,
+}
+
+/// The last time the vehicle told something new, rather than Rivian sending
+/// an old snapshot again.
+#[derive(Debug, Clone, Copy)]
+struct News {
+    /// When it came. After a start, the vehicle's own time stands in for it.
+    came_at: DateTime<Utc>,
+    /// The newest time the vehicle has put on a report.
+    reported_at: DateTime<Utc>,
 }
 
 impl Continuity {
@@ -100,18 +112,21 @@ async fn mark_down(
     seen.drive_data.feed_was_down(pool, vehicle_id, since).await
 }
 
-/// Note that something new came. If the vehicle was driving since the last
+/// Note a report that is not an exact repeat. Only one dated later than any
+/// before it is news: after a start every old snapshot looks unseen. If the
+/// vehicle was driving since the last
 /// time, the feed missed that drive, whatever the socket carried meanwhile.
 /// Call it before [`record_vehicle_reported`], which moves the time a fresh
 /// start goes by.
 pub(super) async fn record_news(
     pool: &PgPool,
     vehicle_id: Uuid,
+    reported_at: DateTime<Utc>,
     now: DateTime<Utc>,
     seen: &mut CollectorMemory,
 ) {
-    let previous = match seen.continuity.news_at {
-        Some(at) => Ok(Some(at)),
+    let previous = match seen.continuity.news {
+        Some(news) => Ok(Some(news)),
         None => sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
             "SELECT last_vehicle_reported_at FROM riviamigo.parallax_collector_state
              WHERE vehicle_id = $1",
@@ -119,14 +134,22 @@ pub(super) async fn record_news(
         .bind(vehicle_id)
         .fetch_optional(pool)
         .await
-        .map(Option::flatten),
+        .map(|stored| {
+            stored.flatten().map(|at| News {
+                came_at: at,
+                reported_at: at,
+            })
+        }),
     };
     let marked = match previous {
         Ok(Some(previous)) => {
             // Until this succeeds it is the time to go back to.
-            seen.continuity.news_at = Some(previous);
-            match drove_between(pool, vehicle_id, previous, now).await {
-                Ok(true) => mark_down(pool, vehicle_id, previous, seen).await,
+            seen.continuity.news = Some(previous);
+            if reported_at < previous.reported_at + NEWS_STEP {
+                return;
+            }
+            match drove_between(pool, vehicle_id, previous.came_at, now).await {
+                Ok(true) => mark_down(pool, vehicle_id, previous.came_at, seen).await,
                 Ok(false) => Ok(()),
                 Err(error) => Err(error),
             }
@@ -135,7 +158,12 @@ pub(super) async fn record_news(
         Err(error) => Err(error),
     };
     match marked {
-        Ok(()) => seen.continuity.news_at = Some(now),
+        Ok(()) => {
+            seen.continuity.news = Some(News {
+                came_at: now,
+                reported_at,
+            });
+        }
         // Tried again with the next report.
         Err(error) => {
             tracing::debug!(vehicle_id = %vehicle_id, error = %error, "missed parallax drive could not be checked");
@@ -144,7 +172,8 @@ pub(super) async fn record_news(
 }
 
 /// Whether the main feed saw the vehicle move well inside a span in which
-/// Parallax told nothing new.
+/// Parallax told nothing new. Not every vehicle sends a speed, so a saved trip
+/// or a higher odometer will do.
 async fn drove_between(
     pool: &PgPool,
     vehicle_id: Uuid,
@@ -156,8 +185,17 @@ async fn drove_between(
         return Ok(false);
     }
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM timeseries.telemetry
-                        WHERE vehicle_id = $1 AND ts > $2 AND ts < $3 AND speed_mph > 0)",
+        "SELECT EXISTS (SELECT 1 FROM riviamigo.trips
+                        WHERE vehicle_id = $1 AND started_at < $3 AND ended_at > $2)
+             OR EXISTS (SELECT 1 FROM timeseries.telemetry
+                        WHERE vehicle_id = $1 AND ts > $2 AND ts < $3 AND speed_mph > 0)
+             OR COALESCE(
+                 (SELECT odometer_miles FROM timeseries.telemetry
+                  WHERE vehicle_id = $1 AND ts > $2 AND ts < $3 AND odometer_miles IS NOT NULL
+                  ORDER BY ts DESC LIMIT 1)
+                 > (SELECT odometer_miles FROM timeseries.telemetry
+                    WHERE vehicle_id = $1 AND ts > $2 AND ts < $3 AND odometer_miles IS NOT NULL
+                    ORDER BY ts LIMIT 1), false)",
     )
     .bind(vehicle_id)
     .bind(from)

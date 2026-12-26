@@ -41,7 +41,7 @@ impl Feed {
     async fn reports(&mut self, minute: i64) {
         let at = self.at(minute);
         record_heard(&self.pool, self.vehicle, at, &mut self.seen).await;
-        record_news(&self.pool, self.vehicle, at, &mut self.seen).await;
+        record_news(&self.pool, self.vehicle, at, at, &mut self.seen).await;
         record_vehicle_reported(&self.pool, self.vehicle, at, &mut self.seen).await;
     }
 
@@ -51,6 +51,14 @@ impl Feed {
             let at = self.at(minute);
             record_heard(&self.pool, self.vehicle, at, &mut self.seen).await;
         }
+    }
+
+    /// A frame arrives at `minute` that this run has not seen, dated `dated`.
+    async fn unseen_snapshot(&mut self, minute: i64, dated: i64) {
+        let (at, dated) = (self.at(minute), self.at(dated));
+        record_heard(&self.pool, self.vehicle, at, &mut self.seen).await;
+        record_news(&self.pool, self.vehicle, dated, at, &mut self.seen).await;
+        record_vehicle_reported(&self.pool, self.vehicle, dated, &mut self.seen).await;
     }
 
     async fn trailer(&mut self, connected: bool, changed: i64) {
@@ -189,7 +197,9 @@ async fn a_sleeping_vehicle_is_not_an_outage() {
     }
     feed.reports(185).await;
     let trip = feed.drives(186, 206).await;
-    feed.reports(190).await;
+    for minute in 186..=206 {
+        feed.reports(minute).await;
+    }
     feed.heartbeat(207).await;
     assert_eq!(feed.towed(trip).await, Some(true));
     assert_eq!(feed.stored().await, [Some("true".to_owned())]);
@@ -283,7 +293,7 @@ async fn a_state_unchanged_through_a_drive_heard_only_as_repeats_is_restored() {
 
     // Also across a restart, when only the database knows the last report.
     feed.heartbeat(119).await;
-    feed.seen.continuity.news_at = None;
+    feed.seen.continuity.news = None;
     feed.reports(120).await;
     feed.heartbeat(120).await;
     assert_eq!(feed.towed(trip).await, None);
@@ -321,5 +331,63 @@ async fn an_outage_noticed_late_leaves_what_was_told_since() {
         feed.stored().await,
         [Some("true".to_owned()), None, Some("false".to_owned())]
     );
+    feed.pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn a_restart_among_repeats_does_not_hide_the_missed_drive() {
+    let (_database, pool) = test_pool("riviamigo_feed_stale_restart_test").await;
+    let mut feed = Feed::new(pool).await;
+    feed.reports(0).await;
+    feed.trailer(false, -30).await;
+    let towing = feed.drives(60, 90).await;
+    feed.only_repeats(1, 119).await;
+    feed.heartbeat(119).await;
+
+    // Rivian still sends the old snapshots, and to a new run they look new.
+    feed.seen = CollectorMemory::default();
+    for dated in [-30, 0] {
+        feed.unseen_snapshot(120, dated).await;
+    }
+    feed.trailer(false, -30).await;
+    feed.only_repeats(121, 180).await;
+    feed.unseen_snapshot(180, 175).await;
+    feed.trailer(false, 175).await;
+    feed.heartbeat(180).await;
+    assert_eq!(feed.towed(towing).await, None);
+    feed.pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn a_vehicle_without_a_speed_still_shows_it_drove() {
+    let (_database, pool) = test_pool("riviamigo_feed_no_speed_test").await;
+    let feed = Feed::new(pool).await;
+    let drove =
+        |from: i64, to: i64| drove_between(&feed.pool, feed.vehicle, feed.at(from), feed.at(to));
+    for (minute, miles) in [(10, 100.0), (20, 100.0), (30, 104.0)] {
+        sqlx::query(
+            "INSERT INTO timeseries.telemetry (vehicle_id, ts, odometer_miles) VALUES ($1, $2, $3)",
+        )
+        .bind(feed.vehicle)
+        .bind(feed.at(minute))
+        .bind(miles)
+        .execute(&feed.pool)
+        .await
+        .unwrap();
+    }
+    assert!(!drove(5, 25).await.unwrap());
+    assert!(drove(5, 40).await.unwrap());
+
+    sqlx::query("INSERT INTO riviamigo.trips (vehicle_id, started_at, ended_at, duration_seconds) VALUES ($1, $2, $3, 600)")
+        .bind(feed.vehicle)
+        .bind(feed.at(50))
+        .bind(feed.at(60))
+        .execute(&feed.pool)
+        .await
+        .unwrap();
+    assert!(drove(45, 70).await.unwrap());
+    assert!(!drove(61, 90).await.unwrap());
     feed.pool.close().await;
 }
