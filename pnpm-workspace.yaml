@@ -43,6 +43,15 @@ peerDependencyRules:
   allowedVersions:
     '@typescript-eslint/parser>typescript': '>=7 <8'
 
+# domutils 4.1 has the fix, but css-select 5, cheerio and renderkid need 2 or 3
+# and break with 4. It is used only to build the docs site from this repo's own
+# pages, and both advisories are slow processing of hostile markup. The security
+# workflow makes this exception expire.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-42h4-gpjh-8xhf
+    - GHSA-67qx-9g9r-35qr
+
 overrides:
   '@babel/core': 7.29.7
   'sockjs>uuid': 11.1.1

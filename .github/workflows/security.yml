@@ -92,7 +92,15 @@ jobs:
       - name: pnpm audit
         if: github.event_name != 'pull_request'
         shell: bash
-        run: pnpm audit --prod --audit-level=high
+        run: |
+          # domutils (docs build only) has no fixed version that cheerio and
+          # css-select accept yet. The two ignored advisories are listed in
+          # pnpm-workspace.yaml; remove them once cheerio uses domutils 4.
+          if [[ "$(date -u +%F)" > "2027-03-07" ]]; then
+            echo "domutils exception expired; check whether cheerio accepts domutils 4.1 or later"
+            exit 1
+          fi
+          pnpm audit --prod --audit-level=high
       - name: Secret scan
         uses: gitleaks/gitleaks-action@dcedce43c6f43de0b836d1fe38946645c9c638dc # v2
         env:
