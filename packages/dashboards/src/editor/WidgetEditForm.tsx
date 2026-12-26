@@ -345,7 +345,8 @@ export function WidgetEditForm({
           </Field>
         </Section>
 
-        {sensorMode ? (
+        {/* Cost per Mile works out its own figure, so there is no source or formula to pick. */}
+        {sensorMode && dataSource !== 'costPerMile' ? (
           <Section title="Sensor">
             <Field label="Data source">
               <SelectPicker
@@ -956,7 +957,8 @@ function isSensorDataSource(value: unknown): value is SensorDataSource {
     value === 'metric' ||
     value === 'batteryHealth' ||
     value === 'chargingSummary' ||
-    value === 'vehicleStatus'
+    value === 'vehicleStatus' ||
+    value === 'costPerMile'
   );
 }
 

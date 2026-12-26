@@ -6,7 +6,7 @@ export type SensorIconKey = string;
 
 /** Background-graph mode. `daily_delta` renders per-day activity or change. */
 export type SensorChartType = MiniSparklineType | 'daily_delta' | 'none';
-export type SensorDataSource = 'metric' | 'batteryHealth' | 'chargingSummary' | 'efficiencySummary' | 'vehicleStatus';
+export type SensorDataSource = 'metric' | 'batteryHealth' | 'chargingSummary' | 'efficiencySummary' | 'vehicleStatus' | 'costPerMile';
 export type SensorDataAccent = Extract<ChartColorToken, `series-${string}`>;
 export type SensorValueColor = 'accent' | 'data' | 'default';
 
@@ -53,6 +53,7 @@ export const SENSOR_DEFINITIONS: SensorDefinition[] = [
   { id: 'trip_miles', title: 'Miles Driven', metric: 'trip_miles', icon: 'lucide:map', chartType: 'line', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-03', accent: true },
   { id: 'avg_trip_duration', title: 'Avg Duration', metric: 'avg_trip_duration', icon: 'lucide:clock-3', chartType: 'bar', valueMode: 'latest' },
   { id: 'avg_trip_speed_mph', title: 'Avg Speed', metric: 'avg_trip_speed_mph', icon: 'lucide:circle-gauge', chartType: 'line', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-07', helpText: "Distance driven ÷ total trip time, stops included, so it's lower than your cruising speed." },
+  { id: 'cost_per_mile', title: 'Cost per Mile', dataSource: 'costPerMile', unit: 'USD/mi', icon: 'lucide:dollar-sign', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-08' },
   { id: 'battery_level', title: 'Current SOC', metric: 'battery_level', icon: 'lucide:battery', chartType: 'area', valueMode: 'latest', accent: true },
   { id: 'range_miles', title: 'Estimated Range', metric: 'range_miles', icon: 'lucide:route', chartType: 'area', valueMode: 'latest' },
   { id: 'odometer_miles', title: 'Odometer', metric: 'odometer_miles', icon: 'lucide:route', chartType: 'daily_delta', valueMode: 'latest', cumulative: true },

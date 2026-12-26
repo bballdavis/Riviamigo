@@ -25,7 +25,8 @@ export type DashboardChartSource =
   | 'projected_range_mileage'
   | 'tire_pressure_trips'
   | 'charging_cost'
-  | 'daily_driving';
+  | 'daily_driving'
+  | 'cost_per_mile';
 
 export interface DashboardChartDefinition {
   id: string;
@@ -104,6 +105,11 @@ const CHART_ROUTING: Record<string, DashboardChartRouting> = {
   },
   'charging-weekly-energy': {
     source: 'charging_weekly_energy',
+    defaultSize: { w: 12, h: 4 },
+    minSize: { w: 4, h: 3 },
+  },
+  'cost-per-mile': {
+    source: 'cost_per_mile',
     defaultSize: { w: 12, h: 4 },
     minSize: { w: 4, h: 3 },
   },
@@ -306,6 +312,7 @@ export function validateBundledRendererDefinition(
       'daily-energy-bars',
       'charging-cost-bars',
       'daily-driving-bars',
+      'cost-per-mile-bars',
       'phantom-drain',
       'tire-pressure-timeline',
     ].includes(capability.renderer);
@@ -428,6 +435,14 @@ export function getChartSettingsCapabilities(
         timeFilter: false,
         axes: {
           y: axisCapability('Distance', definition.yUnit),
+        },
+        xDomainSource: 'dashboard-timeframe',
+      };
+    case 'cost_per_mile':
+      return {
+        timeFilter: false,
+        axes: {
+          y: axisCapability('Cost', definition.yUnit),
         },
         xDomainSource: 'dashboard-timeframe',
       };

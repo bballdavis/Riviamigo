@@ -730,6 +730,30 @@ export interface DrivingDay {
   max_speed_mph: number | null;
 }
 
+/** One local day of `GET /v1/trips/cost-per-mile`. */
+export interface DrivingCostDay {
+  /** `YYYY-MM-DD` in the app timezone. */
+  day_local: string;
+  day_start: string;
+  /** Trips with an energy reading only. */
+  distance_miles: number;
+  drive_energy_kwh: number;
+  parked_energy_kwh: number;
+  /** Charge sessions with a known cost only. */
+  priced_cost_usd: number;
+  priced_energy_kwh: number;
+  /** The price of the day's last charge with a cost. */
+  last_price_per_kwh: number | null;
+}
+
+export interface DrivingCost {
+  days: DrivingCostDay[];
+  /** The price of the most recent charge with a cost before the range. */
+  earlier_price_per_kwh: number | null;
+  /** False with a tag filter on: parked energy belongs to no trip. */
+  parked_included: boolean;
+}
+
 export interface ChargingChartSeries {
   daily: ChargingChartDailyPoint[];
   daily_sessions: ChargingChartSessionPoint[];

@@ -474,6 +474,25 @@ pub(crate) async fn fetch_validated_idle_drain_periods_for_chart(
     .await
 }
 
+/// The same periods, however many there are, for totals that must not stop at a limit.
+pub(crate) async fn fetch_all_validated_idle_drain_periods(
+    pool: &sqlx::PgPool,
+    vehicle_id: Uuid,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Result<Vec<PhantomPeriod>, AppError> {
+    fetch_idle_drain_periods(
+        pool,
+        vehicle_id,
+        from,
+        to,
+        CHART_MIN_DURATION_HOURS,
+        usize::MAX,
+        false,
+    )
+    .await
+}
+
 fn derive_phantom_period(row: PhantomCandidateRow) -> PhantomPeriod {
     let duration_hours = row.duration_hours.max(0.0);
     let duration_seconds = duration_hours * 3600.0;

@@ -1,5 +1,6 @@
 import {
   formatAltitude,
+  formatCostPerMile,
   formatCurrency,
   formatDistanceKm,
   formatDuration,
@@ -158,6 +159,7 @@ export function formatMetricValue(
   if (unit === 'km') return formatDistanceKm(value, digits);
   if (unit === 'kWh') return formatKwh(value, digits);
   if (unit === 'USD') return formatCurrency(value, null, digits);
+  if (unit === 'USD/mi') return formatCostPerMile(value, digits);
   if (unit === 'Wh/mi') return formatEfficiency(value, digits);
   if (unit === 'min') return formatDuration(value);
   if (unit === '%') return `${value.toFixed(digits ?? (value >= 10 ? 0 : 1))}%`;

@@ -375,6 +375,64 @@
     }
   },
   {
+    "slug": "cost-per-mile",
+    "name": "Cost per Mile",
+    "description": "What the energy for driving cost per mile, with parked energy on top.",
+    "enabled": true,
+    "definition": {
+      "schemaVersion": 1,
+      "placements": [{ "dashboardSlug": "overview" }, { "dashboardSlug": "trips" }],
+      "timeframe": { "mode": "dashboard" },
+      "sources": [
+        {
+          "id": "main",
+          "sourceId": "trips.cost-per-mile",
+          "params": { "grouping": "week" },
+          "filters": [],
+          "inherit": { "vehicle": true, "timeframe": true, "tripTags": true }
+        }
+      ],
+      "x": { "field": { "sourceBindingId": "main", "field": "day_start" }, "kind": "time" },
+      "series": [
+        {
+          "id": "driving_cost_per_mi",
+          "label": "Driving",
+          "y": { "sourceBindingId": "main", "field": "driving_cost_per_mi" },
+          "mark": "bar",
+          "yAxis": "y",
+          "color": { "mode": "token", "token": "accent" },
+          "transforms": [],
+          "visibleInLegend": true,
+          "stackId": "period"
+        },
+        {
+          "id": "parked_cost_per_mi",
+          "label": "Parked",
+          "y": { "sourceBindingId": "main", "field": "parked_cost_per_mi" },
+          "mark": "bar",
+          "yAxis": "y",
+          "color": { "mode": "token", "token": "sky" },
+          "transforms": [],
+          "visibleInLegend": true,
+          "stackId": "period"
+        }
+      ],
+      "axes": {
+        "x": { "scale": "linear", "domain": { "mode": "auto" } },
+        "y": { "scale": "linear", "unit": "USD/mi", "domain": { "mode": "auto", "includeZero": true } }
+      },
+      "display": {
+        "legend": "auto",
+        "grid": true,
+        "tooltip": true,
+        "timeFilter": "raw",
+        "curveSmoothness": "straight",
+        "emptyTitle": "No driving with a known price for this period"
+      },
+      "interaction": { "panZoom": true, "touchExplore": true, "connectGaps": false }
+    }
+  },
+  {
     "slug": "daily-driving",
     "name": "Daily Driving",
     "description": "Distance driven per day, week, or month.",

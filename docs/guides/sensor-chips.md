@@ -80,6 +80,9 @@ The **Sensor** section decides which number the chip shows. Start with a
 | **Charging summary** | Charging totals for the dashboard's selected dates | A **value path** or a **formula** |
 | **Vehicle status** | The vehicle's latest live status | A **value path** or a **formula** |
 
+The built-in **Cost per Mile** chip works out its own figure, so it has no
+**Sensor** section. See [Cost per Mile](./trips.md#cost-per-mile).
+
 ### Metric catalog
 
 Pick a **Metric**. Riviamigo calculates its value for the dashboard's selected

@@ -2272,7 +2272,7 @@ export function buildTimeframeParams(from: string | null, to: string | null, lif
   };
 }
 
-function buildTripTagFilterParams(filters?: { tagIds?: string[]; tagMatch?: 'all' | 'any'; untagged?: boolean }) {
+export function buildTripTagFilterParams(filters?: { tagIds?: string[]; tagMatch?: 'all' | 'any'; untagged?: boolean }) {
   const tagIds = [...new Set(filters?.tagIds ?? [])].sort();
   if (tagIds.length > 0) {
     return {
