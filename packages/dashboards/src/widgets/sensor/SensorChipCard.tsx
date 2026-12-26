@@ -231,7 +231,7 @@ export function SensorChipCard({
           <div className={cn('mt-1.5 flex items-baseline gap-1', valueBadge && 'flex-wrap justify-between')}>
             {value}
             {inlineSecondary ? (
-              <span className="min-w-0 truncate font-mono text-sm tabular-nums text-fg-tertiary">{inlineSecondary}</span>
+              <span className="ml-1 min-w-0 truncate font-mono text-sm tabular-nums text-fg-tertiary">{inlineSecondary}</span>
             ) : null}
             {/* The narrowest chips have no room beside the value, so there every badge goes under it. */}
             {valueBadge ? <span className="flex shrink-0 self-center @max-[7.25rem]/chip:basis-full">{valueBadge}</span> : null}
