@@ -718,6 +718,7 @@ async fn an_upgrade_from_schema_0059_finds_past_fees_and_changes_no_cost() {
     // Back to the released schema, with its costs in place.
     sqlx::raw_sql(
         "ALTER TABLE riviamigo.charge_sessions DROP COLUMN session_fee_usd;
+         ALTER TABLE riviamigo.user_preferences DROP COLUMN trips_view, DROP COLUMN overview_vehicle_style;
          DELETE FROM public._sqlx_migrations WHERE version > 59;",
     )
     .execute(&f.pool)
@@ -782,6 +783,8 @@ async fn migration_0061_applies_on_top_of_0059_with_existing_sessions() {
     sqlx::raw_sql(
         "INSERT INTO riviamigo.users (id, email)
            VALUES ('00000000-0000-0000-0000-000000000001', 'old@example.test');
+         INSERT INTO riviamigo.user_preferences (user_id, overview_view)
+           VALUES ('00000000-0000-0000-0000-000000000001', 'map');
          INSERT INTO riviamigo.vehicles (id, user_id, rivian_vehicle_id, model, name)
            VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'old', 'R1T', 'Old');
          INSERT INTO riviamigo.vehicle_memberships (vehicle_id, user_id, role, is_default)
@@ -817,4 +820,17 @@ async fn migration_0061_applies_on_top_of_0059_with_existing_sessions() {
     .await
     .unwrap();
     assert_eq!(fees, [Some(0.99), Some(0.0), None, None]);
+
+    // Migrations 0063 and 0064: preferences saved before them start on the trip
+    // map and the corner chips.
+    let views: (String, String, String) = sqlx::query_as(
+        "SELECT overview_view, trips_view, overview_vehicle_style FROM riviamigo.user_preferences",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        views,
+        ("map".to_string(), "map".to_string(), "chips".to_string())
+    );
 }

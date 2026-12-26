@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Battery, Car, CheckCircle2, CircleAlert, Gauge, LocateFixed, Lock, Maximize2, Minimize2, Package, PackageOpen, Route, TriangleAlert, Unlock } from 'lucide-react';
+import { Battery, Car, Gauge, LocateFixed, Lock, Maximize2, Minimize2, Package, PackageOpen, Route, Unlock } from 'lucide-react';
 import { PiPlugsConnectedFill, PiPlugsFill } from 'react-icons/pi';
 import { AuthenticatedVehicleArtwork, resolveVehicleArtwork, useAuth, useCurrentVehicleStatus, useUpdateOverviewMapExpanded, useUpdateOverviewView, useUserPreferences, useVehicleNavigation, useVehicles, useVehicleArtwork } from '@riviamigo/hooks';
-import { formatMiles, formatPressure } from '@riviamigo/ui/lib/utils';
-import { DEFAULT_TARGET_TIRE_PRESSURE_PSI, formatTireLabel, getTireHealthLegend, getTireHealthTone, tireHealthBorderClass } from '@riviamigo/ui/lib/vehicleTires';
+import { formatMiles } from '@riviamigo/ui/lib/utils';
 import { AssistantWave, FrunkIcon, InfoMark, LiftgateIcon, Tooltip } from '@riviamigo/ui/primitives';
 import { isVehicleCharging } from '@riviamigo/types';
-import type { VehicleImages, VehicleNavigation, VehicleStatus } from '@riviamigo/types';
+import type { OverviewVehicleStyle, VehicleImages, VehicleNavigation, VehicleStatus } from '@riviamigo/types';
 import { StatInfo } from '../sensor/StatInfo';
 import { statusReason } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
@@ -17,18 +16,17 @@ import { resolveOverviewStatIds } from './overviewStats';
 import { getOverviewStatRequirements, presentOverviewStat, type OverviewStatData } from './overviewStatDisplay';
 import { useOverviewStatData, useUnitPreferencesVersion } from './useOverviewStatData';
 import { resolveOverviewMapOptions, resolveVehicleFacingDeg, type OverviewMapOptions, type OverviewView } from './overviewMap';
-import { OverviewDoorPill } from './OverviewDoorPill';
+import { OverviewVehicleStatus } from './OverviewVehicleStatus';
+import { useOverviewVehicleStyle } from './useOverviewVehicleStyle';
 import { OverviewRangeStat, hasRangeSummary, type OverviewRange } from './OverviewRangeStat';
 import { rangeLabelOf } from '../sensor/rangeSummaryParts';
 import { OverviewLocationMap } from './OverviewLocationMap';
 import { createMapFrameSource, OverviewDriveWave } from './OverviewDriveWave';
 import { DRIVE_WAVE_HEIGHT } from './overviewDriveWaveLayout';
 import { resolveVehicleLocks, type VehicleLocks } from './overviewLocks';
-import { endBadgeMidpointPct, LARGE_END_BADGE_REM, R2_PICTURE_END_BADGES, resolveVehicleFrame, resolveVehicleUnitTransform, SHARED_END_BADGES, SMALL_END_BADGE_REM, type VehicleEndBadges } from './overviewVehicleLayout';
+import { endBadgeMidpointPct, LARGE_END_BADGE_REM, R2_PICTURE_END_BADGES, resolveVehicleFrame, resolveVehicleUnitTransform, SHARED_END_BADGES, SMALL_END_BADGE_REM, type VehicleEndBadges, type VehicleFrame } from './overviewVehicleLayout';
 
 type AnchorSet = {
-  tire: { rl: string; fl: string; rr: string; fr: string };
-  doorLocks: { rl: string; fl: string; rr: string; fr: string };
   /** The rear gate and frunk badges. They also decide where the whole unit sits in its panel. */
   endBadges: VehicleEndBadges;
   sideBinLeftCover?: string;
@@ -40,8 +38,6 @@ type AnchorSet = {
 const R1T_OVERVIEW_FALLBACK_CROSS_AXIS_SCALE = 509 / 446;
 
 const SHARED_OVERVIEW_ANCHORS: AnchorSet = {
-  tire: { rl: 'left-[27%] top-[0%]', fl: 'left-[82%] top-[0%]', rr: 'left-[27%] top-[102%]', fr: 'left-[82%] top-[102%]' },
-  doorLocks: { rl: 'left-[43%] top-[-0%]', fl: 'left-[60%] top-[-0%]', rr: 'left-[43%] top-[102%]', fr: 'left-[60%] top-[102%]' },
   endBadges: SHARED_END_BADGES,
 };
 
@@ -142,6 +138,7 @@ function OverviewVehicleWidget({ instance, ctx }: { instance: WidgetInstance; ct
   const preferences = useUserPreferences().data;
   const savedView = preferences?.overview_view === 'map' ? 'map' : 'cluster';
   const savedMapExpanded = preferences?.overview_map_expanded === true;
+  const statusStyle = useOverviewVehicleStyle();
   const updateOverviewView = useUpdateOverviewView();
   const updateOverviewMapExpanded = useUpdateOverviewMapExpanded();
   const [chosenView, setChosenView] = useState<OverviewView | null>(null);
@@ -172,6 +169,7 @@ function OverviewVehicleWidget({ instance, ctx }: { instance: WidgetInstance; ct
       onViewChange={changeView}
       mapExpanded={chosenMapExpanded ?? savedMapExpanded}
       onMapExpandedChange={changeMapExpanded}
+      statusStyle={statusStyle}
     />
   );
 }
@@ -192,6 +190,7 @@ export function CurrentVehicleStatePanel({
   onViewChange,
   mapExpanded: controlledMapExpanded,
   onMapExpandedChange,
+  statusStyle = 'chips',
 }: {
   status: VehicleStatus | null | undefined;
   /** The route the vehicle is navigating and its arrival time, while it has one. */
@@ -215,6 +214,8 @@ export function CurrentVehicleStatePanel({
   /** Controlled map expansion (the widget saves it per user); uncontrolled starts collapsed. */
   mapExpanded?: boolean | undefined;
   onMapExpandedChange?: ((expanded: boolean) => void) | undefined;
+  /** How the doors and tires are shown around the vehicle. Null while the user's choice is loading: they wait for it. */
+  statusStyle?: OverviewVehicleStyle | null | undefined;
 }) {
   const [uncontrolledView, setUncontrolledView] = useState<OverviewView>('cluster');
   const view = controlledView ?? uncontrolledView;
@@ -283,12 +284,6 @@ export function CurrentVehicleStatePanel({
   const [mapFrames] = useState(createMapFrameSource);
   const [imageStageHeight, setImageStageHeight] = useState(0);
   const [imageStageWidth, setImageStageWidth] = useState(0);
-  const tires = {
-    fl: makeTireDisplay(status?.tire_fl_psi, status?.tire_fl_status, targetTirePressurePsi),
-    fr: makeTireDisplay(status?.tire_fr_psi, status?.tire_fr_status, targetTirePressurePsi),
-    rl: makeTireDisplay(status?.tire_rl_psi, status?.tire_rl_status, targetTirePressurePsi),
-    rr: makeTireDisplay(status?.tire_rr_psi, status?.tire_rr_status, targetTirePressurePsi),
-  };
   const stats = resolveOverviewStatIds(statIds).map((id) => ({ id, ...presentOverviewStat(id, status, statData) }));
   const rearGateLock = vehicleModel === 'R1T'
     ? status?.closure_tailgate_locked
@@ -388,27 +383,25 @@ export function CurrentVehicleStatePanel({
           <div className="absolute inset-1 z-10 flex items-center justify-center">
             {overheadArtworkAvailable ? (
               <VehicleArtFrame artwork={overheadArtwork} fallbackSource={localOverheadFallback} heightPx={imageStageHeight} widthPx={imageStageWidth} endBadges={anchors.endBadges} unitTransform={unitTransform}>
-                <VehicleOverheadLayers base={baseOverheadLight ?? apiOverheadFallback} fallbackBase={localOverheadFallback} overlays={overlaysLight} darkClassName="dark:hidden" vehicleName={vehicleName} isR1tFallback={vehicleModel === 'R1T'} packagedArtCenterPct={packagedArtCenterPct} />
-                <VehicleOverheadLayers base={baseOverheadDark ?? apiOverheadFallback} fallbackBase={localOverheadFallback} overlays={overlaysDark} darkClassName="hidden dark:block" isR1tFallback={vehicleModel === 'R1T'} packagedArtCenterPct={packagedArtCenterPct} />
-                <VehicleLabel className={anchors.tire.rl} value={tires.rl.value} tone={tires.rl.tone} targetTirePressurePsi={targetTirePressurePsi} />
-                <VehicleLabel className={anchors.tire.fl} value={tires.fl.value} tone={tires.fl.tone} targetTirePressurePsi={targetTirePressurePsi} />
-                <VehicleLabel className={anchors.tire.rr} value={tires.rr.value} tone={tires.rr.tone} targetTirePressurePsi={targetTirePressurePsi} />
-                <VehicleLabel className={anchors.tire.fr} value={tires.fr.value} tone={tires.fr.tone} targetTirePressurePsi={targetTirePressurePsi} />
-                <OverviewDoorPill doorId="rear_left" edge="top" status={status} className={anchors.doorLocks.rl} />
-                <OverviewDoorPill doorId="front_left" edge="top" status={status} className={anchors.doorLocks.fl} />
-                <OverviewDoorPill doorId="rear_right" edge="bottom" status={status} className={anchors.doorLocks.rr} />
-                <OverviewDoorPill doorId="front_right" edge="bottom" status={status} className={anchors.doorLocks.fr} />
-                {vehicleModel === 'R1T' ? (
-                  <LockLabel className={REAR_BADGE_ANCHOR} locked={rearGateLock} title={rearGateLockTitle} />
-                ) : (
-                  <ClosureLabel className={REAR_BADGE_ANCHOR} closed={status?.closure_liftgate_closed} locked={status?.closure_liftgate_locked} title="Liftgate" icon={LiftgateIcon} description="The rear hatch that opens upward for cargo access." />
-                )}
-                <ClosureLabel className={FRONT_BADGE_ANCHOR} closed={status?.closure_frunk_closed} locked={status?.closure_frunk_locked} title="Frunk" icon={FrunkIcon} description="The front trunk under the hood." />
-                {vehicleModel === 'R1T' && anchors.sideBinLeftCover && (
-                  <ClosureLabel className={anchors.sideBinLeftCover} closed={status?.side_bin_left_closed} title="Left side bin cover" />
-                )}
-                {vehicleModel === 'R1T' && anchors.sideBinRightCover && (
-                  <ClosureLabel className={anchors.sideBinRightCover} closed={status?.side_bin_right_closed} title="Right side bin cover" />
+                {(frame) => (
+                  <>
+                    <VehicleOverheadLayers base={baseOverheadLight ?? apiOverheadFallback} fallbackBase={localOverheadFallback} overlays={overlaysLight} darkClassName="dark:hidden" vehicleName={vehicleName} isR1tFallback={vehicleModel === 'R1T'} packagedArtCenterPct={packagedArtCenterPct} />
+                    <VehicleOverheadLayers base={baseOverheadDark ?? apiOverheadFallback} fallbackBase={localOverheadFallback} overlays={overlaysDark} darkClassName="hidden dark:block" isR1tFallback={vehicleModel === 'R1T'} packagedArtCenterPct={packagedArtCenterPct} />
+                    {vehicleModel === 'R1T' ? (
+                      <LockLabel className={REAR_BADGE_ANCHOR} locked={rearGateLock} title={rearGateLockTitle} />
+                    ) : (
+                      <ClosureLabel className={REAR_BADGE_ANCHOR} closed={status?.closure_liftgate_closed} locked={status?.closure_liftgate_locked} title="Liftgate" icon={LiftgateIcon} description="The rear hatch that opens upward for cargo access." />
+                    )}
+                    <ClosureLabel className={FRONT_BADGE_ANCHOR} closed={status?.closure_frunk_closed} locked={status?.closure_frunk_locked} title="Frunk" icon={FrunkIcon} description="The front trunk under the hood." />
+                    {vehicleModel === 'R1T' && anchors.sideBinLeftCover && (
+                      <ClosureLabel className={anchors.sideBinLeftCover} closed={status?.side_bin_left_closed} title="Left side bin cover" />
+                    )}
+                    {vehicleModel === 'R1T' && anchors.sideBinRightCover && (
+                      <ClosureLabel className={anchors.sideBinRightCover} closed={status?.side_bin_right_closed} title="Right side bin cover" />
+                    )}
+                    {/* After the side bins, so a door near one keeps its whole touch target. */}
+                    {statusStyle ? <OverviewVehicleStatus style={statusStyle} status={status} frame={frame} vehicleModel={vehicleModel} targetTirePressurePsi={targetTirePressurePsi} /> : null}
+                  </>
                 )}
               </VehicleArtFrame>
             ) : (
@@ -642,37 +635,6 @@ function ChargingStatus({ status }: { status: VehicleStatus | null | undefined }
   );
 }
 
-function VehicleLabel({
-  className,
-  value,
-  tone,
-  targetTirePressurePsi,
-}: {
-  className: string;
-  value: string;
-  tone: ReturnType<typeof getTireHealthTone>;
-  targetTirePressurePsi?: number | null | undefined;
-}) {
-  return (
-    <Tooltip
-      className={`absolute z-30 -translate-x-1/2 -translate-y-1/2 ${className}`}
-      content={<TireHealthTooltipContent targetTirePressurePsi={targetTirePressurePsi} />}
-      contentClassName="w-64 rounded-xl border-border/80 bg-bg-elevated/95 px-3 py-3 text-xs shadow-2xl backdrop-blur"
-    >
-      <span
-        data-testid="overview-tire-label"
-        className={`inline-flex whitespace-nowrap rounded-lg border bg-bg-elevated/90 py-1 font-mono leading-none text-fg shadow-sm backdrop-blur ${tireHealthBorderClass(tone)}`}
-        style={{
-          fontSize: 'clamp(0.5625rem, 2.125cqw, 0.6875rem)',
-          paddingInline: 'clamp(0.25rem, 1.54cqw, 0.5rem)',
-        }}
-      >
-        {value}
-      </span>
-    </Tooltip>
-  );
-}
-
 function LockLabel({ className, locked, title }: { className: string; locked: boolean | null | undefined; title?: string }) {
   const known = locked !== null && locked !== undefined;
   const unlocked = known && locked === false;
@@ -804,14 +766,14 @@ function VehicleLockBadge({ locks }: { locks: VehicleLocks }) {
         </div>
       )}
     >
-      {/* The pseudo-element widens the touch target to 44px without growing the badge. */}
+      {/* The pseudo-element widens the touch target to 44px without growing the badge, out to the panel's corner. */}
       <span
         data-testid="overview-lock-badge"
         data-lock-state={locks.state}
         role="img"
         aria-label={`Vehicle locks: ${copy.headline.toLowerCase()}`}
         tabIndex={0}
-        className={`relative inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow-sm backdrop-blur before:absolute before:-inset-2 before:content-[''] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent ${copy.badge}`}
+        className={`relative inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow-sm backdrop-blur before:absolute before:-bottom-[5px] before:-left-[5px] before:-right-[13px] before:-top-[13px] before:content-[''] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent ${copy.badge}`}
       >
         <Icon className="h-3.5 w-3.5" aria-hidden="true" />
       </span>
@@ -837,7 +799,8 @@ function VehicleArtFrame({
   endBadges: VehicleEndBadges;
   /** Slides the frame so the unit, measured across those two badges, is centered in its panel. */
   unitTransform: string;
-  children: React.ReactNode;
+  /** Drawn once there is a picture, with the frame's size. */
+  children: (frame: VehicleFrame) => React.ReactNode;
 }) {
   const fallbackArtwork = useVehicleArtwork(fallbackSource);
   // Wait for the real artwork rather than flashing the packaged fallback; the
@@ -860,16 +823,11 @@ function VehicleArtFrame({
       data-testid="overview-vehicle-art-frame"
       className="relative"
       style={{
-        containerType: 'inline-size',
         height: frame.height,
         width: frame.width,
         transform: unitTransform,
         '--vehicle-frame-height': `${frame.height}px`,
         '--vehicle-frame-width': `${frame.width}px`,
-        '--overview-door-rise': `${frame.doorRise}px`,
-        '--overview-door-spread': `${frame.doorSpread}px`,
-        '--overview-door-reach-out': frame.doorRise > 0 ? '16px' : '10px',
-        '--overview-door-reach-in': frame.doorRise > 0 ? '4px' : '10px',
         '--overview-rear-badge-x': `${endBadges.rearPct}%`,
         '--overview-front-badge-x': `${endBadges.frontPct}%`,
       } as React.CSSProperties}
@@ -878,7 +836,7 @@ function VehicleArtFrame({
         <div className="absolute inset-0 flex items-center">
           <AssistantWave label="Loading vehicle picture" />
         </div>
-      ) : frameArtworkSrc ? children : null}
+      ) : frameArtworkSrc ? children(frame) : null}
     </div>
   );
 }
@@ -966,45 +924,6 @@ function isCharging(status: VehicleStatus | null | undefined) {
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
-}
-
-function makeTireDisplay(psi: number | null | undefined, status: string | null | undefined, targetTirePressurePsi?: number | null) {
-  return {
-    value: formatTireLabel(psi, status),
-    tone: getTireHealthTone({ psi, status, targetPsi: targetTirePressurePsi }),
-  };
-}
-
-function TireHealthTooltipContent({ targetTirePressurePsi }: { targetTirePressurePsi?: number | null | undefined }) {
-  const entries = getTireHealthLegend(targetTirePressurePsi);
-  return (
-    <div className="grid gap-2">
-      <div className="grid gap-0.5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-fg-tertiary">Tire Pressure Health</p>
-        <p className="text-sm font-medium text-fg">Target: {formatPressure(targetTirePressurePsi ?? DEFAULT_TARGET_TIRE_PRESSURE_PSI)}</p>
-      </div>
-      {entries.map((entry) => (
-        <div key={entry.tone} className="flex items-start gap-2 rounded-lg border border-border/70 bg-bg-surface/65 px-2.5 py-2">
-          <span className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
-            entry.tone === 'success'
-              ? 'bg-status-positive/12 text-status-positive'
-              : entry.tone === 'warning'
-                ? 'bg-status-warning/12 text-status-warning'
-                : 'bg-status-danger/12 text-status-danger'
-          }`}>
-            {entry.tone === 'success' ? <CheckCircle2 className="h-3.5 w-3.5" /> : entry.tone === 'warning' ? <TriangleAlert className="h-3.5 w-3.5" /> : <CircleAlert className="h-3.5 w-3.5" />}
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-medium text-fg">{entry.label}</span>
-              <span className="font-mono text-[11px] text-fg-tertiary">{entry.rangeLabel}</span>
-            </div>
-            <p className="text-[11px] text-fg-secondary">{entry.detail}</p>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 registerWidget({

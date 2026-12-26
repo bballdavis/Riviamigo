@@ -1,6 +1,6 @@
 import type React from 'react';
 import type { DashboardTimeframe } from '@riviamigo/types';
-import type { TripTagMatch } from '@riviamigo/types';
+import type { TripTagMatch, TripsViewPreference } from '@riviamigo/types';
 import type { DashboardVisibilityState } from './dashboardVisibility';
 import type { DashboardComponentType, WidgetInstance } from './schema';
 import type { TripPeriodSelection } from './widgets/table/tripPeriodFilter';
@@ -27,6 +27,9 @@ export interface WidgetCtx {
   tripPeriodSelection?: TripPeriodSelection | null;
   /** Absent on a dashboard with neither Trip History nor Trip Map. */
   setTripPeriodSelection?: (next: TripPeriodSelection | null) => void;
+  /** The view the Trips page is on for this visit; null until it opens on the saved one. */
+  tripsView?: TripsViewPreference | null;
+  setTripsView?: (view: TripsViewPreference) => void;
   chargeSessionId?: string | null;
   chargeSessionActive?: boolean;
   chargeSessionEnergyKwh?: number | null;

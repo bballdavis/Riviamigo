@@ -19,6 +19,7 @@ import {
 } from '@riviamigo/dashboards';
 import type { DashboardConfig, WidgetCtx } from '@riviamigo/dashboards';
 import { useChartBarFilters } from './useChartBarFilters';
+import { useTripsViewVisit } from './useTripsViewVisit';
 import { Edit2, Save, Trash2 } from 'lucide-react';
 import { AppLayout } from '../layout/AppLayout';
 import { NoVehicleState } from '../layout/NoVehicleState';
@@ -206,7 +207,7 @@ function DashboardPageShellContent({
   showEfficiencyDisplayToggle = false,
   widgetCtx,
 }: DashboardPageShellProps) {
-  const { setActiveVehicleId } = useAuth();
+  const { setActiveVehicleId, userId } = useAuth();
   const setSessionVehicleId = setActiveVehicleId ?? (() => {});
   const {
     authReady,
@@ -311,6 +312,7 @@ function DashboardPageShellContent({
 
   const dashboardConfigId = activeConfig?.id ?? savedConfig?.id;
   const barFilters = useChartBarFilters(effectiveVehicleId, timeframe, slug, activeConfig?.widgets);
+  const tripsViewVisit = useTripsViewVisit(userId, slug);
   const { chargeSessionDayLocal, setChargeSessionDayLocal } = barFilters;
   const ctx = useMemo<WidgetCtx>(
     () => ({
@@ -321,6 +323,7 @@ function DashboardPageShellContent({
       from,
       to,
       ...barFilters,
+      ...tripsViewVisit,
       updateWidgetLayout,
       ...widgetCtx,
     }),
@@ -334,6 +337,7 @@ function DashboardPageShellContent({
       from,
       to,
       barFilters,
+      tripsViewVisit,
       updateWidgetLayout,
       widgetCtx,
     ],

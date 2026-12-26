@@ -3,7 +3,11 @@ import { DASHBOARD_GRID_COLUMNS, DASHBOARD_ROW_HEIGHT } from './dashboardModel';
 import { WidgetChrome } from './WidgetChrome';
 import { getWidgetForInstance, type WidgetCtx } from './registry';
 import type { WidgetInstance } from './schema';
+import { findTripsViewPair, foldTripsViewPair, TripsViewToggle, useTripsView, type TripsViewPair } from './tripsView';
 import { DashboardChartLinkProvider } from './widgets/chart/chartLinks';
+import { ChartSectionHeaderSlotContext } from './widgets/chart/chartSectionHeaderSlot';
+import { ChartPickMemoryContext } from './widgets/chart/useFavoriteChartSelection';
+import { TripPeriodChip } from './widgets/table/TripPeriodChip';
 
 /*
  * The view grid has three tiers, chosen by the grid's own width (a container
@@ -166,13 +170,82 @@ function DeferredWidget({
   return (
     <div ref={boundaryRef} className="h-full min-h-[inherit]">
       {visible ? children : (
-        <div className="h-full min-h-[10rem] animate-pulse rounded-xl border border-border bg-bg-surface" aria-label="Widget loading" />
+        <WidgetLoading />
       )}
     </div>
   );
 }
 
+function WidgetLoading() {
+  return (
+    <div className="h-full min-h-[10rem] animate-pulse rounded-xl border border-border bg-bg-surface" aria-label="Widget loading" />
+  );
+}
+
 export function DashboardGrid({ widgets, ctx }: DashboardGridProps) {
+  const pair = React.useMemo(() => findTripsViewPair(ctx.dashboardSlug, widgets), [ctx.dashboardSlug, widgets]);
+  return pair
+    ? <TripsDashboardGrid widgets={widgets} ctx={ctx} pair={pair} />
+    : <DashboardGridCells widgets={widgets} linkWidgets={widgets} ctx={ctx} />;
+}
+
+/** The Trips dashboard, with its charts and map taking turns in one cell. */
+function TripsDashboardGrid({ widgets, ctx, pair }: DashboardGridProps & { pair: TripsViewPair }) {
+  const { view, choose, showCharts } = useTripsView(ctx);
+  const [chartPicks] = React.useState(() => new Map());
+  const focusHandoff = React.useRef(false);
+  const shown = view === 'charts' ? pair.charts : pair.map;
+  const cells = React.useMemo(() => {
+    const { slot, others } = foldTripsViewPair(widgets, pair);
+    return [...others, { ...shown, layout: slot }];
+  }, [widgets, pair, shown]);
+  const onOpenSection = React.useCallback((sectionWidgetId: string) => {
+    if (sectionWidgetId === pair.charts.id) showCharts();
+  }, [pair.charts.id, showCharts]);
+  // Trip History names and clears a picked bar; without it that has to happen here.
+  const hasTripTable = widgets.some((widget) => widget.definitionId === 'trips.table');
+
+  return (
+    <ChartPickMemoryContext.Provider value={chartPicks}>
+      <DashboardGridCells
+        widgets={cells}
+        linkWidgets={widgets}
+        ctx={ctx}
+        onOpenSection={onOpenSection}
+        shared={{
+          widgetId: shown.id,
+          memberIds: [pair.charts.id, pair.map.id],
+          toggle: view === null ? null : <TripsViewToggle view={view} onChange={choose} focusHandoff={focusHandoff} />,
+          filterChip: hasTripTable || !ctx.tripPeriodSelection ? null : <TripPeriodChip ctx={ctx} />,
+        }}
+      />
+    </ChartPickMemoryContext.Provider>
+  );
+}
+
+interface SharedCell {
+  /** The widget showing in the cell. */
+  widgetId: string;
+  /** Every widget that takes turns in it. */
+  memberIds: string[];
+  /** Switches between them; null while the view to show is not known yet. */
+  toggle: React.ReactNode;
+  /** Names and clears the picked bar where no table does. */
+  filterChip: React.ReactNode;
+}
+
+function DashboardGridCells({
+  widgets,
+  linkWidgets,
+  ctx,
+  onOpenSection,
+  shared,
+}: DashboardGridProps & {
+  /** Widgets a card can link to, including one that is not showing. */
+  linkWidgets: readonly WidgetInstance[];
+  onOpenSection?: (sectionWidgetId: string) => void;
+  shared?: SharedCell;
+}) {
   // Reading order in the DOM is the flow order for the stack and reflow
   // tiers, and the keyboard order in every tier.
   const ordered = React.useMemo(() => orderWidgetsForReading(widgets), [widgets]);
@@ -180,7 +253,12 @@ export function DashboardGrid({ widgets, ctx }: DashboardGridProps) {
   const gridRef = React.useRef<HTMLDivElement | null>(null);
 
   return (
-    <DashboardChartLinkProvider widgets={widgets} dashboardSlug={ctx.dashboardSlug} rootRef={gridRef}>
+    <DashboardChartLinkProvider
+      widgets={linkWidgets}
+      dashboardSlug={ctx.dashboardSlug}
+      rootRef={gridRef}
+      onOpenSection={onOpenSection}
+    >
       <div className="@container/dashboard">
         <div
           ref={gridRef}
@@ -188,27 +266,81 @@ export function DashboardGrid({ widgets, ctx }: DashboardGridProps) {
           data-dashboard-grid="view"
           style={{ '--dashboard-row-height': `${DASHBOARD_ROW_HEIGHT}px` } as React.CSSProperties}
         >
-          {ordered.map((widget, index) => (
-            <div
-              key={widget.id}
-              data-widget-id={widget.id}
-              data-widget-type={widget.componentType}
-              data-widget-definition={widget.definitionId}
-              className={[
-                CELL_PLACEMENT_CLASS,
-                widget.componentType === 'chart' ? `${CHART_CELL_SIZE_CLASS} ${CHART_CELL_SCROLL_CLASS}` : CONTENT_CELL_SIZE_CLASS,
-                growsToFit(widget) ? '' : FIXED_CELL_CLASS,
-              ].filter(Boolean).join(' ')}
-              data-grows-to-fit={growsToFit(widget) ? 'true' : undefined}
-              style={cellStyle(widget, reflowSpans[index]!)}
-            >
-              <DeferredWidget enabled={shouldDeferWidget(widget)}>
-                <WidgetChrome instance={widget} ctx={ctx} mode="view" />
-              </DeferredWidget>
-            </div>
-          ))}
+          {ordered.map((widget, index) => {
+            const cellProps = {
+              'data-widget-id': widget.id,
+              'data-widget-type': widget.componentType,
+              'data-widget-definition': widget.definitionId,
+              style: cellStyle(widget, reflowSpans[index]!),
+            };
+            if (shared?.widgetId === widget.id) {
+              return (
+                <div
+                  key={shared.memberIds.join(' ')}
+                  {...cellProps}
+                  data-widget-slot={shared.memberIds.join(' ')}
+                  aria-busy={shared.toggle === null || undefined}
+                  // A definite height for both cards, so they fill the same box.
+                  className={`${CELL_PLACEMENT_CLASS} ${CHART_CELL_SIZE_CLASS} ${CHART_CELL_SCROLL_CLASS} ${FIXED_CELL_CLASS}`}
+                >
+                  <DeferredWidget enabled={shouldDeferWidget(widget)}>
+                    {shared.toggle === null ? <WidgetLoading /> : <SharedCellWidget key={widget.id} widget={widget} ctx={ctx} shared={shared} />}
+                  </DeferredWidget>
+                </div>
+              );
+            }
+            return (
+              <div
+                key={widget.id}
+                {...cellProps}
+                className={[
+                  CELL_PLACEMENT_CLASS,
+                  widget.componentType === 'chart' ? `${CHART_CELL_SIZE_CLASS} ${CHART_CELL_SCROLL_CLASS}` : CONTENT_CELL_SIZE_CLASS,
+                  growsToFit(widget) ? '' : FIXED_CELL_CLASS,
+                ].filter(Boolean).join(' ')}
+                data-grows-to-fit={growsToFit(widget) ? 'true' : undefined}
+              >
+                <DeferredWidget enabled={shouldDeferWidget(widget)}>
+                  <WidgetChrome instance={widget} ctx={ctx} mode="view" />
+                </DeferredWidget>
+              </div>
+            );
+          })}
         </div>
       </div>
     </DashboardChartLinkProvider>
+  );
+}
+
+/**
+ * The card showing in a shared cell, with the toggle at the cell's top left
+ * corner either way: first in a Charts section's own top row, or over the
+ * corner of the map. A switch then changes the card without moving the toggle.
+ */
+function SharedCellWidget({ widget, ctx, shared }: { widget: WidgetInstance; ctx: WidgetCtx; shared: SharedCell }) {
+  const { toggle, filterChip } = shared;
+  const headerSlot = React.useMemo(() => ({ leading: toggle, below: filterChip }), [toggle, filterChip]);
+  // The toggle already names the card, so its title does not sit above it.
+  const instance = { ...widget };
+  delete instance.title;
+  if (widget.componentType === 'chart') {
+    return (
+      <ChartSectionHeaderSlotContext.Provider value={headerSlot}>
+        <WidgetChrome instance={instance} ctx={ctx} mode="view" />
+      </ChartSectionHeaderSlotContext.Provider>
+    );
+  }
+  return (
+    <div className="relative h-full">
+      {/* Only the controls themselves take the pointer; the map keeps the rest. */}
+      <div className="pointer-events-none absolute left-0 top-0 z-10 flex flex-col items-start gap-2 [&>*]:pointer-events-auto">
+        <div className="rounded-lg shadow-lg">{toggle}</div>
+        {filterChip ? <div className="ml-2 rounded-lg bg-bg-surface shadow-lg">{filterChip}</div> : null}
+      </div>
+      {/* Its own stacking context keeps the map's loading and error layers under the toggle. */}
+      <div className="isolate h-full">
+        <WidgetChrome instance={instance} ctx={ctx} mode="view" />
+      </div>
+    </div>
   );
 }

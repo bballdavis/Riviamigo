@@ -1,9 +1,10 @@
 import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, queryKeys, themeClient, useAuth, useBasemapConfig, useUpdateMapStyle } from '@riviamigo/hooks';
+import { api, queryKeys, themeClient, useAuth, useBasemapConfig, useUpdateMapStyle, useUpdateOverviewVehicleStyle } from '@riviamigo/hooks';
 import {
   DEFAULT_THEME_PREFERENCES,
   type MapStylePreference,
+  type OverviewVehicleStyle,
   type ThemeMode,
   type ThemePreferences,
   type ThemePreferencesResponse,
@@ -19,6 +20,7 @@ import { useSettingsDraft } from './drafts/SettingsDraftProvider';
 import { useStagedValue } from './drafts/useStagedValue';
 import { ThemeGallery, type ThemeGalleryChoice } from './ThemeGallery';
 import { AppearanceSettings } from './AppearanceSettings';
+import { OverviewVehicleStyleSetting } from './OverviewVehicleStyleSetting';
 import { HelpLinksPreference } from './HelpLinksPreference';
 import { useHelpLinksPreference } from '../../components/layout/useHelpLinksPreference';
 import { settingsTarget } from '@/features/settings/search/settingsTarget';
@@ -40,6 +42,7 @@ interface SavedAppearance {
   palette: ThemePreferences['palette'];
   choice: ThemeChoice | null;
   mapStyle: MapStylePreference;
+  overviewVehicleStyle: OverviewVehicleStyle;
 }
 
 function toThemeRef(selection: ThemePreferencesV2Selection): ThemeRef {
@@ -65,7 +68,7 @@ function runtimeFor(mode: ThemeMode, palette: ThemePreferences['palette'], choic
 }
 
 /**
- * Appearance mode, theme, and map style are one staged draft. Edits preview
+ * Appearance mode, theme, Overview style, and map style are one staged draft. Edits preview
  * live on the document root; Save persists the changed parts, and Discard or
  * leaving the section restores the saved theme.
  */
@@ -76,6 +79,7 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
   const preferenceKey = queryKeys.themePreferences.forUser(userId ?? 'signed-out');
   const preference = useQuery({ queryKey: preferenceKey, queryFn: () => themeClient.getPreferences(), enabled: !!userId });
   const updateMapStyle = useUpdateMapStyle();
+  const updateOverviewVehicleStyle = useUpdateOverviewVehicleStyle();
   const [applying, setApplying] = React.useState(false);
 
   const updateThemeMode = useMutation({
@@ -108,10 +112,12 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
     palette: preferencesQuery.data?.theme?.palette ?? DEFAULT_THEME_PREFERENCES.palette,
     choice: savedChoice,
     mapStyle: preferencesQuery.data?.map_style ?? 'follow-theme',
+    // Older servers do not send the field; they mean the chips.
+    overviewVehicleStyle: preferencesQuery.data?.overview_vehicle_style === 'labels' ? 'labels' : 'chips',
   }), [preferencesQuery.data, savedChoice]);
 
-  // Saved values only move between saves. The map-style hook writes its value into the
-  // preference cache optimistically and rolls it back on failure; a baseline that followed
+  // Saved values only move between saves. The map-style and Overview-style hooks write their value into the
+  // preference cache optimistically and roll it back on failure; a baseline that followed
   // the cache mid-save would hide the bar or drop staged edits. Hold it until the save ends.
   const [settled, setSettled] = React.useState(server);
   React.useEffect(() => {
@@ -121,6 +127,7 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
   const mode = useStagedValue<ThemeMode>(settled.mode);
   const choice = useStagedValue<ThemeChoice | null>(settled.choice, sameChoice);
   const mapStyle = useStagedValue<MapStylePreference>(settled.mapStyle);
+  const overviewVehicleStyle = useStagedValue<OverviewVehicleStyle>(settled.overviewVehicleStyle);
   // Kept in this browser, per user; staged like the other appearance values and applied on Save.
   const [savedHelpLinks, setSavedHelpLinks] = useHelpLinksPreference(userId);
   const helpLinks = useStagedValue<boolean>(savedHelpLinks);
@@ -198,6 +205,15 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
         }
         mapStyle.commit(staged);
       }
+      if (overviewVehicleStyle.isDirty) {
+        const staged = overviewVehicleStyle.value;
+        try {
+          await updateOverviewVehicleStyle.mutateAsync(staged);
+        } catch {
+          throw new Error('Unable to save how the Overview shows doors and tires.');
+        }
+        overviewVehicleStyle.commit(staged);
+      }
     } finally {
       setApplying(false);
     }
@@ -207,12 +223,13 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
     mode.reset();
     choice.reset();
     mapStyle.reset();
+    overviewVehicleStyle.reset();
     helpLinks.reset();
     revertPreview();
   }
 
   useSettingsDraft('appearance', {
-    isDirty: themeDirty || mapStyle.isDirty || helpLinks.isDirty,
+    isDirty: themeDirty || mapStyle.isDirty || overviewVehicleStyle.isDirty || helpLinks.isDirty,
     save: saveAppearance,
     discard,
   });
@@ -263,6 +280,8 @@ export function AppearanceSection({ preferencesQuery }: { preferencesQuery: Pref
             onSelect={(next: ThemeGalleryChoice) => choice.setValue({ ref: next.selection, resolved: next.resolvedTheme })}
           />
         </div>
+
+        <OverviewVehicleStyleSetting value={overviewVehicleStyle.value} onChange={overviewVehicleStyle.setValue} disabled={preferencesQuery.isLoading || applying} />
 
         {basemapConfig.data?.resolved_provider === 'openfreemap' ? <AppearanceSettings mapStyle={mapStyle.value} onChange={mapStyle.setValue} disabled={applying} /> : null}
       </CardContent>

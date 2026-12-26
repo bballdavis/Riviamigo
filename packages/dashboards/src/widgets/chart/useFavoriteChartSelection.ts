@@ -25,6 +25,17 @@ interface FavoriteChartSelection {
   clearDefault: () => void;
 }
 
+interface ChartPick {
+  key: string;
+  chartId: string;
+}
+
+/**
+ * Charts picked in sections that can leave the page and come back, by storage
+ * key. The Trips page provides it, so a trip to the map and back keeps the chart.
+ */
+export const ChartPickMemoryContext = React.createContext<Map<string, ChartPick> | null>(null);
+
 /**
  * Chart selection for a dashboard chart widget.
  *
@@ -40,7 +51,12 @@ export function useFavoriteChartSelection({
 }: FavoriteChartSelectionOptions): FavoriteChartSelection {
   const favorites = useDashboardChartFavorites();
   const updateFavorite = useUpdateDashboardChartFavorite();
-  const [selection, setSelection] = React.useState<{ key: string; chartId: string } | null>(null);
+  const memory = React.useContext(ChartPickMemoryContext);
+  const [selection, setSelectionState] = React.useState<ChartPick | null>(() => memory?.get(storageKey) ?? null);
+  const setSelection = React.useCallback((pick: ChartPick) => {
+    memory?.set(pick.key, pick);
+    setSelectionState(pick);
+  }, [memory]);
   // `chartId: null` is a clear that has been asked for and not yet answered.
   const [pendingDefault, setPendingDefault] = React.useState<{
     key: string;
@@ -63,7 +79,7 @@ export function useFavoriteChartSelection({
 
   const selectChart = React.useCallback(
     (next: string) => setSelection({ key: storageKey, chartId: next }),
-    [storageKey]
+    [setSelection, storageKey]
   );
 
   const setDefault = (next: string) => {

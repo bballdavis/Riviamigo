@@ -494,6 +494,7 @@ vi.mock('@riviamigo/hooks', () => ({
     isPending: false,
     isError: false,
   }),
+  useUpdateOverviewVehicleStyle: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateChargingNetworkPreference: () => ({
     mutate: vi.fn(),
     isPending: false,
@@ -521,6 +522,7 @@ vi.mock('@riviamigo/hooks', () => ({
 }));
 
 vi.mock('@riviamigo/dashboards', () => ({
+  OverviewVehicleStylePreview: () => null,
   downloadDashboardYaml: dashboardMocks.downloadDashboardYaml,
   getDefaultBySlug: (slug: string) => slug === 'dashboard'
     ? { id: '00000000-0000-0000-0000-000000000001' }

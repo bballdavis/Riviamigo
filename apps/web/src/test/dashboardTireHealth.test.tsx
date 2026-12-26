@@ -45,10 +45,16 @@ describe('dashboard tire health', () => {
       />,
     );
 
-    expect(screen.getByText('46 psi')).toHaveClass('border-status-positive/70');
-    expect(screen.getByText('44 psi')).toHaveClass('border-status-warning/70');
-    expect(screen.getByText('41 psi')).toHaveClass('border-status-danger/70');
-    expect(screen.getByText('51 psi')).toHaveClass('border-status-positive/70');
+    for (const [name, tone, color] of [
+      ['Front left tire: 46 psi', 'success', 'text-status-positive'],
+      ['Front right tire: 44 psi, needs attention', 'warning', 'text-status-warning'],
+      ['Rear left tire: 41 psi, needs attention now', 'danger', 'text-status-danger'],
+      ['Rear right tire: 51 psi', 'success', 'text-status-positive'],
+    ] as const) {
+      const tire = screen.getByRole('button', { name });
+      expect(tire).toHaveAttribute('data-tone', tone);
+      expect(tire.querySelector('svg')).toHaveClass(color);
+    }
   });
 
   it('keeps invalid sensors neutral', () => {
@@ -73,7 +79,7 @@ describe('dashboard tire health', () => {
       />,
     );
 
-    expect(screen.getByText('Invalid Sensor')).toHaveClass('border-border');
+    expect(screen.getByRole('button', { name: 'Front left tire: Invalid Sensor' })).toHaveAttribute('data-tone', 'neutral');
   });
 
   it('shows a threshold legend tooltip for tire health', async () => {
@@ -97,9 +103,10 @@ describe('dashboard tire health', () => {
       />,
     );
 
-    fireEvent.mouseEnter(screen.getByText('46 psi'));
+    fireEvent.pointerEnter(screen.getByRole('button', { name: 'Front left tire: 46 psi' }).parentElement!, { pointerType: 'mouse' });
 
     expect(await screen.findByText('Tire Pressure Health')).toBeInTheDocument();
+    expect(screen.getByText('Front left: 46 psi')).toBeInTheDocument();
     expect(screen.getByText('Target: 48 psi')).toBeInTheDocument();
     expect(screen.getByText('46+ psi')).toBeInTheDocument();
     expect(screen.getByText('43-45 psi')).toBeInTheDocument();

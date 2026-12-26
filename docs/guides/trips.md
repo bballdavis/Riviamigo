@@ -17,6 +17,8 @@ The date range picker at the top sets the period. With more than one vehicle, a
 vehicle picker sits beside it, and the efficiency button switches how
 efficiency is shown on this device. Trips is an editable dashboard, so you can
 rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
+While you edit, **Trip Charts** and **Trip Map** both show as separate cards. If
+you remove one, the other stays and the buttons to switch go away.
 
 ## What the page shows
 
@@ -25,9 +27,12 @@ From top to bottom:
 - **Summary chips** for the period: **Miles Driven**, **Trips**, **Avg
   Efficiency**, and **Avg Duration**. Select trips on the map or in the history
   and the chips total just those trips.
-- **Trip Charts**, which opens on [Daily Driving](#daily-driving). Its dropdown
-  has the other charts assigned to **Trips**.
-- **Trip Map**, with every route in the period drawn on one map. Select a route
+- **Map** or **Charts**, one at a time. Trips opens on the map. The **Charts**
+  and **Map** buttons in the top left corner switch between them (on a phone they
+  are icons), and your account remembers the last one you chose, on every
+  device. A picked bar, selected trips, and your search stay as they are
+  when you switch.
+- **Map** draws every route in the period on one map. Select a route
   to highlight it, and select a second to compare. Each selected route keeps
   its color until you deselect it: a new selection takes the first color no
   other selected route is using, and **Show all** or **Clear** starts over at
@@ -36,9 +41,13 @@ From top to bottom:
   and moon button on the map switches it between light and dark. Trips with no
   recorded GPS route are counted below the map instead of drawn. On a phone or
   tablet, use two fingers to move or zoom the map; one finger scrolls the page.
+- **Charts** opens on [Daily Driving](#daily-driving). Its dropdown has the
+  other charts assigned to **Trips**.
 - **Trip History**, the table of trips in the period.
 
-Selecting **Miles Driven** shows **Daily Driving**. **Trips** brings up the
+Selecting **Miles Driven** shows **Daily Driving**, switching from the map to
+the charts if needed; that switch is for this visit and does not change the
+view your account remembers. **Trips** brings up the
 trip history, **Avg Efficiency** sorts it by the least efficient trip, and **Avg
 Duration** by the longest. You can change or remove those links: see
 [Link a card to a table](./dashboard-editing.md#link-a-card-to-a-table).
@@ -59,8 +68,8 @@ one. The chart is also in **Charts** on the Overview.
 ### Show the trips behind a bar
 
 Click or tap a bar to see where you drove that day, week, or month. **Trip
-History** lists only those trips, on every page, and **Trip Map** draws only
-their routes. The picked bar stands out from the rest, and a label such as
+History** lists only those trips, on every page, and the map draws only their
+routes when you switch to **Map**. The picked bar stands out from the rest, and a label such as
 **Dec 19** appears above the table. With a keyboard, move to a bar with Tab and
 press Enter or Space.
 
@@ -80,7 +89,7 @@ choose the columns (including **Average Speed** and **Top Speed**), their order,
 and the default sort for good, see [Customize a table](./table-customization.md).
 On a narrow screen the table becomes a list of cards.
 
-Selecting a row selects that trip on the map too. The info button at the end of
+Selecting a row selects that trip on the map too; switch to **Map** to see it. The info button at the end of
 a row opens its details.
 
 ### Tags

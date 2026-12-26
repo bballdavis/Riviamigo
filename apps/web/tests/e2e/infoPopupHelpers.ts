@@ -4,7 +4,7 @@ import type { DashboardConfig } from '../../../../packages/dashboards/src/schema
 
 const tokenPart = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 /** The app reads the user from the token, and only applies that user's preferences. It is not signed. */
-const UNSIGNED_TOKEN = `${tokenPart({ alg: 'none' })}.${tokenPart({ sub: 'e2e-user' })}.`;
+export const UNSIGNED_TOKEN = `${tokenPart({ alg: 'none' })}.${tokenPart({ sub: 'e2e-user' })}.`;
 
 /** Shared by the specs that check info popups: a mocked API, input by mouse and finger, and the popup's place in the window. */
 
@@ -75,13 +75,15 @@ export async function expectInside(page: Page, popup: Locator) {
 export interface MockOverrides {
   model?: string;
   pressureUnit?: 'psi' | 'kpa';
+  /** The user's saved look for the doors and tires. Left out, as an older server does, it means the corner chips. */
+  vehicleStyle?: 'chips' | 'labels';
   /** Added to the vehicle's status. */
   status?: Record<string, unknown>;
   /** Replaces parts of the health page's data. */
   health?: Record<string, unknown>;
 }
 
-export async function installApiMocks(page: Page, theme: 'dark' | 'light', { model = 'R1T', pressureUnit = 'psi', status = {}, health = {} }: MockOverrides = {}) {
+export async function installApiMocks(page: Page, theme: 'dark' | 'light', { model = 'R1T', pressureUnit = 'psi', vehicleStyle, status = {}, health = {} }: MockOverrides = {}) {
   const now = new Date().toISOString();
   await page.addInitScript(() => {
     window.localStorage.setItem('rm-show-dashboard-edit-button:e2e-user', 'true');
@@ -115,6 +117,7 @@ export async function installApiMocks(page: Page, theme: 'dark' | 'light', { mod
           mode: 'imperial', distance_unit: 'miles', speed_unit: 'mph', temperature_unit: 'fahrenheit', pressure_unit: pressureUnit,
           altitude_unit: 'feet', place_radius_unit: 'feet', efficiency_display: 'distance_per_energy',
         },
+        ...(vehicleStyle ? { overview_vehicle_style: vehicleStyle } : {}),
       });
     }
     if (path === '/v1/vehicles') {
