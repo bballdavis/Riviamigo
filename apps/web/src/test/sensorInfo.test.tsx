@@ -103,6 +103,14 @@ describe('why a value is missing', () => {
     expect(avg({ ...summary, efficiency_miles: 0 })).toContain('None of the 57 mi driven has enough battery data');
   });
 
+  it('says how many towing miles are left out, and when that is all of them', () => {
+    const towing = { trip_count: 2, miles: 40, avg_wh_per_mi: 800 };
+    const avg = text(input('avg_efficiency', 'avg_efficiency', { efficiency: { ...summary, towing } }));
+    expect(avg).toMatch(/40.*driven with a trailer on 2 trips are left out, at /);
+    const onlyTowing = { ...summary, total_miles: 0, efficiency_miles: 0, towing };
+    expect(text(input('avg_efficiency', 'avg_efficiency', { ...dash, efficiency: onlyTowing }))).toContain('Every trip in this period had a trailer');
+  });
+
   it('names the tag filter only for figures it applies to', () => {
     expect(plain({ tagFiltered: true })).toContain('and tag filter');
     expect(text(input('energy_charged', 'energy_charged', { ...dash, tagFiltered: true }))).not.toContain('tag filter');

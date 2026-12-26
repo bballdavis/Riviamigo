@@ -1,7 +1,7 @@
 import React from 'react';
 import type { BatteryHealthSummary, ChargingSummary, EfficiencySummary, VehicleStatus } from '@riviamigo/types';
 import { InfoNumber } from '@riviamigo/ui/primitives';
-import { formatKwh, formatMiles, getEfficiencyDisplay, getUnitPreferences } from '@riviamigo/ui/lib/utils';
+import { formatEfficiency, formatKwh, formatMiles, getEfficiencyDisplay, getUnitPreferences } from '@riviamigo/ui/lib/utils';
 import { getStatusDefinitionFields } from '@riviamigo/ui/lib/vehicleStatus';
 import type { SensorChipInfo } from './SensorChipCard';
 import type { SensorDataSource, SensorDefinition } from './sensorDefinitions';
@@ -56,7 +56,7 @@ export interface SensorInfoInput {
   updated: string | null;
 }
 
-type Help = Pick<SensorChipInfo, 'meaning' | 'numbers' | 'caveat'>;
+type Help = Pick<SensorChipInfo, 'meaning' | 'numbers' | 'notes' | 'caveat'>;
 
 export function buildSensorInfo(input: SensorInfoInput): SensorChipInfo | null {
   const help = helpFor(input);
@@ -105,7 +105,20 @@ function averageEfficiencyHelp({ efficiency, tagFiltered, range, selectedTrips }
       <InfoNumber>{formatMiles(efficiency.total_miles)}</InfoNumber> driven
     </>
   );
-  return { meaning: `${ratio}, across ${trips}.`, numbers, caveat: 'Longer trips count for more.' };
+  return {
+    meaning: `${ratio}, across ${trips}.`,
+    numbers,
+    ...(selectedTrips > 0 ? {} : towingNote(efficiency)),
+    caveat: 'Longer trips count for more.',
+  };
+}
+
+/** The average describes the vehicle by itself, so trips with a trailer are not in it. */
+function towingNote(efficiency: SensorInfoInput['efficiency']): Pick<Help, 'notes'> {
+  const towing = efficiency?.towing;
+  if (!towing) return {};
+  const average = towing.avg_wh_per_mi == null ? '' : `, at ${formatEfficiency(towing.avg_wh_per_mi)}`;
+  return { notes: [`${formatMiles(towing.miles)} driven with a trailer ${towing.trip_count === 1 ? 'on 1 trip is' : `on ${towing.trip_count} trips are`} left out${average}.`] };
 }
 
 function overallHelp({ efficiency, tagFiltered }: SensorInfoInput): Help {
@@ -135,6 +148,7 @@ function coverageHelp({ efficiency }: SensorInfoInput): Help {
         <InfoNumber>{formatMiles(efficiency.total_miles)}</InfoNumber> driven
       </>
     ) : null,
+    ...towingNote(efficiency),
     caveat: 'Trips without an estimate are left out of that average.',
   };
 }

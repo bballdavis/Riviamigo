@@ -35,6 +35,8 @@ use crate::models::telemetry::{
 use crate::services::ingestion_capture::{self, Kind as CaptureKind};
 use crate::services::live_navigation;
 
+mod continuity;
+mod drive_data;
 mod navigation;
 mod ota;
 
@@ -47,10 +49,12 @@ const VEHICLE_STATE_TOPICS: &[&str] = &[
     "vehicle.network.state",
     "dynamics.vehicle.efficiency",
     "dynamics.vehicle.mass_estimate",
-    "dynamics.vehicle.drive_mode",
+    // Driving mode for the canonical event, and the cold limits. See
+    // `drive_data`.
+    drive_data::DRIVE_MODE_TOPIC,
     "energy_edge_compute.graphs.parked_energy_distributions",
     "energy_edge_compute.graphs.charge_session_breakdown",
-    "energy.high_voltage.battery_state",
+    drive_data::BATTERY_STATE_TOPIC,
     "energy_edge_compute.graphs.charging_graph_global",
     "charging.session.time_estimation",
     "charging.session.status",
@@ -71,11 +75,15 @@ const VEHICLE_STATE_TOPICS: &[&str] = &[
     // is read for the live map only and never stored.
     "navigation.navigation_service.trip_progress",
     // The planned route and stops, for the live map only: held in memory for
-    // the live socket and never stored. See `navigation`.
+    // the live socket and never stored. See `navigation`. The plan's numbers
+    // (energy, charge, distance and time to the next stop) are stored without
+    // any place, to compare with the drive. See `drive_data`.
     "navigation.navigation_service.trip_info",
     // OTA phase, download/install progress, schedule, and install blockers
     // for the firmware deployment. See `ota`.
     ota::DEPLOYMENT_STATE_TOPIC,
+    drive_data::TRAILER_TOPIC,
+    drive_data::ACTIVE_USER_TOPIC,
 ];
 
 /// The subscription allowlist is also the decoder/persistence boundary.
@@ -472,22 +480,25 @@ struct ParkedEnergyDistributions {
 struct ParkedEnergyWindow {
     #[prost(float, optional, tag = "1")]
     total_kwh: Option<f32>,
+    // Climate and vehicle systems were once read from each other's field.
+    // Climate is the one that jumps while preconditioning; vehicle systems is
+    // the steady draw of a parked vehicle.
     #[prost(float, optional, tag = "2")]
-    vehicle_systems_kwh: Option<f32>,
+    climate_kwh: Option<f32>,
     #[prost(float, optional, tag = "3")]
     outlets_kwh: Option<f32>,
     #[prost(float, optional, tag = "4")]
-    climate_kwh: Option<f32>,
+    vehicle_systems_kwh: Option<f32>,
     #[prost(float, optional, tag = "5")]
     gear_guard_kwh: Option<f32>,
     #[prost(float, optional, tag = "6")]
     total_range_impact_km: Option<f32>,
     #[prost(float, optional, tag = "7")]
-    vehicle_systems_range_impact_km: Option<f32>,
+    climate_range_impact_km: Option<f32>,
     #[prost(float, optional, tag = "8")]
     outlets_range_impact_km: Option<f32>,
     #[prost(float, optional, tag = "9")]
-    climate_range_impact_km: Option<f32>,
+    vehicle_systems_range_impact_km: Option<f32>,
     #[prost(float, optional, tag = "10")]
     gear_guard_range_impact_km: Option<f32>,
     #[prost(int32, optional, tag = "11")]
@@ -511,22 +522,6 @@ struct ChargeBreakdown {
     // (session cost) is intentionally omitted.
     #[prost(int32, optional, tag = "13")]
     charging_state: Option<i32>,
-}
-
-#[derive(Clone, PartialEq, ProstMessage)]
-struct HvBatteryState {
-    #[prost(message, optional, tag = "1")]
-    charge_state: Option<HvChargeState>,
-}
-
-#[derive(Clone, PartialEq, ProstMessage)]
-struct HvChargeState {
-    #[prost(double, optional, tag = "1")]
-    soc: Option<f64>,
-    #[prost(double, optional, tag = "2")]
-    pack_energy_kwh: Option<f64>,
-    #[prost(float, optional, tag = "3")]
-    range_km: Option<f32>,
 }
 
 #[derive(Clone, PartialEq, ProstMessage)]
@@ -860,6 +855,12 @@ pub(crate) fn decode_vehicle_telemetry_with_notes(
             if let Some(gear) = gear {
                 event.gear_status = Some(gear.into());
                 event.gear_status_ts = Some(source_at);
+                meaningful = true;
+            }
+        }
+        drive_data::DRIVE_MODE_TOPIC => {
+            if let Some(mode) = drive_data::decode_drive_mode(payload, notes)? {
+                event.drive_mode = Some(mode);
                 meaningful = true;
             }
         }
@@ -1948,7 +1949,7 @@ async fn collect_connection_with_context(
             }
             _ = heartbeat.tick() => {
                 if connected_recorded {
-                    touch_collector_heartbeat(pool, session.vehicle_id, &mut heartbeat_failures).await?;
+                    touch_collector_heartbeat(pool, session.vehicle_id, context.seen.continuity.heard_at(), &mut heartbeat_failures).await?;
                 } else {
                     // The earlier write failed: record "connected" now
                     // instead of treating the missing state as a takeover.
@@ -1960,6 +1961,7 @@ async fn collect_connection_with_context(
                         }
                     };
                 }
+                continuity::settle_late_trips(pool, session.vehicle_id, Utc::now(), context.seen).await;
             }
         }
     }
@@ -1971,14 +1973,16 @@ async fn collect_connection_with_context(
 async fn touch_collector_heartbeat(
     pool: &PgPool,
     vehicle_id: Uuid,
+    heard_at: Option<DateTime<Utc>>,
     failures: &mut FailureStreak,
 ) -> Result<()> {
     let result = match sqlx::query(
         r#"UPDATE riviamigo.parallax_collector_state
-           SET updated_at = now()
+           SET updated_at = now(), last_heard_at = COALESCE($2, last_heard_at)
            WHERE vehicle_id = $1 AND status = 'connected'"#,
     )
     .bind(vehicle_id)
+    .bind(heard_at)
     .execute(pool)
     .await
     {
@@ -2138,7 +2142,6 @@ const SNAPSHOT_MIN_AGE_SECONDS: i64 = 5 * 60;
 const SOURCE_FUTURE_TOLERANCE_SECONDS: i64 = 30;
 /// Vehicle-reported time is written at most this often.
 const VEHICLE_REPORTED_WRITE_INTERVAL_SECONDS: i64 = 5;
-
 /// Topics whose re-sent snapshot is still the vehicle's current state: they
 /// report changes only, so the latest value holds until the next change. After
 /// a restart mid-drive the snapshot is the only way to learn the vehicle is in
@@ -2149,6 +2152,7 @@ fn is_state_snapshot_topic(topic: &str) -> bool {
         topic,
         "vehicle.power.state"
             | "dynamics.vehicle.gear"
+            | drive_data::DRIVE_MODE_TOPIC
             | "body.closures.states"
             | "body.locks.states"
             | "comfort.cabin.cabin_preconditioning_status"
@@ -2176,6 +2180,8 @@ pub(crate) struct CollectorMemory {
     charging: ChargingGate,
     /// The route and arrival time for the live map. Memory only.
     navigation: navigation::NavigationTracker,
+    drive_data: drive_data::DriveDataMemory,
+    continuity: continuity::Continuity,
 }
 
 /// Whether charging power is flowing, from charging.session.status. Power
@@ -2306,37 +2312,12 @@ impl CollectorMemory {
     }
 }
 
-/// Record the newest time the vehicle itself reported, separate from when the
-/// socket last received anything: a re-sent snapshot keeps the socket busy
-/// without the vehicle reporting at all.
-async fn record_vehicle_reported(
-    pool: &PgPool,
-    vehicle_id: Uuid,
-    source_at: DateTime<Utc>,
-    seen: &mut CollectorMemory,
-) {
-    if !seen.vehicle_reported_advanced(source_at) {
-        return;
-    }
-    if let Err(error) = sqlx::query(
-        r#"UPDATE riviamigo.parallax_collector_state
-           SET last_vehicle_reported_at = GREATEST(COALESCE(last_vehicle_reported_at, $2), $2)
-           WHERE vehicle_id = $1"#,
-    )
-    .bind(vehicle_id)
-    .bind(source_at)
-    .execute(pool)
-    .await
-    {
-        tracing::debug!(vehicle_id = %vehicle_id, error = %error, "parallax vehicle-reported time update failed");
-    }
-}
-
 /// Raw payload bytes kept in a capture, per envelope.
 const CAPTURE_PAYLOAD_MAX_BYTES: usize = 4096;
 
 /// Raw payloads are captured only for topics that cannot carry location,
-/// place names, or network identity, so a capture stays shareable.
+/// place names, a driver's profile, a trailer's (its other fields are not
+/// known), or network identity, so a capture stays shareable.
 fn capture_payload_allowed(topic: &str) -> bool {
     !matches!(
         topic,
@@ -2344,6 +2325,8 @@ fn capture_payload_allowed(topic: &str) -> bool {
             | "vehicle.network.state"
             | "navigation.navigation_service.trip_progress"
             | "navigation.navigation_service.trip_info"
+            | drive_data::ACTIVE_USER_TOPIC
+            | drive_data::TRAILER_TOPIC
     )
 }
 
@@ -2481,6 +2464,7 @@ fn is_canonical_telemetry_topic(topic: &str) -> bool {
             | "dynamics.vehicle.gnss"
             | "dynamics.vehicle.odometer"
             | "dynamics.vehicle.gear"
+            | drive_data::DRIVE_MODE_TOPIC
             | "body.closures.states"
             | "body.locks.states"
             | "dynamics.tires.state"
@@ -2548,6 +2532,9 @@ async fn persist_envelope(
             return Err(error);
         }
     };
+    // Before the repeat check: a state re-sent unchanged is what tells that it
+    // held while the feed was down.
+    continuity::record_heard(pool, vehicle_id, received_at, seen).await;
     let payload_hash = Sha256::digest(&payload).to_vec();
     if seen.is_repeat(topic, source_at, &payload_hash) {
         // Already handled: Rivian re-sends the latest value of every topic on
@@ -2568,7 +2555,7 @@ async fn persist_envelope(
     if let Some(reported_at) = reported_at.filter(|at| {
         *at <= received_at + chrono::Duration::seconds(SOURCE_FUTURE_TOLERANCE_SECONDS)
     }) {
-        record_vehicle_reported(pool, vehicle_id, reported_at, seen).await;
+        continuity::record_vehicle_reported(pool, vehicle_id, reported_at, seen).await;
     }
     let result = persist_allowlisted_envelope(
         pool,
@@ -2752,6 +2739,19 @@ async fn persist_allowlisted_envelope(
                     .navigation
                     .observe_trip_info(payload, navigation_at, &mut report.notes)?;
             apply_navigation(vehicle_id, &memory.navigation, outcome, report, capturing);
+            // The comparison is a convenience: a plan that cannot be read
+            // leaves the live route as it is.
+            match drive_data::decode_plan(payload) {
+                Ok(plan) => {
+                    memory
+                        .drive_data
+                        .store_plan(pool, vehicle_id, &plan, navigation_at)
+                        .await?;
+                }
+                Err(_) => report
+                    .notes
+                    .push("skipped navigation plan figures that could not be read".into()),
+            }
         }
         "vehicle.network.state" => {
             let value = NetworkState::decode(payload)?;
@@ -2890,6 +2890,25 @@ async fn persist_allowlisted_envelope(
             .execute(pool)
             .await?;
             if let Some(session_id) = associated_session {
+                if pack_kwh.is_some() || thermal_kwh.is_some() {
+                    // Where the energy went so far, beside the total below.
+                    sqlx::query(
+                        "UPDATE riviamigo.charge_sessions SET
+                             parallax_pack_energy_kwh=COALESCE($1,parallax_pack_energy_kwh),
+                             parallax_pack_energy_observed_at=CASE WHEN $1 IS NULL THEN parallax_pack_energy_observed_at ELSE $5 END,
+                             parallax_thermal_energy_kwh=COALESCE($2,parallax_thermal_energy_kwh),
+                             parallax_thermal_energy_observed_at=CASE WHEN $2 IS NULL THEN parallax_thermal_energy_observed_at ELSE $5 END
+                         WHERE id=$3 AND vehicle_id=$4 AND ended_at IS NULL
+                           AND $5>=COALESCE(GREATEST(parallax_pack_energy_observed_at,parallax_thermal_energy_observed_at),$5)",
+                    )
+                    .bind(pack_kwh)
+                    .bind(thermal_kwh)
+                    .bind(session_id)
+                    .bind(vehicle_id)
+                    .bind(source_at)
+                    .execute(pool)
+                    .await?;
+                }
                 if let Some(total_kwh) = total_kwh {
                     sqlx::query("UPDATE riviamigo.charge_sessions SET parallax_total_charged_kwh=$1,parallax_total_energy_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_total_energy_observed_at IS NULL OR $4>=parallax_total_energy_observed_at)")
                         .bind(total_kwh).bind(session_id).bind(vehicle_id).bind(source_at).execute(pool).await?;
@@ -2900,8 +2919,8 @@ async fn persist_allowlisted_envelope(
                 }
             }
         }
-        "energy.high_voltage.battery_state" => {
-            let value = match HvBatteryState::decode(payload) {
+        drive_data::BATTERY_STATE_TOPIC => {
+            let reading = match drive_data::decode_battery(payload, &mut report.notes) {
                 Ok(v) => v,
                 Err(error) => {
                     tracing::trace!(vehicle_id = %vehicle_id, topic, error = %error, "parallax frame did not decode");
@@ -2909,17 +2928,20 @@ async fn persist_allowlisted_envelope(
                     return Ok(EnvelopeOutcome::Rejected);
                 }
             };
-            let Some(pack) = value
-                .charge_state
-                .and_then(|state| state.pack_energy_kwh)
-                .filter(|v| v.is_finite() && (0.0..=500.0).contains(v))
-            else {
+            if reading.is_empty() {
                 record_empty_frame(pool, vehicle_id).await?;
                 return Ok(EnvelopeOutcome::Empty);
-            };
-            if let Some(session_id) = associated_session {
-                sqlx::query("UPDATE riviamigo.charge_sessions SET parallax_pack_energy_kwh=$1,parallax_pack_energy_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_pack_energy_observed_at IS NULL OR $4>=parallax_pack_energy_observed_at)")
-                    .bind(pack).bind(session_id).bind(vehicle_id).bind(source_at).execute(pool).await?;
+            }
+            if capturing {
+                report.decoded = Some(json!(reading));
+            }
+            memory
+                .drive_data
+                .store_battery(pool, vehicle_id, &reading, source_at.min(received_at))
+                .await?;
+            if let (Some(session_id), Some(capacity)) = (associated_session, reading.capacity_kwh) {
+                sqlx::query("UPDATE riviamigo.charge_sessions SET parallax_pack_capacity_kwh=$1,parallax_pack_capacity_observed_at=$4 WHERE id=$2 AND vehicle_id=$3 AND ended_at IS NULL AND (parallax_pack_capacity_observed_at IS NULL OR $4>=parallax_pack_capacity_observed_at)")
+                    .bind(capacity).bind(session_id).bind(vehicle_id).bind(source_at).execute(pool).await?;
             }
         }
         "energy_edge_compute.graphs.charging_graph_global" => {
@@ -3109,11 +3131,32 @@ async fn persist_allowlisted_envelope(
             }
             ota::insert_sample(pool, vehicle_id, source_at, received_at, &hash, &sample).await?;
         }
-        "dynamics.vehicle.drive_mode" => {
-            // Retained in the allowlist for continued schema observation. No
-            // stable enum labels are exposed until more modes are observed.
-            record_empty_frame(pool, vehicle_id).await?;
-            return Ok(EnvelopeOutcome::Ignored);
+        // The mode itself went to the canonical worker above; the frame counts
+        // as handled either way, since it always says something about limits.
+        drive_data::DRIVE_MODE_TOPIC => {
+            memory
+                .drive_data
+                .store_cold_limits(pool, vehicle_id, payload, source_at.min(received_at))
+                .await?;
+        }
+        drive_data::TRAILER_TOPIC => {
+            let Some(connected) = drive_data::decode_trailer(payload, &mut report.notes)? else {
+                record_empty_frame(pool, vehicle_id).await?;
+                return Ok(EnvelopeOutcome::Empty);
+            };
+            if capturing {
+                report.decoded = Some(json!({ "trailer_connected": connected }));
+            }
+            memory
+                .drive_data
+                .store_trailer(pool, vehicle_id, connected, source_at.min(received_at))
+                .await?;
+        }
+        drive_data::ACTIVE_USER_TOPIC => {
+            memory
+                .drive_data
+                .store_driver(pool, vehicle_id, payload, source_at.min(received_at))
+                .await?;
         }
         _ => {
             let outcome = canonical_outcome.unwrap_or(EnvelopeOutcome::Ignored);
@@ -4126,6 +4169,22 @@ mod tests {
     }
 
     #[test]
+    fn parked_climate_and_vehicle_systems_are_read_from_their_own_fields() {
+        // Written by number, not through the struct, so swapping the two
+        // again fails: 2 climate, 4 vehicle systems, 7 and 9 their range.
+        let mut wire = Vec::new();
+        for (tag, value) in [(2_u8, 0.9_f32), (4, 1.8), (7, 3.0), (9, 6.0)] {
+            wire.push(tag << 3 | 5);
+            wire.extend(value.to_le_bytes());
+        }
+        let window = ParkedEnergyWindow::decode(wire.as_slice()).unwrap();
+        assert_eq!(window.climate_kwh, Some(0.9));
+        assert_eq!(window.vehicle_systems_kwh, Some(1.8));
+        assert_eq!(window.climate_range_impact_km, Some(3.0));
+        assert_eq!(window.vehicle_systems_range_impact_km, Some(6.0));
+    }
+
+    #[test]
     fn network_decoder_does_not_model_identifiers() {
         let payload = NetworkState {
             overall_state: Some(1),
@@ -4224,7 +4283,7 @@ mod tests {
 
     #[test]
     fn charging_topic_fixtures_decode_only_proven_fields() {
-        let battery = HvBatteryState::decode(
+        let battery = drive_data::HvBatteryState::decode(
             [
                 0x0a, 0x12, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x49, 0x40, 0x11, 0x00, 0x00,
                 0x00, 0x00, 0x00, 0x00, 0x39, 0x40,
@@ -4232,7 +4291,7 @@ mod tests {
             .as_slice(),
         )
         .unwrap();
-        assert_eq!(battery.charge_state.unwrap().pack_energy_kwh, Some(25.0));
+        assert_eq!(battery.charge_state.unwrap().capacity_kwh, Some(25.0));
 
         // Tag 1 is the validity enum, tag 2 the minutes remaining.
         let time = ChargingTimeEstimation::decode([0x08, 0x01, 0x10, 0x2a].as_slice()).unwrap();
@@ -4877,7 +4936,7 @@ mod tests {
     fn unknown_charging_schema_decodes_to_no_authoritative_fields() {
         let unknown = [0xa0, 0x06, 0x01];
         assert_eq!(
-            HvBatteryState::decode(unknown.as_slice())
+            drive_data::HvBatteryState::decode(unknown.as_slice())
                 .unwrap()
                 .charge_state,
             None

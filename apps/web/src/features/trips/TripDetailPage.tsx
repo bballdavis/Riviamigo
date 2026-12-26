@@ -21,6 +21,7 @@ import {
   formatDuration,
   formatEfficiencyValue,
   formatMph,
+  formatTemp,
   getEfficiencyUnitLabel,
   getUnitPreferences,
 } from '@riviamigo/ui/lib/utils';
@@ -30,6 +31,8 @@ import { anchorRouteEndpoints, resolveTripLocation, TRIP_LOCATION_UNAVAILABLE_CO
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { parseISO } from 'date-fns';
 import { ArrowLeft, Eraser, Save, Tag } from 'lucide-react';
+import { TripConditions } from './TripConditions';
+import { TripPlanCard } from './TripPlanCard';
 
 const TRIP_PRIMARY_CHART_HEIGHT = 360;
 
@@ -72,7 +75,7 @@ export function TripDetailContent() {
 
   const { data: detailData, isLoading: detailLoading } = useTripDetailData(tripId, effectiveVehicleId);
   const trip = detailData?.trip;
-  const canManageTripTags = ['owner', 'manager'].includes(vehicles?.find((vehicle) => vehicle.id === effectiveVehicleId)?.membership_role ?? '');
+  const canManageTrip = ['owner', 'manager'].includes(vehicles?.find((vehicle) => vehicle.id === effectiveVehicleId)?.membership_role ?? '');
   const updateAssignments = useUpdateTripTagAssignments(effectiveVehicleId);
   const [isEditingTags, setIsEditingTags] = React.useState(false);
   const [draftTagIds, setDraftTagIds] = React.useState<string[]>([]);
@@ -174,6 +177,16 @@ export function TripDetailContent() {
       { key: 'outside', label: outsideTemperatureLabel, color: CHART_COLORS.sky, values: timeline.map((point) => point.outside_temp_c == null ? null : temperatureDisplay.convert(point.outside_temp_c)) },
       { key: 'cabin', label: 'Cabin', color: CHART_COLORS.emerald, values: timeline.map((point) => point.cabin_temp_c == null ? null : temperatureDisplay.convert(point.cabin_temp_c)) },
       { key: 'driver', label: 'Driver setpoint', color: CHART_COLORS.warning, values: timeline.map((point) => point.driver_temp_c == null ? null : temperatureDisplay.convert(point.driver_temp_c)) },
+      // Left out of the legend on trips from before the vehicle's battery readings were kept.
+      ...(timeline.some((point) => point.pack_temp_avg_c != null) ? [{
+        key: 'pack',
+        label: 'Battery',
+        color: CHART_COLORS.rose,
+        values: timeline.map((point) => point.pack_temp_avg_c == null ? null : temperatureDisplay.convert(point.pack_temp_avg_c)),
+        tooltipDetails: timeline.map((point) => point.pack_temp_min_c == null || point.pack_temp_max_c == null
+          ? null
+          : `cells ${formatTemp(point.pack_temp_min_c)} to ${formatTemp(point.pack_temp_max_c)}`),
+      }] : []),
     ],
     elevation: [
       { key: 'elevation', label: 'Elevation', color: CHART_COLORS.teal, values: timeline.map((point) => point.altitude_m == null ? null : altitudeDisplay.convert(point.altitude_m)) },
@@ -195,7 +208,7 @@ export function TripDetailContent() {
       if (drivePowerIsEstimated
         ? point.estimated_net_power_kw != null
         : point.power_kw != null || point.regen_kw != null) powerSamples += 1;
-      if (point.outside_temp_c != null || point.cabin_temp_c != null || point.driver_temp_c != null) tempSamples += 1;
+      if (point.outside_temp_c != null || point.cabin_temp_c != null || point.driver_temp_c != null || point.pack_temp_avg_c != null) tempSamples += 1;
       if (point.tire_fl_psi != null || point.tire_fr_psi != null || point.tire_rl_psi != null || point.tire_rr_psi != null) {
         tireSamples += 1;
       }
@@ -239,7 +252,7 @@ export function TripDetailContent() {
     </button>
   );
 
-  const editTagsButton = canManageTripTags ? (
+  const editTagsButton = canManageTrip ? (
     <button
       type="button"
       aria-label={isEditingTags ? 'Close trip tag editor' : 'Show trip tags'}
@@ -279,7 +292,7 @@ export function TripDetailContent() {
         <div className="min-w-0 flex-1">
           <TripTagPicker
             vehicleId={effectiveVehicleId}
-            canManage={canManageTripTags}
+            canManage={canManageTrip}
             selectedIds={draftTagIds}
             onChange={setDraftTagIds}
             label="Add tags to this trip"
@@ -419,6 +432,13 @@ export function TripDetailContent() {
 
               </div>
 
+              {trip ? (
+                <div className={`grid grid-cols-1 gap-4 ${trip.plan ? 'xl:grid-cols-2' : ''}`}>
+                  <TripConditions trip={trip} vehicleId={effectiveVehicleId} canEdit={canManageTrip} wide={!trip.plan} />
+                  {trip.plan ? <TripPlanCard trip={trip} plan={trip.plan} /> : null}
+                </div>
+              ) : null}
+
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                 <div className="rounded-xl border border-border bg-bg-surface p-4">
                   <div className="mb-3 flex items-center justify-between gap-2">
@@ -540,6 +560,9 @@ interface TimelinePoint {
   outside_temp_c: number | null;
   cabin_temp_c: number | null;
   driver_temp_c: number | null;
+  pack_temp_avg_c: number | null;
+  pack_temp_min_c: number | null;
+  pack_temp_max_c: number | null;
   hvac_active: boolean | null;
   tire_fl_psi: number | null;
   tire_fr_psi: number | null;
@@ -583,6 +606,9 @@ function buildTimeline(
     outside_temp_c: samples.outside_temp_c[index] ?? null,
     cabin_temp_c: samples.cabin_temp_c[index] ?? null,
     driver_temp_c: samples.driver_temp_c[index] ?? null,
+    pack_temp_avg_c: samples.pack_temp_avg_c?.[index] ?? null,
+    pack_temp_min_c: samples.pack_temp_min_c?.[index] ?? null,
+    pack_temp_max_c: samples.pack_temp_max_c?.[index] ?? null,
     hvac_active: samples.hvac_active[index] ?? null,
     tire_fl_psi: samples.tire_fl_psi[index] ?? null,
     tire_fr_psi: samples.tire_fr_psi[index] ?? null,

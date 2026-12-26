@@ -35,6 +35,8 @@ vi.mock('@riviamigo/ui/charts', () => ({
 
 vi.mock('@riviamigo/hooks', () => ({
   useAuth:            () => ({ defaultVehicleId: null }),
+  useVehicleDrivers: () => ({ data: [] }),
+  useCorrectTripDriveData: () => ({ isPending: false, isError: false, mutate: vi.fn() }),
   useBasemapConfig:   () => ({ style: undefined, attribution: undefined }),
   useUserPreferences: () => ({ data: { units: {}, map_style: 'follow-theme' } }),
   useResolvedVehicleSelection: () => ({ authReady: true, effectiveVehicleId: 'v1', vehicleSelectionReady: true }),

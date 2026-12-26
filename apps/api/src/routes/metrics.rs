@@ -1040,7 +1040,9 @@ async fn summary_value(
              FROM riviamigo.trips
               WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3
                AND efficiency_wh_per_mile IS NOT NULL
-               AND distance_miles > 0",
+               AND distance_miles > 0
+               -- A trailer would make the vehicle itself look thirsty.
+               AND trailer_connected IS NOT TRUE",
         )
         .bind(vid)
         .bind(from)
@@ -1054,7 +1056,7 @@ async fn summary_value(
             )
         }),
         "avg_gross_efficiency" => sqlx::query_scalar(
-            "SELECT CASE WHEN SUM(distance_miles) > 0 THEN SUM(energy_wh + COALESCE(regen_wh, 0)) / SUM(distance_miles) ELSE NULL END FROM riviamigo.trips WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3 AND energy_wh IS NOT NULL AND distance_miles > 0",
+            "SELECT CASE WHEN SUM(distance_miles) > 0 THEN SUM(energy_wh + COALESCE(regen_wh, 0)) / SUM(distance_miles) ELSE NULL END FROM riviamigo.trips WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3 AND energy_wh IS NOT NULL AND distance_miles > 0 AND trailer_connected IS NOT TRUE",
         )
         .bind(vid)
         .bind(from)
@@ -1131,6 +1133,7 @@ fn summary_series(
                  FROM riviamigo.trips
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  AND efficiency_wh_per_mile IS NOT NULL AND distance_miles > 0
+                 AND trailer_connected IS NOT TRUE
                  ORDER BY started_at, id",
             "avg_gross_efficiency" =>
                 "SELECT started_at AS ts,
@@ -1138,6 +1141,7 @@ fn summary_series(
                  FROM riviamigo.trips
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  AND energy_wh IS NOT NULL AND distance_miles > 0
+                 AND trailer_connected IS NOT TRUE
                  ORDER BY started_at, id",
             "avg_outside_temp_c" =>
                 "SELECT started_at AS ts, outside_temp_c::float8 AS value
@@ -1229,6 +1233,7 @@ fn summary_series(
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              AND efficiency_wh_per_mile IS NOT NULL
              AND distance_miles > 0
+             AND trailer_connected IS NOT TRUE
              GROUP BY 1 ORDER BY 1"
         ),
         "avg_gross_efficiency" => format!(
@@ -1237,6 +1242,7 @@ fn summary_series(
              FROM riviamigo.trips
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
              AND energy_wh IS NOT NULL AND distance_miles > 0
+             AND trailer_connected IS NOT TRUE
              GROUP BY 1 ORDER BY 1"
         ),
         "avg_outside_temp_c" => format!(

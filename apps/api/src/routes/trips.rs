@@ -13,6 +13,7 @@ use crate::{
     db::vehicles::{require_vehicle_membership, require_vehicle_read_access},
     errors::AppError,
     middleware::auth::{require_vehicle_access, AppState, AuthUser},
+    routes::drive_data::{trip_drive_columns, TripDriveData, TRIP_DRIVER_JOIN},
     routes::trip_tag_filter::{
         parse_tag_filter as parse_shared_tag_filter, require_known_vehicle_tags, sql_predicate,
         TripTagFilter, TripTagMatch,
@@ -24,6 +25,7 @@ use crate::{
 };
 
 pub mod daily;
+mod pack_temperature;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -181,6 +183,9 @@ struct TripRow {
     end_address: Option<String>,
     outside_temp_c: Option<f64>,
     outside_temp_source: Option<String>,
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    drive_data: TripDriveData,
     tags: serde_json::Value,
 }
 
@@ -314,6 +319,9 @@ struct TripDetailSamples {
     outside_temp_c: Vec<Option<f64>>,
     cabin_temp_c: Vec<Option<f64>>,
     driver_temp_c: Vec<Option<f64>>,
+    pack_temp_avg_c: Vec<Option<f64>>,
+    pack_temp_min_c: Vec<Option<f64>>,
+    pack_temp_max_c: Vec<Option<f64>>,
     hvac_active: Vec<Option<bool>>,
     tire_fl_psi: Vec<Option<f64>>,
     tire_fr_psi: Vec<Option<f64>>,
@@ -609,6 +617,46 @@ async fn load_trip_power_data(
     Ok(derive_soc_power(&rows, duration_seconds))
 }
 
+/// Everything a trip response carries, with place names as the user in
+/// `user_param` has set them. The caller adds the WHERE clause.
+fn trip_row_select(user_param: usize) -> String {
+    format!(
+        "SELECT t.id, t.started_at, t.ended_at, t.duration_seconds, t.distance_miles, \
+                t.efficiency_wh_per_mile, t.max_speed_mph, t.drive_mode, t.soc_start, t.soc_end, \
+                t.start_lat, t.start_lng, t.end_lat, t.end_lng, \
+                COALESCE(sg.name, NULLIF(CONCAT_WS(', ', sa.road, sa.city), '')) AS start_place, \
+                COALESCE(eg.name, NULLIF(CONCAT_WS(', ', ea.road, ea.city), '')) AS end_place, \
+                sa.display_name AS start_address, ea.display_name AS end_address, \
+                t.outside_temp_c AS outside_temp_c, t.outside_temp_source AS outside_temp_source, \
+                {drive_columns}, \
+                COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM riviamigo.trip_tag_assignments tta JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
+         FROM riviamigo.trips t \
+         LEFT JOIN riviamigo.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = ${user_param} \
+         LEFT JOIN riviamigo.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
+         LEFT JOIN riviamigo.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
+         LEFT JOIN riviamigo.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
+         LEFT JOIN riviamigo.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
+         {TRIP_DRIVER_JOIN}",
+        drive_columns = trip_drive_columns(),
+    )
+}
+
+async fn load_trip_row(
+    pool: &sqlx::PgPool,
+    id: Uuid,
+    vehicle_id: Uuid,
+    user_id: Uuid,
+) -> Result<TripRow, AppError> {
+    let sql = format!("{} WHERE t.id=$1 AND t.vehicle_id=$2", trip_row_select(3));
+    sqlx::query_as::<_, TripRow>(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(id)
+        .bind(vehicle_id)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or(AppError::NotFound)
+}
+
 async fn list_trips(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -638,26 +686,16 @@ async fn list_trips(
         .await?;
 
     let rows_sql = format!(
-        "SELECT t.id, t.started_at, t.ended_at, t.duration_seconds, t.distance_miles, \
-                t.efficiency_wh_per_mile, t.max_speed_mph, t.drive_mode, t.soc_start, t.soc_end, \
-                t.start_lat, t.start_lng, t.end_lat, t.end_lng, \
-                COALESCE(sg.name, NULLIF(CONCAT_WS(', ', sa.road, sa.city), '')) AS start_place, \
-                COALESCE(eg.name, NULLIF(CONCAT_WS(', ', ea.road, ea.city), '')) AS end_place, \
-                sa.display_name AS start_address, ea.display_name AS end_address, \
-                t.outside_temp_c AS outside_temp_c, t.outside_temp_source AS outside_temp_source, \
-                COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM riviamigo.trip_tag_assignments tta JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
-         FROM riviamigo.trips t \
-         LEFT JOIN riviamigo.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $7 \
-         LEFT JOIN riviamigo.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
-         LEFT JOIN riviamigo.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
-         LEFT JOIN riviamigo.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
-         LEFT JOIN riviamigo.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
+        "{} \
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3 \
          {} \
          {} ORDER BY {} LIMIT $4 OFFSET $5",
+        trip_row_select(7),
         trip_search_predicate(6),
         sql_predicate("t", 8, 9, 10),
-        p.sort_by.unwrap_or_default().order_by(p.sort_dir.unwrap_or_default()),
+        p.sort_by
+            .unwrap_or_default()
+            .order_by(p.sort_dir.unwrap_or_default()),
     );
     let rows = sqlx::query_as::<_, TripRow>(sqlx::AssertSqlSafe(rows_sql.as_str()))
         .bind(vid)
@@ -797,29 +835,7 @@ async fn get_trip(
     require_vehicle_access(&auth, vid)?;
     require_vehicle_read_access(&state.pool, &auth, vid).await?;
 
-    let row = sqlx::query_as::<_, TripRow>(
-        "SELECT t.id, t.started_at, t.ended_at, t.duration_seconds, t.distance_miles, \
-                t.efficiency_wh_per_mile, t.max_speed_mph, t.drive_mode, t.soc_start, t.soc_end, \
-                t.start_lat, t.start_lng, t.end_lat, t.end_lng, \
-                COALESCE(sg.name, NULLIF(CONCAT_WS(', ', sa.road, sa.city), '')) AS start_place, \
-                COALESCE(eg.name, NULLIF(CONCAT_WS(', ', ea.road, ea.city), '')) AS end_place, \
-                sa.display_name AS start_address, ea.display_name AS end_address, \
-                t.outside_temp_c AS outside_temp_c, t.outside_temp_source AS outside_temp_source, \
-                COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM riviamigo.trip_tag_assignments tta JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
-         FROM riviamigo.trips t \
-         LEFT JOIN riviamigo.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $3 \
-         LEFT JOIN riviamigo.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
-         LEFT JOIN riviamigo.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
-         LEFT JOIN riviamigo.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
-         LEFT JOIN riviamigo.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
-            WHERE t.id=$1 AND t.vehicle_id=$2",
-    )
-    .bind(id)
-    .bind(vid)
-    .bind(auth.user_id)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let row = load_trip_row(&state.pool, id, vid, auth.user_id).await?;
 
     Ok(Json(row))
 }
@@ -991,29 +1007,7 @@ async fn get_trip_detail(
     require_vehicle_access(&auth, vid)?;
     require_vehicle_read_access(&state.pool, &auth, vid).await?;
 
-    let trip = sqlx::query_as::<_, TripRow>(
-        "SELECT t.id, t.started_at, t.ended_at, t.duration_seconds, t.distance_miles, \
-                t.efficiency_wh_per_mile, t.max_speed_mph, t.drive_mode, t.soc_start, t.soc_end, \
-                t.start_lat, t.start_lng, t.end_lat, t.end_lng, \
-                COALESCE(sg.name, NULLIF(CONCAT_WS(', ', sa.road, sa.city), '')) AS start_place, \
-                COALESCE(eg.name, NULLIF(CONCAT_WS(', ', ea.road, ea.city), '')) AS end_place, \
-                sa.display_name AS start_address, ea.display_name AS end_address, \
-                t.outside_temp_c AS outside_temp_c, t.outside_temp_source AS outside_temp_source, \
-                COALESCE((SELECT jsonb_agg(jsonb_build_object('id', tt.id, 'vehicle_id', tt.vehicle_id, 'name', tt.name, 'color_token', tt.color_token, 'created_by', tt.created_by, 'created_at', tt.created_at, 'updated_at', tt.updated_at) ORDER BY lower(tt.name), tt.id) FROM riviamigo.trip_tag_assignments tta JOIN riviamigo.trip_tags tt ON tt.id=tta.tag_id WHERE tta.trip_id=t.id), '[]'::jsonb) AS tags \
-         FROM riviamigo.trips t \
-         LEFT JOIN riviamigo.trip_user_annotations tua ON tua.trip_id = t.id AND tua.user_id = $3 \
-         LEFT JOIN riviamigo.geofences sg ON sg.id = COALESCE(tua.start_geofence_id, t.start_geofence_id) \
-         LEFT JOIN riviamigo.geofences eg ON eg.id = COALESCE(tua.end_geofence_id, t.end_geofence_id) \
-         LEFT JOIN riviamigo.addresses sa ON sa.id = COALESCE(tua.start_address_id, t.start_address_id) \
-         LEFT JOIN riviamigo.addresses ea ON ea.id = COALESCE(tua.end_address_id, t.end_address_id) \
-         WHERE t.id=$1 AND t.vehicle_id=$2",
-    )
-    .bind(id)
-    .bind(vid)
-    .bind(auth.user_id)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let trip = load_trip_row(&state.pool, id, vid, auth.user_id).await?;
 
     let duration_seconds = trip
         .duration_seconds
@@ -1025,7 +1019,7 @@ async fn get_trip_detail(
     .bind(id)
     .fetch_all(&state.pool)
     .await?;
-    let cache_key = format!("trips:detail:v3:{vid}:{id}:{sample_interval_seconds}");
+    let cache_key = format!("trips:detail:v4:{vid}:{id}:{sample_interval_seconds}");
     let mut redis_conn = state
         .redis
         .get_multiplexed_async_connection()
@@ -1125,6 +1119,12 @@ async fn get_trip_detail(
         samples.tire_rl_psi.push(row.tire_rl_psi);
         samples.tire_rr_psi.push(row.tire_rr_psi);
     }
+
+    pack_temperature::fill(
+        &mut samples,
+        &pack_temperature::load(&state.pool, vid, trip.started_at, trip.ended_at).await?,
+        trip.started_at,
+    );
 
     let raw_elapsed = raw_outside_elapsed(&samples);
     merge_weather_samples(&mut samples, &weather_rows);

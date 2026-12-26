@@ -14,6 +14,7 @@ export const queryKeys = {
     health: (vehicleId: string | null) => ['vehicles', 'health', vehicleId] as const,
     images: (vehicleId: string | null) => ['vehicles', 'images', vehicleId] as const,
     ownership: (vehicleId: string | null) => ['vehicles', 'ownership', vehicleId] as const,
+    drivers: (vehicleId: string | null) => ['vehicles', 'drivers', vehicleId] as const,
     ownershipSettings: (vehicleId: string | null) =>
       ['vehicles', 'ownership', vehicleId, 'settings'] as const,
   },
@@ -48,6 +49,7 @@ export const queryKeys = {
     overview: (page?: number, perPage?: number) => ['backup-overview', page, perPage] as const,
   },
   trips: {
+    all: ['trips'] as const,
     list: (vehicleId: string | null, from: string | null, to: string | null, lifetime: boolean, page: number, perPage: number, search: string) =>
       ['trips', 'list', 'v2', vehicleId, from, to, lifetime, page, perPage, search] as const,
     detail: (tripId: string | null, vehicleId: string | null) => ['trips', 'detail', tripId, vehicleId] as const,

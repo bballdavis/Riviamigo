@@ -4,6 +4,7 @@ import type {
   ChargeSession,
   PaginatedResponse,
   Trip,
+  TripPlan,
   TripPowerSource,
   TripTag,
   TripTagColorToken,
@@ -91,7 +92,43 @@ export function normalizeTrip(raw: unknown): Trip {
         : typeof row.end_place_name === 'string'
           ? row.end_place_name
           : null,
+    ...normalizeTripDriveData(row),
     tags,
+  };
+}
+
+/** What the trip was like. An older API sends none of it, which reads as unknown. */
+function normalizeTripDriveData(row: Record<string, unknown>) {
+  const number = (key: string) => finiteNumber(row[key]) ?? null;
+  const text = (key: string) => (typeof row[key] === 'string' ? row[key] : null);
+  const source = (key: string) => (row[key] === 'vehicle' || row[key] === 'manual' ? row[key] : null);
+  return {
+    pack_temp_avg_c: number('pack_temp_avg_c'),
+    pack_temp_min_c: number('pack_temp_min_c'),
+    pack_temp_max_c: number('pack_temp_max_c'),
+    accel_limited_cold_seconds: number('accel_limited_cold_seconds'),
+    regen_limited_cold_seconds: number('regen_limited_cold_seconds'),
+    power_limited_cold_seconds: number('power_limited_cold_seconds'),
+    trailer_connected: typeof row.trailer_connected === 'boolean' ? row.trailer_connected : null,
+    trailer_source: source('trailer_source'),
+    driver_id: text('driver_id'),
+    driver_name: text('driver_name'),
+    driver_source: source('driver_source'),
+    plan: normalizeTripPlan(row.plan),
+  } satisfies Partial<Trip>;
+}
+
+function normalizeTripPlan(raw: unknown): TripPlan | null {
+  if (!isRecord(raw) || typeof raw.planned_at !== 'string') return null;
+  return {
+    planned_at: raw.planned_at,
+    start_soc: finiteNumber(raw.start_soc) ?? null,
+    arrival_soc: finiteNumber(raw.arrival_soc) ?? null,
+    energy_kwh: finiteNumber(raw.energy_kwh) ?? null,
+    distance_mi: finiteNumber(raw.distance_mi) ?? null,
+    driven_mi: finiteNumber(raw.driven_mi) ?? null,
+    used_kwh: finiteNumber(raw.used_kwh) ?? null,
+    reached: typeof raw.reached === 'boolean' ? raw.reached : null,
   };
 }
 

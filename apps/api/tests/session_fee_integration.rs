@@ -719,6 +719,23 @@ async fn an_upgrade_from_schema_0059_finds_past_fees_and_changes_no_cost() {
     sqlx::raw_sql(
         "ALTER TABLE riviamigo.charge_sessions DROP COLUMN session_fee_usd;
          ALTER TABLE riviamigo.user_preferences DROP COLUMN trips_view, DROP COLUMN overview_vehicle_style;
+         ALTER TABLE riviamigo.charge_sessions
+             DROP COLUMN parallax_pack_energy_kwh, DROP COLUMN parallax_pack_energy_observed_at;
+         ALTER TABLE riviamigo.charge_sessions
+             RENAME COLUMN parallax_pack_capacity_kwh TO parallax_pack_energy_kwh;
+         ALTER TABLE riviamigo.charge_sessions
+             RENAME COLUMN parallax_pack_capacity_observed_at TO parallax_pack_energy_observed_at;
+         ALTER TABLE riviamigo.trips
+             DROP COLUMN pack_temp_avg_c, DROP COLUMN pack_temp_min_c, DROP COLUMN pack_temp_max_c,
+             DROP COLUMN accel_limited_cold_seconds, DROP COLUMN regen_limited_cold_seconds,
+             DROP COLUMN power_limited_cold_seconds, DROP COLUMN trailer_connected,
+             DROP COLUMN trailer_source, DROP COLUMN driver_id, DROP COLUMN driver_source,
+             DROP COLUMN plan_at, DROP COLUMN plan_start_soc, DROP COLUMN plan_arrival_soc,
+             DROP COLUMN plan_energy_kwh, DROP COLUMN plan_distance_mi, DROP COLUMN plan_driven_mi,
+             DROP COLUMN plan_used_kwh;
+         ALTER TABLE riviamigo.parallax_collector_state DROP COLUMN last_heard_at;
+         DROP TABLE riviamigo.vehicle_drivers, timeseries.parallax_battery_samples,
+             timeseries.vehicle_drive_state_changes, timeseries.parallax_trip_plan_samples;
          DELETE FROM public._sqlx_migrations WHERE version > 59;",
     )
     .execute(&f.pool)

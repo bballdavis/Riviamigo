@@ -52,6 +52,7 @@ export function metricReason({
 
 export function efficiencyReason(summary: EfficiencySummary, tagFiltered: boolean): string | null {
   if (summary.total_miles <= 0) {
+    if (summary.towing) return 'Every trip in this period had a trailer, and those are left out of this figure.';
     return `No distance was driven in this period${tagFiltered ? ' on trips that match the tag filter' : ''}.`;
   }
   return summary.efficiency_miles <= 0
