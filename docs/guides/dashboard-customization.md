@@ -21,8 +21,15 @@ To change what a dashboard shows, see [Edit a dashboard](./dashboard-editing.md)
 Administrators and super users can put the pages in the sidebar, and in the phone menu, in any order. The order is shared by everyone on the installation.
 
 1. Open **Settings > Dashboards**. The **Page order** list is at the top.
-2. Move a page with its up and down buttons, or drag it.
+2. Move a page to its new place. Each row has a grip, the dotted handle on the left.
 3. Choose **Save**. **Discard** puts the list back as it was.
+
+- **Mouse:** drag a row, by its grip or anywhere else on it.
+- **Touch:** drag a row by its grip. Swiping anywhere else on the list scrolls the page. Holding a dragged row near the top or bottom of the screen scrolls too.
+- **Keyboard:** select a grip with Tab, then press **Space** or **Enter** to pick the page up. **Up** and **Down** move it, **Home** and **End** send it to the first or last place, and **Space** or **Enter** drops it. **Esc**, or tabbing away, puts it back.
+- **Without dragging or arrow keys** (screen reader, switch control, or a tap): activate a page's grip to pick it up, then activate the grip of the page whose place it should take. Activating the same grip again leaves it where it is.
+
+While dragging with a mouse or finger, **Esc** also puts the page back.
 
 Other people see the new order the next time their app loads it, at the latest when they reload.
 
