@@ -17,9 +17,10 @@ pub enum MetricKind {
 /// How a raw value is turned into the column's canonical form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Conversion {
-    /// Passed through unchanged (percent, minutes, degrees, metres).
+    /// Passed through unchanged (percent, minutes, degrees).
     None,
     Distance,
+    Altitude,
     Pressure,
     Temperature,
     Energy,
@@ -77,6 +78,7 @@ impl MetricDef {
     pub fn accepted_units(&self) -> &'static [&'static str] {
         match self.conversion {
             Conversion::Distance => &["mi", "km", "m", "ft"],
+            Conversion::Altitude => &["m", "ft", "km", "mi"],
             Conversion::Pressure => &["psi", "bar", "kPa", "hPa", "Pa"],
             Conversion::Temperature => &["°C", "°F", "K", "C", "F"],
             Conversion::Energy => &["Wh", "kWh"],
@@ -85,7 +87,6 @@ impl MetricDef {
                 Some("%") => &["%"],
                 Some("min") => &["min"],
                 Some("°") => &["°"],
-                Some("m") => &["m"],
                 Some("deg") => &["deg"],
                 _ => &[],
             },
@@ -96,7 +97,8 @@ impl MetricDef {
     /// The unit Home Assistant is asked to convert statistics into.
     pub fn home_assistant_statistics_unit(&self) -> Option<&'static str> {
         match self.conversion {
-            Conversion::Distance => Some("mi"),
+            // One request takes one unit for every distance, altitude included.
+            Conversion::Distance | Conversion::Altitude => Some("mi"),
             Conversion::Pressure => Some("psi"),
             Conversion::Temperature => Some("°C"),
             Conversion::Energy => Some("Wh"),
@@ -285,7 +287,7 @@ pub const METRICS: &[MetricDef] = &[
     // tracker's attributes rather than a sensor key.
     number("latitude", "Latitude", "location", "°", C::None, &[], None),
     number("longitude", "Longitude", "location", "°", C::None, &[], None),
-    number("altitude_m", "Altitude", "location", "m", C::None, &["altitude"], Some(Mean)),
+    number("altitude_m", "Altitude", "location", "m", C::Altitude, &["altitude"], Some(Mean)),
     number("heading_deg", "Heading", "location", "°", C::None, &["bearing"], None),
     number("speed_mph", "Speed", "location", "mph", C::Speed, &["speed"], Some(Mean)),
 ];

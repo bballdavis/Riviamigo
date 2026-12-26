@@ -5356,6 +5356,81 @@ async fn sorting_charging_sessions_uses_the_values_shown() {
 }
 
 #[tokio::test]
+async fn chart_picks_are_saved_per_user() {
+    let app = TestApp::new().await;
+    let token = register_and_login(&app, "chart-picks@example.com").await;
+    let other =
+        insert_user_and_login(&app, "chart-picks-other@example.com", "correctpassword123").await;
+    let picks = |token: String| {
+        let app = &app;
+        async move {
+            app.request(
+                Method::GET,
+                "/v1/auth/preferences",
+                None,
+                Some(&token),
+                None,
+            )
+            .await
+            .body["chart_picks"]
+                .clone()
+        }
+    };
+    let save = |body: Value| {
+        let (app, token) = (&app, token.clone());
+        async move {
+            app.request(
+                Method::PUT,
+                "/v1/auth/preferences/chart-picks",
+                Some(body),
+                Some(&token),
+                None,
+            )
+            .await
+        }
+    };
+    assert_eq!(picks(token.clone()).await, json!({}));
+
+    let temperature = "view:efficiency-temperature";
+    save(json!({ "key": temperature, "authored": "bar", "value": "bar-line" })).await;
+    save(json!({ "key": "period:daily-driving", "authored": "day", "value": "week" })).await;
+    let saved =
+        save(json!({ "key": "period:daily-driving", "authored": "day", "value": "month" })).await;
+    assert_eq!(saved.status, StatusCode::OK, "response: {}", saved.body);
+    let expected = json!({
+        temperature: { "authored": "bar", "value": "bar-line" },
+        "period:daily-driving": { "authored": "day", "value": "month" },
+    });
+    assert_eq!(saved.body["chart_picks"], expected);
+    assert_eq!(picks(token.clone()).await, expected);
+    assert_eq!(picks(other).await, json!({}), "another user is untouched");
+
+    for body in [
+        json!({ "key": temperature, "authored": "bar", "value": "week" }),
+        json!({ "key": temperature, "authored": "pie", "value": "bar" }),
+        json!({ "key": "color:trips", "authored": "bar", "value": "bar" }),
+    ] {
+        let response = save(body.clone()).await;
+        assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+
+    // A full list takes no new chart, and still changes one it has.
+    sqlx::query(
+        "UPDATE riviamigo.user_preferences SET chart_picks = chart_picks || (
+             SELECT jsonb_object_agg('view:chart-' || n, '{}'::jsonb)
+             FROM generate_series(1, 198) n)
+         WHERE chart_picks <> '{}'::jsonb",
+    )
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let full = save(json!({ "key": "view:one-more", "authored": "bar", "value": "bar" })).await;
+    assert_eq!(full.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let changed = save(json!({ "key": temperature, "authored": "bar", "value": "bar" })).await;
+    assert_eq!(changed.status, StatusCode::OK, "response: {}", changed.body);
+}
+
+#[tokio::test]
 async fn table_layouts_are_saved_per_user_and_reset() {
     let app = TestApp::new().await;
     let token = register_and_login(&app, "table-layout@example.com").await;

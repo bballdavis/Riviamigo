@@ -718,7 +718,8 @@ async fn an_upgrade_from_schema_0059_finds_past_fees_and_changes_no_cost() {
     // Back to the released schema, with its costs in place.
     sqlx::raw_sql(
         "ALTER TABLE riviamigo.charge_sessions DROP COLUMN session_fee_usd;
-         ALTER TABLE riviamigo.user_preferences DROP COLUMN trips_view, DROP COLUMN overview_vehicle_style;
+         ALTER TABLE riviamigo.user_preferences DROP COLUMN trips_view, DROP COLUMN overview_vehicle_style,
+             DROP COLUMN chart_picks;
          ALTER TABLE riviamigo.charge_sessions
              DROP COLUMN parallax_pack_energy_kwh, DROP COLUMN parallax_pack_energy_observed_at;
          ALTER TABLE riviamigo.charge_sessions

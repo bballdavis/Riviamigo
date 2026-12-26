@@ -351,11 +351,17 @@ export function DailyChargingBarChart({
   const getDayIndexFromEvent = (event: React.PointerEvent<SVGSVGElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
     if (bounds.width <= 0) return null;
-    const chartX = ((event.clientX - bounds.left) / bounds.width) * width;
+    // The drawing keeps its shape and is centered, so a wide chart has empty sides.
+    const scale = Math.min(
+      bounds.width / width,
+      bounds.height > 0 ? bounds.height / chartHeight : Infinity
+    );
+    const chartX = (event.clientX - bounds.left - bounds.width / 2) / scale + width / 2;
     if (!Number.isFinite(chartX)) return null;
     const index = Math.floor((chartX - margin.left) / slotWidth);
     return Math.max(0, Math.min(visibleDays.length - 1, index));
   };
+  const hasSelectedDay = visibleDays.some((day) => isDaySelected(day.day_local));
   const selectionBounds = selection
     ? ([Math.min(selection[0], selection[1]), Math.max(selection[0], selection[1])] as [
         number,
@@ -401,8 +407,8 @@ export function DailyChargingBarChart({
     if (visibleDays.length < 2) return;
     const index = getDayIndexFromEvent(event);
     if (index == null) return;
+    // The box waits for a second day: a press alone may be a click.
     selectionRef.current = { pointerId: event.pointerId, start: index, current: index };
-    setSelection([index, index]);
   };
   const onChartPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
     const active = selectionRef.current;
@@ -641,9 +647,11 @@ export function DailyChargingBarChart({
                 <g
                   clipPath={`url(#${clipId})`}
                   opacity={
-                    isActive || isSelected
-                      ? CHART_BAR_STYLE.activeOpacity
-                      : CHART_BAR_STYLE.fillOpacity
+                    hasSelectedDay && !isSelected
+                      ? CHART_BAR_STYLE.unselectedOpacity
+                      : isActive || isSelected
+                        ? CHART_BAR_STYLE.activeOpacity
+                        : CHART_BAR_STYLE.fillOpacity
                   }
                 >
                   {variant === 'stacked' ? (

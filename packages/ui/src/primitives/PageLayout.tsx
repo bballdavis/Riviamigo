@@ -52,6 +52,40 @@ export function PageLayout({ title, titleAction, titleActionPosition = 'right', 
 
 // ── Stat card grid ────────────────────────────────────────────────────────────────
 
+const CHIPS_PER_ROW = {
+  4: 'xl:[&>*]:basis-[calc(25%-0.5625rem-1px)]',
+  5: 'xl:[&>*]:basis-[calc(20%-0.6rem-1px)]',
+} as const;
+
+/**
+ * Headline chips in equal columns: one on phones, two from `sm`, all of them
+ * in a row from `xl`. Chips on a row they do not fill share it, so one left by
+ * itself spans the whole row and no row ends in a gap.
+ */
+export function ChipRow({
+  perRow = 4,
+  twoOnPhones = false,
+  className,
+  children,
+  ...rest
+}: React.HTMLAttributes<HTMLDivElement> & { perRow?: keyof typeof CHIPS_PER_ROW; twoOnPhones?: boolean }) {
+  return (
+    <div
+      className={cn(
+        'flex min-w-0 flex-wrap gap-3 [&>*]:min-w-0 [&>*]:grow',
+        twoOnPhones
+          ? '[&>*]:basis-[calc(50%-0.375rem-1px)]'
+          : '[&>*]:basis-full sm:[&>*]:basis-[calc(50%-0.375rem-1px)]',
+        CHIPS_PER_ROW[perRow],
+        className,
+      )}
+      {...rest}
+    >
+      {children}
+    </div>
+  );
+}
+
 export function StatCardGrid({
   children,
   className,

@@ -59,6 +59,18 @@ pub(super) struct TripDriveData {
     plan: Option<serde_json::Value>,
 }
 
+impl TripDriveData {
+    /// Who drove is for the people who can open the vehicle. An API key may sit
+    /// in another system, so it gets no driver, as it gets no driver list.
+    pub(super) fn redact_for(&mut self, auth: &AuthUser) {
+        if auth.api_access_level.is_some() {
+            self.driver_id = None;
+            self.driver_name = None;
+            self.driver_source = None;
+        }
+    }
+}
+
 /// The columns of [`TripDriveData`] for the trip `t` and its driver `d`.
 pub(super) fn trip_drive_columns() -> String {
     format!(

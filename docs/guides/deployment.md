@@ -126,14 +126,19 @@ image.
 Migration 0059 adds the column that holds each user's saved table layouts. It
 changes no existing data and is forward-only in the same way.
 
-Upgrading past 2026.12.11 applies one migration, 0065. It adds four tables and
+Upgrading past 2026.12.11 applies three migrations. Migration 0065 adds four tables and
 some nullable columns for battery temperature, cold limits, trailers, drivers,
 and navigation estimates, which start empty: Rivian does not send them for the
 past. It also renames columns to correct two readings already stored: parked
 energy had climate and vehicle systems the wrong way round, and a charging
-session's "pack energy" was the pack's capacity. No row is rewritten. It is
-forward-only: releases without it refuse to start against a database that has
-it. To go back, restore the backup taken before the upgrade with the previous
+session's "pack energy" was the pack's capacity. It rewrites no row.
+
+Migration 0066 corrects altitude that Home Assistant imports stored in feet or
+miles instead of meters. It rewrites the altitude of those imported rows for
+good, only where the unit is clear, and never touches a reading Riviamigo
+collected. Migration 0067 adds the column that holds each user's picked chart
+views and changes no existing data. All three are forward-only: releases without
+them refuse to start against a database that has them. To go back, restore the backup taken before the upgrade with the previous
 image.
 
 Upgrading past 2026.12.10 applies five migrations. Migration 0060 lets the

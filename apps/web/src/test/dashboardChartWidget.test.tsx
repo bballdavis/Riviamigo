@@ -1623,7 +1623,31 @@ const mockEffectiveCharts = vi.fn(
 );
 const mockUseChartDatasets = vi.fn();
 
-vi.mock('@riviamigo/hooks', () => ({
+/** The picks saved to the account, as the preferences endpoint returns them. */
+const accountPicks = vi.hoisted(() => {
+  let picks: Record<string, { authored: string; value: string }> = {};
+  const listeners = new Set<() => void>();
+  const set = (next: typeof picks) => {
+    picks = next;
+    listeners.forEach((listener) => listener());
+  };
+  return {
+    get: () => picks,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    save: ({ key, authored, value }: { key: string; authored: string; value: string }) =>
+      set({ ...picks, [key]: { authored, value } }),
+    reset: () => set({}),
+  };
+});
+
+vi.mock('@riviamigo/hooks', async () => {
+  const { useSyncExternalStore } = await import('react');
+  return {
+  useUserPreferences: () => ({ data: { chart_picks: useSyncExternalStore(accountPicks.subscribe, accountPicks.get) } }),
+  useUpdateChartPick: () => ({ mutate: accountPicks.save }),
   useEffectiveCharts: (placement: string | null) => mockEffectiveCharts(placement),
   useChartDatasets: (...args: unknown[]) => mockUseChartDatasets(...args),
   useSocHistory: () => mockSoc(),
@@ -1647,7 +1671,8 @@ vi.mock('@riviamigo/hooks', () => ({
   useVehicles: () => ({ data: [] }),
   useDashboardChartFavorites: () => mockDashboardChartFavorites(),
   useUpdateDashboardChartFavorite: () => ({ mutate: mockUpdateDashboardChartFavorite }),
-}));
+};
+});
 
 vi.mock('@riviamigo/ui/lib/utils', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@riviamigo/ui/lib/utils')>();
@@ -1847,7 +1872,6 @@ import {
   DashboardChartRenderer,
 } from '../../../../packages/dashboards/src/widgets/chart/DashboardChartWidget';
 import { toTemperatureBandData } from '../../../../packages/dashboards/src/widgets/chart/EfficiencyTemperatureSource';
-import { resetViewerPicks } from '../../../../packages/dashboards/src/widgets/chart/viewerPick';
 
 const CTX = {
   vehicleId: 'vehicle-1',
@@ -2587,11 +2611,11 @@ describe('DashboardChartWidget — efficiency_temperature views', () => {
     return { ...record, id: 'personal', isDefault: false, config };
   };
   beforeEach(() => {
-    resetViewerPicks();
+    accountPicks.reset();
     mockEfficiencyVsTemp.mockReturnValue({ data: bands, isLoading: false });
   });
   afterEach(() => {
-    resetViewerPicks();
+    accountPicks.reset();
     mockEfficiencyVsTemp.mockReset();
   });
 
@@ -2643,7 +2667,7 @@ describe('DashboardChartWidget — efficiency_temperature views', () => {
     expect(bandChart()).toBeNull();
 
     cleanup();
-    resetViewerPicks();
+    accountPicks.reset();
     show('bar');
     fireEvent.click(viewButton('Bar + line chart'));
     fireEvent.click(viewButton('Bar chart'));

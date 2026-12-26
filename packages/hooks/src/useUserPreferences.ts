@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  ChartPick,
   DismissibleNotice,
   MapStylePreference,
   OverviewVehicleStyle,
@@ -225,6 +226,35 @@ export function useUpdateTableLayout() {
       queryClient.setQueryData<UserPreferencesResponse>(queryKeys.unitPreferences.current, (current) =>
         current ? { ...current, table_layouts } : current);
       void queryClient.invalidateQueries({ queryKey: queryKeys.unitPreferences.current });
+    },
+  });
+}
+
+/** Remember what the signed-in user picked on a chart's own switch. */
+export function useUpdateChartPick() {
+  const queryClient = useQueryClient();
+  const queryKey = queryKeys.unitPreferences.current;
+  return useMutation({
+    // One save at a time, so quick taps back and forth end on the last one.
+    scope: { id: 'chart-picks' },
+    mutationFn: (pick: ChartPick & { key: string }) =>
+      api.apiFetch<{ chart_picks: Record<string, ChartPick> }>('PUT', '/v1/auth/preferences/chart-picks', pick),
+    onMutate: async ({ key, authored, value }) => {
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<UserPreferencesResponse>(queryKey);
+      if (previous) {
+        queryClient.setQueryData(queryKey, {
+          ...previous,
+          chart_picks: { ...previous.chart_picks, [key]: { authored, value } },
+        });
+      }
+      return { previous };
+    },
+    onError: (_error, _pick, context) => {
+      if (context?.previous) queryClient.setQueryData(queryKey, context.previous);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey });
     },
   });
 }

@@ -83,6 +83,7 @@ export type { BasemapConfigPayload } from './useBasemapConfig';
 export {
   dismissedNoticeKey,
   useDismissNotice,
+  useUpdateChartPick,
   useUpdateTableLayout,
   useOwnershipEnabled,
   useUpdateMapStyle,

@@ -1621,6 +1621,14 @@ export interface UserPreferencesResponse {
   dismissed_notices?: Record<string, string>;
   /** Saved table layouts (Settings > Tables) by table id. A table without one uses the app default. */
   table_layouts?: Record<string, TableLayout>;
+  /** What the user last picked on a chart's own switch, keyed `view:<chart>` or `period:<chart>`. */
+  chart_picks?: Record<string, ChartPick>;
+}
+
+/** A pick, and the chart's default it was made over: once that default changes, the pick no longer counts. */
+export interface ChartPick {
+  authored: string;
+  value: string;
 }
 
 /** A table's saved columns, order and default sort. Readers ignore columns the app no longer has. */

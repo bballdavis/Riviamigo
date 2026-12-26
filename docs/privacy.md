@@ -10,7 +10,7 @@ Your host, reverse proxy, identity provider, and backup provider have their own 
 
 While a vehicle is navigating, its planned route, stop names, and arrival time are shown live on the Vehicle Overview map to signed-in members of that vehicle. Riviamigo does not keep them: they are held in the server's memory and sent over the live connection, and are never written to the database, telemetry history, trips, backups, or logs. They are gone when navigation ends or the server restarts. What is kept from a plan is its figures up to the next stop, so a trip can show how the estimate compared: the battery level at the start and expected on arrival, energy, distance, and duration. The path the vehicle actually drives is still recorded as a trip, as for any drive.
 
-Trips record which driver profile was in use. Rivian sends an opaque profile ID and no name; Riviamigo stores a one-way hash of it, made separately for each vehicle, and only the name you type yourself. Everyone who can see the vehicle's trips can see who drove. A diagnostic capture never includes the profile.
+Trips record which driver profile was in use. Rivian sends an opaque profile ID and no name; Riviamigo stores a one-way hash of it, made separately for each vehicle, and only the name you type yourself. Everyone who can see the vehicle's trips can see who drove, but an API key can't. A diagnostic capture never includes the profile.
 
 Vehicle ingestion diagnostics are off by default and can be enabled by an owner or manager for one hour at a time. They record field coverage, timestamps, and decode outcomes for troubleshooting; they do not record raw upstream payloads, credentials, or precise coordinates.
 

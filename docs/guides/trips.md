@@ -143,7 +143,8 @@ Tags also drive the **Efficiency by Tag** chart and the tag filters on
 
 Select a trip's info button, or **Open trip** on the map, to see the whole
 drive. The arrow beside the title returns to Trips. The page shows **Distance
-Driven**, **Avg. Effic.**, **Avg. Speed**, and **Duration**, then:
+Driven**, **Avg. Effic.**, **Avg. Speed** with the top speed
+beside it, and **Duration**, then:
 
 - **Route Map** of the drive.
 - **Drive Chart**, with power in kilowatts and speed. Where the vehicle sent no
