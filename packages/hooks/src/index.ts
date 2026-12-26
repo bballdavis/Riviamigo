@@ -85,6 +85,7 @@ export {
   useOwnershipEnabled,
   useUpdateMapStyle,
   useUpdateOverviewMapExpanded,
+  useUpdateOverviewVehicleStyle,
   useUpdateOverviewView,
   useUpdateTripsView,
   useUpdateOwnershipPreference,

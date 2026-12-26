@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   DismissibleNotice,
   MapStylePreference,
+  OverviewVehicleStyle,
   OverviewViewPreference,
   TableLayout,
   TripsViewPreference,
@@ -113,6 +114,32 @@ export function useUpdateTripsView() {
       return { previous };
     },
     onError: (_error, _view, context) => {
+      if (context?.previous) queryClient.setQueryData(queryKeys.unitPreferences.current, context.previous);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.unitPreferences.current });
+    },
+  });
+}
+
+/** Save how the Overview shows the vehicle's doors and tires for the signed-in user. */
+export function useUpdateOverviewVehicleStyle() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    scope: { id: 'overview-vehicle-style' },
+    mutationFn: (style: OverviewVehicleStyle) =>
+      api.apiFetch<{ overview_vehicle_style: OverviewVehicleStyle }>('PUT', '/v1/auth/preferences/overview-vehicle-style', {
+        overview_vehicle_style: style,
+      }),
+    onMutate: async (style) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.unitPreferences.current });
+      const previous = queryClient.getQueryData<UserPreferencesResponse>(queryKeys.unitPreferences.current);
+      if (previous) {
+        queryClient.setQueryData(queryKeys.unitPreferences.current, { ...previous, overview_vehicle_style: style });
+      }
+      return { previous };
+    },
+    onError: (_error, _style, context) => {
       if (context?.previous) queryClient.setQueryData(queryKeys.unitPreferences.current, context.previous);
     },
     onSettled: () => {

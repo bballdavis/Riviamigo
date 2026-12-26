@@ -718,7 +718,7 @@ async fn an_upgrade_from_schema_0059_finds_past_fees_and_changes_no_cost() {
     // Back to the released schema, with its costs in place.
     sqlx::raw_sql(
         "ALTER TABLE riviamigo.charge_sessions DROP COLUMN session_fee_usd;
-         ALTER TABLE riviamigo.user_preferences DROP COLUMN trips_view;
+         ALTER TABLE riviamigo.user_preferences DROP COLUMN trips_view, DROP COLUMN overview_vehicle_style;
          DELETE FROM public._sqlx_migrations WHERE version > 59;",
     )
     .execute(&f.pool)
@@ -821,11 +821,16 @@ async fn migration_0061_applies_on_top_of_0059_with_existing_sessions() {
     .unwrap();
     assert_eq!(fees, [Some(0.99), Some(0.0), None, None]);
 
-    // Migration 0063: preferences saved before it start on the trip map.
-    let views: (String, String) =
-        sqlx::query_as("SELECT overview_view, trips_view FROM riviamigo.user_preferences")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(views, ("map".to_string(), "map".to_string()));
+    // Migrations 0063 and 0064: preferences saved before them start on the trip
+    // map and the corner chips.
+    let views: (String, String, String) = sqlx::query_as(
+        "SELECT overview_view, trips_view, overview_vehicle_style FROM riviamigo.user_preferences",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        views,
+        ("map".to_string(), "map".to_string(), "chips".to_string())
+    );
 }

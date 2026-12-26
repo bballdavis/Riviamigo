@@ -82,6 +82,15 @@ other value gets 422. `GET /v1/auth/preferences` returns it in `trips_view`,
 from `user_preferences.trips_view` (migration 0063, `map` by default). The
 web app shows the map when an older API leaves the field out.
 
+So is how the Overview shows the vehicle's doors and tires (**Settings >
+Appearance > Doors and tires on Overview**).
+`PUT /v1/auth/preferences/overview-vehicle-style` with
+`{ "overview_vehicle_style": "chips" }` or `"labels"` saves it for the
+signed-in user and answers with the same body; any other value gets 422.
+`GET /v1/auth/preferences` returns it in `overview_vehicle_style`, from
+`user_preferences.overview_vehicle_style` (migration 0064, `chips` by default).
+The web app shows the corner chips when an older API leaves the field out.
+
 Table layouts (**Settings > Tables**) are account data as well.
 `PUT /v1/auth/preferences/table-layouts` takes
 `{ "table_id": "trips", "layout": { "columns": [{ "id", "visible" }], "sort": { "column_id", "desc" } } }`

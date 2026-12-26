@@ -1541,6 +1541,8 @@ export interface UserPreferencesResponse {
   overview_map_expanded?: boolean;
   /** Card last shown on the Trips page; missing on older servers means the map. */
   trips_view?: TripsViewPreference;
+  /** How the Overview shows the vehicle's doors and tires; missing on older servers means the corner chips. */
+  overview_vehicle_style?: OverviewVehicleStyle;
   /**
    * Notices the user hid for good, keyed `<notice>:<vehicle id>`, each with when it was hidden.
    * Missing on older servers means none.
@@ -1581,6 +1583,9 @@ export type ChargeSortColumn = 'started_at' | 'delivered_kwh' | 'peak_power_kw' 
 export type OverviewViewPreference = 'cluster' | 'map';
 
 export type TripsViewPreference = 'charts' | 'map';
+
+/** `chips` groups each tire with the door beside it; `labels` says only what needs attention. */
+export type OverviewVehicleStyle = 'chips' | 'labels';
 
 /** A notice a user can hide for one vehicle. Keep in step with `DISMISSIBLE_NOTICES` in the API. */
 export type DismissibleNotice = 'rivian-driver-account' | 'rivian-role-unknown';
