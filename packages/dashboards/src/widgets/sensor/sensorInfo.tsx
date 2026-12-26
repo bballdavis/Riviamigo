@@ -6,12 +6,14 @@ import { getStatusDefinitionFields } from '@riviamigo/ui/lib/vehicleStatus';
 import type { SensorChipInfo } from './SensorChipCard';
 import type { SensorDataSource, SensorDefinition } from './sensorDefinitions';
 import {
+  averageSpeedReason,
   batteryHealthReason,
   chargingReason,
   efficiencyReason,
   loadReason,
   metricReason,
   overallEfficiencyReason,
+  regenReason,
   statusReason,
   type LoadState,
 } from './missingValueReasons';
@@ -177,5 +179,9 @@ function reasonFor(input: SensorInfoInput): string | null {
   if (options.dataSource === 'batteryHealth' && health) {
     return batteryHealthReason(`${options.valuePath} ${options.fallbackValuePath} ${options.valueFormula}`, health, status);
   }
+  if (input.metric === 'avg_gross_efficiency') {
+    return (efficiency && efficiencyReason(efficiency, tagFiltered)) || regenReason(input.range, tagFiltered);
+  }
+  if (input.metric === 'avg_trip_speed_mph') return averageSpeedReason(input.range, tagFiltered);
   return metricReason({ metric: input.metric, outsideRange: input.outsideRange === true, seriesRequested: options.chartType !== 'none', range: input.range, tagFiltered });
 }

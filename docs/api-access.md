@@ -151,6 +151,12 @@ The averages behind the efficiency endpoints and the `avg_efficiency` and
 `avg_gross_efficiency` metrics leave out trips with a trailer unless a tag
 filter is on. `/by-tag` and the `towing` row of `/by-mode` keep theirs.
 
+`avg_gross_efficiency` covers the same trips as `avg_efficiency` and adds
+regenerated energy. It is null when none of them has a regen reading, and its
+series has no point for a trip or bucket without one. `avg_trip_speed_mph` is
+distance over trip time in mph, stops included, across every trip in the range,
+trailer or not; it is null without trips.
+
 Efficiency endpoints accept the same `tag_ids`, `tag_match` (`all` by default
 or `any`), and `untagged` filters as trip history. `GET /v1/efficiency/by-tag`
 groups the selected trip cohort by every assigned tag and includes a nullable

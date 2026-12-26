@@ -90,9 +90,9 @@ value shown.
 
 The metrics are Total Distance, Trip Distance, Total Trips, Energy Charged, Charging
 Sessions, Total Cost, Avg Session Energy, Avg Efficiency, Avg Gross
-Efficiency, Avg Outside (estimated), Avg Trip Duration, Battery Level,
-Estimated Range, Odometer, Outside Temp, Speed, Power, and the pressure of
-each tire.
+Efficiency, Avg Outside (estimated), Avg Trip Duration, Avg Trip Speed,
+Battery Level, Estimated Range, Odometer, Outside Temp, Speed, Power, and the
+pressure of each tire.
 
 ### Battery health, Charging summary, and Vehicle status
 
