@@ -29,7 +29,8 @@ BEGIN
                metrics && ARRAY['odometer_miles', 'distance_to_empty_mi'] AS asked_for_miles,
                EXISTS (SELECT 1 FROM riviamigo.user_preferences
                        WHERE user_id = created_by
-                         AND (unit_mode = 'metric' OR custom_altitude_unit = 'meters')) AS prefers_metric
+                         AND (unit_mode = 'metric' OR custom_altitude_unit = 'meters'
+                              OR distance_unit = 'kilometers' OR temperature_unit = 'celsius')) AS prefers_metric
         FROM riviamigo.history_imports
         WHERE source = 'home_assistant' AND 'altitude_m' = ANY (metrics)
           AND COALESCE(options->>'use_statistics', 'true') <> 'false'
