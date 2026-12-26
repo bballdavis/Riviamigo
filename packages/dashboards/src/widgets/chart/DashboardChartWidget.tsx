@@ -480,10 +480,11 @@ function DashboardChartFrame({
           onClearDefault={onClearDefault}
         />
       ) : headerSlot ? (
-        <div className="mb-3 flex shrink-0 items-center gap-3">
+        // On phones the controls take a second row when the title would have no room beside them.
+        <div className="mb-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 sm:flex-nowrap">
           {headerSlot.leading}
-          <p className="min-w-0 flex-1 truncate text-sm text-fg">{chartTitle}</p>
-          {controls}
+          <p className="min-w-32 flex-1 truncate text-sm text-fg sm:min-w-0">{chartTitle}</p>
+          <div className="ml-auto shrink-0">{controls}</div>
         </div>
       ) : instance.title ? (
         <div className="mb-2 flex shrink-0 items-start justify-between gap-3">

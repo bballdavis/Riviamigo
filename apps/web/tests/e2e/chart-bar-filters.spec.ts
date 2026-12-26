@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { UNSIGNED_TOKEN } from './infoPopupHelpers';
 
@@ -299,6 +299,72 @@ test('the first row of other chart sections has no toggle', async ({ page }) => 
   await expect(page.getByRole('group', { name: 'Trips view' })).toHaveCount(0);
 });
 
+test.describe('the first row of Trips has room for a chart with a view switch', () => {
+  test.use({ hasTouch: true });
+  const box = async (locator: Locator) => (await locator.boundingBox())!;
+
+  for (const width of [320, 360, 390, 430]) {
+    test(`one chart, ${width}px: every control is in the card and the toggle stays put`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await installMocks(page, { tripsCharts: ['efficiency-temperature'] });
+      await page.goto('/trips');
+      const toggle = page.getByRole('group', { name: 'Trips view' });
+      const card = page.locator(`[data-widget-id="${CARD.charts}"]`);
+      await expect(card.getByRole('group', { name: 'Chart view' })).toBeVisible();
+      await expect(card.getByPlaceholder('Search charts')).toHaveCount(0);
+      const frame = await box(card);
+      const before = await box(toggle);
+      expect([before.x, before.y]).toEqual([frame.x, frame.y]);
+      const controls = [
+        card.getByRole('group', { name: 'Chart view' }),
+        card.getByRole('button', { name: 'Chart settings' }),
+        card.getByRole('button', { name: 'Expand chart' }),
+      ];
+      for (const control of controls) {
+        const place = await box(control);
+        expect(place.x).toBeGreaterThanOrEqual(frame.x);
+        expect(place.x + place.width).toBeLessThanOrEqual(frame.x + frame.width + 0.5);
+        expect(place.x >= before.x + before.width || place.y >= before.y + before.height).toBe(true);
+      }
+      const title = card.getByText('Efficiency by Temperature', { exact: true }).first();
+      expect(await title.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await toggle.getByRole('button', { name: 'Map', exact: true }).click();
+      await expect(page.locator(`[data-widget-id="${CARD.map}"]`)).toBeVisible();
+      expect(await box(toggle)).toEqual(before);
+    });
+  }
+
+  for (const width of [640, 700, 767, 768, 1024]) {
+    test(`several charts, ${width}px: the chart's name has room`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await installMocks(page, { tripsCharts: ['daily-driving', 'efficiency-temperature'] });
+      await page.goto('/trips');
+      const picker = page.getByRole('button', { name: 'Chart', exact: true });
+      await picker.click();
+      await page.getByRole('option', { name: /^Efficiency by Temperature/ }).click();
+      await expect(page.getByRole('group', { name: 'Chart view' })).toBeVisible();
+      const toggle = await box(page.getByRole('group', { name: 'Trips view' }));
+      const search = await box(page.getByPlaceholder('Search charts'));
+      expect([search.y, search.height]).toEqual([toggle.y, toggle.height]);
+      expect(await picker.locator('span').evaluate((element) => element.clientWidth)).toBeGreaterThanOrEqual(150);
+      const place = await box(picker);
+      if (width < 768) expect(place.y).toBeGreaterThanOrEqual(toggle.y + toggle.height);
+      else expect(place.y).toBe(toggle.y);
+      await page.getByRole('button', { name: 'Map', exact: true }).click();
+      await expect(page.locator(`[data-widget-id="${CARD.map}"]`)).toBeVisible();
+      expect(await box(page.getByRole('group', { name: 'Trips view' }))).toEqual(toggle);
+    });
+  }
+
+  test('a picker without a toggle keeps its one row at 640px', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 900 });
+    await installMocks(page);
+    await page.goto('/charging');
+    const search = await box(page.getByPlaceholder('Search charts'));
+    expect((await box(page.getByRole('button', { name: 'Chart', exact: true }))).y).toBe(search.y);
+  });
+});
+
 /** Pictures only: set `E2E_SCREENSHOTS` to a folder. */
 for (const mode of ['dark', 'light'] as const) {
   for (const width of [360, 390, 900, 1280]) {
@@ -344,6 +410,8 @@ async function installMocks(page: Page, options: {
   /** Draw invented routes, in open ocean, over plain tiles. */
   routes?: boolean;
   mode?: 'dark' | 'light';
+  /** The charts assigned to Trips, in place of the usual ones. */
+  tripsCharts?: string[];
 } = {}) {
   let tripsView = options.tripsView === undefined ? 'charts' : options.tripsView;
   let releasePreferences = () => {};
@@ -445,9 +513,9 @@ async function installMocks(page: Page, options: {
     if (path === '/v1/charts/effective') {
       const dashboardSlug = url.searchParams.get('dashboard_slug');
       return json(route, chartSeeds
-        .filter((chart) => chart.enabled && chart.definition.placements.some(
-          (placement) => placement.dashboardSlug === dashboardSlug,
-        ))
+        .filter((chart) => (options.tripsCharts && dashboardSlug === 'trips'
+          ? options.tripsCharts.includes(chart.slug)
+          : chart.enabled && chart.definition.placements.some((placement) => placement.dashboardSlug === dashboardSlug)))
         .map((chart, index) => ({
           id: `chart-${index + 1}`,
           ownerId: null,
@@ -506,6 +574,7 @@ async function installMocks(page: Page, options: {
     if (path.endsWith('/trip-tags')) return json(route, []);
     if (path === '/v1/metrics/catalog') return json(route, { metrics: [] });
     if (path === '/v1/charging/summary') return json(route, {});
+    if (path === '/v1/efficiency/vs-temp') return json(route, []);
     return json(route, {});
   });
   return requests;

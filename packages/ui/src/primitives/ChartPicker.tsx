@@ -17,8 +17,10 @@ export interface ChartPickerProps<TValue extends string = string> {
   selectLabel?: string;
   className?: string;
   /**
-   * A control before the search field, such as a page's view toggle. On phones
-   * it shares the first row with the search field, which matches its 44px height.
+   * A control before the search field, such as a page's view toggle. Under the
+   * `md` breakpoint it shares the first row with the search field, and the
+   * chart's name takes the second, where it has room. The search field matches
+   * its height: 44px on phones, 36px from `sm`.
    */
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
@@ -216,16 +218,16 @@ export function ChartPicker<TValue extends string = string>({
     </label>
   );
   const accessoryGroup = accessory ? (
-    <div className={cn('flex items-center justify-end', leading ? 'sm:col-start-4 sm:row-start-1' : 'col-start-2 row-start-1 sm:col-start-3')}>{accessory}</div>
+    <div className={cn('flex items-center justify-end', leading ? 'md:col-start-4 md:row-start-1' : 'col-start-2 row-start-1 sm:col-start-3')}>{accessory}</div>
   ) : null;
   const leadingColumns = accessory
-    ? 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[auto_minmax(8rem,1fr)_minmax(0,3fr)_auto_auto]'
-    : 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[auto_minmax(8rem,1fr)_minmax(0,3fr)_auto]';
+    ? 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[auto_minmax(8rem,1fr)_minmax(0,3fr)_auto_auto]'
+    : 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[auto_minmax(8rem,1fr)_minmax(0,3fr)_auto]';
 
   return (
     <div ref={rootRef} className={cn('relative mb-3 grid w-full gap-2', leading ? leadingColumns : trailing ? cn('grid-cols-[minmax(0,1fr)_auto]', accessory ? 'sm:grid-cols-[1fr_minmax(0,3fr)_auto_auto]' : 'sm:grid-cols-[1fr_minmax(0,3fr)_auto]') : 'grid-cols-1 sm:grid-cols-4', className)}>
       {leading ? (
-        <div className="col-span-2 flex min-w-0 items-center gap-2 sm:contents">
+        <div className="col-span-2 flex min-w-0 items-center gap-2 md:contents">
           {leading}
           {searchField}
           {accessoryGroup}
