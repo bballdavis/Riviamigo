@@ -1061,7 +1061,7 @@ struct PreferencesResponse {
     overview_view: String,
     /// Whether the Vehicle Overview's location map is expanded; off by default.
     overview_map_expanded: bool,
-    /// The card the Trips page last showed: `charts` (default) or `map`.
+    /// The card the Trips page last showed: `map` (default) or `charts`.
     trips_view: String,
     /// Notices hidden for good, keyed `<notice>:<vehicle id>`, each with when
     /// it was hidden.
@@ -1833,7 +1833,7 @@ async fn get_preferences(
         .as_ref()
         .and_then(|row| row.try_get::<String, _>("trips_view").ok())
         .filter(|value| is_valid_trips_view(value))
-        .unwrap_or_else(|| "charts".to_string());
+        .unwrap_or_else(|| "map".to_string());
     let dismissed_notices = row
         .as_ref()
         .and_then(|row| {

@@ -1539,7 +1539,7 @@ export interface UserPreferencesResponse {
   overview_view?: OverviewViewPreference;
   /** Whether the Vehicle Overview's location map is expanded; missing on older servers means collapsed. */
   overview_map_expanded?: boolean;
-  /** Card last shown on the Trips page; missing on older servers means the charts. */
+  /** Card last shown on the Trips page; missing on older servers means the map. */
   trips_view?: TripsViewPreference;
   /**
    * Notices the user hid for good, keyed `<notice>:<vehicle id>`, each with when it was hidden.

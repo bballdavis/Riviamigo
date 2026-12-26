@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   mapRoutes: vi.fn(),
   drivingDays: vi.fn(),
+  charts: {} as { chartIds?: readonly string[]; loading?: boolean; none?: boolean },
 }));
 
 vi.mock('@tanstack/react-router', async (importOriginal) => ({
@@ -49,6 +50,9 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
     isLoading: false,
     isError: false,
   };
+  const oneChart = { ...charts, data: charts.data.filter((chart) => chart.slug === 'daily-driving') };
+  const noCharts = { ...charts, data: [] };
+  const loadingCharts = { data: undefined, isLoading: true, isError: false };
   const days = { data: [], isLoading: false };
   const tripPage = { ...empty, data: { items: [], total: 0, page: 1, per_page: 15 } };
   const routes = {
@@ -59,7 +63,12 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
     ...actual,
     useUserPreferences: () => mocks.preferences,
     useUpdateTripsView: () => ({ mutate: mocks.save }),
-    useEffectiveCharts: (placement: string | null) => (placement ? charts : empty),
+    useEffectiveCharts: (placement: string | null) => {
+      if (!placement) return empty;
+      if (mocks.charts.loading) return loadingCharts;
+      if (mocks.charts.none) return noCharts;
+      return mocks.charts.chartIds ? oneChart : charts;
+    },
     useDashboardChartFavorites: () => ({ data: { chart_favorites: {} }, isLoading: false }),
     useUpdateDashboardChartFavorite: () => ({ mutate: vi.fn() }),
     useChartDatasets: () => ({ datasets: [], isLoading: false, isFetching: false, isPartial: false, errors: [] }),
@@ -114,11 +123,20 @@ const without = (...ids: string[]): DashboardConfig => ({ ...trips, widgets: tri
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.preferences = { data: { trips_view: 'charts' } };
+  mocks.charts = {};
   resetTripSelection('test', { force: true });
 });
 
 describe('Trips view toggle', () => {
-  it('opens on the charts, without mounting or fetching the map', () => {
+  it('opens on the map when the account or the API has no choice', () => {
+    mocks.preferences = { data: {} };
+    render(<DashboardRenderer config={trips} ctx={ctx} />);
+    expect(option('Map')).toHaveAttribute('aria-pressed', 'true');
+    expect(cell(CHARTS_ID)).toBeNull();
+    expect(mocks.drivingDays).not.toHaveBeenCalled();
+  });
+
+  it('opens on the saved charts, without mounting or fetching the map', () => {
     render(<DashboardRenderer config={trips} ctx={ctx} />);
     expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
     expect(option('Map')).toHaveAttribute('aria-pressed', 'false');
@@ -137,12 +155,6 @@ describe('Trips view toggle', () => {
     expect(mocks.drivingDays).not.toHaveBeenCalled();
     expect(row(MAP_ID)).toBe('3 / span 10');
     expect(row(TABLE_ID)).toBe('13 / span 14');
-  });
-
-  it('opens on the charts with an API that does not send the field', () => {
-    mocks.preferences = { data: { map_style: 'follow-theme' } };
-    render(<DashboardRenderer config={trips} ctx={ctx} />);
-    expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it.each([
@@ -167,8 +179,8 @@ describe('Trips view toggle', () => {
   });
 
   it.each([
-    ['the charts without a cached choice', undefined, 'Charts', 'map'],
-    ['the cached choice', { trips_view: 'map' }, 'Map', 'charts'],
+    ['the map without a cached choice', undefined, 'Map', 'charts'],
+    ['the cached choice', { trips_view: 'charts' }, 'Charts', 'map'],
   ] as const)('stops waiting after three seconds on %s, and a late answer does not swap it', (_name, data, opened, late) => {
     vi.useFakeTimers();
     try {
@@ -215,15 +227,15 @@ describe('Trips view toggle', () => {
     await user.click(screen.getByRole('button', { name: 'Chart' }));
     await user.click(screen.getByRole('option', { name: /^Efficiency Trend/ }));
 
-    const map = option('Map');
-    await user.click(map);
+    await user.click(option('Map'));
     expect(mocks.save).toHaveBeenLastCalledWith('map');
-    expect(option('Map')).toBe(map);
-    expect(map).toHaveFocus();
+    expect(option('Map')).toHaveFocus();
     expect(screen.getByTestId('trip-map')).toHaveTextContent('trip-1');
 
-    await user.click(option('Charts'));
+    option('Charts').focus();
+    await user.keyboard('{Enter}');
     expect(mocks.save).toHaveBeenLastCalledWith('charts');
+    expect(option('Charts')).toHaveFocus();
     expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent('Efficiency Trend');
     expect(getTripSelectionSnapshot().selectedIds).toEqual(['trip-1']);
   });
@@ -240,8 +252,8 @@ describe('Trips view toggle', () => {
     expect(getTripSelectionSnapshot().selectedIds).toEqual([]);
   });
 
-  it('names and clears the picked bar beside the toggle when there is no Trip History', async () => {
-    mocks.preferences = { data: { trips_view: 'map' } };
+  it.each(['map', 'charts'])('names and clears the picked bar under the toggle when there is no Trip History (%s)', async (saved) => {
+    mocks.preferences = { data: { trips_view: saved } };
     render(
       <DashboardRenderer
         config={without(TABLE_ID)}
@@ -261,6 +273,7 @@ describe('Trips view toggle', () => {
       const view = render(<DashboardRenderer config={trips} ctx={ctx} />);
       await userEvent.click(screen.getByRole('button', { name: LINK_NAME }));
       expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
+      expect(option('Charts')).not.toHaveFocus();
       await waitFor(() => expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent('Daily Driving'));
       expect(scrollIntoView.mock.contexts[0]).toBe(cell(CHARTS_ID));
       expect(mocks.save).not.toHaveBeenCalled();
@@ -282,6 +295,29 @@ describe('Trips view toggle', () => {
     render(<DashboardRenderer config={without(removed)} ctx={ctx} />);
     expect(cell(kept)).not.toBeNull();
     expect(screen.queryByRole('group', { name: 'Trips view' })).toBeNull();
+  });
+
+  it.each([
+    ['several charts', {}, 'Search charts'],
+    ['a single chart', { chartIds: ['daily-driving'] }, null],
+    ['charts still loading', { loading: true }, null],
+    ['no charts', { none: true }, null],
+  ] as const)('starts the section with the toggle, and no caption, with %s', (_name, state, search) => {
+    mocks.charts = state;
+    render(<DashboardRenderer config={trips} ctx={ctx} />);
+    const slot = within(cell(CHARTS_ID)!);
+    expect(slot.queryByText('Trip Charts')).toBeNull();
+    const toggle = slot.getByRole('group', { name: 'Trips view' });
+    expect(slot.getAllByRole('button')[0]).toBe(option('Charts'));
+    if (search) expect(toggle.compareDocumentPosition(slot.getByPlaceholderText(search))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    else expect(slot.queryByPlaceholderText('Search charts')).toBeNull();
+  });
+
+  it('gives the other chart sections no leading control', () => {
+    render(<DashboardRenderer config={{ ...trips, slug: 'my-trips' }} ctx={{ ...ctx, dashboardSlug: 'my-trips' }} />);
+    const section = cell(CHARTS_ID)!;
+    expect(within(section).getByText('Trip Charts')).toBeInTheDocument();
+    expect(within(section).getByPlaceholderText('Search charts').closest('label')!.previousElementSibling).toBeNull();
   });
 
   it('leaves both cards on any other dashboard', () => {

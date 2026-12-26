@@ -48,16 +48,21 @@ vi.mock('@riviamigo/dashboards', async (importOriginal) => {
   };
 });
 
-// Cards reduced to their link, which is what a visit needs.
+// Cards reduced to their link and the toggle a Charts section heads itself with.
 vi.mock('../../../../packages/dashboards/src/WidgetHost', async () => {
   const { ChartLinkResolver } = await import('../../../../packages/dashboards/src/widgets/chart/chartLinks');
+  const { ChartSectionHeaderSlotContext } = await import('../../../../packages/dashboards/src/widgets/chart/chartSectionHeaderSlot');
   return {
     WidgetHost: ({ instance }: { instance: WidgetInstance }) => {
       React.useEffect(() => { mocks.mounts(instance.id); }, [instance.id]);
+      const header = React.useContext(ChartSectionHeaderSlotContext);
       return (
-        <ChartLinkResolver instance={instance}>
-          {(link) => (link ? <button type="button" onClick={link.activate}>{link.label}</button> : null)}
-        </ChartLinkResolver>
+        <>
+          {header?.leading}
+          <ChartLinkResolver instance={instance}>
+            {(link) => (link ? <button type="button" onClick={link.activate}>{link.label}</button> : null)}
+          </ChartLinkResolver>
+        </>
       );
     },
   };

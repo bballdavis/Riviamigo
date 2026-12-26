@@ -821,11 +821,11 @@ async fn migration_0061_applies_on_top_of_0059_with_existing_sessions() {
     .unwrap();
     assert_eq!(fees, [Some(0.99), Some(0.0), None, None]);
 
-    // Migration 0063: preferences saved before it start on the trip charts.
+    // Migration 0063: preferences saved before it start on the trip map.
     let views: (String, String) =
         sqlx::query_as("SELECT overview_view, trips_view FROM riviamigo.user_preferences")
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(views, ("map".to_string(), "charts".to_string()));
+    assert_eq!(views, ("map".to_string(), "map".to_string()));
 }

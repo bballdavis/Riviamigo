@@ -5,6 +5,7 @@ import { getWidgetForInstance, type WidgetCtx } from './registry';
 import type { WidgetInstance } from './schema';
 import { findTripsViewPair, foldTripsViewPair, TripsViewToggle, useTripsView, type TripsViewPair } from './tripsView';
 import { DashboardChartLinkProvider } from './widgets/chart/chartLinks';
+import { ChartSectionHeaderSlotContext } from './widgets/chart/chartSectionHeaderSlot';
 import { ChartPickMemoryContext } from './widgets/chart/useFavoriteChartSelection';
 import { TripPeriodChip } from './widgets/table/TripPeriodChip';
 
@@ -105,19 +106,6 @@ const CONTENT_CELL_SIZE_CLASS = 'min-h-[var(--dashboard-stack-height)] @min-[34r
 // that asked to.
 const FIXED_CELL_CLASS = '@min-[58rem]/dashboard:[contain:size]';
 
-/*
- * Two cards sharing a place get one cell with the toggle in a row above the
- * card. The row adds to the saved height rather than taking it from the card,
- * and the height is definite in every tier, so both cards fill the same box.
- */
-const SHARED_CELL_CLASS = [
-  'flex flex-col [--dashboard-toggle-row:3.75rem] sm:[--dashboard-toggle-row:3rem]',
-  'h-[calc(var(--dashboard-stack-height)+var(--dashboard-toggle-row))]',
-  '@min-[34rem]/dashboard:h-[calc(var(--dashboard-cell-height)+var(--dashboard-toggle-row))]',
-  '@min-[58rem]/dashboard:h-auto @min-[58rem]/dashboard:min-h-[calc(var(--dashboard-cell-height)+var(--dashboard-toggle-row))]',
-  CHART_CELL_SCROLL_CLASS,
-].join(' ');
-
 function cellStyle(widget: WidgetInstance, reflowSpan: number): React.CSSProperties {
   const { x, y, w, h } = widget.layout;
   return {
@@ -205,7 +193,8 @@ export function DashboardGrid({ widgets, ctx }: DashboardGridProps) {
 function TripsDashboardGrid({ widgets, ctx, pair }: DashboardGridProps & { pair: TripsViewPair }) {
   const { view, choose, showCharts } = useTripsView(ctx);
   const [chartPicks] = React.useState(() => new Map());
-  const shown = view === 'map' ? pair.map : pair.charts;
+  const focusHandoff = React.useRef(false);
+  const shown = view === 'charts' ? pair.charts : pair.map;
   const cells = React.useMemo(() => {
     const { slot, others } = foldTripsViewPair(widgets, pair);
     return [...others, { ...shown, layout: slot }];
@@ -226,13 +215,8 @@ function TripsDashboardGrid({ widgets, ctx, pair }: DashboardGridProps & { pair:
         shared={{
           widgetId: shown.id,
           memberIds: [pair.charts.id, pair.map.id],
-          loading: view === null,
-          toolbar: view === null ? null : (
-            <>
-              <TripsViewToggle view={view} onChange={choose} />
-              {hasTripTable ? null : <TripPeriodChip ctx={ctx} />}
-            </>
-          ),
+          toggle: view === null ? null : <TripsViewToggle view={view} onChange={choose} focusHandoff={focusHandoff} />,
+          filterChip: hasTripTable || !ctx.tripPeriodSelection ? null : <TripPeriodChip ctx={ctx} />,
         }}
       />
     </ChartPickMemoryContext.Provider>
@@ -244,8 +228,10 @@ interface SharedCell {
   widgetId: string;
   /** Every widget that takes turns in it. */
   memberIds: string[];
-  loading: boolean;
-  toolbar: React.ReactNode;
+  /** Switches between them; null while the view to show is not known yet. */
+  toggle: React.ReactNode;
+  /** Names and clears the picked bar where no table does. */
+  filterChip: React.ReactNode;
 }
 
 function DashboardGridCells({
@@ -288,29 +274,18 @@ function DashboardGridCells({
               style: cellStyle(widget, reflowSpans[index]!),
             };
             if (shared?.widgetId === widget.id) {
-              // The toggle already names the map, so its title is not repeated. A
-              // Charts section keeps its own: its header shows it without a picker.
-              const instance = { ...widget };
-              if (widget.componentType !== 'chart') delete instance.title;
               return (
-                // One key for both cards keeps the toggle, and focus on it, in place.
                 <div
                   key={shared.memberIds.join(' ')}
                   {...cellProps}
                   data-widget-slot={shared.memberIds.join(' ')}
-                  aria-busy={shared.loading || undefined}
-                  className={`${CELL_PLACEMENT_CLASS} ${SHARED_CELL_CLASS} ${FIXED_CELL_CLASS}`}
+                  aria-busy={shared.toggle === null || undefined}
+                  // A definite height for both cards, so they fill the same box.
+                  className={`${CELL_PLACEMENT_CLASS} ${CHART_CELL_SIZE_CLASS} ${CHART_CELL_SCROLL_CLASS} ${FIXED_CELL_CLASS}`}
                 >
-                  <div className="flex h-[var(--dashboard-toggle-row)] shrink-0 items-start justify-between gap-3">
-                    {shared.toolbar}
-                  </div>
-                  <div className="min-h-0 flex-1">
-                    <DeferredWidget enabled={shouldDeferWidget(widget)}>
-                      {shared.loading
-                        ? <WidgetLoading />
-                        : <WidgetChrome key={widget.id} instance={instance} ctx={ctx} mode="view" />}
-                    </DeferredWidget>
-                  </div>
+                  <DeferredWidget enabled={shouldDeferWidget(widget)}>
+                    {shared.toggle === null ? <WidgetLoading /> : <SharedCellWidget key={widget.id} widget={widget} ctx={ctx} shared={shared} />}
+                  </DeferredWidget>
                 </div>
               );
             }
@@ -334,5 +309,38 @@ function DashboardGridCells({
         </div>
       </div>
     </DashboardChartLinkProvider>
+  );
+}
+
+/**
+ * The card showing in a shared cell, with the toggle at the cell's top left
+ * corner either way: first in a Charts section's own top row, or over the
+ * corner of the map. A switch then changes the card without moving the toggle.
+ */
+function SharedCellWidget({ widget, ctx, shared }: { widget: WidgetInstance; ctx: WidgetCtx; shared: SharedCell }) {
+  const { toggle, filterChip } = shared;
+  const headerSlot = React.useMemo(() => ({ leading: toggle, below: filterChip }), [toggle, filterChip]);
+  // The toggle already names the card, so its title does not sit above it.
+  const instance = { ...widget };
+  delete instance.title;
+  if (widget.componentType === 'chart') {
+    return (
+      <ChartSectionHeaderSlotContext.Provider value={headerSlot}>
+        <WidgetChrome instance={instance} ctx={ctx} mode="view" />
+      </ChartSectionHeaderSlotContext.Provider>
+    );
+  }
+  return (
+    <div className="relative h-full">
+      {/* Only the controls themselves take the pointer; the map keeps the rest. */}
+      <div className="pointer-events-none absolute left-0 top-0 z-10 flex flex-col items-start gap-2 [&>*]:pointer-events-auto">
+        <div className="rounded-lg shadow-lg">{toggle}</div>
+        {filterChip ? <div className="ml-2 rounded-lg bg-bg-surface shadow-lg">{filterChip}</div> : null}
+      </div>
+      {/* Its own stacking context keeps the map's loading and error layers under the toggle. */}
+      <div className="isolate h-full">
+        <WidgetChrome instance={instance} ctx={ctx} mode="view" />
+      </div>
+    </div>
   );
 }

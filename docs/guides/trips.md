@@ -27,12 +27,11 @@ From top to bottom:
 - **Summary chips** for the period: **Miles Driven**, **Trips**, **Avg
   Efficiency**, and **Avg Duration**. Select trips on the map or in the history
   and the chips total just those trips.
-- **Charts** or **Map**, one at a time. The **Charts** and **Map** buttons above
-  switch between them, and your account remembers the last one you chose, on
-  every device. A picked bar, selected trips, and your search stay as they are
+- **Map** or **Charts**, one at a time. Trips opens on the map. The **Charts**
+  and **Map** buttons in the top left corner switch between them (on a phone they
+  are icons), and your account remembers the last one you chose, on every
+  device. A picked bar, selected trips, and your search stay as they are
   when you switch.
-- **Charts** opens on [Daily Driving](#daily-driving). Its dropdown has the
-  other charts assigned to **Trips**.
 - **Map** draws every route in the period on one map. Select a route
   to highlight it, and select a second to compare. Each selected route keeps
   its color until you deselect it: a new selection takes the first color no
@@ -42,6 +41,8 @@ From top to bottom:
   and moon button on the map switches it between light and dark. Trips with no
   recorded GPS route are counted below the map instead of drawn. On a phone or
   tablet, use two fingers to move or zoom the map; one finger scrolls the page.
+- **Charts** opens on [Daily Driving](#daily-driving). Its dropdown has the
+  other charts assigned to **Trips**.
 - **Trip History**, the table of trips in the period.
 
 Selecting **Miles Driven** shows **Daily Driving**, switching from the map to

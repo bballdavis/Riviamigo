@@ -3044,19 +3044,19 @@ async fn trips_view_preference_is_saved_per_user() {
         "response: {}",
         defaults.body
     );
-    assert_eq!(view(&defaults.body).as_deref(), Some("charts"));
+    assert_eq!(view(&defaults.body).as_deref(), Some("map"));
 
     let saved = app
         .request(
             Method::PUT,
             "/v1/auth/preferences/trips-view",
-            Some(json!({ "trips_view": "map" })),
+            Some(json!({ "trips_view": "charts" })),
             Some(&token),
             None,
         )
         .await;
     assert_eq!(saved.status, StatusCode::OK, "response: {}", saved.body);
-    assert_eq!(view(&saved.body).as_deref(), Some("map"));
+    assert_eq!(view(&saved.body).as_deref(), Some("charts"));
 
     let reread = app
         .request(
@@ -3067,7 +3067,7 @@ async fn trips_view_preference_is_saved_per_user() {
             None,
         )
         .await;
-    assert_eq!(view(&reread.body).as_deref(), Some("map"));
+    assert_eq!(view(&reread.body).as_deref(), Some("charts"));
 
     // Another user's choice is untouched.
     let others = app
@@ -3079,7 +3079,7 @@ async fn trips_view_preference_is_saved_per_user() {
             None,
         )
         .await;
-    assert_eq!(view(&others.body).as_deref(), Some("charts"));
+    assert_eq!(view(&others.body).as_deref(), Some("map"));
 
     let invalid = app
         .request(
@@ -3105,7 +3105,7 @@ async fn trips_view_preference_is_saved_per_user() {
             None,
         )
         .await;
-    assert_eq!(view(&unchanged.body).as_deref(), Some("map"));
+    assert_eq!(view(&unchanged.body).as_deref(), Some("charts"));
 }
 
 #[tokio::test]
@@ -3118,7 +3118,7 @@ async fn trips_view_needs_a_session_and_outlives_other_preference_saves() {
             app.request(
                 Method::PUT,
                 "/v1/auth/preferences/trips-view",
-                Some(json!({ "trips_view": "map" })),
+                Some(json!({ "trips_view": "charts" })),
                 token.as_deref(),
                 None,
             )
@@ -3168,7 +3168,7 @@ async fn trips_view_needs_a_session_and_outlives_other_preference_saves() {
                 None,
             )
             .await;
-        assert_eq!(reread.body["trips_view"], "map", "after saving {other}");
+        assert_eq!(reread.body["trips_view"], "charts", "after saving {other}");
     }
 }
 

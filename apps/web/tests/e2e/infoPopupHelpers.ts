@@ -4,7 +4,7 @@ import type { DashboardConfig } from '../../../../packages/dashboards/src/schema
 
 const tokenPart = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 /** The app reads the user from the token, and only applies that user's preferences. It is not signed. */
-const UNSIGNED_TOKEN = `${tokenPart({ alg: 'none' })}.${tokenPart({ sub: 'e2e-user' })}.`;
+export const UNSIGNED_TOKEN = `${tokenPart({ alg: 'none' })}.${tokenPart({ sub: 'e2e-user' })}.`;
 
 /** Shared by the specs that check info popups: a mocked API, input by mouse and finger, and the popup's place in the window. */
 

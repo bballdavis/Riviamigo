@@ -95,7 +95,7 @@ export function useTripsView({ tripsView, setTripsView }: Pick<WidgetCtx, 'trips
   }, [waiting]);
 
   // Older servers do not send the field.
-  const saved: TripsViewPreference = preferences.data?.trips_view === 'map' ? 'map' : 'charts';
+  const saved: TripsViewPreference = preferences.data?.trips_view === 'charts' ? 'charts' : 'map';
   const view = current ?? (waiting && !waitedOut ? null : saved);
   React.useLayoutEffect(() => {
     if (current === null && view !== null) setView(view);
@@ -115,29 +115,55 @@ const VIEW_OPTIONS = ([
   { value: 'map', text: 'Map', Icon: MapIcon },
 ] as const).map(({ value, text, Icon }) => ({
   value,
+  title: text,
   label: (
-    <span className="inline-flex items-center justify-center gap-1.5">
+    <span className="flex items-center justify-center gap-1.5">
       <Icon className="h-4 w-4" aria-hidden="true" />
-      {text}
+      {/* A phone's row has the search field beside it, so there the icons stand alone. */}
+      <span className="hidden @min-[34rem]/dashboard:inline">{text}</span>
     </span>
   ),
 }));
 
+/**
+ * The Charts and Map toggle. It is drawn inside whichever card is showing, so
+ * a switch replaces it. `focusHandoff`, shared by both, carries keyboard focus
+ * from the one leaving to the one arriving.
+ */
 export function TripsViewToggle({
   view,
   onChange,
+  focusHandoff,
 }: {
   view: TripsViewPreference;
   onChange: (view: TripsViewPreference) => void;
+  focusHandoff: React.RefObject<boolean>;
 }) {
+  const ref = React.useRef<HTMLDivElement | null>(null);
+  React.useLayoutEffect(() => {
+    const element = ref.current;
+    if (focusHandoff.current) {
+      focusHandoff.current = false;
+      // Unless focus has gone somewhere else in the meantime.
+      if (!document.activeElement || document.activeElement === document.body) {
+        element?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+      }
+    }
+    return () => {
+      if (element?.contains(document.activeElement)) focusHandoff.current = true;
+    };
+  }, [focusHandoff]);
+
   return (
-    <SegmentedControl
-      label="Trips view"
-      value={view}
-      options={VIEW_OPTIONS}
-      onChange={onChange}
-      className="rounded-lg p-0.5 sm:h-9"
-      optionClassName="min-w-24 rounded-md sm:h-full"
-    />
+    <div ref={ref} className="flex shrink-0">
+      <SegmentedControl
+        label="Trips view"
+        value={view}
+        options={VIEW_OPTIONS}
+        onChange={onChange}
+        className="h-11 gap-0 rounded-lg border-0 bg-bg-surface p-0 ring-1 ring-inset ring-border-strong sm:h-9"
+        optionClassName="h-full min-h-0 w-11 px-0 focus-visible:ring-inset @min-[34rem]/dashboard:w-24"
+      />
+    </div>
   );
 }

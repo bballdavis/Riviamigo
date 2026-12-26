@@ -85,6 +85,7 @@ import {
   readChartSectionCatalog,
 } from './chartSectionCatalog';
 import { useLinkedChartRequest } from './chartLinks';
+import { ChartSectionHeaderSlotContext } from './chartSectionHeaderSlot';
 import { convertEfficiency, getEfficiencyUnit } from './efficiencyDisplay';
 import { EfficiencyBandSource } from './EfficiencyBandSource';
 import { EfficiencyTemperatureSource } from './EfficiencyTemperatureSource';
@@ -331,9 +332,12 @@ function DashboardChartCatalogState({
   message: string;
   error?: boolean;
 }) {
+  const headerSlot = React.useContext(ChartSectionHeaderSlotContext);
   return (
     <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
-      {instance.title ? (
+      {headerSlot ? (
+        <div className="mb-3 flex shrink-0">{headerSlot.leading}</div>
+      ) : instance.title ? (
         <div className="mb-2 shrink-0">
           <p className="text-sm font-medium uppercase tracking-wider text-fg-secondary">
             {instance.title}
@@ -346,6 +350,22 @@ function DashboardChartCatalogState({
       >
         {message}
       </div>
+    </div>
+  );
+}
+
+function NoAssignedCharts() {
+  const headerSlot = React.useContext(ChartSectionHeaderSlotContext);
+  const message = (
+    <div className="flex h-full min-h-32 items-center justify-center rounded-lg border border-dashed border-border p-4 text-sm text-fg-tertiary">
+      No enabled charts are assigned to this dashboard.
+    </div>
+  );
+  if (!headerSlot) return message;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="mb-3 flex shrink-0">{headerSlot.leading}</div>
+      <div className="min-h-0 flex-1">{message}</div>
     </div>
   );
 }
@@ -397,6 +417,7 @@ function DashboardChartFrame({
   onUpdateSettings,
   renderChart,
 }: DashboardChartFrameProps) {
+  const headerSlot = React.useContext(ChartSectionHeaderSlotContext);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [viewerOpen, setViewerOpen] = React.useState(false);
   const settingsTriggerRef = React.useRef<HTMLButtonElement | null>(null);
@@ -450,6 +471,7 @@ function DashboardChartFrame({
           searchValue={search}
           onSearchChange={onSearchChange}
           className="shrink-0"
+          leading={headerSlot?.leading}
           trailing={controls}
           accessory={viewSwitch}
           defaultValue={defaultChartId}
@@ -457,6 +479,12 @@ function DashboardChartFrame({
           onSetDefault={onSetDefault}
           onClearDefault={onClearDefault}
         />
+      ) : headerSlot ? (
+        <div className="mb-3 flex shrink-0 items-center gap-3">
+          {headerSlot.leading}
+          <p className="min-w-0 flex-1 truncate text-sm text-fg">{chartTitle}</p>
+          {controls}
+        </div>
       ) : instance.title ? (
         <div className="mb-2 flex shrink-0 items-start justify-between gap-3">
           <div>
@@ -472,6 +500,7 @@ function DashboardChartFrame({
       ) : (
         <div className="absolute right-0 top-0 z-10">{controls}</div>
       )}
+      {headerSlot?.below ? <div className="mb-2 flex shrink-0">{headerSlot.below}</div> : null}
       {!viewerOpen ? (
         <div ref={ref} className="min-h-0 flex-1 overflow-hidden">
           <ChartViewContext.Provider value={view}>{renderChart(height)}</ChartViewContext.Provider>
@@ -663,11 +692,7 @@ function AssignedChartRuntime({
   }
 
   if (!active) {
-    return (
-      <div className="flex h-full min-h-32 items-center justify-center rounded-lg border border-dashed border-border p-4 text-sm text-fg-tertiary">
-        No enabled charts are assigned to this dashboard.
-      </div>
-    );
+    return <NoAssignedCharts />;
   }
 
   const renderChart = (height: number, presentation: 'embedded' | 'mobile-viewer' = 'embedded') =>
