@@ -4,6 +4,7 @@ import {
   Bar,
   CartesianGrid,
   ComposedChart,
+  getNiceTickValues,
   LabelList,
   Line,
   ReferenceArea,
@@ -45,6 +46,10 @@ export interface PeriodBarChartProps {
   onPeriodChange: (period: ChartPeriod) => void;
   /** The picked period, drawn apart from the rest. */
   selectedStart?: string | null | undefined;
+  /** First days of the periods that hold something selected elsewhere on the page. */
+  markedStarts?: readonly string[] | undefined;
+  /** Said after a marked bar's value by assistive technology. */
+  markedLabel?: string | undefined;
   /** Makes bars clickable and keyboard-operable. Called with the period's first day. */
   onSelectPeriod?: ((start: string) => void) | undefined;
   axisLabel: string;
@@ -67,6 +72,15 @@ const AXIS_TITLE_ROOM = 20;
 const AXIS_TICK_GAP = 8;
 const BAR_CATEGORY_GAP = 0.17;
 const MARGIN = { top: 22, right: 8, left: 4, bottom: 0 } as const;
+/** Drawn small to leave room for the bars, but still a 44px target for a finger. */
+const TOUCH_TARGET = "relative after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] sm:after:hidden";
+const TICK_COUNT = 5;
+const X_AXIS_HEIGHT = 24;
+const X_AXIS_CAPTION_HEIGHT = 38;
+/** Clear space between the period control and the bars, and what a total above a bar takes. */
+const CONTROL_GAP = 6;
+const TOTAL_LABEL_ROOM = 20;
+const FALLBACK_CONTROL = { width: 180, height: 34 };
 const FALLBACK_WIDTH = 640;
 const PINNED_TOOLTIP_WIDTH = 480;
 /** How far a press may travel and still be a click rather than a drag. */
@@ -78,6 +92,27 @@ function roundUp(value: number) {
   if (!(value > 0)) return 0;
   const magnitude = 10 ** Math.floor(Math.log10(value));
   return Math.ceil(value / magnitude) * magnitude;
+}
+
+/**
+ * Space above the plot. The period control sits over its top right corner, so
+ * the bars move down only when one there would reach up under it.
+ */
+export function plotTopFor({ totals, axisMax, plotHeight, slot, control }: {
+  totals: readonly number[];
+  axisMax: number;
+  /** Height for the bars and the space above them. */
+  plotHeight: number;
+  slot: number;
+  control: { width: number; height: number };
+}) {
+  const covered = Math.ceil((control.width + CONTROL_GAP + TOTAL_LABEL_ROOM) / Math.max(1, slot));
+  const tallest = Math.min(axisMax, Math.max(0, ...totals.slice(-covered)));
+  const needed = control.height + CONTROL_GAP + TOTAL_LABEL_ROOM;
+  if (!(axisMax > 0) || tallest <= 0) return MARGIN.top;
+  const share = tallest / axisMax;
+  // The bar's top is at `top + (plotHeight - top) * (1 - share)`.
+  return Math.round(Math.max(MARGIN.top, Math.min(needed, (needed - plotHeight * (1 - share)) / share)));
 }
 
 /** Wide enough that the tick labels stay clear of the axis title. */
@@ -109,6 +144,8 @@ export function PeriodBarChart({
   period,
   onPeriodChange,
   selectedStart = null,
+  markedStarts,
+  markedLabel,
   onSelectPeriod,
   axisLabel,
   formatAxis = formatAxisValue,
@@ -120,7 +157,12 @@ export function PeriodBarChart({
 }: PeriodBarChartProps) {
   const plotRef = React.useRef<HTMLDivElement | null>(null);
   const pressRef = React.useRef<{ x: number; zoomed: boolean } | null>(null);
+  const controlRef = React.useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = React.useState(FALLBACK_WIDTH);
+  const [plotSize, setPlotSize] = React.useState<{ height: number; control: { width: number; height: number } }>({
+    height: Math.max(120, height),
+    control: FALLBACK_CONTROL,
+  });
   const [zoom, setZoom] = React.useState<{ from: string; to: string } | null>(null);
   const [drag, setDrag] = React.useState<{ from: string; to: string } | null>(null);
   const barElements = React.useMemo(
@@ -149,11 +191,20 @@ export function PeriodBarChart({
     if (!element) return undefined;
     const update = () => {
       if (element.clientWidth > 0) setWidth(element.clientWidth);
+      const control = controlRef.current;
+      if (!element.clientHeight || !control?.offsetWidth) return;
+      const next = { height: element.clientHeight, control: { width: control.offsetWidth, height: control.offsetHeight } };
+      setPlotSize((current) => (
+        current.height === next.height && current.control.width === next.control.width && current.control.height === next.control.height
+          ? current
+          : next
+      ));
     };
     update();
     if (typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(update);
     observer.observe(element);
+    if (controlRef.current) observer.observe(controlRef.current);
     return () => observer.disconnect();
   }, [showPlot]);
 
@@ -229,56 +280,71 @@ export function PeriodBarChart({
   const pinTooltip = width < PINNED_TOOLTIP_WIDTH && visible.some((datum) => (datum.tooltip.columns?.length ?? 0) > 2);
   const hasCaptions = visible.some((datum) => datum.caption);
   const legend = segments.length > 1 ? segments : [];
+  const xAxisHeight = hasCaptions ? X_AXIS_CAPTION_HEIGHT : X_AXIS_HEIGHT;
+  const plotTop = plotTopFor({
+    totals,
+    axisMax: yRange?.[1] ?? getNiceTickValues([0, Math.max(0, ...totals)], TICK_COUNT).at(-1) ?? 0,
+    plotHeight: plotSize.height - xAxisHeight,
+    slot,
+    control: plotSize.control,
+  });
+  const margin = React.useMemo(() => ({ ...MARGIN, top: plotTop }), [plotTop]);
 
+  // A legend needs a row of its own. The period control never does: it sits in
+  // the top right corner of the plot, in the same place while loading or empty.
+  const legendRow = showPlot && legend.length > 0 ? (
+    <div className="mb-1 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-fg-secondary">
+      {legend.map((segment) => (
+        <span key={segment.key} className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: segment.color }} />
+          {segment.label}
+        </span>
+      ))}
+    </div>
+  ) : null;
   const controls = (
-    <div className="mb-1 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-fg-secondary">
-        {showPlot
-          ? legend.map((segment) => (
-              <span key={segment.key} className="flex items-center gap-1.5">
-                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: segment.color }} />
-                {segment.label}
-              </span>
-            ))
-          : null}
-      </div>
-      <div className="ml-auto flex items-center gap-2">
-        {zoom ? (
-          <button
-            type="button"
-            onClick={() => setZoom(null)}
-            className="flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-bg-surface text-fg-secondary transition-colors hover:border-border-strong hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:h-8 sm:w-8"
-            aria-label="Return to full chart view"
-            title="Return to full chart view"
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-          </button>
-        ) : null}
-        <SegmentedControl
-          label="Group by"
-          value={period}
-          options={PERIOD_OPTIONS}
-          onChange={onPeriodChange}
-          optionClassName="sm:py-1"
-        />
-      </div>
+    <div ref={controlRef} className="absolute right-0 top-0 z-[1] flex items-center gap-2">
+      {zoom ? (
+        <button
+          type="button"
+          onClick={() => setZoom(null)}
+          className={cn(
+            'flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-border bg-bg-surface text-fg-secondary transition-colors hover:border-border-strong hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+            TOUCH_TARGET,
+          )}
+          aria-label="Return to full chart view"
+          title="Return to full chart view"
+        >
+          <RotateCcw className="h-4 w-4" aria-hidden="true" />
+        </button>
+      ) : null}
+      <SegmentedControl
+        label="Group by"
+        value={period}
+        options={PERIOD_OPTIONS}
+        onChange={onPeriodChange}
+        className="h-[34px] bg-bg-surface p-[3px]"
+        optionClassName={cn('min-h-0 px-2.5', TOUCH_TARGET)}
+      />
     </div>
   );
 
   if (!showPlot) {
     return (
       <div data-chart-renderer={renderer} className="flex h-full min-w-0 flex-col" style={{ maxHeight: height }}>
-        {controls}
-        {loading ? (
-          <ChartSkeleton height={Math.max(120, height - 48)} />
-        ) : (
-          <div
-            className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border px-4 text-center text-xs text-fg-tertiary"
-            style={{ minHeight: Math.max(120, height - 48) }}
-          >
-            {emptyTitle}
-          </div>
-        )}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {controls}
+          {loading ? (
+            <ChartSkeleton height={Math.max(120, height)} />
+          ) : (
+            <div
+              className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border px-4 text-center text-xs text-fg-tertiary"
+              style={{ minHeight: Math.max(120, height) }}
+            >
+              {emptyTitle}
+            </div>
+          )}
+        </div>
       </div>
     );
   }
@@ -307,93 +373,108 @@ export function PeriodBarChart({
     if (datum && (datum.total > 0 || datum.tooltip.rows.length > 0)) onSelectPeriod(datum.start);
   };
   const highlighted = visible.some((datum) => datum.start === selectedStart) ? selectedStart : null;
+  const marked = new Set(markedStarts?.filter((start) => visible.some((datum) => datum.start === start)));
 
   return (
     <div data-chart-renderer={renderer} className="flex h-full min-w-0 flex-col" style={{ maxHeight: height }}>
-      {controls}
-      <div
-        ref={plotRef}
-        className={cn('min-h-[120px] flex-1 select-none', onSelectPeriod && 'cursor-pointer', interactionMode === 'touch-explore' && 'touch-none')}
-        role="group"
-        aria-label={`${label} by ${period}. ${summary}`}
-        onPointerDown={(event) => {
-          pressRef.current = { x: event.clientX, zoomed: false };
-        }}
-        onClick={selectColumnAt}
-      >
-        <BarSelectionContext.Provider value={{ period, highlighted, onSelectPeriod }}>
-          <ResponsiveContainer width="100%" height="100%" minHeight={120} initialDimension={{ width: FALLBACK_WIDTH, height: Math.max(120, height - 48) }}>
-            <ComposedChart
-              data={visible}
-              margin={MARGIN}
-              barCategoryGap={`${BAR_CATEGORY_GAP * 100}%`}
-              onMouseDown={(state) => {
-                const start = state?.activeLabel;
-                if (typeof start === 'string') setDrag({ from: start, to: start });
-              }}
-              onMouseMove={(state) => {
-                const to = state?.activeLabel;
-                if (typeof to === 'string') setDrag((current) => (current && current.to !== to ? { ...current, to } : current));
-              }}
-              onMouseUp={finishDrag}
-              onMouseLeave={() => setDrag(null)}
-            >
-              <CartesianGrid stroke={CHART_COLORS.grid} strokeDasharray="3 3" vertical={false} />
-              <XAxis
-                dataKey="start"
-                ticks={ticks}
-                interval={0}
-                height={hasCaptions ? 38 : 24}
-                tick={renderPeriodTick}
-                tickLine={false}
-                axisLine={false}
-              />
-              <YAxis
-                width={axisWidth}
-                domain={yRange ?? [0, 'auto']}
-                allowDataOverflow={yRange != null}
-                tick={TICK_STYLE}
-                tickLine={false}
-                axisLine={false}
-                tickFormatter={formatAxis}
-                label={valueAxisLabel}
-              />
-              <Tooltip
-                cursor={TOOLTIP_CURSOR_STYLE}
-                {...(pinTooltip ? { position: { x: 0 } } : {})}
-                content={(props) => {
-                  const datum = (props.payload?.[0]?.payload ?? undefined) as PeriodBarDatum | undefined;
-                  return props.active && datum ? <PeriodTooltip datum={datum} period={period} /> : null;
+      {legendRow}
+      <div className="relative flex min-h-[120px] flex-1 flex-col">
+        {controls}
+        <div
+          ref={plotRef}
+          className={cn('relative min-h-[120px] flex-1 select-none', onSelectPeriod && 'cursor-pointer', interactionMode === 'touch-explore' && 'touch-none')}
+          role="group"
+          aria-label={`${label} by ${period}. ${summary}`}
+          onPointerDown={(event) => {
+            pressRef.current = { x: event.clientX, zoomed: false };
+          }}
+          onClick={selectColumnAt}
+        >
+          {/* A tint behind the whole column, so a day with a very short bar is found too. */}
+          {visible.map((datum, index) => (marked.has(datum.start) ? (
+            <div
+              key={datum.start}
+              aria-hidden="true"
+              data-testid="period-marker"
+              className="pointer-events-none absolute rounded-t-md bg-accent/15"
+              style={{ left: MARGIN.left + axisWidth + slot * index, width: slot, top: plotTop, bottom: xAxisHeight }}
+            />
+          ) : null))}
+          <BarSelectionContext.Provider value={{ period, highlighted, marked, markedLabel, onSelectPeriod }}>
+            <ResponsiveContainer width="100%" height="100%" minHeight={120} initialDimension={{ width: FALLBACK_WIDTH, height: Math.max(120, height) }}>
+              <ComposedChart
+                data={visible}
+                margin={margin}
+                barCategoryGap={`${BAR_CATEGORY_GAP * 100}%`}
+                onMouseDown={(state) => {
+                  const start = state?.activeLabel;
+                  if (typeof start === 'string') setDrag({ from: start, to: start });
                 }}
-              />
-              {barElements}
-              <Line dataKey="total" stroke="none" dot={false} activeDot={false} isAnimationActive={false} legendType="none">
-                <LabelList
-                  dataKey="totalLabel"
+                onMouseMove={(state) => {
+                  const to = state?.activeLabel;
+                  if (typeof to === 'string') setDrag((current) => (current && current.to !== to ? { ...current, to } : current));
+                }}
+                onMouseUp={finishDrag}
+                onMouseLeave={() => setDrag(null)}
+              >
+                <CartesianGrid stroke={CHART_COLORS.grid} strokeDasharray="3 3" vertical={false} />
+                <XAxis
+                  dataKey="start"
+                  ticks={ticks}
+                  interval={0}
+                  height={xAxisHeight}
+                  tick={renderPeriodTick}
+                  tickLine={false}
+                  axisLine={false}
+                />
+                <YAxis
+                  width={axisWidth}
+                  tickCount={TICK_COUNT}
+                  domain={yRange ?? [0, 'auto']}
+                  allowDataOverflow={yRange != null}
+                  tick={TICK_STYLE}
+                  tickLine={false}
+                  axisLine={false}
+                  tickFormatter={formatAxis}
+                  label={valueAxisLabel}
+                />
+                <Tooltip
+                  cursor={TOOLTIP_CURSOR_STYLE}
+                  {...(pinTooltip ? { position: { x: 0 } } : {})}
                   content={(props) => {
-                    const index = props.index ?? -1;
-                    if (!totalLabelIndices.has(index)) return null;
-                    return (
-                      <text
-                        data-testid="period-total-label"
-                        x={Number(props.x)}
-                        y={Math.max(12, Number(props.y) - 7)}
-                        textAnchor="middle"
-                        {...TICK_STYLE}
-                        fontWeight={700}
-                      >
-                        {visible[index]?.totalLabel}
-                      </text>
-                    );
+                    const datum = (props.payload?.[0]?.payload ?? undefined) as PeriodBarDatum | undefined;
+                    return props.active && datum ? <PeriodTooltip datum={datum} period={period} /> : null;
                   }}
                 />
-              </Line>
-              {drag && drag.from !== drag.to ? (
-                <ReferenceArea x1={drag.from} x2={drag.to} fill="var(--rm-accent)" fillOpacity={0.14} stroke="var(--rm-accent)" strokeDasharray="4 4" />
-              ) : null}
-            </ComposedChart>
-          </ResponsiveContainer>
-        </BarSelectionContext.Provider>
+                {barElements}
+                <Line dataKey="total" stroke="none" dot={false} activeDot={false} isAnimationActive={false} legendType="none">
+                  <LabelList
+                    dataKey="totalLabel"
+                    content={(props) => {
+                      const index = props.index ?? -1;
+                      if (!totalLabelIndices.has(index)) return null;
+                      return (
+                        <text
+                          data-testid="period-total-label"
+                          x={Number(props.x)}
+                          y={Math.max(12, Number(props.y) - 7)}
+                          textAnchor="middle"
+                          {...TICK_STYLE}
+                          fontWeight={700}
+                        >
+                          {visible[index]?.totalLabel}
+                        </text>
+                      );
+                    }}
+                  />
+                </Line>
+                {drag && drag.from !== drag.to ? (
+                  <ReferenceArea x1={drag.from} x2={drag.to} fill="var(--rm-accent)" fillOpacity={0.14} stroke="var(--rm-accent)" strokeDasharray="4 4" />
+                ) : null}
+              </ComposedChart>
+            </ResponsiveContainer>
+          </BarSelectionContext.Provider>
+        </div>
       </div>
     </div>
   );

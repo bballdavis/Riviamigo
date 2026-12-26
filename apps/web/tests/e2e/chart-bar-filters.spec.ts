@@ -153,6 +153,50 @@ for (const viewport of [
   });
 }
 
+for (const viewport of [
+  { name: 'desktop', width: 1280, height: 900 },
+  { name: 'phone', width: 390, height: 844 },
+  { name: 'small phone', width: 320, height: 700 },
+]) {
+  test(`Daily Driving holds its period control and marks a selected trip's day (${viewport.name})`, async ({ page }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await installMocks(page, { tripRows: true });
+    await page.goto('/trips');
+    const plot = page.getByRole('group', { name: / by day\./ });
+    const bars = plot.getByRole('button');
+    await expect(bars).toHaveCount(4);
+
+    // Inside the plot's top right corner, clear of the last bars, which are the tallest.
+    const control = page.getByRole('group', { name: 'Group by' });
+    const clear = async () => {
+      const [frame, place] = [(await plot.boundingBox())!, (await control.boundingBox())!];
+      const marks = [...await bars.all(), ...await plot.getByTestId('period-total-label').all()];
+      const boxes = await Promise.all(marks.map(async (mark) => (await mark.boundingBox())!));
+      return Math.abs(place.y - frame.y) < 1
+        && Math.abs(place.x + place.width - frame.x - frame.width) < 1
+        && boxes.every((box) => box.x + box.width <= place.x || box.y >= place.y + place.height);
+    };
+    await expect.poll(clear).toBe(true);
+
+    const history = page.locator(`[data-widget-id="${CARD.table}"]`);
+    await history.scrollIntoViewIfNeeded();
+    const trip = history.getByText('Sample Stop 1').first();
+    await trip.click();
+    const marker = plot.getByTestId('period-marker');
+    await expect(marker).toHaveCount(1);
+    await expect(bars.nth(1)).toHaveAttribute('aria-label', /, includes the selected trip$/);
+    // Marking is not picking: Trip History keeps every trip.
+    await expect(bars.nth(1)).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('button', { name: /^Clear .+ filter$/ })).toHaveCount(0);
+    const [column, bar] = [(await marker.boundingBox())!, (await bars.nth(1).boundingBox())!];
+    expect(Math.abs(column.x + column.width / 2 - bar.x - bar.width / 2)).toBeLessThan(2);
+    expect(Math.abs(column.y + column.height - bar.y - bar.height)).toBeLessThan(2);
+
+    await trip.click();
+    await expect(marker).toHaveCount(0);
+  });
+}
+
 test('dragging across Daily Driving bars zooms without picking one', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await installMocks(page);
@@ -442,6 +486,8 @@ async function installMocks(page: Page, options: {
   mode?: 'dark' | 'light';
   /** The charts assigned to Trips, in place of the usual ones. */
   tripsCharts?: string[];
+  /** List one trip for each day of the chart. */
+  tripRows?: boolean;
   /** The Trips page to serve, in place of the default. */
   tripsPage?: object;
 } = {}) {
@@ -576,6 +622,7 @@ async function installMocks(page: Page, options: {
       return json(route, {
         routes: [0, 1, 2].map((trip) => ({
           trip_id: `trip-${trip}`,
+          started_at: `${DAYS[trip]}T18:00:00Z`,
           coordinates: Array.from({ length: 40 }, (_, step) => [
             -140 + step * 0.01 + trip * 0.05,
             -40 + Math.sin(step / 5 + trip) * 0.06 + trip * 0.05,
@@ -587,7 +634,14 @@ async function installMocks(page: Page, options: {
     }
     if (path === '/v1/trips') {
       requests.trips.push(url.searchParams);
-      return json(route, { items: [], total: 0, page: 1, per_page: 15 });
+      const items = options.tripRows
+        ? DAYS.map((day, index) => ({
+            id: `trip-${index}`, vehicle_id: 'vehicle-1', started_at: `${day}T18:00:00Z`, ended_at: `${day}T19:00:00Z`,
+            distance_mi: 20 + index * 10, duration_min: 60, energy_used_kwh: 10, efficiency_wh_mi: 450, max_speed_mph: 60,
+            soc_start: 80, soc_end: 70, start_place: 'Sample Home', end_place: `Sample Stop ${index}`, tags: [],
+          }))
+        : [];
+      return json(route, { items, total: items.length, page: 1, per_page: 15 });
     }
     if (path === '/v1/charging/chart-series') {
       return json(route, {

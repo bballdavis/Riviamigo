@@ -75,8 +75,8 @@ accept it.
 ## Daily Driving
 
 **Daily Driving** draws one bar per day, week, or month for the distance you
-drove. Switch the period with **Day**, **Week**, and **Month** at the top right
-of the chart. Weeks start on Sunday, and a trip counts on the day it started, in
+drove. Switch the period with **Day**, **Week**, and **Month** in the chart's
+top right corner. Weeks start on Sunday, and a trip counts on the day it started, in
 your time zone. Days without a trip keep their empty place, so gaps in your
 driving stay visible.
 
@@ -99,6 +99,14 @@ date range, the vehicle, or **Day**, **Week**, or **Month**. Search, sorting,
 and tag filters still apply while it is on. The date range, the summary chips,
 and the chart do not change. Trips you have selected stay selected.
 
+### Find a selected trip in the chart
+
+Select a trip in **Trip History** or on the map, and **Daily Driving** marks the
+day, week, or month it started in: that bar keeps its full color with a tint
+behind it, and the rest fade. Select more trips to mark each of their days. This
+only marks the chart. It does not filter **Trip History**. Clear the selection to
+bring every bar back.
+
 ## Trip history
 
 Type in **Search start, destination, or tag** to filter by where a trip started
@@ -109,7 +117,7 @@ choose the columns (including **Average Speed** and **Top Speed**), their order,
 and the default sort for good, see [Customize a table](./table-customization.md).
 On a narrow screen the table becomes a list of cards.
 
-Selecting a row selects that trip on the map too; switch to **Map** to see it. The info button at the end of
+Selecting a row selects that trip on the map too; switch to **Map** to see it. **Daily Driving** marks its day. The info button at the end of
 a row opens its details.
 
 ### Tags

@@ -52,6 +52,7 @@ vi.mock('../../../../packages/dashboards/src/widgets/table/tripSelectionStore', 
   clearTripSelection: vi.fn(),
   resetTripSelection: vi.fn(),
   registerTripsInStore: vi.fn(),
+  registerTripStarts: vi.fn(),
 }));
 
 vi.mock('../../../../packages/dashboards/src/widgets/table/tripTableStateStore', () => ({

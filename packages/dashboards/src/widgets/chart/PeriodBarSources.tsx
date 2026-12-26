@@ -18,6 +18,8 @@ import { formatCurrency, formatDuration, formatKwh, formatMph, formatNumber, for
 import type { DashboardChartDefinition } from '../../charts/catalog';
 import { periodGroupingOf } from '../../charts/periodGrouping';
 import type { WidgetCtx } from '../../registry';
+import { tripPeriodStarts } from '../table/tripPeriodFilter';
+import { useTripSelection } from '../table/tripSelectionStore';
 import { useViewerPick } from './viewerPick';
 
 export interface PeriodBarSourceProps {
@@ -327,6 +329,9 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
   const [period, setPeriod] = usePeriod(definition.id, chartDefinition);
   const select = ctx.setTripPeriodSelection;
   const selectedStart = ctx.tripPeriodSelection?.period === period ? ctx.tripPeriodSelection.start : null;
+  const { selectedIds, tripStarts } = useTripSelection();
+  // Only a dashboard with Trip History or Trip Map has trips to select.
+  const markedStarts = select ? tripPeriodStarts(selectedIds.map((id) => tripStarts[id]), period) : [];
   // Another grouping has other bars, so the picked one no longer applies.
   const previousPeriod = React.useRef(period);
   React.useEffect(() => {
@@ -348,6 +353,8 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
       period={period}
       onPeriodChange={setPeriod}
       selectedStart={selectedStart}
+      markedStarts={markedStarts}
+      markedLabel={selectedIds.length === 1 ? 'includes the selected trip' : 'includes a selected trip'}
       onSelectPeriod={select ? (start) => select(start === selectedStart ? null : { period, start }) : undefined}
       axisLabel={distance.unit ?? 'mi'}
       height={height}

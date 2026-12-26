@@ -9,6 +9,8 @@ const _state = {
   /** Map route color slot for each selected trip, fixed from selection until deselection. */
   colorSlots: {} as Record<string, number>,
   tripRegistry: {} as Record<string, TripRow>,
+  /** When each known trip started. The map knows trips the table has not loaded. */
+  tripStarts: {} as Record<string, string>,
   contextKey: '',
 };
 
@@ -25,6 +27,7 @@ export function resetTripSelection(contextKey: string, options?: { force?: boole
   _state.selectedIds = [];
   _state.colorSlots = {};
   _state.tripRegistry = {};
+  _state.tripStarts = {};
   _notify();
 }
 
@@ -55,7 +58,13 @@ export function clearTripSelection() {
 export function registerTripsInStore(trips: TripRow[]) {
   for (const trip of trips) {
     _state.tripRegistry[trip.id] = trip;
+    _state.tripStarts[trip.id] = trip.started_at;
   }
+}
+
+/** Adds the start times of trips drawn on the map, so charts can place a selected one. */
+export function registerTripStarts(trips: ReadonlyArray<{ id: string; started_at: string }>) {
+  for (const trip of trips) _state.tripStarts[trip.id] = trip.started_at;
 }
 
 export function useTripSelection() {
@@ -70,6 +79,7 @@ export function useTripSelection() {
     selectedIds: _state.selectedIds,
     colorSlots: _state.colorSlots,
     tripRegistry: _state.tripRegistry,
+    tripStarts: _state.tripStarts,
   };
 }
 

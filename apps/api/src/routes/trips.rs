@@ -367,6 +367,7 @@ struct TripWeatherRow {
 #[derive(Debug, Serialize)]
 struct TripMapRoute {
     trip_id: Uuid,
+    started_at: DateTime<Utc>,
     coordinates: Vec<[f64; 2]>,
     tags: serde_json::Value,
 }
@@ -952,6 +953,7 @@ async fn get_trip_map(
         .filter_map(|row| {
             route_by_id.remove(&row.id).map(|coordinates| TripMapRoute {
                 trip_id: row.id,
+                started_at: row.started_at,
                 coordinates,
                 tags: row.tags.clone(),
             })

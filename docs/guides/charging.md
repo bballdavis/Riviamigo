@@ -81,7 +81,7 @@ one. If some sessions had no energy recorded, **Avg / Session** counts them as
 ## Charging charts
 
 **Energy Charged** and **Charging Cost** each draw one bar per day, week, or
-month. Pick the period with **Day**, **Week**, and **Month** at the top right of
+month. Pick the period with **Day**, **Week**, and **Month** in the top right corner of
 the chart. The pick lasts until you reload the page. To change the period a
 chart opens with, edit the chart: see
 [Default period](./chart-customization.md#default-period). Weeks start on

@@ -113,6 +113,7 @@ import {
   toggleTripSelection,
   clearTripSelection,
   registerTripsInStore,
+  registerTripStarts,
 } from './tripSelectionStore';
 import {
   resetTripTableState,
@@ -145,6 +146,9 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
     }) satisfies TripMapRoute),
     [mapQuery.data, colorSlots],
   );
+  React.useEffect(() => {
+    registerTripStarts((mapQuery.data?.routes ?? []).map((route) => ({ id: route.trip_id, started_at: route.started_at })));
+  }, [mapQuery.data]);
   const routeIds = React.useMemo(() => new Set(routes.map((route) => route.id)), [routes]);
   const { ref, height } = useMeasuredWidgetHeight(360, 180);
   const basemap = useBasemapConfig();
