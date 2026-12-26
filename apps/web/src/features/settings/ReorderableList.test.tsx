@@ -170,6 +170,31 @@ describe('ReorderableList by pointer', () => {
     expect(onMove.mock.calls).toEqual([[0, 2]]);
   });
 
+  it('drags a row from where the arrow keys left it, and one they pushed aside', () => {
+    layOut();
+    const view = render(<Harness />);
+    const pickUpAndSend = () => {
+      fireEvent.click(grip('Trips'));
+      for (let step = 0; step < 3; step += 1) fireEvent.keyDown(grip('Trips'), { key: 'ArrowUp' });
+    };
+    // Trips is drawn first now; one row down from there is second place.
+    pickUpAndSend();
+    press(screen.getByText('Trips'), 325);
+    moveTo(375);
+    lift(375);
+    expect(onMove.mock.calls).toEqual([[3, 1]]);
+    view.unmount();
+
+    // Battery is drawn third; two rows up from there is first place.
+    onMove.mockReset();
+    render(<Harness />);
+    pickUpAndSend();
+    press(screen.getByText('Battery'), 425);
+    moveTo(325);
+    lift(325);
+    expect(onMove.mock.calls).toEqual([[1, 0]]);
+  });
+
   it('puts the row back on Escape, on pointercancel and when the release is lost', () => {
     layOut();
     render(<Harness />);
@@ -215,7 +240,11 @@ describe('ReorderableList by pointer', () => {
     moveTo(320);
     view.rerender(<Harness labels={['Overview', 'Battery', 'Trips']} />);
     expect(lifted()).toBeNull();
+    said('Move cancelled. Trips is at position 3 of 3.');
     lift(320);
+    // The click that ends the drag does not pick the row up.
+    fireEvent.click(grip('Trips'), { detail: 1 });
+    expect(lifted()).toBeNull();
 
     press(grip('Trips'), 425);
     moveTo(320);
@@ -228,7 +257,10 @@ describe('ReorderableList by pointer', () => {
     press(grip('Trips'), 475);
     moveTo(320);
     removed.mockClear();
+    expect(document.body.style.cursor).toBe('grabbing');
     view.unmount();
+    expect(document.body.style.cursor).toBe('');
+    expect(document.body.style.userSelect).toBe('');
     expect(removed.mock.calls.map(([type]) => type)).toEqual(expect.arrayContaining(['pointermove', 'pointerup', 'pointercancel', 'keydown']));
   });
 

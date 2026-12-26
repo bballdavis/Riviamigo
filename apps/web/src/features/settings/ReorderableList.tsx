@@ -133,6 +133,8 @@ export function ReorderableList<TItem extends { id: string; label: string }>({
   /** Drop the row where it is, or put it back. */
   function finish(commit: boolean, focus = false) {
     const current = dragRef.current;
+    // However a drag ends, the press that made it still ends in a click.
+    if (pressRef.current?.active) draggedRef.current = true;
     release();
     if (!current) return;
     update(null);
@@ -147,7 +149,9 @@ export function ReorderableList<TItem extends { id: string; label: string }>({
       if (current.to !== current.from) latest.current.onMove(current.from, current.to);
       setAnnouncement(`${current.label} dropped at ${position(current.to)}.`);
     } else {
-      setAnnouncement(`Move cancelled. ${current.label} is at ${position(current.from)}.`);
+      // The rows may have changed under the drag.
+      const index = latest.current.items.findIndex((item) => item.id === current.id);
+      setAnnouncement(index < 0 ? 'Move cancelled.' : `Move cancelled. ${current.label} is at ${position(index)}.`);
     }
   }
 
@@ -171,15 +175,22 @@ export function ReorderableList<TItem extends { id: string; label: string }>({
     const list = listRef.current;
     const target = event.target as Element;
     const onGrip = target.closest(GRIP) !== null;
+    // Nothing takes focus from a picked-up row, a switch or button in the list included: losing it
+    // would put the row back, and the rows would move before this press became a click.
+    const held = dragRef.current;
+    if (held && event.pointerType === 'mouse') event.preventDefault();
     // A finger or pen anywhere but the grip is scrolling the page.
     if (disabled || !list || (!onGrip && (event.pointerType !== 'mouse' || target.closest(CONTROLS)))) return;
-    // A grip takes focus only by being activated, and nothing takes it from a picked-up row:
-    // losing it would put the row back before this press could do anything.
-    if (onGrip || dragRef.current) event.preventDefault();
+    // A grip takes focus only by being activated.
+    if (onGrip) event.preventDefault();
+
+    // While a row is picked up, rows are drawn away from the places a drag is measured from.
+    const index = latest.current.items.findIndex((item) => item.id === id);
+    const drawn = !held ? 0 : held.id === id ? held.offset : rowShift(held.slots, held.from, held.to, index);
 
     const state: Press = {
       pointerId: event.pointerId, id, x: event.clientX, y: event.clientY,
-      listY: event.clientY - list.getBoundingClientRect().top, lastY: event.clientY, active: false,
+      listY: event.clientY - list.getBoundingClientRect().top - drawn, lastY: event.clientY, active: false,
     };
     pressRef.current = state;
     const threshold = event.pointerType === 'mouse' ? DRAG_THRESHOLD.mouse : DRAG_THRESHOLD.other;
@@ -189,9 +200,8 @@ export function ReorderableList<TItem extends { id: string; label: string }>({
     let frame = 0;
 
     const end = (commit: boolean) => {
-      if (!state.active) { release(); return; }
-      draggedRef.current = true;
-      finish(commit);
+      if (state.active) finish(commit);
+      else release();
     };
     const scroll = () => {
       const scroller = findScroller(list);

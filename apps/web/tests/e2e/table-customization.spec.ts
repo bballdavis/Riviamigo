@@ -45,6 +45,23 @@ test('a table laid out in Settings shows up on its page and survives a reload', 
   await expect(headers.first()).toHaveText('Top Speed');
 });
 
+test('a switch takes its first click while a moved column is picked up', async ({ page }) => {
+  await installMocks(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/settings?section=tables');
+  await page.getByRole('button', { name: 'Edit Trip History' }).click();
+  const toggle = page.getByRole('switch', { name: 'Show Average Speed' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await page.getByRole('button', { name: 'Reorder Average Speed' }).click();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await page.waitForTimeout(200);
+  const at = await centerOf(toggle);
+  // As long as a person holds a click: enough for the rows to slide back if the press put the row down.
+  await page.mouse.click(at.x, at.y, { delay: 250 });
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+});
+
 test('the editor and the page cards fit a phone', async ({ page }) => {
   await installMocks(page);
   await page.setViewportSize({ width: 375, height: 812 });
