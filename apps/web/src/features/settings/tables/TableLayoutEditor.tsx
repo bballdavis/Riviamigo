@@ -124,6 +124,7 @@ export function TableLayoutEditor({ table, layout, disabled, onChange }: {
         <ReorderableList
           items={columns}
           disabled={disabled}
+          moveButtons
           onMove={(from, to) => onChange({ ...layout, columns: moveItem(columns, from, to) })}
           rowProps={(column) => ({ 'data-column-id': column.id })}
           renderContent={(column) => (
