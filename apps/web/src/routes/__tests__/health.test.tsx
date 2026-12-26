@@ -639,9 +639,9 @@ describe('/vehicle-health page cleanup', () => {
     expect(lastUpdated).not.toHaveTextContent('48–50 psi');
   });
 
-  it('uses tailgate fallback from current status and renders the Doors & Windows section', () => {
+  it('uses tailgate fallback from current status and renders the Doors and Windows section', () => {
     render(<HealthContent />);
-    expect(screen.getByText('Doors & Windows')).toBeInTheDocument();
+    expect(screen.getByText('Doors and Windows')).toBeInTheDocument();
     expect(screen.getByText('Tailgate')).toBeInTheDocument();
     expect(screen.getAllByText('Closed').length).toBeGreaterThan(0);
     expect(screen.getByTestId('closure-icon-closure_frunk_closed')).toHaveAttribute(
@@ -796,7 +796,7 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.getByTestId('closure-card-front_left')).toHaveTextContent('Door opening…');
   });
 
-  describe('Doors & Windows', () => {
+  describe('Doors and Windows', () => {
     const at = '2026-12-01T14:00:00Z';
     const FIELDS = {
       closure_frunk_closed: true, closure_liftgate_closed: true,

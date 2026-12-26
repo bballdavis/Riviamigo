@@ -517,8 +517,10 @@ export interface RichTimeSeriesXLayout {
   barSlot: number;
   calendarBars: boolean;
   usesCalendarDateSplits: boolean;
+  /** Every reading of a line, area or scatter chart sits at one x value. */
+  lonePoint: boolean;
   barXRange: [number, number] | null;
-  /** The window the x scale autoscales to; null with an explicit `xRange` or a single line point. */
+  /** The window the x scale autoscales to; null only with an explicit `xRange` or no data. */
   autoXRange: [number, number] | null;
   /** The unzoomed window: the zoom baseline and the touch-exploration bounds. */
   fullXRange: [number, number];
@@ -544,17 +546,21 @@ export function getRichTimeSeriesXLayout(
   const barSlot = isBarChart ? getBarSlotWidth(xValues, xTime) : 0;
   const calendarBars = isBarChart && xTime && barSlot >= CALENDAR_BAR_SLOT_SECONDS;
   const usesCalendarDateSplits = xTime && !xSplits && !calendarBars && xSpan > 24 * 3600;
+  const lonePoint = !isBarChart && xValues.length > 0 && xValues[0] === xValues[xValues.length - 1];
   // Lines run edge to edge: without an explicit range the x scale covers only
   // where a drawn series has values. Bars get half a slot at each end, so the
-  // first and last are whole, and a lone bar gets its own day rather than
-  // the thousand days uPlot would invent for a single point.
-  const plottedXRange = !xRange && !isBarChart && xValues.length > 1
+  // first and last are whole, and a lone bar or point gets its own day (one
+  // unit on a numeric axis) rather than the thousand days uPlot would invent.
+  const plottedXRange = !xRange && !isBarChart && !lonePoint
     ? getPlottedXExtent(aligned, series, hiddenKeys)
     : null;
-  const barXRange = !xRange && isBarChart ? getBarXExtent(xValues, barSlot) : null;
-  const autoXRange = plottedXRange ?? barXRange;
+  const slottedXRange = !xRange && (isBarChart || lonePoint)
+    ? getBarXExtent(xValues, isBarChart ? barSlot : getBarSlotWidth(xValues, xTime))
+    : null;
+  const barXRange = isBarChart ? slottedXRange : null;
+  const autoXRange = plottedXRange ?? slottedXRange;
   const fullXRange: [number, number] = xRange ?? autoXRange ?? [xValues[0]!, xValues[xValues.length - 1]!];
-  return { xValues, xSpan, isBarChart, barSlot, calendarBars, usesCalendarDateSplits, barXRange, autoXRange, fullXRange };
+  return { xValues, xSpan, isBarChart, barSlot, calendarBars, usesCalendarDateSplits, lonePoint, barXRange, autoXRange, fullXRange };
 }
 
 /**
@@ -569,6 +575,7 @@ export function getRichTimeSeriesXLayoutKey(layout: RichTimeSeriesXLayout) {
     layout.calendarBars ? 'calendar-bars' : '',
     layout.usesCalendarDateSplits ? 'calendar-splits' : '',
     layout.autoXRange ? 'auto-range' : '',
+    layout.lonePoint ? 'lone-point' : '',
     layout.isBarChart ? layout.barSlot : '',
     barBand,
   ].join(':');
@@ -808,6 +815,7 @@ export function buildRichTimeSeriesUPlotSeries(
     stepInterpolation = false,
     smoothness = DEFAULT_CURVE_SMOOTHNESS,
     showPoints = false,
+    lonePoint = false,
     resolveColor,
   }: {
     mode?: RichTimeSeriesChartProps['mode'];
@@ -817,6 +825,7 @@ export function buildRichTimeSeriesUPlotSeries(
     stepInterpolation?: boolean;
     smoothness?: CurveSmoothness;
     showPoints?: boolean;
+    lonePoint?: boolean;
     timeFilter?: TimeFilterWindow;
     resolveColor?: (color: string) => string;
   } = {},
@@ -836,7 +845,8 @@ export function buildRichTimeSeriesUPlotSeries(
         scale: item.yScale ?? 'y',
         width: seriesMode === 'scatter' ? 0 : seriesMode === 'bar' ? 1 : item.strokeWidth ?? 2,
         points: {
-          show: seriesMode === 'scatter' || showPoints,
+          // A line through one point draws nothing, so the point is marked.
+          show: seriesMode === 'scatter' || showPoints || (lonePoint && seriesMode !== 'bar'),
           size: item.pointSize ?? 6,
           stroke: color,
           fill: item.pointFillOpacity == null ? color : withHexAlpha(color, item.pointFillOpacity),
@@ -1081,7 +1091,9 @@ export function RichTimeSeriesChart({
     // Read at build time only for what the structure key covers; anything that
     // moves with the data reads `xLayoutRef` when uPlot asks for it.
     const builtLayout = xLayoutRef.current!;
-    const { isBarChart, calendarBars, usesCalendarDateSplits } = builtLayout;
+    const { isBarChart, calendarBars, usesCalendarDateSplits, lonePoint } = builtLayout;
+    // A lone bar or point is labeled with its day, not with hours of the day around it.
+    const dayTicks = calendarBars || (lonePoint && xTime && !xRange);
     const currentLayout = () => xLayoutRef.current ?? builtLayout;
     const hasRightDataAxis = seriesRef.current.some((s) => !s.tooltipOnly && s.yScale === 'y2');
 
@@ -1126,7 +1138,7 @@ export function RichTimeSeriesChart({
       ...(xAxisLabel ? { label: xAxisLabel, labelSize: 24, labelGap: 4 } : {}),
       ...(xSplits
         ? { splits: () => xSplits }
-        : calendarBars
+        : dayTicks
           ? {
               splits: (u, _axisIdx, scaleMin, scaleMax) =>
                 getBarDateSplits(
@@ -1174,7 +1186,7 @@ export function RichTimeSeriesChart({
             u.scales.x?.min,
             u.scales.x?.max,
             currentLayout().xSpan,
-            calendarBars
+            dayTicks
           );
         }
         return vals.map((v) => formatChartNumber(v, xUnitRef.current, 0));
@@ -1357,6 +1369,7 @@ export function RichTimeSeriesChart({
         stepInterpolation,
         smoothness: normalizeCurveSmoothness(smoothness),
         showPoints,
+        lonePoint,
         timeFilter,
         resolveColor,
       }),
@@ -1620,7 +1633,7 @@ export function RichTimeSeriesChart({
           onClick={() => {
             const chart = chartRef.current;
             const values = alignedDataRef.current[0] as number[];
-            if (!chart || values.length < 2) return;
+            if (!chart || values.length === 0) return;
             chart.setScale('x', { min: xRange?.[0] ?? values[0]!, max: xRange?.[1] ?? values[values.length - 1]! });
           }}
           className="absolute right-3 top-3 z-20 flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg-surface/95 text-fg-secondary shadow-sm transition-colors hover:border-border-strong hover:text-fg focus:outline-none focus:ring-1 focus:ring-accent"

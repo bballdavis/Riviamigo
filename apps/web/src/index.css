@@ -23,6 +23,7 @@
   --color-accent-hover:  var(--rm-accent-hover);
   --color-accent-active: var(--rm-accent-active);
   --color-accent-muted:  var(--rm-accent-muted);
+  --color-accent-text:   var(--rm-accent-text);
 
   /* Surfaces */
   --color-bg-page:     var(--rm-bg-page);

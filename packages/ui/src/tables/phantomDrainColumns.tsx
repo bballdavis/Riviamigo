@@ -4,6 +4,7 @@ import { PiArrowFatLinesRight } from 'react-icons/pi';
 import { InfoMark, InfoPopup, InfoTip } from '../primitives/InfoPopup';
 import { formatKwh, formatMiles, formatPercent, formatSmartNumber } from '../lib/utils';
 import { formatAppDateTime } from '../lib/dateTime';
+import { SortHeaderLabel } from './SortHeaderLabel';
 import { withCatalog } from './columnModel';
 
 export interface PhantomDrainRow {
@@ -61,7 +62,7 @@ function formatRatioPercent(value: number | null, decimals = 0) {
 function infoHeader(label: string, description: string) {
   return (
     <span className="inline-flex items-center gap-1">
-      <span>{label}</span>
+      <SortHeaderLabel text={label} />
       <InfoTip
         label={`About ${label}`}
         size="inline"
