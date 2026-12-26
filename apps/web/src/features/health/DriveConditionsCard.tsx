@@ -3,6 +3,7 @@ import { Caravan, Snowflake, Thermometer } from 'lucide-react';
 import type { VehicleHealth } from '@riviamigo/types';
 import { Card, CardContent, CardHeader, CardTitle } from '@riviamigo/ui/primitives';
 import { formatTemp } from '@riviamigo/ui/lib/utils';
+import { COLD_LIMIT_REASON, COLD_LIMIT_TIP, coldLimitEffects } from '../../lib/coldLimits';
 import { HealthLine } from './HealthLines';
 import { formatUpdated, titleCase } from './healthTileReasons';
 
@@ -61,8 +62,8 @@ function driveConditionLines(extended: ExtendedTelemetry): React.ReactElement[] 
         label="Limited by the cold"
         value={active.length === 0 ? 'Nothing' : titleCase(active.join(', '))}
         info={{
-          meaning: 'What the vehicle is holding back because the battery is cold.',
-          ...(active.length > 0 ? { actions: ['It clears as the battery warms up. Preconditioning before you leave helps.'] } : {}),
+          meaning: `What the vehicle is holding back because the battery is cold. ${COLD_LIMIT_REASON}.`,
+          ...(active.length > 0 ? { actions: [COLD_LIMIT_TIP], notes: coldLimitEffects(active) } : {}),
         }}
       />,
     );

@@ -1215,6 +1215,9 @@ describe('/vehicle-health page cleanup', () => {
     expect(card.getByText('Battery temperature')).toBeInTheDocument();
     expect(card.getByText(/^Cells from/)).toBeInTheDocument();
     expect(card.getByText('Regen')).toBeInTheDocument();
+    fireEvent.click(card.getByRole('button', { name: /Limited by the cold/ }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('With less regen, it slows down less');
+    expect(screen.getByRole('tooltip')).not.toHaveTextContent('it feels slower');
     expect(card.queryByText('Trailer')).not.toBeInTheDocument();
   });
 });

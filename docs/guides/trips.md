@@ -236,8 +236,11 @@ out rather than guess.
   hottest cell. A cold battery is a common reason for poor efficiency on a short
   winter trip.
 - **Limited by cold**, a blue snowflake on the same chip, means the vehicle held
-  back regen, acceleration, or power because the battery was cold. The popup
-  lists how long each one was held back. Narrow chips show less of the label.
+  back regen, acceleration, or power because the battery was cold. With less
+  regen, it slows down less when you lift off the pedal. With less acceleration
+  or power, it feels slower when you press the pedal hard. It clears as the
+  battery warms up. The popup says this too, and lists how long each one was
+  held back. Narrow chips show less of the label.
 
 Owners and managers can correct the driver and the trailer. Select the name on
 the **Driver** chip, which reads **Set driver** when none is known, or the

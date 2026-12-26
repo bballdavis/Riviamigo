@@ -168,6 +168,24 @@ describe('Trip summary chips', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent('left out of your average efficiency');
   });
 
+  it('explains what the cold held back, and only that', () => {
+    const open = (overrides: object) => {
+      const { unmount } = show({ ...reported, ...overrides });
+      fireEvent.click(within(chip('Battery Temp')).getByRole('button', { name: 'About Battery Temp' }));
+      const text = screen.getByRole('tooltip').textContent!;
+      unmount();
+      return text;
+    };
+    const regenAndPower = open({});
+    expect(regenAndPower).toContain("A cold battery can't take in or give out as much power");
+    expect(regenAndPower).toContain('With less regen, it slows down less');
+    expect(regenAndPower).toContain('With less power, it feels slower');
+    expect(open({ regen_limited_cold_seconds: 0, accel_limited_cold_seconds: 60 })).toContain('With less acceleration and power, it feels slower');
+    const none = open({ regen_limited_cold_seconds: 0, power_limited_cold_seconds: 0 });
+    expect(none).toContain("The cold didn't limit anything.");
+    expect(none).not.toContain('With less');
+  });
+
   it('uses metric units throughout', () => {
     setUnitPreferences(metric, { suppressEvent: true });
     show({ ...reported, plan: { ...plan, distance_mi: 30 } });
