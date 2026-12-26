@@ -173,8 +173,57 @@ export interface Trip {
   end_place?: string | null;
   outside_temp_c?: number | null;
   outside_temp_source?: OutsideTemperatureSource | null;
+  /** High-voltage battery cells over the trip. Null when the vehicle sent no reading. */
+  pack_temp_avg_c?: number | null;
+  pack_temp_min_c?: number | null;
+  pack_temp_max_c?: number | null;
+  /** Seconds the cold limited each one. Null when the vehicle never reported it; 0 when it never did. */
+  accel_limited_cold_seconds?: number | null;
+  regen_limited_cold_seconds?: number | null;
+  power_limited_cold_seconds?: number | null;
+  trailer_connected?: boolean | null;
+  /** `manual` once a user has corrected what the vehicle said. */
+  trailer_source?: TripValueSource | null;
+  driver_id?: string | null;
+  /** The name the user gave them, or "Driver 2". */
+  driver_name?: string | null;
+  driver_source?: TripValueSource | null;
+  plan?: TripPlan | null;
   /** Additive server field; older API versions return no tag collection. */
   tags?: TripTag[];
+}
+
+export type TripValueSource = 'vehicle' | 'manual';
+
+/** The vehicle's own navigation plan to its next stop, beside what was driven from then on. Never a place. */
+export interface TripPlan {
+  planned_at: string;
+  start_soc: number | null;
+  arrival_soc: number | null;
+  energy_kwh: number | null;
+  distance_mi: number | null;
+  driven_mi: number | null;
+  /** From the change in battery percentage. */
+  used_kwh: number | null;
+  /** The trip ended about where the plan did, so the two can be compared. Null when that can't be told. */
+  reached: boolean | null;
+}
+
+/** Someone who drives a vehicle. Rivian sends no name; `name` is the user's own. */
+export interface VehicleDriver {
+  id: string;
+  name: string | null;
+  /** `name`, or "Driver 2" until there is one. */
+  label: string;
+  last_seen_at: string;
+  trip_count: number;
+}
+
+/** `vehicle` goes back to what the vehicle reported. */
+export interface TripDriveDataCorrection {
+  /** `vehicle`, `none`, or a driver's id. */
+  driver?: string;
+  trailer?: 'vehicle' | 'yes' | 'no';
 }
 
 export type TripTagColorToken = 'accent' | 'neutral' | 'info' | 'success' | 'warning' | 'danger';
@@ -274,6 +323,9 @@ export interface TripDetailSamples {
   outside_temp_c: Array<number | null>;
   cabin_temp_c: Array<number | null>;
   driver_temp_c: Array<number | null>;
+  pack_temp_avg_c?: Array<number | null>;
+  pack_temp_min_c?: Array<number | null>;
+  pack_temp_max_c?: Array<number | null>;
   hvac_active: Array<boolean | null>;
   tire_fl_psi: Array<number | null>;
   tire_fr_psi: Array<number | null>;
@@ -712,6 +764,8 @@ export interface EfficiencySummary {
    * driven. Null for a short or sparse range, and with a trip tag filter.
    */
   overall: { wh_per_mi: number; energy_used_kwh: number; miles: number } | null;
+  /** Trips with a trailer, in none of the figures above. Null when there were none, and with a trip tag filter. */
+  towing?: { trip_count: number; miles: number; avg_wh_per_mi: number | null } | null;
 }
 
 export interface EfficiencyByTag {
@@ -971,6 +1025,22 @@ export interface VehicleHealth {
       cold_limited_soc_pct: number | null;
       cold_range_impact_km: number | null;
     } | null;
+    /** The newest high-voltage battery cell temperatures. */
+    pack_temperature?: {
+      source_at: string;
+      average_c: number;
+      coldest_c: number;
+      hottest_c: number;
+    } | null;
+    /** What each state last was; null when the vehicle never reported it. */
+    drive_state?: {
+      /** When one of them last changed. */
+      source_at: string | null;
+      accel_limited_cold: boolean | null;
+      regen_limited_cold: boolean | null;
+      power_limited_cold: boolean | null;
+      trailer_connected: boolean | null;
+    };
     /** OTA deployment state from the Parallax `ota.deployment.state` topic. */
     ota?: VehicleHealthOtaState | null;
   };

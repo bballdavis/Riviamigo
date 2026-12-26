@@ -36,6 +36,7 @@ mod charging_sql;
 pub mod charts;
 pub mod cost_profiles;
 pub mod dashboards;
+pub mod drive_data;
 pub mod efficiency;
 pub mod efficiency_math;
 pub mod external_connections;
@@ -71,7 +72,7 @@ async fn log_server_errors(
 ) -> axum::response::Response {
     let method = req.method().clone();
     let path = req.uri().path().to_owned();
-    let limiter_class = classify_rate_limit_class(req.method(), req.uri().path()).as_header_value();
+    let limiter_class = RateLimitClass::of(req.method(), req.uri().path()).as_header_value();
     let key_type = rate_limit::infer_key_type(req.headers(), &decoding_key);
     let authenticated = key_type != "ip_fallback";
     let mut response = next.run(req).await;
@@ -266,6 +267,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(battery::router())
         .merge(trips::router())
         .merge(trip_tags::router())
+        .merge(drive_data::router())
         .merge(charging::router())
         .merge(charts::router())
         .merge(efficiency::router())
@@ -446,40 +448,6 @@ async fn health(
                 "secure session storage unavailable",
             )
         }
-    }
-}
-
-fn classify_rate_limit_class(method: &http::Method, path: &str) -> RateLimitClass {
-    if path.starts_with("/v1/auth/login")
-        || path.starts_with("/v1/auth/register")
-        || path.starts_with("/v1/auth/setup")
-        || path.starts_with("/v1/auth/account-invitations/")
-        || path.starts_with("/v1/auth/bootstrap")
-        || path.starts_with("/v1/auth/refresh")
-        || path.starts_with("/v1/auth/oidc/start")
-        || path.starts_with("/v1/auth/oidc/callback")
-    {
-        return RateLimitClass::AuthPublic;
-    }
-
-    if path.starts_with("/v1/auth/me")
-        || path.starts_with("/v1/auth/preferences")
-        || path.starts_with("/v1/auth/identities")
-        || path.starts_with("/v2/auth/preferences")
-        || path.starts_with("/v2/themes")
-        || path == "/v1/settings/timezone"
-        || path.starts_with("/v1/dashboards/by-slug/")
-    {
-        return RateLimitClass::AuthMetadata;
-    }
-
-    if path == "/v1/vehicles/live" || path.contains("/live-session") {
-        return RateLimitClass::HeavyRead;
-    }
-
-    match *method {
-        http::Method::GET | http::Method::HEAD | http::Method::OPTIONS => RateLimitClass::AuthRead,
-        _ => RateLimitClass::AuthWrite,
     }
 }
 

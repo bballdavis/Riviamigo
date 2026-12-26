@@ -113,8 +113,10 @@ Type in **Search start, destination, or tag** to filter by where a trip started
 or ended, or by a tag. **Rows** sets how many trips show per page. Press a column
 header to sort every trip in the period by it, not only the page you are viewing.
 Right-click the header row to hide or show columns until you leave the page. To
-choose the columns (including **Average Speed** and **Top Speed**), their order,
-and the default sort for good, see [Customize a table](./table-customization.md).
+choose the columns (including **Average Speed**, **Top Speed**, **Driver**, and
+**Battery Temperature**), their order, and the default sort for good, see
+[Customize a table](./table-customization.md). A small trailer beside the drive
+mode marks a trip driven with a trailer.
 On a narrow screen the table becomes a list of cards.
 
 Selecting a row selects that trip on the map too; switch to **Map** to see it. **Daily Driving** marks its day. The info button at the end of
@@ -147,8 +149,14 @@ Driven**, **Avg. Effic.**, **Avg. Speed**, and **Duration**, then:
 - **Drive Chart**, with power in kilowatts and speed. Where the vehicle sent no
   power readings, the power is worked out between battery-level updates and
   labeled as estimated; negative values are net regeneration.
+- **Drive Conditions**: who drove, whether a trailer was connected, how warm
+  the battery was, and what the cold held back. See
+  [Drive conditions](#drive-conditions).
+- **Planned vs Actual**, when the vehicle was navigating. See
+  [Planned vs actual](#planned-vs-actual).
 - **Speed Histogram**, the approximate time spent in each speed band.
-- **Temperature** readings during the drive. When the outside temperature is
+- **Temperature** readings during the drive: outside, cabin, driver setpoint,
+  and the battery when the vehicle reported it. When the outside temperature is
   estimated, the page credits its source.
 - **Elevation Profile** across the drive.
 - **Tire Pressure** during the drive.
@@ -159,3 +167,44 @@ an empty plot.
 
 Owners and managers also see a tag button beside the title. It opens a tag
 editor for just this trip; save it with the save button.
+
+### Drive conditions
+
+Rivian sends these only while Riviamigo is connected, so most trips from before
+you upgraded to a version with this card, and vehicles that do not report one,
+show **Not reported**. The same goes for a drive made while the extended
+telemetry connection was down. Once it is back, Riviamigo fills in the driver and
+the trailer if neither has changed since before the drive, and otherwise leaves
+them out rather than guess.
+
+- **Driver** is the driver profile in use. Rivian tells Riviamigo that two
+  profiles differ, not whose they are, so they start out as **Driver 1**,
+  **Driver 2**, and so on. To name them, open **Settings > Vehicles** and select
+  **Edit vehicle** (the pencil).
+- **Trailer** says whether something was plugged into the trailer socket for at
+  least half of the drive. A trip with a trailer is left out of your average
+  efficiency; see [Trips with a trailer](./efficiency.md#trips-with-a-trailer).
+  A bike rack or cargo carrier with plugged-in lights can count as a trailer.
+- **Battery temperature** is the average over the trip, with the coldest and
+  hottest cell under it. A cold battery is a common reason for poor efficiency
+  on a short winter trip.
+- **Limited by the cold** lists how long the vehicle held back regen,
+  acceleration, or power because the battery was cold.
+
+Owners and managers can correct the driver and the trailer by picking another
+value. The change saves at once and shows **Corrected by hand**. To go back,
+pick **Use what the vehicle reported**. You can also mark a trailer on an older
+trip that has no report.
+
+### Planned vs actual
+
+When the vehicle navigated somewhere, this card compares what its planner
+expected with what the drive took: the battery level on arrival, the energy, and
+the distance. The plan is the one in effect as the trip began, or the first one
+made during it, and everything is counted from that moment. The energy used is
+worked out from the change in battery level.
+
+The comparison covers the drive to the next stop. If the trip ended somewhere
+else, or there are too few readings to tell, the card shows the plan and says
+there is nothing to compare. Riviamigo
+keeps only these figures, never the destination or the route it planned.

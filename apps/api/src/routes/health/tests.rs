@@ -167,3 +167,76 @@ async fn ota_progress_and_git_hashes_are_served() {
     assert_eq!(history[1]["git_hash"], "0a1b2c3d");
     pool.close().await;
 }
+
+/// The newest pack temperature and what each drive state last was. A state
+/// the vehicle never reported stays null, not false.
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn pack_temperature_and_drive_states_are_served() {
+    let database =
+        crate::db::test_database::TestDatabase::create("riviamigo_health_drive_test").await;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(database.url())
+        .await
+        .expect("connect");
+    crate::db::migrations::run_current_migrations(&pool)
+        .await
+        .expect("migrate");
+    let vehicle_id = seed_vehicle(&pool).await;
+
+    let empty = fetch_extended_telemetry(&pool, vehicle_id).await.unwrap();
+    assert!(empty.pack_temperature.is_none());
+    assert_eq!(empty.drive_state.source_at, None);
+    assert_eq!(empty.drive_state.trailer_connected, None);
+
+    for (minutes, average) in [(20, 4.0), (10, 6.0)] {
+        sqlx::query(
+            "INSERT INTO timeseries.parallax_battery_samples
+                 (vehicle_id, source_at, received_at, cell_temp_avg_c, cell_temp_min_c, cell_temp_max_c)
+             VALUES ($1, now() - make_interval(mins => $2), now(), $3, $3 - 1, $3 + 1)",
+        )
+        .bind(vehicle_id)
+        .bind(minutes)
+        .bind(average)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for (signal, source, minutes, value) in [
+        ("regen_limited_cold", "parallax", 30, "true"),
+        ("regen_limited_cold", "parallax", 5, "false"),
+        ("accel_limited_cold", "parallax", 30, "false"),
+        ("accel_limited_cold", "vehicle_state", 20, "true"),
+        // A feed that went quiet does not hold a limit the other saw end.
+        ("power_limited_cold", "parallax", 90, "true"),
+        ("power_limited_cold", "vehicle_state", 15, "false"),
+        ("driver", "parallax", 1, "someone"),
+    ] {
+        sqlx::query(
+            "INSERT INTO timeseries.vehicle_drive_state_changes
+                 (vehicle_id, signal, source, source_at, received_at, value)
+             VALUES ($1, $2, $3, now() - make_interval(mins => $4), now(), $5)",
+        )
+        .bind(vehicle_id)
+        .bind(signal)
+        .bind(source)
+        .bind(minutes)
+        .bind(value)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let extended = fetch_extended_telemetry(&pool, vehicle_id).await.unwrap();
+    let pack = extended.pack_temperature.unwrap();
+    assert_eq!(
+        (pack.coldest_c, pack.average_c, pack.hottest_c),
+        (5.0, 6.0, 7.0)
+    );
+    let state = extended.drive_state;
+    assert_eq!(state.regen_limited_cold, Some(false));
+    assert_eq!(state.accel_limited_cold, Some(true));
+    assert_eq!(state.power_limited_cold, Some(false));
+    assert_eq!(state.trailer_connected, None);
+    pool.close().await;
+}

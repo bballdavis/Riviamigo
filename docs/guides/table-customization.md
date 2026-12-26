@@ -32,10 +32,10 @@ the preview and on its page, instead of squeezing or cutting off a column.
   its grip, move it with the arrow keys, and drop it with **Enter** or
   **Space**; **Esc** puts it back.
 
-Each table offers only columns that make sense for it. Trip History has two that
-are off until you turn them on: **Average Speed** (distance divided by duration)
-and **Top Speed**. Both use the speed unit from **Settings > Units**, and show a
-dash for a trip with no speed recorded.
+Each table offers only columns that make sense for it. Trip History has four that
+are off until you turn them on: **Average Speed** (distance divided by duration),
+**Top Speed**, **Driver**, and **Battery Temperature**. They use the units from
+**Settings > Units**, and show a dash for a trip without that reading.
 
 **Tags** in Trip History appears only when a trip on the page has tags.
 

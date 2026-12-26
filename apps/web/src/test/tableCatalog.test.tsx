@@ -68,7 +68,7 @@ describe('saved table layouts', () => {
       sort: { column_id: 'distance_mi', desc: false },
     });
     expect(layout.columns.map((column) => column.id).slice(0, 2)).toEqual(['distance_mi', 'avg_speed_mph']);
-    expect(layout.columns).toHaveLength(11);
+    expect(layout.columns).toHaveLength(13);
     expect(layout.columns.find((column) => column.id === 'started_at')?.visible).toBe(false);
     expect(layout.columns.find((column) => column.id === 'max_speed_mph')?.visible).toBe(false);
     expect(layout.columns.find((column) => column.id === 'drive_mode')?.visible).toBe(true);
@@ -122,7 +122,7 @@ describe('column menu', () => {
       defaultHiddenColumns={defaultTableLayout('trips').columns.map((column) => column.id).filter((id) => id !== 'started_at')} />);
     fireEvent.contextMenu(screen.getByRole('columnheader', { name: 'Date' }));
     const boxes = screen.getAllByRole('checkbox');
-    expect(boxes).toHaveLength(11);
+    expect(boxes).toHaveLength(13);
     expect(screen.getByRole('checkbox', { name: 'Date' })).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Top Speed' }));
     expect(screen.getByRole('columnheader', { name: 'Top Speed' })).toBeInTheDocument();

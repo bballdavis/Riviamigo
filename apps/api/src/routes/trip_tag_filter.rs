@@ -127,6 +127,17 @@ pub fn sql_predicate(
     )
 }
 
+/// Keeps trips with a trailer out of an average that should describe the
+/// vehicle on its own. A tag filter is the user's own choice of trips, so
+/// every trip it picks counts, towing or not.
+pub fn without_towing(alias: &str, filter: &TripTagFilter) -> String {
+    if filter.is_active() {
+        String::new()
+    } else {
+        format!(" AND {alias}.trailer_connected IS NOT TRUE")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,5 +158,18 @@ mod tests {
         assert!(predicate.contains("CASE WHEN $5"));
         assert!(predicate.contains("NOT $6"));
         assert!(predicate.contains("tta.trip_id=t.id"));
+    }
+
+    #[test]
+    fn towing_is_left_out_unless_the_user_picked_the_trips() {
+        assert_eq!(
+            without_towing("t", &TripTagFilter::default()),
+            " AND t.trailer_connected IS NOT TRUE"
+        );
+        let untagged = TripTagFilter {
+            untagged: true,
+            ..Default::default()
+        };
+        assert_eq!(without_towing("t", &untagged), "");
     }
 }

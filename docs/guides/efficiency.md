@@ -37,6 +37,22 @@ without an estimate is left out of the averages. Hover over a card with a small
 "i", or tap the "i", to see what the figure means in your units and how many
 miles are behind it.
 
+### Trips with a trailer
+
+Towing can double what a drive uses, so trips with a trailer connected are left
+out of the average, gross, and net efficiency, the trend, and the temperature,
+speed, and trip length charts. They still count in **Miles Driven** and in
+**Overall Efficiency**, which covers all the energy used. When a period has
+towing trips, the popup on **Avg Consumption (net)** says how many miles were
+left out and what they averaged. In **Efficiency by Drive Mode**, the
+**Towing** row keeps its trips.
+
+To see towing trips in the charts, tag them and filter by that tag: a trip tag
+filter shows exactly the trips you picked, trailer or not, and so does selecting
+trips on the **Trips** page. If the vehicle got it
+wrong, such as a bike rack with plugged-in lights, correct the trip on
+[its page](./trips.md#drive-conditions).
+
 Every chart follows the page's date range, trip tag filter, and units. The info
 icon beside the chart dropdown explains how to read the chart you have open.
 

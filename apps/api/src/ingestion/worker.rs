@@ -26,8 +26,10 @@ use crate::{
         telemetry::{ChargerState, PowerState, TelemetryEvent},
     },
     services::{
+        drive_state::{flag, Signal, Source, StateRecorder},
         geofences::match_geofence,
         ingestion_capture::{self, Kind as CaptureKind},
+        trip_drive_data,
         trip_enrichment::{resolve_trip_location, MatchedLocation},
         trip_routes::build_route_preview,
         weather_enrichment,
@@ -36,6 +38,8 @@ use crate::{
 
 #[cfg(test)]
 mod charge_close_tests;
+#[cfg(test)]
+mod cold_limit_tests;
 mod gnss_gate;
 mod lock_clock;
 #[cfg(test)]
@@ -53,6 +57,13 @@ const ADVISORY_LOCK_NAMESPACE: i64 = 0x52_49_56_57; // "RIVW"
 const WS_WATCHDOG_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
 /// Legacy fused speed above this means the vehicle is moving (Parallax watchdog).
 const LEGACY_MOTION_MPH: f64 = 5.0;
+/// Working out a trip's drive data takes milliseconds; ingestion never waits longer than this.
+const TRIP_SETTLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// A cold limit that changed this long ago has only now been told.
+const LATE_COLD_LIMIT: chrono::Duration = chrono::Duration::minutes(5);
+/// Trips older than this keep what they have.
+const LATE_COLD_LIMIT_MAX_AGE: chrono::Duration = chrono::Duration::days(30);
+const LATE_SETTLE_BUDGET: std::time::Duration = std::time::Duration::from_secs(120);
 const CHARGE_DETECTOR_REHYDRATE_LOOKBACK_HOURS: i32 = 12;
 const CHARGE_DETECTOR_REHYDRATE_STALENESS_MINUTES: i32 = 120;
 const STATE_PERIOD_RECONCILE_LOOKBACK_HOURS: i64 = 24;
@@ -696,6 +707,7 @@ pub async fn run_vehicle_worker(
     let mut closure_motion = ClosureMotionTracker::default();
     let mut tire_validity = TireValidityGate::default();
     let mut lock_clock = LockClock::seeded(&pool, vehicle_id, Utc::now()).await;
+    let mut drive_states = StateRecorder::new(Source::VehicleState);
     let mut state_reconcile_interval = tokio::time::interval(STATE_PERIOD_RECONCILE_INTERVAL);
     state_reconcile_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     // Startup reconciliation above already covered the current tail.
@@ -898,6 +910,9 @@ pub async fn run_vehicle_worker(
         tire_validity.observe(&mut event);
         // Likewise a delayed lock report must not undo a newer one.
         lock_clock.observe(&mut event, snapshot_source_at, inbound.received_at);
+        if !is_parallax {
+            record_cold_limits(&pool, vehicle_id, &event, &mut drive_states).await;
+        }
 
         let trip_id = trip_det.trip_id_for(&event);
         let charge_event = if is_parallax {
@@ -3632,6 +3647,72 @@ async fn last_battery_level_at(pool: &PgPool, vehicle_id: Uuid, at: DateTime<Utc
     }
 }
 
+/// Keep the cold limits the main feed reports. Parallax stores its own.
+async fn record_cold_limits(
+    pool: &PgPool,
+    vehicle_id: Uuid,
+    event: &TelemetryEvent,
+    states: &mut StateRecorder,
+) {
+    for (signal, limited, at) in [
+        (
+            Signal::AccelLimitedCold,
+            event.accel_limited_cold,
+            event.accel_limited_cold_ts,
+        ),
+        (
+            Signal::RegenLimitedCold,
+            event.regen_limited_cold,
+            event.regen_limited_cold_ts,
+        ),
+    ] {
+        let Some(limited) = limited else { continue };
+        let at = at.unwrap_or(event.ts).min(Utc::now());
+        let known_from = match states
+            .observe(pool, vehicle_id, signal, flag(limited), at)
+            .await
+        {
+            Ok(known_from) => known_from,
+            Err(error) => {
+                tracing::warn!(
+                    vehicle_id=%vehicle_id,
+                    signal=signal.as_str(),
+                    error=%error,
+                    "cold limit could not be stored; it is retried when the vehicle reports it again"
+                );
+                continue;
+            }
+        };
+        // Told late, after this feed was away: trips since then counted the
+        // old value.
+        let Some(since) = known_from.filter(|at| Utc::now() - *at >= LATE_COLD_LIMIT) else {
+            continue;
+        };
+        // Beside the telemetry, which must not wait for a list of trips.
+        let since = since.max(Utc::now() - LATE_COLD_LIMIT_MAX_AGE);
+        let pool = pool.clone();
+        tokio::spawn(async move {
+            match trip_drive_data::settle_ended_since(&pool, vehicle_id, since, LATE_SETTLE_BUDGET)
+                .await
+            {
+                Ok(None) => {}
+                Ok(Some(rest)) => tracing::warn!(
+                    vehicle_id=%vehicle_id,
+                    signal=signal.as_str(),
+                    rest=%rest,
+                    "later trips keep an old cold limit; there were too many to settle again"
+                ),
+                Err(error) => tracing::warn!(
+                    vehicle_id=%vehicle_id,
+                    signal=signal.as_str(),
+                    error=%error,
+                    "trips could not be settled again after a late cold limit"
+                ),
+            }
+        });
+    }
+}
+
 async fn persist_trip(
     pool: &PgPool,
     http_client: &reqwest::Client,
@@ -3774,7 +3855,6 @@ async fn persist_trip(
         .await?;
 
     weather_enrichment::enqueue(pool, trip.trip_id).await?;
-
     if let Some(user_id) = owner_id {
         sqlx::query(
             r#"INSERT INTO riviamigo.trip_user_annotations
@@ -3796,6 +3876,28 @@ async fn persist_trip(
         .bind(end_match.address_id)
         .execute(pool)
         .await?;
+    }
+
+    // Last and bounded: the trip is saved either way, and without this it
+    // only lacks the extras.
+    match tokio::time::timeout(
+        TRIP_SETTLE_TIMEOUT,
+        trip_drive_data::settle(pool, trip.trip_id),
+    )
+    .await
+    {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => tracing::warn!(
+            vehicle_id=%trip.vehicle_id,
+            trip_id=%trip.trip_id,
+            error=%error,
+            "trip drive data could not be worked out"
+        ),
+        Err(_) => tracing::warn!(
+            vehicle_id=%trip.vehicle_id,
+            trip_id=%trip.trip_id,
+            "trip drive data took too long and was skipped"
+        ),
     }
 
     Ok(())

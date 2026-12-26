@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { vi, describe, it, expect } from 'vitest';
 
 vi.mock('@riviamigo/ui/primitives', async () => {
@@ -19,6 +19,7 @@ const mapHarness = vi.hoisted(() => ({
 
 const mockNavigate = vi.fn();
 const mockUpdateAssignments = vi.fn(async () => undefined);
+const mockCorrect = vi.fn();
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-router')>();
@@ -47,6 +48,8 @@ vi.mock('@riviamigo/ui/charts', () => ({
 
 vi.mock('@riviamigo/hooks', () => ({
   useBasemapConfig: () => ({ data: undefined, isLoading: false }),
+  useVehicleDrivers: () => ({ data: [{ id: 'd1', name: 'Alex', label: 'Alex' }, { id: 'd2', name: null, label: 'Driver 2' }] }),
+  useCorrectTripDriveData: () => ({ isPending: false, isError: false, mutate: mockCorrect }),
   useUserPreferences: () => ({ data: { map_style: 'follow-theme' } }),
   useAuth: () => ({ defaultVehicleId: null }),
   useResolvedVehicleSelection: () => ({ authReady: true, effectiveVehicleId: 'vehicle-1', vehicleSelectionReady: true, vehicles: [{ id: 'vehicle-1', membership_role: 'owner' }] }),
@@ -151,5 +154,69 @@ describe('Trip detail page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /save/i }));
     await waitFor(() => expect(mockUpdateAssignments).toHaveBeenCalledWith({ trip_ids: ['trip-1'], tag_ids: ['school'], mode: 'replace' }));
+  });
+
+  describe('drive conditions', () => {
+    const show = (overrides: Record<string, unknown>) => {
+      mapHarness.tripOverrides = overrides;
+      try {
+        render(<TripDetailContent />);
+      } finally {
+        mapHarness.tripOverrides = {};
+      }
+      return within(screen.getByRole('region', { name: 'Drive Conditions' }));
+    };
+
+    it('says what was not reported, and still lets a trailer be marked', () => {
+      const card = show({});
+      expect(card.getAllByText('Not reported')).toHaveLength(2);
+      expect(card.queryByText('Use what the vehicle reported')).not.toBeInTheDocument();
+      fireEvent.change(card.getByLabelText('Trailer'), { target: { value: 'yes' } });
+      expect(mockCorrect).toHaveBeenLastCalledWith({ tripId: 'trip-1', trailer: 'yes' });
+      expect(screen.queryByRole('region', { name: 'Planned vs Actual' })).not.toBeInTheDocument();
+    });
+
+    it('describes the drive and offers to undo a correction', () => {
+      const card = show({
+        pack_temp_avg_c: 11.6, pack_temp_min_c: 9, pack_temp_max_c: 14,
+        regen_limited_cold_seconds: 720, accel_limited_cold_seconds: 0, power_limited_cold_seconds: 20,
+        trailer_connected: true, trailer_source: 'manual',
+        driver_id: 'd1', driver_name: 'Alex', driver_source: 'vehicle',
+      });
+      expect(card.getByText(/ average$/)).toBeInTheDocument();
+      expect(card.getByText('Regen for 12 min, power for under 1m')).toBeInTheDocument();
+      expect(card.getByText('Left out of your average efficiency. Corrected by hand')).toBeInTheDocument();
+      expect(card.getByLabelText('Driver')).toHaveValue('d1');
+      expect(card.getByText('Use what the vehicle reported')).toBeInTheDocument();
+      fireEvent.change(card.getByLabelText('Trailer'), { target: { value: 'vehicle' } });
+      expect(mockCorrect).toHaveBeenLastCalledWith({ tripId: 'trip-1', trailer: 'vehicle' });
+    });
+
+    const plan = {
+      planned_at: '2024-01-01T12:00:00Z', start_soc: 80, arrival_soc: 70, energy_kwh: 12, distance_mi: 18,
+      driven_mi: 18.3, used_kwh: 15, reached: true,
+    };
+
+    it('compares the plan with a trip that reached it', () => {
+      show({ plan });
+      const card = within(screen.getByRole('region', { name: 'Planned vs Actual' }));
+      expect(card.getByRole('row', { name: /Battery on arrival/ })).toHaveTextContent('70%68%2 points lower');
+      expect(card.getByRole('row', { name: /Energy/ })).toHaveTextContent('25% more');
+    });
+
+    it('shows the plan alone when the trip ended elsewhere', () => {
+      show({ plan: { ...plan, reached: false } });
+      const card = within(screen.getByRole('region', { name: 'Planned vs Actual' }));
+      expect(card.getByRole('row', { name: /Battery on arrival/ })).toHaveTextContent('70%—');
+      expect(card.getByText(/nothing to compare/)).toBeInTheDocument();
+      expect(card.queryByText(/more|less|higher|lower/)).not.toBeInTheDocument();
+    });
+
+    it('does not claim the trip ended elsewhere when that is unknown', () => {
+      show({ plan: { ...plan, driven_mi: null, reached: null } });
+      const card = within(screen.getByRole('region', { name: 'Planned vs Actual' }));
+      expect(card.getByText(/aren't enough readings to tell/)).toBeInTheDocument();
+      expect(card.queryByText(/ended somewhere other/)).not.toBeInTheDocument();
+    });
   });
 });

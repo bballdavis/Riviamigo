@@ -73,6 +73,7 @@ import {
 } from '@riviamigo/ui/lib/vehicleStatus';
 import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
+import { DriveConditionsCard, hasDriveConditions } from './DriveConditionsCard';
 import { diagnosticInfo, summarizeDiagnostics, type DiagnosticRowSummary, type DiagnosticState } from './healthDiagnostics';
 import { ClosureCard } from './ClosureCard';
 import { buildClosureCards, summarizeClosures } from './healthClosures';
@@ -132,6 +133,7 @@ export function VehicleHealthContent() {
   const diagnostics = summarizeDiagnostics(status, data?.vehicle?.model ?? activeVehicle?.model);
   const extended = data?.extended_telemetry;
   const showEstimates = !isLoading && Boolean(extended?.efficiency || extended?.mass || extended?.cold_weather);
+  const showDriveConditions = !isLoading && hasDriveConditions(extended);
   const [unitMode, setUnitMode] = useState(() => getUnitPreferences().mode);
   // Unit formatters read preferences at render time, so any preference change
   // (not just the mode) has to re-render this page.
@@ -482,6 +484,8 @@ export function VehicleHealthContent() {
                 }}
               />
             </section>
+
+            {showDriveConditions ? <DriveConditionsCard extended={extended} /> : null}
 
             <Card>
               <CardHeader>

@@ -106,6 +106,7 @@ const ownershipMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@riviamigo/hooks', () => ({
+  useVehicleDrivers: () => ({ data: undefined }),
   useOwnershipSettings: () => ({
     data: ownershipMocks.data,
     isLoading: false,

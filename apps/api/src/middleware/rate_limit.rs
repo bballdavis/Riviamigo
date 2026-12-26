@@ -25,6 +25,41 @@ pub enum RateLimitClass {
 }
 
 impl RateLimitClass {
+    /// The limits a request falls under, by its method and path.
+    pub fn of(method: &http::Method, path: &str) -> Self {
+        if path.starts_with("/v1/auth/login")
+            || path.starts_with("/v1/auth/register")
+            || path.starts_with("/v1/auth/setup")
+            || path.starts_with("/v1/auth/account-invitations/")
+            || path.starts_with("/v1/auth/bootstrap")
+            || path.starts_with("/v1/auth/refresh")
+            || path.starts_with("/v1/auth/oidc/start")
+            || path.starts_with("/v1/auth/oidc/callback")
+        {
+            return Self::AuthPublic;
+        }
+
+        if path.starts_with("/v1/auth/me")
+            || path.starts_with("/v1/auth/preferences")
+            || path.starts_with("/v1/auth/identities")
+            || path.starts_with("/v2/auth/preferences")
+            || path.starts_with("/v2/themes")
+            || path == "/v1/settings/timezone"
+            || path.starts_with("/v1/dashboards/by-slug/")
+        {
+            return Self::AuthMetadata;
+        }
+
+        if path == "/v1/vehicles/live" || path.contains("/live-session") {
+            return Self::HeavyRead;
+        }
+
+        match *method {
+            http::Method::GET | http::Method::HEAD | http::Method::OPTIONS => Self::AuthRead,
+            _ => Self::AuthWrite,
+        }
+    }
+
     pub fn as_header_value(self) -> &'static str {
         match self {
             Self::AuthPublic => "auth_public",

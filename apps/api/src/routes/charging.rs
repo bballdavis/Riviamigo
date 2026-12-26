@@ -530,7 +530,7 @@ impl ChargeChartSeriesDay {
     }
 }
 
-pub(super) fn normalize_capacity_kwh(raw: f64) -> Option<f64> {
+pub(crate) fn normalize_capacity_kwh(raw: f64) -> Option<f64> {
     if !raw.is_finite() || raw <= 0.0 {
         return None;
     }

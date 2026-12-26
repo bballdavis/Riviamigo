@@ -1190,4 +1190,31 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.queryByTestId('vehicle-rivian-estimates')).not.toBeInTheDocument();
     expect(screen.queryByText('Rivian estimates')).not.toBeInTheDocument();
   });
+
+  it('shows battery temperature, cold limits and trailer once the vehicle reports them', () => {
+    const extended = {
+      collector: null, parallax: null, legacy_charging_session: null, session_repair: null,
+      network: null, efficiency: null, mass: null, cold_weather: null,
+    };
+    const show = (reported: object) => mockUseVehicleHealth.mockReturnValueOnce({
+      data: { ...healthDataBase, extended_telemetry: { ...extended, ...reported } },
+      isLoading: false,
+    });
+    const nothing = { accel_limited_cold: null, regen_limited_cold: null, power_limited_cold: null, trailer_connected: null };
+    show({ pack_temperature: null, drive_state: { source_at: null, ...nothing } });
+    const { unmount } = render(<HealthContent />);
+    expect(screen.queryByTestId('vehicle-drive-conditions')).not.toBeInTheDocument();
+    unmount();
+
+    show({
+      pack_temperature: { source_at: '2026-05-30T01:00:00Z', average_c: 4, coldest_c: 2, hottest_c: 6 },
+      drive_state: { source_at: '2026-05-30T01:00:00Z', ...nothing, regen_limited_cold: true, accel_limited_cold: false },
+    });
+    render(<HealthContent />);
+    const card = within(screen.getByTestId('vehicle-drive-conditions'));
+    expect(card.getByText('Battery temperature')).toBeInTheDocument();
+    expect(card.getByText(/^Cells from/)).toBeInTheDocument();
+    expect(card.getByText('Regen')).toBeInTheDocument();
+    expect(card.queryByText('Trailer')).not.toBeInTheDocument();
+  });
 });

@@ -535,7 +535,7 @@ export function VehiclesSection({
                           aria-label={`Edit ${v.display_name}`}
                           {...settingsTarget('vehicles-edit', {
                             label: 'Edit a vehicle',
-                            description: 'Rename the vehicle and set its battery capacity and tire pressure target.',
+                            description: 'Rename the vehicle and set its battery capacity, tire pressure target and driver names.',
                             keywords: ['rename', 'edit vehicle', 'details', 'settings'],
                             also: [
                               {
@@ -555,6 +555,12 @@ export function VehiclesSection({
                                 label: 'Target tire pressure',
                                 description: 'The pressure the tire widgets compare against.',
                                 keywords: ['tpms', 'psi', 'kpa', 'tires', 'tyre', 'inflation'],
+                              },
+                              {
+                                id: 'vehicles-drivers',
+                                label: 'Driver names',
+                                description: 'Name the driver profiles the vehicle has used, shown on trips.',
+                                keywords: ['driver', 'profile', 'who drove', 'rename driver', 'family', 'people'],
                               },
                               {
                                 id: 'vehicles-rivian-driver-account',

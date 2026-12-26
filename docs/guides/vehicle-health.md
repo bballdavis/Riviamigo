@@ -53,7 +53,7 @@ set to reduce motion, and keyboard focus moves to the card. On a touch screen
 the first tap shows the explanation, which ends with "Tap again to open…", and
 a second tap on the same tile goes to the card.
 
-On the right are three compact panels:
+On the right are these compact panels:
 
 - **Connectivity** shows Wi-Fi signal, throughput, and Wi-Fi status. It needs
   the extended telemetry collector. See
@@ -80,6 +80,12 @@ On the right are three compact panels:
   one did, the line shows that last learned value with **Last sent** and its
   date under it, and the reference moves to the hover. Efficiency follows
   your efficiency display setting.
+- **Drive conditions** appears when the vehicle reports any of them:
+  **Battery temperature**, with its coldest and hottest cell, **Limited by the
+  cold** (regen, acceleration, or power held back because the battery is cold),
+  and **Trailer**. Each is the last value sent, so they stay as they were while
+  the vehicle sleeps. The same readings for a past drive are on
+  [its trip page](./trips.md#drive-conditions).
 - **Signal Freshness** shows **Live**, **Recent**, **Stale**, or **Old**, the
   last vehicle event, when the page's data was generated, and the extended
   telemetry **Acquisition** state. The last vehicle event is the last time the
