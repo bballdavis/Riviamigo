@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { centerOf, finger } from './dragHelpers';
 
 /** Set `E2E_SCREENSHOTS` to a folder to keep a picture of each step. */
 async function snap(page: Page, name: string) {
@@ -44,6 +45,23 @@ test('a table laid out in Settings shows up on its page and survives a reload', 
   await expect(headers.first()).toHaveText('Top Speed');
 });
 
+test('a switch takes its first click while a moved column is picked up', async ({ page }) => {
+  await installMocks(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/settings?section=tables');
+  await page.getByRole('button', { name: 'Edit Trip History' }).click();
+  const toggle = page.getByRole('switch', { name: 'Show Average Speed' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await page.getByRole('button', { name: 'Reorder Average Speed' }).click();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await page.waitForTimeout(200);
+  const at = await centerOf(toggle);
+  // As long as a person holds a click: enough for the rows to slide back if the press put the row down.
+  await page.mouse.click(at.x, at.y, { delay: 250 });
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+});
+
 test('the editor and the page cards fit a phone', async ({ page }) => {
   await installMocks(page);
   await page.setViewportSize({ width: 375, height: 812 });
@@ -74,6 +92,36 @@ test('the editor and the page cards fit a phone', async ({ page }) => {
     await expectNoPageOverflow(page);
     if (process.env.E2E_SCREENSHOTS) await page.screenshot({ path: `${process.env.E2E_SCREENSHOTS}/trips-cards-${width}.png` });
   }
+});
+
+test.describe('on a touch screen', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+
+  test('a finger drags a column by its grip, and the switches still answer a tap', async ({ page }) => {
+    await installMocks(page);
+    await page.goto('/settings?section=tables');
+    await page.getByRole('button', { name: 'Edit Trip History' }).tap();
+    const rows = page.locator('[data-column-id]');
+    const toggle = page.getByRole('switch', { name: 'Show Average Speed' });
+    await toggle.tap();
+    await expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+    const third = rows.nth(2);
+    const id = await third.getAttribute('data-column-id');
+    const grip = third.getByRole('button', { name: /^Reorder / });
+    await grip.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const from = await centerOf(grip);
+    const top = await centerOf(rows.first());
+    const touch = await finger(page);
+    await touch.down(from);
+    await touch.move({ x: from.x, y: top.y - 10 });
+    await page.waitForTimeout(200);
+    // Not a full-page picture: that would resize the screen under the finger.
+    if (process.env.E2E_SCREENSHOTS) await page.screenshot({ path: `${process.env.E2E_SCREENSHOTS}/tables-touch-dragging-phone.png` });
+    await touch.up();
+    await expect(rows.first()).toHaveAttribute('data-column-id', id!);
+    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeVisible();
+  });
 });
 
 /** Trip History is below the map and charts, and loads once it is near the screen. */

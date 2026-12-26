@@ -1146,7 +1146,8 @@ describe('Settings page', () => {
     (role, offered) => {
       settingsMocks.me = { user_id: 'u1', email: 'someone@example.com', role, default_vehicle_id: 'v1' };
       renderSettings({ section: 'dashboards' });
-      expect(screen.queryByRole('button', { name: 'Move Battery up' }) !== null).toBe(offered);
+      expect(screen.queryByRole('button', { name: 'Reorder Battery' }) !== null).toBe(offered);
+      expect(screen.queryByRole('button', { name: /^Move .* (up|down)$/ })).not.toBeInTheDocument();
     },
   );
 

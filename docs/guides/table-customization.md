@@ -26,8 +26,11 @@ the preview and on its page, instead of squeezing or cutting off a column.
 
 - Turn a column's switch on or off to show or hide it. At least one column has
   to stay on.
-- Drag a column to move it, or use its up and down buttons, which also work on
-  a phone and from the keyboard.
+- Drag a column to move it: with a mouse, by any part of its row; on a touch
+  screen, by the grip on the left. Its up and down buttons move it one place.
+  From the keyboard you can also pick a column up with **Enter** or **Space** on
+  its grip, move it with the arrow keys, and drop it with **Enter** or
+  **Space**; **Esc** puts it back.
 
 Each table offers only columns that make sense for it. Trip History has two that
 are off until you turn them on: **Average Speed** (distance divided by duration)
