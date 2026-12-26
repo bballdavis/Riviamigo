@@ -331,3 +331,62 @@ async fn only_altitude_in_the_wrong_unit_is_converted() {
         assert_eq!(untouched, before, "{name}");
     }
 }
+
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn metric_accounts_and_imports_without_statistics_are_left_alone() {
+    let (_database, pool) = test_pool().await;
+    // A drive down to a third of the height looks like feet, but not to
+    // someone who uses metric units.
+    let metric = Vehicle {
+        pool: &pool,
+        id: insert_vehicle(&pool).await,
+    };
+    metric.write(None, &[(0, 245, Some(344.0))]).await;
+    let high = [30, 90, 150, 210].map(|minute| (0, minute, Some(1128.0)));
+    let driven_down = metric.import(HA, &["altitude_m"], &high).await;
+    sqlx::query(
+        "INSERT INTO riviamigo.user_preferences (user_id, unit_mode)
+         SELECT user_id, 'metric' FROM riviamigo.vehicles WHERE id = $1",
+    )
+    .bind(metric.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE riviamigo.history_imports
+         SET created_by = (SELECT user_id FROM riviamigo.vehicles WHERE id = $1) WHERE id = $2",
+    )
+    .bind(metric.id)
+    .bind(driven_down)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Only detailed history, so a small altitude is meters at sea level.
+    let coast = Vehicle {
+        pool: &pool,
+        id: insert_vehicle(&pool).await,
+    };
+    let detailed = coast
+        .import(
+            HA,
+            &["altitude_m", "odometer_miles"],
+            &[(0, 30, Some(3.0)), (0, 31, Some(3.0))],
+        )
+        .await;
+    sqlx::query(
+        r#"UPDATE riviamigo.history_imports SET options = '{"use_statistics": false}' WHERE id = $1"#,
+    )
+    .bind(detailed)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::raw_sql(REPAIR_SQL)
+        .execute(&pool)
+        .await
+        .expect("repair");
+    assert_eq!(metric.altitudes(driven_down).await, [1128; 4]);
+    assert_eq!(coast.altitudes(detailed).await, [3, 3]);
+}

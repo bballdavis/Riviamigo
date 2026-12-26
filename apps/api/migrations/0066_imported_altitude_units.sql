@@ -11,7 +11,8 @@
 -- converted on clear evidence and otherwise left alone:
 --   miles: miles were asked for, and the values are as small as miles are;
 --   feet:  readings known to be in meters, taken within hours of the imported
---          ones, are all about 3.28 times lower.
+--          ones, are all about 3.28 times lower, and whoever imported them
+--          has not chosen metric units.
 -- Altitude is in no rollup.
 
 DO $$
@@ -25,9 +26,13 @@ DECLARE
 BEGIN
     FOR import IN
         SELECT id, vehicle_id, range_start, range_end,
-               metrics && ARRAY['odometer_miles', 'distance_to_empty_mi'] AS asked_for_miles
+               metrics && ARRAY['odometer_miles', 'distance_to_empty_mi'] AS asked_for_miles,
+               EXISTS (SELECT 1 FROM riviamigo.user_preferences
+                       WHERE user_id = created_by
+                         AND (unit_mode = 'metric' OR custom_altitude_unit = 'meters')) AS prefers_metric
         FROM riviamigo.history_imports
         WHERE source = 'home_assistant' AND 'altitude_m' = ANY (metrics)
+          AND COALESCE(options->>'use_statistics', 'true') <> 'false'
           AND range_start IS NOT NULL AND range_end IS NOT NULL
     LOOP
         SELECT min(ts) INTO first_detailed
@@ -67,7 +72,7 @@ BEGIN
         -- Each hourly row beside the closest hour, within 6, of readings known
         -- to be in meters: collected by Riviamigo, or from detailed history.
         WITH meters AS (
-            SELECT date_trunc('hour', ts) + interval '30 minutes' AS hour,
+            SELECT date_trunc('hour', ts, 'UTC') + interval '30 minutes' AS hour,
                    percentile_cont(0.5) WITHIN GROUP (ORDER BY altitude_m) AS altitude
             FROM timeseries.telemetry
             WHERE vehicle_id = import.vehicle_id AND altitude_m IS NOT NULL
@@ -82,14 +87,15 @@ BEGIN
             SELECT DISTINCT ON (telemetry.ts)
                    telemetry.altitude_m AS imported, meters.altitude AS known
             FROM timeseries.telemetry
-            JOIN meters ON meters.hour BETWEEN telemetry.ts - interval '6 hours'
-                                           AND telemetry.ts + interval '6 hours'
+            CROSS JOIN generate_series(-6, 6) AS away
+            JOIN meters ON meters.hour = date_trunc('hour', telemetry.ts, 'UTC')
+                                         + interval '30 minutes' + away * interval '1 hour'
             WHERE telemetry.vehicle_id = import.vehicle_id AND telemetry.import_id = import.id
               AND telemetry.ts BETWEEN import.range_start AND import.range_end
               AND telemetry.ts < COALESCE(first_detailed, 'infinity')
               AND telemetry.altitude_m IS NOT NULL
               AND extract(minute FROM telemetry.ts AT TIME ZONE 'UTC') = 30
-            ORDER BY telemetry.ts, abs(extract(epoch FROM meters.hour - telemetry.ts))
+            ORDER BY telemetry.ts, abs(away)
         )
         SELECT count(*) AS pairs,
                COALESCE(avg((abs(imported * 1609.344 - known) <= abs(imported - known))::int), 1) AS like_miles,
@@ -99,7 +105,8 @@ BEGIN
 
         IF import.asked_for_miles AND hourly.fit_miles >= 0.9 AND nearby.like_miles >= 0.5 THEN
             miles := true;
-        ELSIF first_detailed IS NULL AND nearby.pairs >= 3 AND nearby.like_feet >= 0.8 THEN
+        ELSIF NOT import.prefers_metric AND first_detailed IS NULL
+              AND nearby.pairs >= 3 AND nearby.like_feet >= 0.8 THEN
             miles := false;
         ELSE
             CONTINUE;
