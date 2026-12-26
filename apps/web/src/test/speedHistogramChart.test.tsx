@@ -32,6 +32,8 @@ describe('speedHistogramLabels', () => {
     const shown = speedHistogramLabels(labels, width)!;
     expect(shown.length).toBeGreaterThan(1);
     expect(shown.length).toBeLessThan(labels.length / 2);
+    const indices = shown.map((label) => labels.indexOf(label));
+    expect(new Set(indices.slice(1).map((place, index) => place - indices[index]!)).size).toBe(1);
     const slot = (width - 56 - 32) / labels.length;
     const places = shown.map((label) => labels.indexOf(label) * slot);
     places.slice(1).forEach((place, index) => expect(place - places[index]!).toBeGreaterThanOrEqual(40));

@@ -11,7 +11,7 @@ import {
 } from 'recharts';
 import { ChartTooltip } from './ChartTooltip';
 import { CHART_BAR_STYLE, CHART_COLORS, CHART_MARGINS, resolveChartColor, TICK_STYLE, TOOLTIP_CURSOR_STYLE } from './ChartProvider';
-import { selectAdaptiveAxisLabelIndices } from './chartLabelLayout';
+import { measureChartLabels } from './chartLabelLayout';
 import { formatDuration } from '../lib/utils';
 import { useDocumentPalette } from '../hooks/useDocumentPalette';
 import { useDocumentTheme } from '../hooks/useDocumentTheme';
@@ -26,6 +26,8 @@ function blendColor(fromColor: string, toColor: string, ratio: number) {
 const Y_AXIS_WIDTH = 56;
 /** Room between bars for one slanted label. Narrower than this, fewer labels show and they lie flat. */
 const SLANTED_LABEL_PX = 24;
+/** Clear space between two flat labels. */
+const FLAT_LABEL_GAP_PX = 12;
 const MAX_TIME_INTERVALS = 5;
 const TIME_STEPS_SECONDS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10_800, 21_600, 43_200];
 
@@ -37,13 +39,14 @@ export function speedHistogramTimeTicks(maxSeconds: number): number[] {
   return Array.from({ length: Math.ceil(longest / step) + 1 }, (_, index) => index * step);
 }
 
-/** The speed labels that fit a chart this wide, or null when every bar has room for its own. */
+/** Every second, third or fourth speed label, whatever fits a chart this wide, or null when every bar has room for its own. */
 export function speedHistogramLabels(labels: string[], chartWidth: number): string[] | null {
   const plotWidth = chartWidth - Y_AXIS_WIDTH - CHART_MARGINS.withYAxis.left - CHART_MARGINS.withYAxis.right;
   // The width is 0 until the chart has been measured.
   if (chartWidth <= 0 || labels.length === 0 || plotWidth / labels.length >= SLANTED_LABEL_PX) return null;
-  const slot = Math.max(0, plotWidth) / labels.length;
-  return selectAdaptiveAxisLabelIndices(labels, labels.map((_, index) => slot * (index + 0.5))).map((index) => labels[index]!);
+  const slot = Math.max(1, plotWidth / labels.length);
+  const every = Math.ceil((Math.max(...measureChartLabels(labels).map(({ width }) => width)) + FLAT_LABEL_GAP_PX) / slot);
+  return labels.filter((_, index) => index % every === 0);
 }
 
 export interface SpeedHistogramBin {
