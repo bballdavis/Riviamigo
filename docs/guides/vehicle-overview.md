@@ -46,7 +46,9 @@ your account, so it is the same on every device.
   one chip: the tire and its pressure on the outside, then the door's lock, then
   its window. When all is well the icons are green. A lock or window that needs
   attention turns orange, and so does its chip's border. If a door is open, the
-  chip says **Open** where the lock was.
+  chip says **Open** where the lock was. If the vehicle has not reported the
+  door, a gray, dashed door takes the lock's place, unless the lock is known to
+  be unlocked.
 - **Labels when needed.** A thin line runs along each door: green when the door
   is closed and locked with its window up, orange when something needs
   attention. Only then does a label appear and say what it is, such as **Window

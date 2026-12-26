@@ -32,16 +32,18 @@ const TOUCH_REACH = {
  * One corner of the vehicle: its tire and the door beside it in one chip, with
  * the tire on the outside and the window towards the middle, so the front
  * chips mirror the rear ones. Only a part that needs attention is tinted. An
- * open door takes the lock's part, since a lock says little about it; the
- * popup still lists all three.
+ * open door takes the lock's part, since a lock says little about it, and so
+ * does a door that is not reported, unless its lock is known to be unlocked: a
+ * green lock there would read as a closed door. The popup still lists all three.
  */
 export function OverviewCornerChip({ door, tire, loaded, layout, middle, targetTirePressurePsi }: CornerChipProps) {
   const front = door.id.startsWith('front');
   const doorOpen = door.closed === false;
+  const doorUnknown = door.closed === null && door.locked !== false;
   const touchTarget = `${TOUCH_TARGET} ${TOUCH_REACH[door.right ? 'below' : 'above']}`;
   const lockPart = doorOpen
     ? { id: 'door' as PartId, width: layout.lockWidth, tint: 'attention' as const }
-    : { id: 'lock' as PartId, width: layout.lockWidth, tint: door.locked === false ? 'attention' as const : null };
+    : { id: (doorUnknown ? 'door' : 'lock') as PartId, width: layout.lockWidth, tint: door.locked === false ? 'attention' as const : null };
   const outsideIn = [
     { id: 'tire' as PartId, width: layout.tireWidth, tint: tire.tone === 'warning' || tire.tone === 'danger' ? tire.tone : null },
     lockPart,
@@ -67,7 +69,7 @@ export function OverviewCornerChip({ door, tire, loaded, layout, middle, targetT
     <span
       key="lock"
       data-part={lockPart.id}
-      className={`flex shrink-0 items-center justify-center gap-[3px] ${partTone(doorOpen ? false : door.locked)}`}
+      className={`flex shrink-0 items-center justify-center gap-[3px] ${partTone(doorOpen ? false : doorUnknown ? null : door.locked)}`}
       style={{ width: lockPart.width }}
     >
       {doorOpen ? (
@@ -75,7 +77,7 @@ export function OverviewCornerChip({ door, tire, loaded, layout, middle, targetT
           <DoorIcon right={door.right} className="h-3.5 w-3.5 shrink-0" />
           {layout.showOpenWord ? <span className="text-[11px] font-semibold leading-none">Open</span> : null}
         </>
-      ) : <LockStateIcon locked={door.locked} className="h-[12.5px] w-[12.5px]" />}
+      ) : doorUnknown ? <DoorIcon right={door.right} unknown className="h-3.5 w-3.5" /> : <LockStateIcon locked={door.locked} className="h-[12.5px] w-[12.5px]" />}
     </span>
   );
   const window = (

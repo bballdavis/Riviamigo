@@ -18,11 +18,13 @@ const GOOD = {
   window_fl_closed: true, window_fr_closed: true, window_rl_closed: true, window_rr_closed: true,
   tire_fl_psi: 48, tire_fr_psi: 48, tire_rl_psi: 48, tire_rr_psi: 48,
 };
-/** The frames measured on the Overview: a small phone, a phone, the middle panel and the wide one. */
+/** The frames measured on the Overview: a small phone, phones up to a large one (433 and 440px), the middle panel and the wide one. */
 const FRAMES = [
   { width: 212, height: 94, outsideRoom: 73 },
   { width: 279, height: 124, outsideRoom: 58 },
   { width: 302, height: 134, outsideRoom: 53 },
+  { width: 320, height: 142, outsideRoom: 49 },
+  { width: 326, height: 145, outsideRoom: 47.5 },
   { width: 351, height: 156, outsideRoom: 69 },
   { width: 414, height: 184, outsideRoom: 28 },
   { width: 522, height: 232, outsideRoom: 31 },
@@ -94,11 +96,35 @@ describe('corner chips', () => {
   it('keep what is not reported muted, and never draw it closed or locked', () => {
     show('chips', { door_rear_left_locked: null, window_rl_closed: null, door_rear_left_closed: null, tire_rl_psi: null });
     expect(tints('rear_left')).toEqual([]);
-    expect(part('rear_left', 'lock')).toHaveClass('text-fg-tertiary');
-    expect(part('rear_left', 'lock')!.querySelector('svg')).toHaveAttribute('data-lock', 'unknown');
+    expect(part('rear_left', 'lock')).toBeNull();
+    expect(part('rear_left', 'door')).toHaveClass('text-fg-tertiary');
+    expect(part('rear_left', 'door')!.querySelector('svg')).toHaveAttribute('data-door-icon', 'unknown');
     expect(part('rear_left', 'window')).toHaveClass('text-fg-tertiary');
     expect(part('rear_left', 'window')!.querySelector('svg')).toHaveAttribute('data-window', 'unknown');
     expect(screen.getByRole('button', { name: 'Rear left tire: not reported' })).toHaveAttribute('data-tone', 'neutral');
+  });
+
+  it('show a door that is not reported in place of its lock, and still say all three', () => {
+    show('chips', { door_front_left_closed: null });
+    expect(tints('front_left')).toEqual([]);
+    expect(border('front_left')).toHaveClass('border-border-strong');
+    expect(part('front_left', 'lock')).toBeNull();
+    expect(part('front_left', 'door')).toHaveClass('text-fg-tertiary');
+    expect(part('front_left', 'door')!.querySelector('svg')).toHaveAttribute('data-door-icon', 'unknown');
+    expect(part('front_left', 'door')).toHaveTextContent('');
+    expect(part('front_left', 'window')).toHaveClass('text-status-positive');
+    expect(door('front_left')).toHaveAccessibleName('Front left: door not reported, lock locked, window closed');
+    fireEvent.pointerEnter(door('front_left').parentElement!, { pointerType: 'mouse' });
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Front leftDoorNo dataLockLockedWindowClosed');
+    // The other doors still show their locks.
+    for (const corner of ['rear_left', 'rear_right', 'front_right']) expect(part(corner, 'lock')).toHaveClass('text-status-positive');
+  });
+
+  it('keep an unlocked lock orange when its door is not reported', () => {
+    show('chips', { door_front_left_closed: null, door_front_left_locked: false });
+    expect(tints('front_left')).toEqual(['lock']);
+    expect(part('front_left', 'lock')).toHaveClass('text-accent');
+    expect(door('front_left')).toHaveAccessibleName('Front left: door not reported, lock unlocked, window closed');
   });
 
   it('show a low tire in its health color on the tire part, and leave the border alone', () => {
@@ -165,7 +191,32 @@ describe('labels when needed', () => {
   });
 });
 
+/** One fact missing, with each of the other two good and bad. */
+const ONE_MISSING = (['closed', 'locked', 'window'] as const).flatMap((missing) => [true, false].flatMap((first) => [true, false].map((second) => {
+  const [a, b] = (['closed', 'locked', 'window'] as const).filter((fact) => fact !== missing);
+  return { missing, facts: { closed: null, locked: null, window: null, [a!]: first, [b!]: second } as Record<'closed' | 'locked' | 'window', boolean | null> };
+})));
+
 describe.each(['chips', 'labels'] as const)('%s', (style) => {
+  it.each(ONE_MISSING)('never look all well with $missing missing: $facts', ({ missing, facts }) => {
+    show(style, { door_rear_left_closed: facts.closed, door_rear_left_locked: facts.locked, window_rl_closed: facts.window });
+    const troubled = Object.values(facts).includes(false);
+    expect(door('rear_left')).toHaveAttribute('data-door-state', troubled ? 'attention' : 'unknown');
+    expect(door('rear_left').getAttribute('aria-label')).toContain(`${{ closed: 'door', locked: 'lock', window: 'window' }[missing]} not reported`);
+    if (style === 'labels') {
+      expect(line('rear_left')).toHaveClass(troubled ? 'bg-accent' : 'bg-fg-tertiary/40');
+      expect(words()).toHaveLength(troubled ? 1 : 0);
+      return;
+    }
+    expect(border('rear_left')).toHaveClass(troubled ? 'border-accent/60' : 'border-border-strong');
+    const middle = facts.closed === false ? 'door' : facts.locked === false ? 'lock' : null;
+    expect(tints('rear_left')).toEqual([middle, facts.window === false ? 'window' : null].filter(Boolean));
+    // Nothing missing is drawn green, and no green part stands in for it.
+    const green = [...chip('rear_left').querySelectorAll<HTMLElement>('[data-part].text-status-positive')].map((element) => element.dataset['part']);
+    expect(green).toEqual([facts.closed && facts.locked ? 'lock' : null, facts.window ? 'window' : null].filter(Boolean));
+    if (!troubled) expect(chip('rear_left').querySelectorAll('[data-part].text-fg-tertiary')).toHaveLength(1);
+  });
+
   it('keep the door and tire popups', () => {
     show(style, { window_fl_closed: false });
     fireEvent.pointerEnter(door('front_left').parentElement!, { pointerType: 'mouse' });
@@ -202,6 +253,23 @@ describe('layout', () => {
         expect(layout.lockWidth + layout.windowWidth).toBeGreaterThanOrEqual(44);
       }
     }
+  });
+
+  it('keeps a side on the panel at every frame width, giving up the pressure units together, or else the word "Open"', () => {
+    for (let width = 212; width <= 420; width += 1) for (const reading of ['48 psi', '331 kPa']) for (const rearOpen of [false, true]) for (const frontOpen of [false, true]) {
+      const outsideRoom = (240 - width / 2.25) / 2;
+      const { rear, front } = layoutCornerChips({ width, outsideRoom }, { rear: { reading, doorOpen: rearOpen }, front: { reading, doorOpen: frontOpen } });
+      expect(rear.left).toBeGreaterThanOrEqual(-8);
+      expect(front.left - (rear.left + rear.width)).toBeGreaterThanOrEqual(7);
+      if (width >= 320) expect(rear.showUnit).toBe(front.showUnit);
+    }
+    const both = (width: number, reading: string) => layoutCornerChips({ width, outsideRoom: (240 - width / 2.25) / 2 }, { rear: { reading, doorOpen: true }, front: { reading, doorOpen: true } });
+    expect(both(326, '331 kPa').rear.showUnit).toBe(false);
+    expect(both(326, '48 psi').rear.showUnit).toBe(true);
+    expect(both(414, '331 kPa').rear.showUnit).toBe(true);
+    // A 393px phone: the word goes, and the unit has its room back.
+    expect(both(282, '331 kPa')).toMatchObject({ rear: { showOpenWord: false, showUnit: true }, front: { showOpenWord: false, showUnit: true } });
+    expect(both(300, '331 kPa').rear.showOpenWord).toBe(true);
   });
 
   it('moves the chips off the side bin badges only where the frame is small', () => {

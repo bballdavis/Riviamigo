@@ -50,7 +50,7 @@ export function DoorPopup({ door, loaded, className, wrapperClassName, children,
           info={{
             title: door.label,
             facts: [
-              { label: 'Door', value: closedLabel(door.closed), tone: tone(door.closed), icon: <DoorIcon right={door.right} /> },
+              { label: 'Door', value: closedLabel(door.closed), tone: tone(door.closed), icon: <DoorIcon right={door.right} unknown={door.closed === null} /> },
               { label: 'Lock', value: lockedLabel(door.locked), tone: tone(door.locked), icon: <LockStateIcon locked={door.locked} /> },
               { label: 'Window', value: closedLabel(door.windowClosed), tone: tone(door.windowClosed), icon: <WindowStateIcon closed={door.windowClosed} /> },
             ],

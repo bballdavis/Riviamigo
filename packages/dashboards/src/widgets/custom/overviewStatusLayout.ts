@@ -68,12 +68,14 @@ const DOORS_MIDDLE_PCT = 54.5;
 export const REAR_WHEEL_PCT = 27;
 export const FRONT_WHEEL_PCT = 82;
 const MONO_CHARACTER_PX = 6.6;
+/** How far a rear chip may reach past the frame. The panel ends about 10px past it. */
+const CHIP_REAR_OVERHANG_PX = 8;
 
 export interface CornerChipLayout {
   left: number;
   width: number;
   tireWidth: number;
-  /** The lock's part, or the open door's in its place. */
+  /** The lock's part, or that of an open or unreported door in its place. */
   lockWidth: number;
   windowWidth: number;
   showUnit: boolean;
@@ -94,16 +96,33 @@ export interface CornerChipContent {
 /**
  * The two chips on one side: each over its wheel where there is room, and
  * against the middle of the doors where there is not. The middle gives way to
- * the rear when the front chip would reach the panel's padlock.
+ * the rear when the front chip would reach the panel's padlock. When that would
+ * push the rear chip off the panel, both chips give up their pressure units, or
+ * else the word "Open".
  */
 export function layoutCornerChips(
+  frame: { width: number; outsideRoom: number },
+  side: { rear: CornerChipContent; front: CornerChipContent },
+): { rear: CornerChipLayout; front: CornerChipLayout } {
+  for (const without of [{}, { unit: true }, { openWord: true }] satisfies LeftOut[]) {
+    const placed = placeCornerChips(frame, side, without);
+    if (placed.rear.left >= -CHIP_REAR_OVERHANG_PX) return placed;
+  }
+  return placeCornerChips(frame, side, { unit: true, openWord: true });
+}
+
+/** What the chips of a side leave out to fit. */
+interface LeftOut { unit?: boolean; openWord?: boolean }
+
+function placeCornerChips(
   { width: frameWidth, outsideRoom }: { width: number; outsideRoom: number },
   { rear, front }: { rear: CornerChipContent; front: CornerChipContent },
+  without: LeftOut,
 ): { rear: CornerChipLayout; front: CornerChipLayout } {
   const tight = frameWidth < TIGHT_FRAME_PX;
   const halfGap = tight ? TIGHT_CHIP_HALF_GAP_PX : CHIP_HALF_GAP_PX;
-  const rearSize = sizeCornerChip(frameWidth, rear);
-  const frontSize = sizeCornerChip(frameWidth, front);
+  const rearSize = sizeCornerChip(frameWidth, rear, without);
+  const frontSize = sizeCornerChip(frameWidth, front, without);
   const belowPadlock = outsideRoom - CORNER_CHIP_HEIGHT_PX / 2 >= PADLOCK_BOTTOM_PX;
   const frontEnd = belowPadlock ? Infinity : frameWidth - PADLOCK_CLEARANCE_PX;
   const middle = Math.min((frameWidth * DOORS_MIDDLE_PCT) / 100, frontEnd - frontSize.width - halfGap);
@@ -116,10 +135,10 @@ export function layoutCornerChips(
   };
 }
 
-function sizeCornerChip(frameWidth: number, { reading, doorOpen }: CornerChipContent): Omit<CornerChipLayout, 'left'> {
+function sizeCornerChip(frameWidth: number, { reading, doorOpen }: CornerChipContent, without: LeftOut): Omit<CornerChipLayout, 'left'> {
   const { amount, unit } = splitReading(reading);
-  const showOpenWord = doorOpen && frameWidth >= OPEN_WORD_FROM_PX;
-  const short = frameWidth < TIGHT_FRAME_PX || (showOpenWord && frameWidth < NARROW_FRAME_PX);
+  const showOpenWord = doorOpen && !without.openWord && frameWidth >= OPEN_WORD_FROM_PX;
+  const short = without.unit || frameWidth < TIGHT_FRAME_PX || (showOpenWord && frameWidth < NARROW_FRAME_PX);
   const showUnit = unit !== null && !short;
   const extraDigits = unit === null ? 0 : Math.max(0, amount.length - 2);
   const tireWidth = Math.ceil((short ? 47 : 67) + extraDigits * MONO_CHARACTER_PX * (short ? 0.5 : 1));

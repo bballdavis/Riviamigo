@@ -41,9 +41,19 @@ export function LiftgateIcon({ className }: ClosureIconProps) {
   );
 }
 
-/** A car door, as seen from outside; `right` mirrors it for the vehicle's right side. */
-export function DoorIcon({ className, right = false }: ClosureIconProps & { right?: boolean }) {
-  return <TbCarDoor aria-hidden="true" className={className} style={right ? { transform: 'scaleX(-1)' } : undefined} />;
+/**
+ * A car door, as seen from outside; `right` mirrors it for the vehicle's right
+ * side. Dashed when nothing has been reported, like an unreported window.
+ */
+export function DoorIcon({ className, right = false, unknown = false }: ClosureIconProps & { right?: boolean; unknown?: boolean }) {
+  return (
+    <TbCarDoor
+      aria-hidden="true"
+      className={className}
+      style={right ? { transform: 'scaleX(-1)' } : undefined}
+      {...(unknown ? { strokeDasharray: '2.5 3', 'data-door-icon': 'unknown' } : {})}
+    />
+  );
 }
 
 /**

@@ -59,6 +59,10 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
         tire_fl_psi: 32,
         tire_rr_psi: 33,
         tire_fr_psi: 34,
+        door_rear_left_closed: true,
+        door_front_left_closed: true,
+        door_rear_right_closed: true,
+        door_front_right_closed: true,
         door_rear_left_locked: true,
         door_front_left_locked: true,
         door_rear_right_locked: true,
@@ -142,7 +146,7 @@ function renderOverviewForModel(model: 'R1T' | 'R1S' | 'R2') {
 }
 
 const pill = (door: string) => screen.getByRole('button', { name: new RegExp(`^${door}: door`) });
-const part = (door: string, which: 'lock' | 'window') => pill(door).querySelector(`[data-part="${which}"]`)!;
+const part = (door: string, which: 'door' | 'lock' | 'window') => pill(door).querySelector(`[data-part="${which}"]`)!;
 const tire = (wheel: string) => screen.getByRole('button', { name: new RegExp(`^${wheel} tire: `) });
 
 describe('overview vehicle anchors', () => {
@@ -194,7 +198,7 @@ describe('overview vehicle anchors', () => {
   it('shows a lock and a window per door, whatever they are', () => {
     overviewMocks.extra = {
       window_fl_closed: false, window_rl_closed: true, door_front_right_locked: false, window_fr_closed: false,
-      door_rear_right_locked: null, door_front_left_closed: true,
+      door_rear_right_locked: null, door_rear_right_closed: null,
     };
     renderOverviewForModel('R1S');
     expect(screen.getAllByTestId('overview-door-pill')).toHaveLength(4);
@@ -205,8 +209,8 @@ describe('overview vehicle anchors', () => {
     expect(part('Rear left', 'window')).toHaveClass('text-status-positive');
     expect(part('Rear left', 'window').querySelector('svg')).toHaveAttribute('data-window', 'closed');
     expect(part('Front right', 'lock')).toHaveClass('text-accent');
-    // Nothing reported for either half: gray, not closed.
-    expect(part('Rear right', 'lock')).toHaveClass('text-fg-tertiary');
+    // Nothing reported: gray, not closed, with the door in its lock's place.
+    expect(part('Rear right', 'door')).toHaveClass('text-fg-tertiary');
     expect(part('Rear right', 'window')).toHaveClass('text-fg-tertiary');
 
     fireEvent.pointerEnter(pill('Front left').parentElement!, { pointerType: 'mouse' });

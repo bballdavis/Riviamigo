@@ -138,7 +138,7 @@ for (const vehicleStyle of STYLES) {
     test(`${model} ${vehicleStyle}: stays clear at every width with everything wrong and longer pressures`, async ({ page }) => {
       await installApiMocks(page, 'dark', { model, pressureUnit: 'kpa', status: WORST, vehicleStyle });
       await page.goto('/');
-      for (const width of [320, 360, 390, 414, 560, 640, 768, 900, 1024, 1180, 1366, 1600, 1920]) {
+      for (const width of [320, 360, 390, 393, 400, 414, 433, 440, 560, 640, 768, 900, 1024, 1180, 1366, 1600, 1920]) {
         await page.setViewportSize({ width, height: 900 });
         await expectClearStatus(page);
       }
@@ -239,8 +239,8 @@ function door(page: Page, id: string) {
 
 /**
  * Checks what is drawn (chips, readings, labels, badges) and, separately, what
- * answers a finger: every target is at least 44px, answers over that whole
- * area, and shares none of it with another.
+ * answers a finger: every target is at least 44px, answers wherever the panel
+ * does not clip it, and shares none of it with another.
  */
 async function expectClearStatus(page: Page) {
   await expect(page.getByTestId('overview-door-pill')).toHaveCount(4);
@@ -285,7 +285,8 @@ async function expectClearStatus(page: Page) {
         for (const other of targets.slice(index + 1)) if (touches(target, other, -0.5)) found.push(`the targets of ${name(target.element)} and ${name(other.element)} overlap`);
         const middle = { x: (target.left + target.right) / 2, y: (target.top + target.bottom) / 2 };
         for (const [x, y] of [[middle.x, middle.y], [target.left + 1, middle.y], [target.right - 1, middle.y], [middle.x, target.top + 1], [middle.x, target.bottom - 1]] as const) {
-          if (y < bounds.top || y > bounds.bottom || y < 0 || y > innerHeight) continue;
+          // The panel clips what reaches past the inside of its border.
+          if (y < bounds.top + stage.clientTop || y > bounds.bottom - stage.clientTop || y < 0 || y > innerHeight) continue;
           const hit = document.elementFromPoint(x, y);
           if (!target.element.contains(hit)) found.push(`${name(target.element)} does not answer at ${Math.round(x)},${Math.round(y)}: ${hit?.outerHTML.slice(0, 160)} (${innerWidth}px)`);
         }
