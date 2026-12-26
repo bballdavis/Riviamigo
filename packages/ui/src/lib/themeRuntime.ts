@@ -151,6 +151,10 @@ function applySnapshot(next: ThemeRuntimeSnapshot) {
   listeners.forEach((listener) => listener());
 }
 
+/**
+ * Only right after a snapshot is made. A new query already has a change the old
+ * one has yet to report, so replacing it at any other time can lose that change.
+ */
 function watchSystem() {
   if (typeof window === 'undefined' || !window.matchMedia) return;
   mediaQuery?.removeEventListener?.('change', onSystemChange); mediaQuery?.removeListener?.(onSystemChange);
@@ -160,7 +164,7 @@ function watchSystem() {
 function onSystemChange() { if (snapshot.selectedMode === 'system') applySnapshot(makeSnapshot(activeSelection, activeCustom)); }
 
 export function getThemeRuntimeSnapshot() { return snapshot; }
-export function subscribeThemeRuntime(listener: () => void) { listeners.add(listener); watchSystem(); return () => listeners.delete(listener); }
+export function subscribeThemeRuntime(listener: () => void) { listeners.add(listener); if (!mediaQuery) watchSystem(); return () => listeners.delete(listener); }
 export function applyThemeRuntime(selection: ThemeSelection, custom?: ResolvedTheme | null) { activeSelection = selection; activeCustom = custom; applySnapshot(makeSnapshot(selection, custom)); watchSystem(); return snapshot; }
 export function applyLegacyThemePreferences(preferences: ThemePreferences) {
   if (isV2(activeSelection) && activeSelection.selection?.kind === 'custom' && preferences.palette === activeCustom?.sourceTheme) {
