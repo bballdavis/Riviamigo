@@ -17,8 +17,9 @@ The date range picker at the top sets the period. With more than one vehicle, a
 vehicle picker sits beside it, and the efficiency button switches how
 efficiency is shown on this device. Trips is an editable dashboard, so you can
 rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
-While you edit, **Trip Charts** and **Trip Map** both show as separate cards. If
-you remove one, the other stays and the buttons to switch go away.
+While you edit, **Trip Charts** and **Trip Map** both show as separate cards.
+Without **Trip Charts**, the page still offers the built-in charts in the map's
+place. Without **Trip Map**, the charts stay and the buttons to switch go away.
 
 ## What the page shows
 
@@ -51,6 +52,25 @@ view your account remembers. **Trips** brings up the
 trip history, **Avg Efficiency** sorts it by the least efficient trip, and **Avg
 Duration** by the longest. You can change or remove those links: see
 [Link a card to a table](./dashboard-editing.md#link-a-card-to-a-table).
+
+### If the Charts and Map buttons are missing
+
+The buttons need Riviamigo 2026.12.11 or later and a **Trip Map** card on the
+page. In 2026.12.11 they are also missing if you customized Trips before
+2026.12.10, because your saved copy has no charts. Updating to 2026.12.12 or
+later fixes that without changing your layout.
+
+If you cannot update, or you removed the map, reset your own copy of the page:
+
+1. Open **Settings > Dashboards**.
+2. Find the **Trips** row that is yours, marked **User** and **Active for you**.
+   The **App default** row is the shared version, and resetting that one does
+   not change your copy.
+3. Choose **Reset to default**, the counter-clockwise arrow, and confirm. This
+   removes your changes to the Trips page.
+
+If they are still missing, reload the page. If a banner offers a new version,
+accept it.
 
 ## Daily Driving
 

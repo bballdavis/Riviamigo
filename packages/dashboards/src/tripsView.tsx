@@ -3,6 +3,7 @@ import { ChartColumn, Map as MapIcon } from 'lucide-react';
 import { useUpdateTripsView, useUserPreferences } from '@riviamigo/hooks';
 import type { TripsViewPreference } from '@riviamigo/types';
 import { SegmentedControl } from '@riviamigo/ui/primitives';
+import { getDefaultBySlug } from './defaults/index';
 import { DASHBOARD_GRID_COLUMNS, layoutsOverlap } from './dashboardModel';
 import type { WidgetCtx } from './registry';
 import type { WidgetInstance, WidgetLayout } from './schema';
@@ -21,22 +22,30 @@ export interface TripsViewPair {
   map: WidgetInstance;
 }
 
-/** The two cards that share a place, or null when there is nothing to swap. */
+/**
+ * The two cards that share a place, or null when there is nothing to swap. A
+ * layout with a map but no charts, such as a personal copy saved before Trips
+ * had any, borrows the built-in Charts section in the map's place.
+ */
 export function findTripsViewPair(
   dashboardSlug: string | undefined,
   widgets: readonly WidgetInstance[],
 ): TripsViewPair | null {
   if (dashboardSlug !== TRIPS_DASHBOARD_SLUG) return null;
   const sections = widgets.filter(isChartSectionWidget);
-  const charts = sections.find((widget) => widget.options?.['page'] === 'trips') ?? sections[0];
   const map = widgets.find((widget) => widget.definitionId === 'trips.map');
-  return charts && map ? { charts, map } : null;
+  if (!map) return null;
+  const charts = sections.find((widget) => widget.options?.['page'] === 'trips') ?? sections[0];
+  if (charts) return { charts, map };
+  const builtIn = getDefaultBySlug(TRIPS_DASHBOARD_SLUG)?.widgets.find(isChartSectionWidget);
+  return builtIn ? { charts: { ...builtIn, layout: map.layout }, map } : null;
 }
 
 /**
  * The layout with the pair folded into one full-width place where the upper
  * card starts. It is as tall as the taller card, so nothing below moves when
- * the view changes. Cards above stay put; the rest close up under it.
+ * the view changes. Cards above stay put; the rest close up under it. Borrowed
+ * charts take the map's own place, and nothing else moves.
  */
 export function foldTripsViewPair(
   widgets: readonly WidgetInstance[],
@@ -44,6 +53,7 @@ export function foldTripsViewPair(
 ): { slot: WidgetLayout; others: WidgetInstance[] } {
   const top = Math.min(charts.layout.y, map.layout.y);
   const rest = widgets.filter((widget) => widget.id !== charts.id && widget.id !== map.id);
+  if (!widgets.some((widget) => widget.id === charts.id)) return { slot: map.layout, others: rest };
   const above = rest.filter((widget) => widget.layout.y < top);
   const placed = above.map((widget) => widget.layout);
   const isFree = (layout: WidgetLayout) => !placed.some((other) => layoutsOverlap(layout, other));
