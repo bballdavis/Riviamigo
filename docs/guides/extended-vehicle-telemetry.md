@@ -123,7 +123,7 @@ drive mode, and which driver profile is active. Riviamigo keeps a battery
 temperature when it moves by half a degree Celsius and at least every five
 minutes while the vehicle is awake, and keeps the others when they change. When a trip ends it
 works out what the drive was like for the
-[Drive Conditions card](./trips.md#drive-conditions). The main Rivian feed
+[chips and trailer icon on the trip's page](./trips.md#driver-trailer-and-battery-temperature). The main Rivian feed
 reports the cold limits and the drive mode too, so those can appear on vehicles
 that send little over Parallax. A drive mode Riviamigo does not know is skipped
 rather than guessed.
@@ -144,8 +144,9 @@ route replaces it, or when the server restarts. The route, the stop names, and
 the arrival time are never written to the database, telemetry history, trips,
 backups, logs, or an ingestion capture. The plan's figures up to the next stop
 are kept: the battery level it started from and expected on arrival, and its
-energy, distance, and duration. They feed
-[Planned vs Actual](./trips.md#planned-vs-actual) and name no place. A capture describes a navigation
+energy, distance, and duration. They feed the
+[comparison with the plan](./trips.md#planned-and-actual) on the trip's chips and
+name no place. A capture describes a navigation
 message with counts only, such as the number of stops and the number of points
 on the line.
 

@@ -52,7 +52,7 @@ To see towing trips in the charts, tag them and filter by that tag: a trip tag
 filter shows exactly the trips you picked, trailer or not, and so does selecting
 trips on the **Trips** page. If the vehicle got it
 wrong, such as a bike rack with plugged-in lights, correct the trip on
-[its page](./trips.md#drive-conditions).
+[its page](./trips.md#driver-trailer-and-battery-temperature).
 
 Every chart follows the page's date range, trip tag filter, and units. The info
 icon beside the chart dropdown explains how to read the chart you have open.

@@ -22,6 +22,7 @@ import { Badge } from '@riviamigo/ui/primitives';
 import { useDocumentPalette, useDocumentTheme } from '@riviamigo/ui/hooks';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { presentVehicleStatusDefinition, type StatusTone } from '@riviamigo/ui/lib/vehicleStatus';
+import { cn } from '@riviamigo/ui/lib/utils';
 import { unitAwareTitle } from '../../charts/unitAwareTitle';
 import { registerWidget } from '../../registry';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
@@ -51,7 +52,7 @@ import {
   type SensorIconKey,
   type SensorValueColor,
 } from './sensorDefinitions';
-import { SensorChipCard, SensorChipValue } from './SensorChipCard';
+import { SensorChipCard, SensorChipValue, type SensorChipInfo } from './SensorChipCard';
 import { CostPerMileData, costPerMileInfo, type CostPerMileCardOf } from './CostPerMileData';
 import { loadStateOf } from './missingValueReasons';
 import { buildSensorInfo } from './sensorInfo';
@@ -102,6 +103,10 @@ interface SensorChipOptions {
 }
 
 const DEFAULT_WINDOW_DAYS = 30;
+
+/** The longest title that fits a narrow chip beside both its "i" and a Lifetime badge. */
+const SHORT_TITLE_CHARS = 12;
+const LIFETIME_NOTE = 'Lifetime figure. The dates you pick do not change it.';
 
 /** The charging cards whose popup loads the sessions behind the value. */
 const CHARGING_CARD_KINDS: Readonly<Record<string, ChargingCardKind>> = {
@@ -367,6 +372,12 @@ function SensorChip({ instance, ctx, costOf }: { instance: WidgetInstance; ctx: 
   const showSprite = options.showSprite && options.chartType !== 'none' && !showsSelection;
   const spriteColor = metricColor;
 
+  // In a narrow chip a longer title, its "i" and the Lifetime badge do not all fit. There the
+  // badge gives way, and the popup says it instead.
+  const badgeCanYield = timeframeScope === 'lifetime' && title.length + options.labelSuffix.length > SHORT_TITLE_CHARS;
+  const withLifetimeNote = (content: SensorChipInfo | null) => content && badgeCanYield
+    ? { ...content, notes: [...(content.notes ?? []), LIFETIME_NOTE] }
+    : content;
   const chargingKind = needsCharging ? CHARGING_CARD_KINDS[instance.definitionId] : undefined;
   const renderCard = (
     chartLink: ResolvedChartLink | null,
@@ -381,15 +392,18 @@ function SensorChip({ instance, ctx, costOf }: { instance: WidgetInstance; ctx: 
           <Badge
             size="sm"
             variant="default"
-            className="min-w-0 rounded-md px-1.5 py-0.5 font-semibold @max-[15rem]/chip:px-1"
+            className={cn(
+              'min-w-0 rounded-md px-1.5 py-0.5 font-semibold @max-[15rem]/chip:px-1',
+              badgeCanYield && (details ?? info) && '@max-[15rem]/chip:sr-only',
+            )}
           >
             <span className="truncate">Lifetime</span>
           </Badge>
         ) : null
       }
-      info={details
+      info={withLifetimeNote(details
         ? { value: isLoading ? null : displayValue, ...info, meaning: info?.meaning ?? details.meaning, detail: details.detail }
-        : info}
+        : info)}
       onInfoOpenChange={onInfoOpenChange}
       {...(options.showSubtitle && options.subtitle ? { subtitle: options.subtitle } : {})}
       icon={options.icon}

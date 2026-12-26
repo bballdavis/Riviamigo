@@ -160,6 +160,16 @@ describe('VehicleBatteryEditor driver names', () => {
     expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ targetTirePressurePsi: 42 }));
   });
 
+  it('puts the driver names in view once they load, and not the tire pressure', () => {
+    const { rerender } = render(<VehicleBatteryEditor vehicle={vehicle} onDone={vi.fn()} reveal="drivers" />);
+    expect(document.querySelector('[data-settings-highlight]')).toBeNull();
+    mocks.drivers = [driver('d1', 'Alex', 'Alex'), driver('d2', null, 'Driver 2')];
+    rerender(<VehicleBatteryEditor vehicle={vehicle} onDone={vi.fn()} reveal="drivers" />);
+    expect(screen.getByLabelText('Name for Alex')).toHaveFocus();
+    expect(document.querySelector('[data-settings-highlight]')).toContainElement(screen.getByLabelText('Name for Driver 2'));
+    expect(targetInput().closest('[data-settings-highlight]')).toBeNull();
+  });
+
   it('clears a name when its field is emptied', async () => {
     mocks.drivers = [driver('d1', 'Alex', 'Alex')];
     render(<VehicleBatteryEditor vehicle={vehicle} onDone={vi.fn()} />);

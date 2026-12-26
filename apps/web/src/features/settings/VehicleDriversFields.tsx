@@ -1,5 +1,7 @@
+import React from 'react';
 import type { VehicleDriver } from '@riviamigo/types';
 import { formatAppDate } from '@riviamigo/ui/lib/dateTime';
+import { revealElement } from './search/settingsSearchJump';
 
 /** Longest name the API accepts. */
 const DRIVER_NAME_MAX_LENGTH = 64;
@@ -9,15 +11,22 @@ export function VehicleDriversFields({
   drivers,
   names,
   onChange,
+  reveal = false,
 }: {
   drivers: VehicleDriver[];
   /** Unsaved names by driver id; a driver without one shows the saved name. */
   names: Record<string, string>;
   onChange: (driver: VehicleDriver, name: string) => void;
+  /** Scroll to the names, focus the first and ring them once. They mount once the drivers have loaded. */
+  reveal?: boolean;
 }) {
+  const fieldsRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (reveal && fieldsRef.current) revealElement(fieldsRef.current, { ring: true });
+  }, [reveal]);
   return (
     // Not searchable per field: the names are part of the vehicles-drivers entry, which opens the editor.
-    <div data-settings-search="skip" className="grid gap-2">
+    <div ref={fieldsRef} data-settings-search="skip" className="grid gap-2">
       <p className="text-xs font-medium uppercase tracking-wide text-fg-tertiary">Drivers</p>
       <div className="flex flex-wrap items-start gap-3">
         {drivers.map((driver, index) => (

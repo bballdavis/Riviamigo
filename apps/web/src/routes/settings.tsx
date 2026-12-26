@@ -31,6 +31,8 @@ export const settingsRoute = createRoute({
       .optional(),
     /** Opens this vehicle's editor in Settings > Vehicles, with the tire pressure field in view. A malformed id is ignored. */
     edit: z.string().uuid().optional().catch(undefined),
+    /** With `edit`, the part of the editor to put in view instead. An unknown value is ignored. */
+    focus: z.enum(['drivers']).optional().catch(undefined),
     oidc: z.enum(['linked']).optional(),
     password: z.enum(['set']).optional(),
     error: z.enum(['oidc_cancelled', 'oidc_failed', 'oidc_denied', 'oidc_expired']).optional(),
@@ -45,6 +47,7 @@ function SettingsPage() {
       <SettingsContent
         {...(search.section ? { initialSection: search.section } : {})}
         {...(search.edit ? { initialEditVehicleId: search.edit } : {})}
+        {...(search.focus ? { initialEditFocus: search.focus } : {})}
         {...(search.password
           ? {
               oidcFeedback: 'Recovery password set. Other refresh sessions were revoked.',
