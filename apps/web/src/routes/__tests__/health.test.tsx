@@ -711,8 +711,12 @@ describe('/vehicle-health page cleanup', () => {
       expect(badge).toBeInTheDocument();
       const note = screen.getByTestId('tire-target-note');
       expect(note).toHaveTextContent('Target pressure 48 psi');
-      expect(note).toHaveTextContent('Front Left: 43.0 psi, 5.0 psi below target');
-      expect(note).toHaveTextContent('Rear Right: 43.0 psi, 5.0 psi below target');
+      expect(note).not.toHaveTextContent('below target');
+      const cards = screen.getAllByTestId('sensor-chip');
+      expect(cards).toHaveLength(4);
+      for (const card of cards) {
+        expect(within(card).getByTestId('tire-badge')).toHaveTextContent('5.0 psi low');
+      }
       for (const id of [
         'health-signal-freshness',
         'health-12v-battery',
@@ -727,8 +731,23 @@ describe('/vehicle-health page cleanup', () => {
     }
   });
 
+  it('puts each tire warning in that tire card, and marks the others OK', () => {
+    mockUseCurrentVehicleStatus.mockImplementation(() => ({
+      data: { ...statusBase, tire_fl_psi: 40, tire_fr_psi: 36.6, tire_rl_psi: 40, tire_rr_psi: 40 },
+    }));
+    try {
+      render(<HealthContent />);
+      expect(screen.getAllByTestId('tire-badge').map((badge) => badge.textContent)).toEqual([
+        'OK', '3.4 psi low', 'OK', 'OK',
+      ]);
+    } finally {
+      mockUseCurrentVehicleStatus.mockImplementation(() => ({ data: statusBase }));
+    }
+  });
+
   it('gives all four status tiles an explanation target', () => {
     render(<HealthContent />);
+    expect(screen.queryByTestId('tire-badge')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Collector: Connected' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '12V: Normal' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Thermal: No event' })).toBeInTheDocument();

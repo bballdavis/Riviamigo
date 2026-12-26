@@ -546,6 +546,11 @@ export function VehicleHealthContent() {
                           status={wheel.status}
                           valid={wheel.valid}
                           availability={wheel.availability}
+                          badge={
+                            tireExplanation.findings.find((finding) => finding.position === wheel.position)?.badge
+                            // Keeps all four cards lined up when only some tires are flagged.
+                            ?? (tireExplanation.findings.length > 0 ? (wheel.psi === null ? 'No reading' : 'OK') : null)
+                          }
                         />
                       ))}
                     </div>
@@ -757,6 +762,7 @@ function TireGauge({
   status,
   valid,
   availability,
+  badge,
 }: {
   label: string;
   value: number | null;
@@ -764,6 +770,8 @@ function TireGauge({
   status: string | null;
   valid: boolean | null;
   availability: StatusAvailabilitySummary | null;
+  /** What this tire needs, such as "3.0 psi low". */
+  badge: string | null;
 }) {
   const state = getTireState(status, valid, availability);
   const displayValue =
@@ -794,6 +802,13 @@ function TireGauge({
       icon="lucide:gauge"
       valueTone={valueTone}
       valueSize="lg"
+      footnote={badge ? (
+        <span data-testid="tire-badge" className="mt-1.5 flex">
+          <Badge variant={valueTone === 'neutral' ? 'default' : valueTone} size="sm" className="whitespace-nowrap">
+            {badge}
+          </Badge>
+        </span>
+      ) : null}
       info={reason ? { value: displayValue, reasons: [reason], updated: state.lastUpdatedLabel } : null}
     />
   );
