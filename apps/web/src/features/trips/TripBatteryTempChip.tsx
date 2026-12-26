@@ -2,12 +2,13 @@ import { SensorChipSummary, type SensorChipInfo } from '@riviamigo/dashboards';
 import type { Trip } from '@riviamigo/types';
 import { formatDuration, formatTemp } from '@riviamigo/ui/lib/utils';
 import { Snowflake } from 'lucide-react';
+import { COLD_LIMIT_REASON, COLD_LIMIT_TIP, coldLimitEffects } from '../../lib/coldLimits';
 
 const coldLimits = (trip: Trip) => [
-  { label: 'Regen', seconds: trip.regen_limited_cold_seconds },
-  { label: 'Acceleration', seconds: trip.accel_limited_cold_seconds },
-  { label: 'Power', seconds: trip.power_limited_cold_seconds },
-];
+  { limit: 'regen', label: 'Regen', seconds: trip.regen_limited_cold_seconds },
+  { limit: 'acceleration', label: 'Acceleration', seconds: trip.accel_limited_cold_seconds },
+  { limit: 'power', label: 'Power', seconds: trip.power_limited_cold_seconds },
+] as const;
 
 export const hasBatteryTemp = (trip: Trip) => trip.pack_temp_avg_c != null || coldLimits(trip).some(({ seconds }) => seconds != null);
 
@@ -17,24 +18,25 @@ const formatSeconds = (seconds: number) => (seconds < 60 ? 'under 1m' : formatDu
 /** How warm the battery was, and whether the cold held the vehicle back. */
 export function TripBatteryTempChip({ trip }: { trip: Trip }) {
   const limits = coldLimits(trip);
-  const limited = limits.flatMap(({ label, seconds }) => (seconds ? [{ label, seconds }] : []));
+  const limited = limits.flatMap(({ limit, label, seconds }) => (seconds ? [{ limit, label, seconds }] : []));
   const temperature = trip.pack_temp_avg_c == null ? null : formatTemp(trip.pack_temp_avg_c);
   const range = trip.pack_temp_min_c == null || trip.pack_temp_max_c == null
     ? null
     : `${formatTemp(trip.pack_temp_min_c)} to ${formatTemp(trip.pack_temp_max_c)}`;
   const info: SensorChipInfo = {
     value: temperature,
-    ...(limited.length ? { state: { label: 'Limited', variant: 'info' as const } } : {}),
+    ...(limited.length ? { state: { label: 'Limited by cold', variant: 'info' as const } } : {}),
     meaning: [
       temperature ? 'The average over the trip.' : null,
       limited.length
-        ? 'A cold battery held the vehicle back for part of it.'
+        ? `${COLD_LIMIT_REASON}, so the vehicle held some back for part of the drive.`
         : limits.some(({ seconds }) => seconds != null) ? "The cold didn't limit anything." : null,
     ].filter(Boolean).join(' '),
     facts: [
       ...(range ? [{ label: 'Cells', value: range }] : []),
       ...limited.map(({ label, seconds }) => ({ label: `${label} limited`, value: formatSeconds(seconds), tone: 'info' as const })),
     ],
+    ...(limited.length ? { notes: [...coldLimitEffects(limited.map(({ limit }) => limit)), COLD_LIMIT_TIP] } : {}),
   };
   return (
     <SensorChipSummary
