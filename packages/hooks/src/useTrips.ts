@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ListSort, TripDriveDataCorrection, TripSortColumn, TripTagAssignmentRequest } from '@riviamigo/types';
-import { api } from './api';
+import { api, drivingCostClient } from './api';
 import { queryKeys } from './queryKeys';
 import { useAuthReady } from './useAuthState';
 
@@ -97,6 +97,29 @@ export function useDrivingDays(
   return useQuery({
     queryKey: queryKeys.trips.daily(vehicleId, from, to, lifetime, tagFilters),
     queryFn: () => api.getDrivingDays(vehicleId!, from, to, lifetime, tagFilters),
+    enabled: authReady && !!vehicleId,
+    staleTime: 5 * 60 * 1000,
+    refetchOnMount: 'always',
+    placeholderData: (previous) => previous,
+  });
+}
+
+/**
+ * Energy used and charging prices per local day, for the Cost per Mile card and
+ * chart. Under `trips`, which an edited charging cost refreshes too.
+ */
+export function useDrivingCost(
+  vehicleId: string | null,
+  from: string | null,
+  to: string | null,
+  filters?: TripTagFilters,
+) {
+  const authReady = useAuthReady();
+  const lifetime = !from && !to;
+  const tagFilters = normalizeTagFilters(filters);
+  return useQuery({
+    queryKey: queryKeys.trips.drivingCost(vehicleId, from, to, lifetime, tagFilters),
+    queryFn: ({ signal }) => drivingCostClient.get(vehicleId!, from, to, tagFilters, signal),
     enabled: authReady && !!vehicleId,
     staleTime: 5 * 60 * 1000,
     refetchOnMount: 'always',

@@ -47,6 +47,7 @@ import {
   type OverviewMapMode,
   type OverviewMapStyle,
 } from '../widgets/custom/overviewMap';
+import { DECIMAL_CHOICES, readDecimals } from '../widgets/decimals';
 import { IconPicker } from './IconPicker';
 import { LinkedChartField } from './LinkedChartField';
 import { LinkedTableField, offersLinkedTable } from './LinkedTableField';
@@ -86,6 +87,7 @@ export function WidgetEditForm({
   const chartMode = widget.componentType === 'chart';
   const customMode = widget.componentType === 'custom';
   const sensorDefinition = sensorMode ? getSensorDefinition(widget.definitionId) : undefined;
+  const decimalsSupported = def?.supportsDecimals?.(widget) === true;
 
   const options = (widget.options ?? {}) as Record<string, unknown>;
   const overviewVehicleMode = customMode && widget.definitionId === 'overview.vehicle';
@@ -343,7 +345,8 @@ export function WidgetEditForm({
           </Field>
         </Section>
 
-        {sensorMode ? (
+        {/* Cost per Mile works out its own figure, so there is no source or formula to pick. */}
+        {sensorMode && dataSource !== 'costPerMile' ? (
           <Section title="Sensor">
             <Field label="Data source">
               <SelectPicker
@@ -598,13 +601,29 @@ export function WidgetEditForm({
           </Section>
         ) : null}
 
-        {sensorMode ? (
+        {sensorMode || decimalsSupported ? (
           <Section title="Appearance">
-            <ToggleSwitch
-              label="Orange accent border"
-              checked={accentBorder}
-              onChange={(c) => patch({ accentBorder: c })}
-            />
+            {decimalsSupported ? (
+              <Field label="Decimals">
+                <SelectPicker
+                  className="w-full"
+                  value={String(readDecimals(options) ?? 'auto')}
+                  onChange={(value) => (value === 'auto' ? clearOption('decimals') : patch({ decimals: Number(value) }))}
+                  aria-label="Decimals"
+                  options={[
+                    { value: 'auto', label: 'Automatic' },
+                    ...DECIMAL_CHOICES.map((choice) => ({ value: String(choice), label: String(choice) })),
+                  ]}
+                />
+              </Field>
+            ) : null}
+            {sensorMode ? (
+              <ToggleSwitch
+                label="Orange accent border"
+                checked={accentBorder}
+                onChange={(c) => patch({ accentBorder: c })}
+              />
+            ) : null}
           </Section>
         ) : null}
 
@@ -938,7 +957,8 @@ function isSensorDataSource(value: unknown): value is SensorDataSource {
     value === 'metric' ||
     value === 'batteryHealth' ||
     value === 'chargingSummary' ||
-    value === 'vehicleStatus'
+    value === 'vehicleStatus' ||
+    value === 'costPerMile'
   );
 }
 

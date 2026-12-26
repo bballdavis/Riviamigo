@@ -6,12 +6,14 @@ import { getStatusDefinitionFields } from '@riviamigo/ui/lib/vehicleStatus';
 import type { SensorChipInfo } from './SensorChipCard';
 import type { SensorDataSource, SensorDefinition } from './sensorDefinitions';
 import {
+  averageSpeedReason,
   batteryHealthReason,
   chargingReason,
   efficiencyReason,
   loadReason,
   metricReason,
   overallEfficiencyReason,
+  regenReason,
   statusReason,
   type LoadState,
 } from './missingValueReasons';
@@ -54,11 +56,21 @@ export interface SensorInfoInput {
   status: VehicleStatus | null | undefined;
   /** "Last updated …" for a reading that is not current. */
   updated: string | null;
+  /** What the Cost per Mile card says, when this is that card. */
+  cost?: Omit<SensorChipInfo, 'value'> | null;
 }
 
 type Help = Pick<SensorChipInfo, 'meaning' | 'numbers' | 'notes' | 'caveat'>;
 
 export function buildSensorInfo(input: SensorInfoInput): SensorChipInfo | null {
+  if (input.cost) {
+    const custom = helpFor(input)?.meaning;
+    return {
+      value: input.load === 'loading' && input.missing ? null : input.displayValue,
+      ...input.cost,
+      ...(custom ? { meaning: custom } : {}),
+    };
+  }
   const help = helpFor(input);
   const reason = reasonFor(input);
   if (!help && !reason) return null;
@@ -177,5 +189,11 @@ function reasonFor(input: SensorInfoInput): string | null {
   if (options.dataSource === 'batteryHealth' && health) {
     return batteryHealthReason(`${options.valuePath} ${options.fallbackValuePath} ${options.valueFormula}`, health, status);
   }
+  if (input.metric === 'avg_gross_efficiency') {
+    // Until the summary says there were trips to compare, missing regen is only a guess.
+    if (!efficiency) return loadReason('loading');
+    return efficiencyReason(efficiency, tagFiltered) || regenReason(input.range, tagFiltered);
+  }
+  if (input.metric === 'avg_trip_speed_mph') return averageSpeedReason(input.range, tagFiltered);
   return metricReason({ metric: input.metric, outsideRange: input.outsideRange === true, seriesRequested: options.chartType !== 'none', range: input.range, tagFiltered });
 }

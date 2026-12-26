@@ -31,11 +31,11 @@ export interface PeriodBarSourceProps {
   interactionMode: 'standard' | 'touch-explore';
 }
 
-function usePeriod(slug: string, definition: ChartDefinitionV1) {
+export function usePeriod(slug: string, definition: ChartDefinitionV1) {
   return useViewerPick<ChartPeriod>('period', slug, periodGroupingOf(definition));
 }
 
-function seriesColor(definition: ChartDefinitionV1, field: string, isDark: boolean) {
+export function seriesColor(definition: ChartDefinitionV1, field: string, isDark: boolean) {
   const color = definition.series.find((series) => series.y.field === field)?.color;
   if (!color) return CHART_COLORS.accent;
   return color.mode === 'token' ? getChartColor(color.token) : isDark ? color.dark : color.light;
@@ -171,9 +171,12 @@ const COST_GROUPS = [
 ] as const;
 type CostGroupKey = (typeof COST_GROUPS)[number]['key'];
 
-/** Only priced energy counts: an unpriced session would make the rest look cheap. */
+/**
+ * Only sessions with both a cost and an energy reading count: one without a cost
+ * would make the rest look cheap, and one without energy would make it look dear.
+ */
 function pricePerKwh(sessions: readonly ChargingChartSessionPoint[]) {
-  const priced = sessions.filter((session) => session.cost_usd != null);
+  const priced = sessions.filter((session) => session.cost_usd != null && (session.energy_added_kwh ?? 0) > 0);
   const energy = sum(priced, (session) => session.energy_added_kwh);
   return energy > 0 ? sum(priced, (session) => session.cost_usd) / energy : null;
 }

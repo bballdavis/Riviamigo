@@ -58,6 +58,7 @@ describe('Ownership dashboard', () => {
   it('renders every section from a current response', () => {
     ownership.data = response();
     render(<OwnershipDashboard vehicleId="vehicle-1" ownLabel="R1S" />);
+    expect(screen.getByText('Driving and prices')).toBeInTheDocument();
     for (const title of ['Compare with', 'Money spent over time', 'Where the money goes', 'Cost breakdown', 'Where the numbers come from']) {
       expect(screen.getByText(title)).toBeInTheDocument();
     }

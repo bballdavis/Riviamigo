@@ -57,8 +57,8 @@ first few trips.
 
 ### Default period
 
-**Energy Charged**, **Charging Cost**, and **Daily Driving** draw one bar per
-day, week, or month. In **Curves**, **Default period** sets which one the chart
+**Energy Charged**, **Charging Cost**, **Daily Driving**, and **Cost per Mile**
+draw one bar per day, week, or month. In **Curves**, **Default period** sets which one the chart
 opens with. Anyone looking at the chart can still switch it there; that pick
 is saved to their account and does not change the chart for anyone else. It is saved as the
 `grouping` parameter of the chart's source (`day`, `week`, or `month`); any

@@ -22,6 +22,7 @@ import { Badge } from '@riviamigo/ui/primitives';
 import { useDocumentPalette, useDocumentTheme } from '@riviamigo/ui/hooks';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { presentVehicleStatusDefinition, type StatusTone } from '@riviamigo/ui/lib/vehicleStatus';
+import { unitAwareTitle } from '../../charts/unitAwareTitle';
 import { registerWidget } from '../../registry';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
 import {
@@ -51,18 +52,21 @@ import {
   type SensorValueColor,
 } from './sensorDefinitions';
 import { SensorChipCard, SensorChipValue } from './SensorChipCard';
+import { CostPerMileData, costPerMileInfo, type CostPerMileCardOf } from './CostPerMileData';
 import { loadStateOf } from './missingValueReasons';
 import { buildSensorInfo } from './sensorInfo';
 import { ChartLinkResolver, type ResolvedChartLink } from '../chart/chartLinks';
 import { ChargingDetails, type ChargingCardDetails, type ChargingCardKind } from '../charging/ChargingDetails';
 import {
   buildSourceValues,
+  configuredValuePath,
   formatMetricValue,
   resolveConfiguredValue,
   resolveFormula,
   resolveNumberPath,
   resolveTemplate,
 } from './sensorValueResolution';
+import { figureDigits, isCountFigure, readDecimals, withExactCycles, type CardDecimals } from '../decimals';
 
 interface SensorChipOptions {
   metric?: string;
@@ -129,7 +133,8 @@ function readOptions(instance: WidgetInstance, automaticColor: ChartColorToken =
     inlineSecondaryUnit: options.inlineSecondaryUnit ?? definition.inlineSecondaryUnit ?? null,
     inlineSecondaryPrefix: options.inlineSecondaryPrefix ?? definition.inlineSecondaryPrefix ?? '',
     secondaryTemplate: options.secondaryTemplate ?? definition.secondaryTemplate ?? '',
-    helpText: options.helpText ?? definition.helpText ?? '',
+    // Cards added before their definition had help text stored it empty.
+    helpText: options.helpText || definition.helpText || '',
     labelSuffix: options.labelSuffix ?? definition.labelSuffix ?? '',
     showSprite: options.showSprite ?? true,
     showSubtitle: options.showSubtitle ?? false,
@@ -152,6 +157,15 @@ function readOptions(instance: WidgetInstance, automaticColor: ChartColorToken =
 }
 
 export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; ctx: WidgetCtx }) {
+  if (readOptions(instance).dataSource !== 'costPerMile') return <SensorChip instance={instance} ctx={ctx} />;
+  return (
+    <CostPerMileData ctx={ctx}>
+      {(costOf) => <SensorChip instance={instance} ctx={ctx} costOf={costOf} />}
+    </CostPerMileData>
+  );
+}
+
+function SensorChip({ instance, ctx, costOf }: { instance: WidgetInstance; ctx: WidgetCtx; costOf?: CostPerMileCardOf }) {
   const definition = getSensorDefinition(instance.definitionId);
   const palette = useDocumentPalette();
   const rawOptions = (instance.options ?? {}) as SensorChipOptions;
@@ -166,16 +180,17 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
   const { selectedIds, tripRegistry } = useTripSelection();
   const needsHealth = options.dataSource === 'batteryHealth';
   const needsCharging = options.dataSource === 'chargingSummary';
-  const needsEfficiency = metric === 'avg_efficiency' || options.dataSource === 'efficiencySummary';
+  const needsEfficiency = usesEfficiencySummary(metric) || options.dataSource === 'efficiencySummary';
   const needsStatus = options.dataSource === 'vehicleStatus' || usesStatus(options);
-  const tripSelectionStat = (ctx.dashboardSlug === 'trips' || options.tripSelectionAware)
-    ? getTripStatKind(metric)
-    : null;
-  const selectedTrips = tripSelectionStat
+  const followsTripSelection = ctx.dashboardSlug === 'trips' || options.tripSelectionAware;
+  const tripSelectionStat = followsTripSelection ? getTripStatKind(metric) : null;
+  const selectedTrips = tripSelectionStat || (costOf && followsTripSelection)
     ? selectedIds.map((id) => tripRegistry[id]).filter((trip): trip is TripRow => Boolean(trip))
     : [];
   const activeTripSelectionStat = tripSelectionStat != null && selectedTrips.length > 0 ? tripSelectionStat : null;
-  const selectionLabel = activeTripSelectionStat ? formatTripSelectionLabel(selectedTrips.length) : null;
+  const cost = costOf?.(selectedTrips);
+  const showsSelection = activeTripSelectionStat != null || (cost != null && selectedTrips.length > 0);
+  const selectionLabel = showsSelection ? formatTripSelectionLabel(selectedTrips.length) : null;
   const selectionValue = activeTripSelectionStat ? computeTripStat(activeTripSelectionStat, selectedTrips) : null;
   const dashboardDataAvailable = useDashboardDataAvailable();
   const dashboardMetric = useDashboardMetric(metric);
@@ -222,8 +237,15 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
   const health = dashboardDataAvailable ? dashboardHealth : fetchedHealth;
   const chargingSummary = dashboardDataAvailable ? dashboardCharging : fetchedChargingSummary;
   const status = dashboardDataAvailable ? dashboardStatus : fetchedStatus;
-  const title = instance.title ?? definition?.title ?? value?.label ?? options.metric;
-  const sourceValues = buildSourceValues(options.dataSource, health, chargingSummary, efficiencySummary, status);
+  const title = unitAwareTitle(instance.title ?? definition?.title ?? value?.label ?? options.metric);
+  const decimals = readDecimals(instance.options);
+  const sourceValues = buildSourceValues(
+    options.dataSource,
+    withExactCycles(health, decimals),
+    withExactCycles(chargingSummary, decimals),
+    efficiencySummary,
+    status,
+  );
   const timeframeScope = options.timeframeScope;
   const isLifetimeTimeframe = ctx.timeframe?.kind === 'lifetime';
   const allowLatestFallback = timeframeScope !== 'range' || isLifetimeTimeframe;
@@ -237,7 +259,9 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
         ? dashboardDataAvailable ? dashboardRefreshing && !chargingSummary : chargingLoading
         : options.dataSource === 'vehicleStatus'
           ? dashboardDataAvailable ? dashboardRefreshing && !status : statusLoading
-          : false;
+          : cost
+            ? cost.refreshing && !cost.loaded
+            : false;
   const hasFiniteSeriesPoint = series.some(
     (point) => typeof point.value === 'number' && Number.isFinite(point.value)
   );
@@ -251,33 +275,42 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
       ? metric === 'avg_efficiency'
         ? (efficiencySummary?.avg ?? (allowLatestFallback ? (value?.value ?? null) : null))
         : resolvedMetricValue
-      : resolveConfiguredValue(options, sourceValues);
+      : cost
+        ? (cost.summary?.drivePerMile ?? null)
+        : resolveConfiguredValue(options, sourceValues);
   const statusPresentation =
     options.dataSource === 'vehicleStatus'
       ? presentVehicleStatusDefinition(instance.definitionId, status)
       : null;
-  const unit = options.dataSource === 'metric' ? value?.unit : options.unit;
+  const unit = options.dataSource === 'metric' ? value?.unit : cost ? 'USD/mi' : options.unit;
   const displayValue = statusPresentation
     ? statusPresentation.label
     : isLoading
       ? '...'
       : activeTripSelectionStat
-        ? formatTripStat(activeTripSelectionStat, selectionValue)
-        : formatMetricValue(resolvedValue, unit);
+        ? formatTripStat(activeTripSelectionStat, selectionValue, decimals)
+        : formatMetricValue(
+            resolvedValue,
+            unit,
+            figureDigits(
+              options.dataSource === 'metric' ? options.metric : configuredValuePath(options, sourceValues),
+              decimals,
+            ),
+          );
   const inlineSecondary = statusPresentation
     ? ''
     : isLoading
       ? ''
       : activeTripSelectionStat
         ? ''
-        : resolveInlineSecondary(options, sourceValues);
+        : resolveInlineSecondary(options, sourceValues, decimals);
   const secondary = statusPresentation
     ? (statusPresentation.secondaryText ?? '')
     : isLoading
       ? ''
       : activeTripSelectionStat
         ? ''
-        : resolveTemplate(options.secondaryTemplate, sourceValues);
+        : resolveTemplate(options.secondaryTemplate, sourceValues, decimals);
   const lastUpdatedLabel = activeTripSelectionStat ? null : statusPresentation?.lastUpdatedLabel ?? null;
   // A stale reading with a secondary line would stack two small lines under the
   // value and overflow a default-height chip; share one line instead.
@@ -294,7 +327,10 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
   const sourceLoaded =
     options.dataSource === 'metric'
       ? (dashboardDataAvailable ? metricsLoaded : fetchedValue !== undefined) || (metric === 'avg_efficiency' && Boolean(efficiencySummary))
-      : Boolean({ batteryHealth: health, chargingSummary, efficiencySummary, vehicleStatus: status }[options.dataSource]);
+      : cost
+        ? cost.loaded
+        : Boolean({ batteryHealth: health, chargingSummary, efficiencySummary, vehicleStatus: status, costPerMile: null }[options.dataSource]);
+  const load = loadStateOf(sourceLoaded, cost ? cost.refreshing : dashboardDataAvailable ? dashboardRefreshing : isLoading);
   const info = buildSensorInfo({
     title,
     definition,
@@ -302,16 +338,17 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
     metric,
     displayValue,
     missing: statusPresentation ? statusPresentation.renderUnavailableChip : displayValue === '-' || isLoading,
-    load: loadStateOf(sourceLoaded, dashboardDataAvailable ? dashboardRefreshing : isLoading),
+    load,
     range: timeframeScope === 'range' && !isLifetimeTimeframe,
     tagFiltered: hasTripTagFilter(ctx),
     outsideRange,
-    selectedTrips: activeTripSelectionStat ? selectedTrips.length : 0,
+    selectedTrips: showsSelection ? selectedTrips.length : 0,
     efficiency: efficiencySummary,
     charging: chargingSummary,
     health,
     status,
     updated: lastUpdatedLabel,
+    cost: cost ? costPerMileInfo({ card: cost, load, selectedTrips: selectedTrips.length, tagFiltered: hasTripTagFilter(ctx) }) : null,
   });
 
   const isDailyDelta = options.chartType === 'daily_delta';
@@ -327,7 +364,7 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
         allowLatestFallback ? resolvedValue : null,
         value?.ts ?? ctx.to ?? new Date().toISOString()
       );
-  const showSprite = options.showSprite && options.chartType !== 'none' && !activeTripSelectionStat;
+  const showSprite = options.showSprite && options.chartType !== 'none' && !showsSelection;
   const spriteColor = metricColor;
 
   const chargingKind = needsCharging ? CHARGING_CARD_KINDS[instance.definitionId] : undefined;
@@ -370,7 +407,7 @@ export function SensorChipWidget({ instance, ctx }: { instance: WidgetInstance; 
             },
           }
         : {})}
-      centered={!activeTripSelectionStat && !showSprite}
+      centered={!showsSelection && !showSprite}
       value={renderStatusValue({
         presentation: statusPresentation,
         displayValue,
@@ -433,10 +470,11 @@ function hasTripTagFilter(ctx: WidgetCtx) {
 
 function resolveInlineSecondary(
   options: Required<SensorChipOptions>,
-  values: Record<string, unknown>
+  values: Record<string, unknown>,
+  decimals: CardDecimals | undefined
 ) {
   if (options.inlineSecondaryTemplate) {
-    return resolveTemplate(options.inlineSecondaryTemplate, values);
+    return resolveTemplate(options.inlineSecondaryTemplate, values, decimals);
   }
 
   const value = options.inlineSecondaryFormula
@@ -444,7 +482,32 @@ function resolveInlineSecondary(
     : resolveNumberPath(values, options.inlineSecondaryPath);
 
   if (value == null) return '';
-  return `${options.inlineSecondaryPrefix}${formatMetricValue(value, options.inlineSecondaryUnit)}`;
+  const digits = figureDigits(options.inlineSecondaryFormula ? '' : options.inlineSecondaryPath, decimals);
+  return `${options.inlineSecondaryPrefix}${formatMetricValue(value, options.inlineSecondaryUnit, digits)}`;
+}
+
+/** Whether any figure on the chip can carry decimals: counts, durations and words cannot. */
+function hasDecimalFigures(options: Required<SensorChipOptions>) {
+  // Vehicle status chips show the status in words.
+  if (options.dataSource === 'vehicleStatus') return false;
+  const main = options.dataSource === 'metric'
+    ? options.metric !== 'avg_trip_duration' && !isCountFigure(options.metric)
+    : options.unit !== 'min' && (Boolean(options.valueFormula) || !isCountFigure(options.valuePath));
+  const inline = options.inlineSecondaryTemplate
+    ? templateHasDecimalFigures(options.inlineSecondaryTemplate)
+    : options.inlineSecondaryUnit !== 'min' && (Boolean(options.inlineSecondaryFormula)
+      || (Boolean(options.inlineSecondaryPath) && !isCountFigure(options.inlineSecondaryPath)));
+  return main || inline || templateHasDecimalFigures(options.secondaryTemplate);
+}
+
+function templateHasDecimalFigures(template: string) {
+  return Array.from(template.matchAll(/\[([^\]:]+)(?::([^\]]+))?\]/g)).some(([, path = '', format]) =>
+    !isCountFigure(path.trim()) && format !== 'int' && format !== 'integer' && format !== 'min');
+}
+
+/** Net consumption reads the summary; gross needs it to say why it is missing. */
+function usesEfficiencySummary(metric: string | null) {
+  return metric === 'avg_efficiency' || metric === 'avg_gross_efficiency';
 }
 
 function usesStatus(options: Required<SensorChipOptions>) {
@@ -549,7 +612,7 @@ function sensorDataRequirements(instance: WidgetInstance): DashboardDataRequirem
     } : {}),
     ...(options.dataSource === 'batteryHealth' ? { batteryHealth: true } : {}),
     ...(options.dataSource === 'chargingSummary' ? { chargingSummary: true } : {}),
-    ...(metric === 'avg_efficiency' || options.dataSource === 'efficiencySummary' ? { efficiencySummary: true } : {}),
+    ...(usesEfficiencySummary(metric) || options.dataSource === 'efficiencySummary' ? { efficiencySummary: true } : {}),
     ...(options.dataSource === 'vehicleStatus' || usesStatus(options) ? { status: true } : {}),
   };
 }
@@ -598,6 +661,7 @@ for (const definition of SENSOR_DEFINITIONS) {
           : 'Resizable sensor chip backed by dashboard summary data.',
     },
     dataRequirements: sensorDataRequirements,
+    supportsDecimals: (instance) => hasDecimalFigures(readOptions(instance)),
     component: SensorChipWidget,
   });
 }

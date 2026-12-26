@@ -30,6 +30,7 @@
           "charging-curve-analysis",
           "charging-sessions-energy",
           "charging-weekly-energy",
+          "cost-per-mile",
           "daily-driving",
           "efficiency-trend",
           "efficiency-temperature",

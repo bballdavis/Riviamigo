@@ -316,6 +316,16 @@ const METRICS: &[MetricDef] = &[
         source: MetricSource::Summary,
     },
     MetricDef {
+        id: "avg_trip_speed_mph",
+        label: "Avg Trip Speed",
+        unit: Some("mph"),
+        kind: "speed",
+        source_label: "trips",
+        supports_series: true,
+        default_aggregation: "avg",
+        source: MetricSource::Summary,
+    },
+    MetricDef {
         id: "battery_level",
         label: "Battery Level",
         unit: Some("%"),
@@ -817,7 +827,10 @@ async fn produce_metrics(
         let mut index = 0usize;
         let mut emitted = 0usize;
         loop {
+            // A cached statement keeps the columns of the first cursor it read,
+            // and the weighted series has other columns than the rest.
             let rows = sqlx::query("FETCH FORWARD 10000 FROM metric_points")
+                .persistent(false)
                 .fetch_all(&mut *tx)
                 .await?;
             if rows.is_empty() {
@@ -916,6 +929,26 @@ fn find_metric(id: &str) -> Result<&'static MetricDef, AppError> {
         .iter()
         .find(|metric| metric.id == id)
         .ok_or_else(|| AppError::Validation(format!("unknown metric: {id}")))
+}
+
+/// The trips behind net and gross consumption alike, so that the gap between
+/// the two is regenerated energy and nothing else. Trailer trips are left out
+/// on top of this wherever no tag filter is on.
+const CONSUMPTION_TRIPS: &str = "efficiency_wh_per_mile IS NOT NULL AND distance_miles > 0";
+
+/// Net energy plus regenerated energy, per mile. Null when no trip has a regen
+/// reading: the figure would only repeat net consumption.
+const GROSS_WH_PER_MILE: &str = "(CASE WHEN COUNT(regen_wh) > 0 \
+     THEN SUM(distance_miles * efficiency_wh_per_mile + COALESCE(regen_wh, 0)) / SUM(distance_miles) \
+     END)::float8";
+
+/// Trip time as the Overview range summary counts it, so the averages match.
+const TRIP_SECONDS: &str =
+    "SUM(COALESCE(duration_seconds::float8, EXTRACT(EPOCH FROM (ended_at - started_at))::float8))";
+
+/// Distance over trip time, stops included.
+fn average_trip_speed() -> String {
+    format!("(SUM(distance_miles) / (NULLIF({TRIP_SECONDS}, 0) / 3600.0))::float8")
 }
 
 const ALLOWED_TELEMETRY_COLUMNS: &[&str] = &[
@@ -1055,9 +1088,23 @@ async fn summary_value(
                 row.weighted_efficiency_wh_mi,
             )
         }),
-        "avg_gross_efficiency" => sqlx::query_scalar(
-            "SELECT CASE WHEN SUM(distance_miles) > 0 THEN SUM(energy_wh + COALESCE(regen_wh, 0)) / SUM(distance_miles) ELSE NULL END FROM riviamigo.trips WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3 AND energy_wh IS NOT NULL AND distance_miles > 0 AND trailer_connected IS NOT TRUE",
-        )
+        "avg_gross_efficiency" => sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT {GROSS_WH_PER_MILE} FROM riviamigo.trips
+             WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3
+               AND {CONSUMPTION_TRIPS} AND trailer_connected IS NOT TRUE"
+        )))
+        .bind(vid)
+        .bind(from)
+        .bind(to)
+        .fetch_optional(&mut *conn)
+        .await?
+        .flatten(),
+        "avg_trip_speed_mph" => sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT {} FROM riviamigo.trips
+             WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3
+               AND distance_miles > 0",
+            average_trip_speed()
+        )))
         .bind(vid)
         .bind(from)
         .bind(to)
@@ -1101,6 +1148,9 @@ fn summary_series(
     if tag_filter.is_active() && is_trip_metric(metric) {
         return filtered_summary_series(metric, bucket);
     }
+    if metric == "avg_gross_efficiency" || metric == "avg_trip_speed_mph" {
+        return Ok(trip_ratio_series(metric, bucket));
+    }
     if bucket == "raw" {
         let sql = match metric {
             "total_miles" | "trip_miles" =>
@@ -1133,14 +1183,6 @@ fn summary_series(
                  FROM riviamigo.trips
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  AND efficiency_wh_per_mile IS NOT NULL AND distance_miles > 0
-                 AND trailer_connected IS NOT TRUE
-                 ORDER BY started_at, id",
-            "avg_gross_efficiency" =>
-                "SELECT started_at AS ts,
-                        (energy_wh + COALESCE(regen_wh, 0)) / NULLIF(distance_miles, 0)::float8 AS value
-                 FROM riviamigo.trips
-                 WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
-                 AND energy_wh IS NOT NULL AND distance_miles > 0
                  AND trailer_connected IS NOT TRUE
                  ORDER BY started_at, id",
             "avg_outside_temp_c" =>
@@ -1236,15 +1278,6 @@ fn summary_series(
              AND trailer_connected IS NOT TRUE
              GROUP BY 1 ORDER BY 1"
         ),
-        "avg_gross_efficiency" => format!(
-            "SELECT {summary_bucket_expr} AS ts,
-                    (SUM(energy_wh + COALESCE(regen_wh, 0)) / NULLIF(SUM(distance_miles), 0))::float8 AS value
-             FROM riviamigo.trips
-             WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
-             AND energy_wh IS NOT NULL AND distance_miles > 0
-             AND trailer_connected IS NOT TRUE
-             GROUP BY 1 ORDER BY 1"
-        ),
         "avg_outside_temp_c" => format!(
             "SELECT {summary_bucket_expr} AS ts,
                     CASE WHEN SUM(duration_seconds) > 0
@@ -1272,6 +1305,38 @@ fn summary_series(
     })
 }
 
+/// One point per trip, or per bucket of trips. A trip or bucket the ratio says
+/// nothing about has no point.
+fn trip_ratio_series(metric: &str, bucket: &str) -> SeriesQuery {
+    let speed = average_trip_speed();
+    let (value, trips) = if metric == "avg_gross_efficiency" {
+        (
+            GROSS_WH_PER_MILE,
+            format!("{CONSUMPTION_TRIPS} AND trailer_connected IS NOT TRUE"),
+        )
+    } else {
+        (speed.as_str(), "distance_miles > 0".to_string())
+    };
+    let (ts, group) = match bucket {
+        "raw" => ("started_at", "started_at, id"),
+        "minute" => ("date_trunc('minute', started_at)", "1"),
+        "5min" => ("time_bucket(INTERVAL '5 minutes', started_at)", "1"),
+        "15min" => ("time_bucket(INTERVAL '15 minutes', started_at)", "1"),
+        "hour" => ("date_trunc('hour', started_at)", "1"),
+        _ => ("date_trunc('day', started_at)", "1"),
+    };
+    SeriesQuery {
+        sql: format!(
+            "SELECT {ts} AS ts, {value} AS value
+             FROM riviamigo.trips
+             WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3 AND {trips}
+             GROUP BY {group} HAVING {value} IS NOT NULL ORDER BY {group}"
+        ),
+        weighted: false,
+        filtered: false,
+    }
+}
+
 fn is_trip_metric(metric: &str) -> bool {
     matches!(
         metric,
@@ -1282,6 +1347,7 @@ fn is_trip_metric(metric: &str) -> bool {
             | "avg_gross_efficiency"
             | "avg_outside_temp_c"
             | "avg_trip_duration"
+            | "avg_trip_speed_mph"
     )
 }
 
@@ -1313,9 +1379,11 @@ async fn filtered_summary_value(
              FROM filtered_trips WHERE efficiency_wh_per_mile IS NOT NULL AND distance_miles > 0"
         ),
         "avg_gross_efficiency" => format!(
-            "{scope} SELECT CASE WHEN SUM(distance_miles) > 0 THEN \
-             SUM(energy_wh + COALESCE(regen_wh, 0)) / SUM(distance_miles) ELSE NULL END::float8 \
-             FROM filtered_trips WHERE energy_wh IS NOT NULL AND distance_miles > 0"
+            "{scope} SELECT {GROSS_WH_PER_MILE} FROM filtered_trips WHERE {CONSUMPTION_TRIPS}"
+        ),
+        "avg_trip_speed_mph" => format!(
+            "{scope} SELECT {} FROM filtered_trips WHERE distance_miles > 0",
+            average_trip_speed()
         ),
         "avg_outside_temp_c" => format!(
             "{scope} SELECT CASE WHEN SUM(duration_seconds) > 0 THEN \
@@ -1364,11 +1432,13 @@ fn filtered_summary_series(metric: &str, bucket: &str) -> Result<SeriesQuery, Ap
         "hour" => "date_trunc('hour', started_at)".to_string(),
         _ => "date_trunc('day', started_at)".to_string(),
     };
+    let speed = average_trip_speed();
     let (value_expr, where_clause, aggregate) = match metric {
         "total_miles" | "trip_miles" => ("SUM(distance_miles)::float8", "distance_miles > 0", true),
         "total_trips" => ("COUNT(*)::float8", "TRUE", true),
         "avg_efficiency" => ("SUM(distance_miles)::float8 AS total_distance_miles, SUM(distance_miles * efficiency_wh_per_mile)::float8 AS weighted_efficiency_wh_mi", "efficiency_wh_per_mile IS NOT NULL AND distance_miles > 0", true),
-        "avg_gross_efficiency" => ("(SUM(energy_wh + COALESCE(regen_wh, 0)) / NULLIF(SUM(distance_miles), 0))::float8", "energy_wh IS NOT NULL AND distance_miles > 0", true),
+        "avg_gross_efficiency" => (GROSS_WH_PER_MILE, CONSUMPTION_TRIPS, true),
+        "avg_trip_speed_mph" => (speed.as_str(), "distance_miles > 0", true),
         "avg_outside_temp_c" => ("CASE WHEN SUM(duration_seconds) > 0 THEN SUM(outside_temp_c * duration_seconds) / SUM(duration_seconds) ELSE NULL END::float8", "outside_temp_c IS NOT NULL AND duration_seconds > 0", true),
         "avg_trip_duration" => ("AVG(duration_seconds / 60.0)::float8", "duration_seconds IS NOT NULL", true),
         _ => return Err(AppError::Validation("unsupported series metric".into())),
@@ -1377,6 +1447,12 @@ fn filtered_summary_series(metric: &str, bucket: &str) -> Result<SeriesQuery, Ap
         " GROUP BY 1 ORDER BY 1"
     } else {
         " ORDER BY 1"
+    };
+    let group = match metric {
+        "avg_gross_efficiency" | "avg_trip_speed_mph" => {
+            format!(" GROUP BY 1 HAVING {value_expr} IS NOT NULL ORDER BY 1")
+        }
+        _ => group.to_string(),
     };
     let sql = format!(
         "{scope} SELECT {bucket_expr} AS ts, {value_expr} AS value \

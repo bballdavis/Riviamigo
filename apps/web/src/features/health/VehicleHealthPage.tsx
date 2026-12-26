@@ -567,9 +567,9 @@ export function VehicleHealthContent() {
 
               <Card className="flex flex-col">
                 <CardHeader>
-                  <CardTitle>Doors &amp; Windows</CardTitle>
+                  <CardTitle>Doors and Windows</CardTitle>
                   <ReasonBadge
-                    title="Doors &amp; Windows"
+                    title="Doors and Windows"
                     label={closures.label}
                     variant={closures.variant}
                     reasons={closures.label === 'Unavailable'

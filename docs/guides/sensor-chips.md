@@ -80,6 +80,9 @@ The **Sensor** section decides which number the chip shows. Start with a
 | **Charging summary** | Charging totals for the dashboard's selected dates | A **value path** or a **formula** |
 | **Vehicle status** | The vehicle's latest live status | A **value path** or a **formula** |
 
+The built-in **Cost per Mile** chip works out its own figure, so it has no
+**Sensor** section. See [Cost per Mile](./trips.md#cost-per-mile).
+
 ### Metric catalog
 
 Pick a **Metric**. Riviamigo calculates its value for the dashboard's selected
@@ -90,9 +93,9 @@ value shown.
 
 The metrics are Total Distance, Trip Distance, Total Trips, Energy Charged, Charging
 Sessions, Total Cost, Avg Session Energy, Avg Efficiency, Avg Gross
-Efficiency, Avg Outside (estimated), Avg Trip Duration, Battery Level,
-Estimated Range, Odometer, Outside Temp, Speed, Power, and the pressure of
-each tire.
+Efficiency, Avg Outside (estimated), Avg Trip Duration, Avg Trip Speed,
+Battery Level, Estimated Range, Odometer, Outside Temp, Speed, Power, and the
+pressure of each tire.
 
 ### Battery health, Charging summary, and Vehicle status
 
@@ -179,6 +182,9 @@ A template is text with fields dropped in. Write each field as
 If any field in a template has no value, the whole template is left blank, so
 a chip never shows half a sentence.
 
+[Decimals](#appearance) also applies to the fields in a template. Fields whose
+name ends in `_count`, and fields written with `:int`, stay whole numbers.
+
 ## Background graph
 
 ![The Background Graph and Appearance sections for Total Distance](../assets/guides/dashboards/drawer-sensor-graph.webp)
@@ -210,6 +216,29 @@ have no series to draw.
 
 **Orange accent border** outlines the chip in the accent color to make it
 stand out, like Total Distance on the Overview.
+
+### Decimals
+
+**Decimals** sets how many decimal places the chip shows: **0**, **1**,
+**2**, or **3**. **Automatic**, the default, lets each figure keep its usual form, such as
+`143 mi`, `134.1 kWh`, or `$12.00`.
+
+The choice covers the main value, the inline value, and the figures in the
+secondary line, in whatever units you use. The places are fixed, so **1** shows
+`143.0`. It also covers the value for trips you select on the Trips page.
+
+Counts of charges, sessions, and trips stay whole numbers, and durations,
+versions, and status words are not changed. A chip that shows nothing else has
+no **Decimals** setting.
+
+For charge cycles, **Automatic** and **0** show the whole cycles completed, so
+0.7 of a cycle shows as `0`. With **1** or more the chip shows the part cycle,
+such as `0.7`.
+
+Other cards that show figures have the same setting under **Appearance**: the
+[Vehicle Overview](./vehicle-overview.md) (its battery panel and stat rows),
+the Charging Connection and Live Charging cards, Network Breakdown, and the
+older battery and charging stat cards from imported dashboards.
 
 ## Recipes
 
@@ -258,7 +287,8 @@ These are the fields you can use in value paths, formulas, and templates.
 | `battery_health_pct` | Battery health, percent |
 | `estimated_degradation_pct` | Estimated degradation, percent |
 | `charge_count` | Number of charges |
-| `charging_cycles` | Full-equivalent charging cycles |
+| `charging_cycles` | Full-equivalent charging cycles, rounded down |
+| `charging_cycles_exact` | The same figure, not rounded |
 | `total_energy_added_kwh` | Energy added by charging |
 | `total_energy_used_kwh` | Energy used |
 | `charging_efficiency_pct` | Charging efficiency, percent |
@@ -273,7 +303,8 @@ These are the fields you can use in value paths, formulas, and templates.
 | `home_kwh`, `away_kwh`, `unknown_location_kwh` | Energy by location |
 | `away_kwh_including_unknown` | Away energy plus energy at unknown locations |
 | `ac_kwh`, `dc_kwh` | Energy by AC and DC charging |
-| `charging_cycles` | Charging cycles |
+| `charging_cycles` | Charging cycles, rounded down |
+| `charging_cycles_exact` | The same figure, not rounded |
 | `charging_efficiency_pct` | Charging efficiency, percent |
 | `max_charge_limit_pct` | Highest charge limit used |
 | `max_charge_rate_kw` | Fastest charge rate |

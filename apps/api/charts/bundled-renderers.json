@@ -149,6 +149,28 @@
     "periodGrouping": true
   },
   {
+    "slug": "cost-per-mile",
+    "source": "cost_per_mile",
+    "renderer": "cost-per-mile-bars",
+    "x": {
+      "sourceId": "trips.cost-per-mile",
+      "field": "day_start",
+      "kind": "time"
+    },
+    "curves": [
+      {
+        "sourceId": "trips.cost-per-mile",
+        "field": "driving_cost_per_mi"
+      },
+      {
+        "sourceId": "trips.cost-per-mile",
+        "field": "parked_cost_per_mi"
+      }
+    ],
+    "editing": "color",
+    "periodGrouping": true
+  },
+  {
     "slug": "daily-driving",
     "source": "daily_driving",
     "renderer": "daily-driving-bars",

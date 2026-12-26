@@ -57,9 +57,10 @@ export function normalizeTireWheels(
 export function formatTireLabel(
   psi: number | null | undefined,
   status?: string | null | undefined,
-  psiDigits = 0
+  psiDigits = 0,
+  kpaDigits = 0
 ) {
-  if (psi !== null && psi !== undefined) return formatPressure(psi, psiDigits);
+  if (psi !== null && psi !== undefined) return formatPressure(psi, psiDigits, kpaDigits);
   return status ? prettifyTireStatus(status) : '-';
 }
 

@@ -61,7 +61,7 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
   const includeTags = options.includeTags ?? true;
   const columns: ColumnDef<TripRow, any>[] = [
     col.accessor('started_at', {
-      header: () => <span>Date</span>,
+      header: 'Date',
       meta: {
         headerClassName: 'w-[10.75rem]',
         cellClassName: 'w-[10.75rem]',
@@ -117,7 +117,7 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
       },
     }),
     col.accessor('efficiency_wh_mi', {
-      header: () => <span className="whitespace-nowrap">Avg. Eff.</span>,
+      header: 'Avg. Eff.',
       meta: {
         // Distance per energy runs the other way from the stored Wh/mi.
         sortValue: ({ efficiency_wh_mi: value }: TripRow) =>

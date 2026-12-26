@@ -188,7 +188,7 @@ Some rows read differently by model:
   makes the badge **Check**, and a tag beside its reading says how far off it
   is, such as **5 low**; the other tires then show **OK**. Hover, focus, or tap a
   **Check** badge to see the reason.
-- **Doors & Windows** has a card for each opening your model has: the frunk,
+- **Doors and Windows** has a card for each opening your model has: the frunk,
   the liftgate or tailgate, and the four doors. A door's card shows the door
   and its window, such as **Door closed** and **Window open**. On an R2 that
   reports its rear drop glass, the liftgate card shows the glass too. Gray

@@ -311,7 +311,7 @@ export function LoginPage() {
         <div className="mt-8 grid grid-cols-3 gap-3">
           {[
             { icon: Route, label: 'Trip analytics', sub: 'Every drive logged' },
-            { icon: Zap, label: 'Charge history', sub: 'Sessions & cost' },
+            { icon: Zap, label: 'Charge history', sub: 'Sessions and cost' },
             { icon: Battery, label: 'Battery health', sub: 'SOC over time' },
           ].map(({ icon: Icon, label, sub }) => (
             <div key={label} className="text-center">

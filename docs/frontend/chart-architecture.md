@@ -59,8 +59,8 @@ remain unchanged.
 
 ## Period bar charts
 
-Energy Charged, Charging Cost, and Daily Driving draw one bar per day, week, or
-month through the shared `PeriodBarChart`. The API always returns daily or
+Energy Charged, Charging Cost, Daily Driving, and Cost per Mile draw one bar per
+day, week, or month through the shared `PeriodBarChart`. The API always returns daily or
 per-session rows; `packages/ui/src/lib/chartPeriods.ts` groups them in the
 browser, so switching the period makes no request. The period a chart opens with
 is the `grouping` parameter of its source, allowed only for sources and
@@ -103,9 +103,9 @@ bands, so their figures cannot differ.
 ## Compatibility and verification
 
 The production renderer contract is tested against a hand-authored oracle from
-`dbd7ae58be996e6eb5a1b01582ab73f46fb388af`, never against the current seed. The matrix covers all 18 active
+`dbd7ae58be996e6eb5a1b01582ab73f46fb388af`, never against the current seed. The matrix covers all 19 active
 bundled slugs (Efficiency by Speed, Efficiency by Trip Length, Charging Cost,
-and Daily Driving were added after the migration and record their own contract), including renderer family, axes, domains, series semantics,
+Daily Driving, and Cost per Mile were added after the migration and record their own contract), including renderer family, axes, domains, series semantics,
 units, legend, smoothing, connection gaps, and empty copy. The editor preview
 uses the same `ManagedChartRuntime` adapter as dashboard assignments, so a
 saved record and its unsaved draft follow the same production renderer and

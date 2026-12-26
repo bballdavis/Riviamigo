@@ -18,6 +18,7 @@
     "./lib/useUnitPreferencesVersion": "./src/lib/useUnitPreferencesVersion.ts",
     "./lib/unitConversion": "./src/lib/unitConversion.ts",
     "./lib/chartPeriods": "./src/lib/chartPeriods.ts",
+    "./lib/costPerMile": "./src/lib/costPerMile.ts",
     "./lib/dateTime": "./src/lib/dateTime.ts",
     "./lib/timeframe": "./src/lib/timeframe.ts",
     "./lib/vehicleStatus": "./src/lib/vehicleStatus.ts",

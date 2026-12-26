@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 /** In the middle tier a card left alone on its row fills it, rather than leaving a hole. */
-test('the fifth Efficiency card fills its row between phone and desktop widths', async ({ page }) => {
+test('a fifth card fills its row between phone and desktop widths', async ({ page }) => {
   await page.setViewportSize({ width: 860, height: 900 });
   await installMocks(page);
   await page.goto('/efficiency');
@@ -24,7 +24,9 @@ test('the fifth Efficiency card fills its row between phone and desktop widths',
 });
 
 async function installMocks(page: Page) {
-  const dashboards = [readJson('../../../../packages/dashboards/src/defaults/efficiency.json')];
+  const efficiency = readJson('../../../../packages/dashboards/src/defaults/efficiency.json') as { widgets: Array<{ definitionId: string }> };
+  // The page has six cards; one fewer leaves an odd one out.
+  const dashboards = [{ ...efficiency, widgets: efficiency.widgets.filter((widget) => widget.definitionId !== 'avg_trip_speed_mph') }];
   await page.routeWebSocket('**/v1/vehicles/live**', (socket) => socket.close());
   await page.route('**/v1/**', async (route) => {
     const url = new URL(route.request().url());
@@ -34,6 +36,7 @@ async function installMocks(page: Page) {
     if (path === '/v1/auth/preferences') return json(route, { units: unitPreferences() });
     if (path === '/v1/vehicles') return json(route, { vehicles: [testVehicle()] });
     if (path === '/v1/dashboards') return json(route, dashboards);
+    if (path.startsWith('/v1/dashboards/')) return json(route, dashboards[0]);
     if (path === '/v1/trips/map') return json(route, { routes: [], total_trips: 0, missing_route_count: 0 });
     if (path.endsWith('/images')) return json(route, { all: [] });
     if (/\/(places|charts|effective|series|trip-tags|chart-sources|daily)$/.test(path)) return json(route, []);

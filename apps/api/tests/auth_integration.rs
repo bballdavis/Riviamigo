@@ -2501,6 +2501,80 @@ async fn stats_summary_returns_aggregated_trip_and_charge_values() {
 }
 
 #[tokio::test]
+async fn charging_cycles_come_rounded_down_and_exact() {
+    let app = TestApp::new().await;
+    let email = "cycles@example.com";
+    let token = register_and_login(&app, email).await;
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email = $1")
+        .bind(email)
+        .fetch_one(&app.pool)
+        .await
+        .expect("user id");
+    let vehicle_id = insert_vehicle(&app.pool, user_id, "cycles-vehicle", "Cycles Truck").await;
+    sqlx::query("UPDATE riviamigo.vehicles SET battery_capacity_wh = 100000 WHERE id = $1")
+        .bind(vehicle_id)
+        .execute(&app.pool)
+        .await
+        .expect("capacity");
+    let paths = [
+        format!("/v1/battery/health?vehicle_id={vehicle_id}"),
+        format!("/v1/charging/summary?vehicle_id={vehicle_id}&lifetime=true"),
+    ];
+
+    let health = app
+        .request(Method::GET, &paths[0], None, Some(&token), None)
+        .await;
+    assert_eq!(health.status, StatusCode::OK);
+    assert_eq!(health.body["charging_cycles"], json!(null));
+    assert_eq!(health.body["charging_cycles_exact"], json!(null));
+
+    sqlx::query(
+        "INSERT INTO riviamigo.charge_sessions (vehicle_id, started_at, ended_at, kwh_added, duration_minutes)
+         VALUES ($1, now() - interval '1 day', now() - interval '23 hours', 170, 60)",
+    )
+    .bind(vehicle_id)
+    .execute(&app.pool)
+    .await
+    .expect("charge session");
+
+    for path in &paths {
+        let res = app
+            .request(Method::GET, path, None, Some(&token), None)
+            .await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert_eq!(res.body["charging_cycles"], json!(1.0), "{path}");
+        assert_eq!(res.body["charging_cycles_exact"], json!(1.7), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_saved_dashboard_keeps_a_cards_decimals() {
+    let app = TestApp::new().await;
+    let token = register_and_login(&app, "card-decimals@example.com").await;
+    let body = json!({
+        "slug": "card-decimals",
+        "name": "Card decimals",
+        "config": { "widgets": [{ "options": { "decimals": 0 } }] },
+    });
+
+    let created = app
+        .request(
+            Method::POST,
+            "/v1/dashboards",
+            Some(body),
+            Some(&token),
+            None,
+        )
+        .await;
+
+    assert_eq!(created.status, StatusCode::CREATED);
+    assert_eq!(
+        created.body["config"]["widgets"][0]["options"]["decimals"],
+        json!(0)
+    );
+}
+
+#[tokio::test]
 async fn vehicle_status_reports_facing_corrected_after_backing_in() {
     let app = TestApp::new().await;
     let email = "vehicle-facing@example.com";

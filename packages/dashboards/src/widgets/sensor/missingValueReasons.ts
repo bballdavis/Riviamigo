@@ -25,7 +25,7 @@ export function loadReason(load: LoadState): string | null {
 
 /** The metrics a trip tag filter applies to, as in the API (`is_trip_metric` in `routes/metrics.rs`). */
 const TAG_FILTERED_METRICS = new Set([
-  'total_miles', 'trip_miles', 'total_trips', 'avg_efficiency', 'avg_gross_efficiency', 'avg_outside_temp_c', 'avg_trip_duration',
+  'total_miles', 'trip_miles', 'total_trips', 'avg_efficiency', 'avg_gross_efficiency', 'avg_outside_temp_c', 'avg_trip_duration', 'avg_trip_speed_mph',
 ]);
 
 export function metricReason({
@@ -48,6 +48,15 @@ export function metricReason({
   const where = range ? 'in the selected date range' : 'yet';
   const filter = tagFiltered && metric && TAG_FILTERED_METRICS.has(metric) ? ' and tag filter' : '';
   return seriesRequested ? `There are no readings for this ${where}${filter}.` : `There is no value for this ${where}${filter}.`;
+}
+
+/** Why gross consumption is missing when net consumption is not. */
+export function regenReason(range: boolean, tagFiltered: boolean): string {
+  return `The vehicle hasn't reported regen${range ? ' for these dates' : ' yet'}${tagFiltered ? ' on trips that match the tag filter' : ''}.`;
+}
+
+export function averageSpeedReason(range: boolean, tagFiltered: boolean): string {
+  return `There are no trips ${range ? 'in the selected date range' : 'yet'}${tagFiltered ? ' that match the tag filter' : ''} to work out a speed from.`;
 }
 
 export function efficiencyReason(summary: EfficiencySummary, tagFiltered: boolean): string | null {

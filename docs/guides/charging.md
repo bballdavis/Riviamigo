@@ -48,7 +48,9 @@ estimated, the line adds how much in kWh, for example **Into battery 105.1
 kWh · 24.1 est.** When Rivian reported no delivered energy in the period,
 **Total Energy** shows the estimate from the battery level instead.
 **Charges** counts the sessions, with the battery cycles they add up to (the
-energy into the battery divided by the pack's capacity). **Charge Efficiency**
+energy into the battery divided by the pack's capacity). The cycles are whole
+numbers unless you set [Decimals](./sensor-chips.md#decimals) on the chip.
+**Charge Efficiency**
 is the energy that went into the battery divided by the energy delivered, over
 the sessions where Rivian reported both. When no session in the period has
 both, it shows a dash rather than a guess.

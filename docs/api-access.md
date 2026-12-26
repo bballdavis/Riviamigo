@@ -81,7 +81,7 @@ routes.
 | Vehicle | `GET /v1/vehicles`; `/v1/vehicles/{id}/status`, `/images`, `/raw-data`, `/telemetry/lanes`, `/health`, `/idle-drain`, `/parked-energy`, `/state-timeline`, `/locations`, `/live-session`, `/charging-schedule`, `/departure-schedules`, `/wallboxes`, `/ota-details`, and `/backfill-status` |
 | Battery | `GET /v1/battery/soc`, `/range`, `/capacity`, `/health`, `/mileage`, `/phantom-drain`, `/degradation` |
 | Metrics | `GET /v1/metrics/catalog`, `/value`, `/series`; `POST /v1/metrics/batch` |
-| Trips | `GET /v1/trips`, `/trips/daily` (trips, distance, driving time, and top speed per local day, with the same tag filters as the list), `/trips/map`, and `/trips/{id}` with `/detail`, `/track`, `/speed`, `/elevation`, `/power`, or `/series`; `GET /v1/vehicles/{id}/drives/{trip_id}/power` is the path-scoped power alias. Vehicle members may read `/v1/vehicles/{id}/trip-tags`; owners and managers may create, update, delete, and batch-assign those shared tags. Members may also read `/v1/vehicles/{id}/drivers`; owners and managers may name a driver (`PATCH /v1/vehicles/{id}/drivers/{driver_id}`) and correct a trip (`PATCH /v1/vehicles/{id}/trips/{trip_id}/drive-data`). |
+| Trips | `GET /v1/trips`, `/trips/daily` (trips, distance, driving time, and top speed per local day, with the same tag filters as the list), `/trips/cost-per-mile` (driving energy, parked energy, and priced charging per local day, with the same tag filters), `/trips/map`, and `/trips/{id}` with `/detail`, `/track`, `/speed`, `/elevation`, `/power`, or `/series`; `GET /v1/vehicles/{id}/drives/{trip_id}/power` is the path-scoped power alias. Vehicle members may read `/v1/vehicles/{id}/trip-tags`; owners and managers may create, update, delete, and batch-assign those shared tags. Members may also read `/v1/vehicles/{id}/drivers`; owners and managers may name a driver (`PATCH /v1/vehicles/{id}/drivers/{driver_id}`) and correct a trip (`PATCH /v1/vehicles/{id}/trips/{trip_id}/drive-data`). |
 | Charging | `GET /v1/charging`, `/summary`, `/summary/details` (the sessions and energy behind the summary's highest limit, efficiency, highest rate, and average session), `/chart-series`, `/curve-analysis`, and individual session/curve routes, including `/charging/sessions/{id}/readings`, which returns the session's measured power readings (from one source, named in `power_source`) and battery readings for plotting, each thinned evenly to at most 5,000; path-scoped aliases are available below `/v1/vehicles/{id}/charging-sessions` and `/costs`. Managers may patch a session with additive `location_mode` (`automatic`, `saved_place`, `none`) and `cost_mode` (`automatic`, `free`, `manual`); legacy `{ place_id }` requests remain supported. `GET/PATCH /v1/vehicles/{id}/charging-networks` exposes only networks already observed for that vehicle and lets managers mark their automatic cost as Free. |
 | Efficiency | `GET /v1/efficiency/summary`, `/by-mode`, `/by-tag`, `/by-speed`, `/by-trip-length`, `/trend`, `/vs-temp`, `/range-vs-temp`. The summary's `overall` (`wh_per_mi`, `energy_used_kwh`, `miles`) covers all battery energy used, parked included; it is `null` with a tag filter or when the range has too little data. Trips with a trailer are in none of the summary's other figures, `total_miles` included; `towing` (`trip_count`, `miles`, `avg_wh_per_mi`) describes them, and is `null` when there were none or with a tag filter |
 | Overview | `GET /v1/dashboard/overview/{vehicle_id}`, `/v1/dashboard/overview/{vehicle_id}/range-summary` (drive modes, altitude, cabin temperature, speed, and software for a date range), and `GET /v1/vehicles/{id}/live-session` |
@@ -90,6 +90,11 @@ routes.
 In the overview response, `live` holds the last known value of each field. The
 fields can differ in age: `ts` is the time of the newest vehicle event, not of
 every field.
+
+`GET /v1/battery/health` (every recorded charge) and `GET /v1/charging/summary`
+(the chosen range) give full-battery charge cycles twice: `charging_cycles`,
+rounded down to whole cycles, and `charging_cycles_exact`, the same figure not
+rounded, such as `0.7`. Both are `null` without the data to work them out.
 
 The range summary and the charging summary details take the same `from`, `to`,
 and `lifetime` as the other range endpoints. In both, `null` means the range has
@@ -145,6 +150,12 @@ characters; an empty one goes back to the numbered name.
 The averages behind the efficiency endpoints and the `avg_efficiency` and
 `avg_gross_efficiency` metrics leave out trips with a trailer unless a tag
 filter is on. `/by-tag` and the `towing` row of `/by-mode` keep theirs.
+
+`avg_gross_efficiency` covers the same trips as `avg_efficiency` and adds
+regenerated energy. It is null when none of them has a regen reading, and its
+series has no point for a trip or bucket without one. `avg_trip_speed_mph` is
+distance over trip time in mph, stops included, across every trip in the range,
+trailer or not; it is null without trips.
 
 Efficiency endpoints accept the same `tag_ids`, `tag_match` (`all` by default
 or `any`), and `untagged` filters as trip history. `GET /v1/efficiency/by-tag`
