@@ -103,6 +103,32 @@ describe('why a value is missing', () => {
     expect(avg({ ...summary, efficiency_miles: 0 })).toContain('None of the 57 mi driven has enough battery data');
   });
 
+  it('says how many towing miles are left out, and when that is all of them', () => {
+    const towing = { trip_count: 2, miles: 40, avg_wh_per_mi: 800 };
+    const avg = text(input('avg_efficiency', 'avg_efficiency', { efficiency: { ...summary, towing } }));
+    expect(avg).toMatch(/40.*driven with a trailer on 2 trips are left out, at /);
+    const onlyTowing = { ...summary, total_miles: 0, efficiency_miles: 0, towing };
+    expect(text(input('avg_efficiency', 'avg_efficiency', { ...dash, efficiency: onlyTowing }))).toContain('Every trip in this period had a trailer');
+  });
+
+  it('says gross consumption is missing for want of regen, unless net is missing too', () => {
+    const gross = (over: Partial<SensorInfoInput>) => text(input('avg_gross_efficiency', 'avg_gross_efficiency', { ...dash, ...over }));
+    expect(gross({})).toContain("The vehicle hasn't reported regen for these dates.");
+    expect(gross({})).not.toContain('no readings');
+    expect(gross({ tagFiltered: true })).toContain("hasn't reported regen for these dates on trips that match the tag filter.");
+    expect(gross({ range: false })).toContain("The vehicle hasn't reported regen yet.");
+    expect(gross({ efficiency: { ...summary, total_miles: 0, efficiency_miles: 0 } })).toContain('No distance was driven in this period.');
+    expect(gross({ load: 'loading', efficiency: null })).toContain('Still loading.');
+  });
+
+  it('explains average speed, and says when there are no trips', () => {
+    const speed = (over: Partial<SensorInfoInput>) => text(input('avg_trip_speed_mph', 'avg_trip_speed_mph', over));
+    expect(speed({ displayValue: '38 mph' })).toContain("Distance driven ÷ total trip time, stops included, so it's lower than your cruising speed.");
+    expect(speed({ displayValue: '38 mph' })).not.toContain('no trips');
+    expect(speed(dash)).toContain('There are no trips in the selected date range to work out a speed from.');
+    expect(speed({ ...dash, tagFiltered: true })).toContain('that match the tag filter');
+  });
+
   it('names the tag filter only for figures it applies to', () => {
     expect(plain({ tagFiltered: true })).toContain('and tag filter');
     expect(text(input('energy_charged', 'energy_charged', { ...dash, tagFiltered: true }))).not.toContain('tag filter');

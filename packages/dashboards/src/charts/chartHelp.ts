@@ -52,6 +52,13 @@ const CHART_HELP: Readonly<Record<string, ChartHelp>> = {
     ],
     more: 'More in the Charging guide, under Charging charts.',
   },
+  'cost-per-mile': {
+    paragraphs: [
+      'Each bar is the energy your trips used, at the average price you paid for charging in that day, week, or month, divided by the distance. Energy used while parked is stacked on top.',
+      'A period without a priced charge uses the last one before it. Trips with no usable energy reading are left out. With a tag filter on, only driving is shown.',
+    ],
+    more: 'More in the Trips guide, under Cost per Mile.',
+  },
   'daily-driving': {
     paragraphs: [
       'Each bar is the distance of the trips that started in that day, week, or month. Hover over one for its trips, time, and speeds. On Trips, select one to list just those trips.',

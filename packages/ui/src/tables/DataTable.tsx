@@ -14,6 +14,7 @@ import { ChevronUp, ChevronDown, ChevronsUpDown } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { Skeleton } from '../primitives/Skeleton';
 import { EmptyState } from '../primitives/EmptyState';
+import { SortHeaderLabel } from './SortHeaderLabel';
 import type { TableColumnMeta } from './columnModel';
 
 export interface DataTableProps<TData> {
@@ -143,12 +144,14 @@ export function DataTable<TData>({
                 const canSort = header.column.getCanSort();
                 const sorted = header.column.getIsSorted();
                 const meta = header.column.columnDef.meta as TableColumnMeta<TData> | undefined;
+                const headerDef = header.column.columnDef.header;
                 return (
                   <th
                     key={header.id}
+                    data-sorted={sorted || undefined}
                     aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined}
                     className={cn(
-                      'py-2 px-3 text-left text-xs font-medium text-fg-tertiary uppercase tracking-wider whitespace-nowrap',
+                      'group/th py-2 px-3 text-left text-xs font-medium text-fg-tertiary uppercase tracking-wider whitespace-nowrap',
                       canSort && 'cursor-pointer select-none hover:text-fg-secondary',
                       meta?.headerClassName
                     )}
@@ -156,9 +159,11 @@ export function DataTable<TData>({
                     onContextMenu={openColumnMenu}
                   >
                     <span className={cn('flex items-center gap-1', meta?.headerContentClassName)}>
-                      {flexRender(header.column.columnDef.header, header.getContext())}
+                      {canSort && typeof headerDef === 'string'
+                        ? <SortHeaderLabel text={headerDef} />
+                        : flexRender(headerDef, header.getContext())}
                       {canSort && (
-                        <span className="text-fg-tertiary">
+                        <span className={cn('shrink-0', sorted ? 'text-accent-text' : 'text-fg-tertiary')}>
                           {sorted === 'asc' ? (
                             <ChevronUp className="h-3 w-3" />
                           ) : sorted === 'desc' ? (

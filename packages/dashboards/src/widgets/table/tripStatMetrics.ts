@@ -34,11 +34,11 @@ export function computeTripStat(stat: TripStatKind, trips: TripRow[]): number | 
   return weightedEfficiency / totalDistance;
 }
 
-export function formatTripStat(stat: TripStatKind, value: number | null): string {
+export function formatTripStat(stat: TripStatKind, value: number | null, digits?: number): string {
   if (value === null || !Number.isFinite(value)) return '-';
-  if (stat === 'miles') return formatMiles(value);
+  if (stat === 'miles') return formatMiles(value, digits);
   if (stat === 'duration') return formatDuration(value);
-  if (stat === 'efficiency') return formatEfficiency(value);
+  if (stat === 'efficiency') return formatEfficiency(value, digits);
   return value.toFixed(0);
 }
 

@@ -101,6 +101,13 @@ pub fn convert_unit(metric: &MetricDef, value: f64, unit: Option<&str>) -> Resul
             "ft" => value / 5_280.0,
             _ => return Err(unsupported()),
         },
+        Conversion::Altitude => match key.as_str() {
+            "m" => value,
+            "ft" => value * 0.304_8,
+            "km" => value * 1_000.0,
+            "mi" => value * 1_609.344,
+            _ => return Err(unsupported()),
+        },
         Conversion::Pressure => match key.as_str() {
             "psi" => value,
             "bar" => value * 14.503_773_773_020_923,
@@ -371,5 +378,19 @@ mod tests {
         let closed = normalize(m("door_front_left_closed"), Raw::Text("true"), None).unwrap();
         assert_eq!(closed, Some(Value::Bool(true)));
         assert!(normalize(m("door_front_left_closed"), Raw::Text("maybe"), None).is_err());
+    }
+
+    #[test]
+    fn altitude_is_converted_to_meters() {
+        for (value, unit) in [
+            (1280.0, "m"),
+            (4_199.475, "ft"),
+            (1.28, "km"),
+            (0.795_355, "mi"),
+        ] {
+            let meters = convert_unit(m("altitude_m"), value, Some(unit)).unwrap();
+            assert!((meters - 1280.0).abs() < 0.01, "{unit}: {meters}");
+        }
+        assert!(convert_unit(m("altitude_m"), 1.0, Some("psi")).is_err());
     }
 }

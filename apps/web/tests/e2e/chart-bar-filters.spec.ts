@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { chartPickStore } from './chartPicks';
 import { UNSIGNED_TOKEN } from './infoPopupHelpers';
+import { NO_DRIVING_COST } from './drivingCost';
 
 /**
  * Picking a chart bar filters the list below it (issues #278, #279). A real
@@ -153,6 +155,50 @@ for (const viewport of [
   });
 }
 
+for (const viewport of [
+  { name: 'desktop', width: 1280, height: 900 },
+  { name: 'phone', width: 390, height: 844 },
+  { name: 'small phone', width: 320, height: 700 },
+]) {
+  test(`Daily Driving holds its period control and marks a selected trip's day (${viewport.name})`, async ({ page }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await installMocks(page, { tripRows: true });
+    await page.goto('/trips');
+    const plot = page.getByRole('group', { name: / by day\./ });
+    const bars = plot.getByRole('button');
+    await expect(bars).toHaveCount(4);
+
+    // Inside the plot's top right corner, clear of the last bars, which are the tallest.
+    const control = page.getByRole('group', { name: 'Group by' });
+    const clear = async () => {
+      const [frame, place] = [(await plot.boundingBox())!, (await control.boundingBox())!];
+      const marks = [...await bars.all(), ...await plot.getByTestId('period-total-label').all()];
+      const boxes = await Promise.all(marks.map(async (mark) => (await mark.boundingBox())!));
+      return Math.abs(place.y - frame.y) < 1
+        && Math.abs(place.x + place.width - frame.x - frame.width) < 1
+        && boxes.every((box) => box.x + box.width <= place.x || box.y >= place.y + place.height);
+    };
+    await expect.poll(clear).toBe(true);
+
+    const history = page.locator(`[data-widget-id="${CARD.table}"]`);
+    await history.scrollIntoViewIfNeeded();
+    const trip = history.getByText('Sample Stop 1').first();
+    await trip.click();
+    const marker = plot.getByTestId('period-marker');
+    await expect(marker).toHaveCount(1);
+    await expect(bars.nth(1)).toHaveAttribute('aria-label', /, includes the selected trip$/);
+    // Marking is not picking: Trip History keeps every trip.
+    await expect(bars.nth(1)).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.getByRole('button', { name: /^Clear .+ filter$/ })).toHaveCount(0);
+    const [column, bar] = [(await marker.boundingBox())!, (await bars.nth(1).boundingBox())!];
+    expect(Math.abs(column.x + column.width / 2 - bar.x - bar.width / 2)).toBeLessThan(2);
+    expect(Math.abs(column.y + column.height - bar.y - bar.height)).toBeLessThan(2);
+
+    await trip.click();
+    await expect(marker).toHaveCount(0);
+  });
+}
+
 test('dragging across Daily Driving bars zooms without picking one', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await installMocks(page);
@@ -267,6 +313,36 @@ test('Trips opens on the map for an account that has not chosen', async ({ page 
   await expect(page.getByRole('button', { name: 'Map', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator(`[data-widget-id="${CARD.charts}"]`)).toHaveCount(0);
 });
+
+for (const width of [390, 834, 1280]) {
+  test(`a Trips page saved before it had charts still switches to them (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    // The layout such a copy has: the map right under the chips, and no charts.
+    const tripsPage = {
+      ...trips,
+      id: 'personal-trips', ownerId: 'e2e-user', isDefault: false, isLocked: false,
+      widgets: trips.widgets.filter(({ id }) => id !== CARD.charts).map((widget) => ({
+        ...widget,
+        layout: { ...widget.layout, y: widget.layout.y >= 12 ? widget.layout.y - 10 : widget.layout.y },
+      })),
+    };
+    const requests = await installMocks(page, { tripsView: null, tripsPage });
+    await page.goto('/trips');
+    const option = (name: string) => page.getByRole('button', { name, exact: true });
+    await expect(option('Map')).toHaveAttribute('aria-pressed', 'true');
+    const place = (await page.locator('[data-widget-slot]').boundingBox())!;
+    await option('Charts').click();
+    const bars = page.getByRole('group', { name: / by day\./ }).getByRole('button');
+    await expect(bars).toHaveCount(4);
+    const charts = (await page.locator('[data-widget-slot]').boundingBox())!;
+    expect([charts.width, charts.height]).toEqual([place.width, place.height]);
+    await bars.nth(1).press('Enter');
+    await expect(page.getByRole('button', { name: /^Clear .+ filter$/ })).toBeVisible();
+    await page.reload();
+    await expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
+    expect(requests.saved).toEqual(['charts']);
+  });
+}
 
 test('the map under the toggle still pans, and nothing on it is covered', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -412,7 +488,12 @@ async function installMocks(page: Page, options: {
   mode?: 'dark' | 'light';
   /** The charts assigned to Trips, in place of the usual ones. */
   tripsCharts?: string[];
+  /** List one trip for each day of the chart. */
+  tripRows?: boolean;
+  /** The Trips page to serve, in place of the default. */
+  tripsPage?: object;
 } = {}) {
+  const tripsPage = options.tripsPage ?? trips;
   let tripsView = options.tripsView === undefined ? 'charts' : options.tripsView;
   let releasePreferences = () => {};
   const preferencesReady = options.holdPreferences
@@ -432,6 +513,7 @@ async function installMocks(page: Page, options: {
     headers: { etag: '"theme-dark"' },
     body: JSON.stringify({ schemaVersion: 2, mode: options.mode ?? 'dark', selection: { kind: 'builtin', themeId: 'classic' } }),
   }));
+  const chartPicks = chartPickStore();
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -451,6 +533,7 @@ async function installMocks(page: Page, options: {
     if (path === '/v1/auth/preferences/chart-favorites') {
       return json(route, { chart_favorites: {} });
     }
+    if (path === '/v1/auth/preferences/chart-picks') return json(route, chartPicks.save(request));
     if (path === '/v1/auth/preferences/trips-view') {
       tripsView = (request.postDataJSON() as { trips_view: string }).trips_view;
       requests.saved.push(tripsView);
@@ -459,6 +542,7 @@ async function installMocks(page: Page, options: {
     if (path === '/v1/auth/preferences') {
       await preferencesReady;
       return json(route, {
+        chart_picks: chartPicks.picks,
         ...(tripsView === null ? {} : { trips_view: tripsView }),
         units: {
           mode: 'imperial',
@@ -508,8 +592,8 @@ async function installMocks(page: Page, options: {
     }
     if (/^\/v1\/vehicles\/[^/]+\/images$/.test(path)) return json(route, { all: [] });
     if (path === '/v1/settings/timezone') return json(route, { timezone: TIMEZONE });
-    if (path === '/v1/dashboards' && method === 'GET') return json(route, [trips, charging]);
-    if (path.startsWith('/v1/dashboards')) return json(route, url.pathname.includes('charging') ? charging : trips);
+    if (path === '/v1/dashboards' && method === 'GET') return json(route, [tripsPage, charging]);
+    if (path.startsWith('/v1/dashboards')) return json(route, url.pathname.includes('charging') ? charging : tripsPage);
     if (path === '/v1/charts/effective') {
       const dashboardSlug = url.searchParams.get('dashboard_slug');
       return json(route, chartSeeds
@@ -543,6 +627,7 @@ async function installMocks(page: Page, options: {
       return json(route, {
         routes: [0, 1, 2].map((trip) => ({
           trip_id: `trip-${trip}`,
+          started_at: `${DAYS[trip]}T18:00:00Z`,
           coordinates: Array.from({ length: 40 }, (_, step) => [
             -140 + step * 0.01 + trip * 0.05,
             -40 + Math.sin(step / 5 + trip) * 0.06 + trip * 0.05,
@@ -554,7 +639,14 @@ async function installMocks(page: Page, options: {
     }
     if (path === '/v1/trips') {
       requests.trips.push(url.searchParams);
-      return json(route, { items: [], total: 0, page: 1, per_page: 15 });
+      const items = options.tripRows
+        ? DAYS.map((day, index) => ({
+            id: `trip-${index}`, vehicle_id: 'vehicle-1', started_at: `${day}T18:00:00Z`, ended_at: `${day}T19:00:00Z`,
+            distance_mi: 20 + index * 10, duration_min: 60, energy_used_kwh: 10, efficiency_wh_mi: 450, max_speed_mph: 60,
+            soc_start: 80, soc_end: 70, start_place: 'Sample Home', end_place: `Sample Stop ${index}`, tags: [],
+          }))
+        : [];
+      return json(route, { items, total: items.length, page: 1, per_page: 15 });
     }
     if (path === '/v1/charging/chart-series') {
       return json(route, {
@@ -575,6 +667,7 @@ async function installMocks(page: Page, options: {
     if (path === '/v1/metrics/catalog') return json(route, { metrics: [] });
     if (path === '/v1/charging/summary') return json(route, {});
     if (path === '/v1/efficiency/vs-temp') return json(route, []);
+    if (path === '/v1/trips/cost-per-mile') return json(route, NO_DRIVING_COST);
     return json(route, {});
   });
   return requests;

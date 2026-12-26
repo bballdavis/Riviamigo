@@ -25,6 +25,8 @@ export interface SensorChipSprite {
 
 export interface SensorChipCardProps {
   title: string;
+  /** Shown instead of the title in the narrowest chips, where the title would be cut. The popup keeps the full one. */
+  shortTitle?: string | undefined;
   labelSuffix?: string;
   /** Inline controls after the title and its "i", such as a scope badge. */
   titleAddons?: React.ReactNode;
@@ -41,11 +43,22 @@ export interface SensorChipCardProps {
   /** The value, usually a `SensorChipValue`. */
   value: React.ReactNode;
   inlineSecondary?: string;
+  /** A short badge at the right end of the value's row. Pair it with a `SensorChipValue` that has `besideBadge`. */
+  valueBadge?: React.ReactNode;
+  /** A small icon and difference after the value. It opens the info popup, in place of the "i". */
+  mark?: SensorChipMark | null | undefined;
+  /** The value is a control, such as a picker, whose menu hangs out of the chip. */
+  valueIsControl?: boolean;
   /** Small line under the value, such as a selection or last-updated label. */
   footnote?: React.ReactNode;
   secondary?: React.ReactNode;
   /** Vertically centre the content; chips with a sprite keep it at the top. */
   centered?: boolean;
+  /**
+   * For chips in a `ChipRow` with `layout="even"`: the title stays at the top,
+   * in line with taller chips, and the smallest phones get less side padding.
+   */
+  evenRow?: boolean;
   /**
    * Makes the whole chip a button that opens a linked chart or table. The chip
    * gets a pointer cursor, a hover border, a small glyph after the title, and
@@ -65,6 +78,17 @@ export interface SensorChipCardProps {
 /** An info popup's content, less what the chip already knows. */
 export type SensorChipInfo = Omit<InfoCardContent, 'title' | 'icon'>;
 
+/** How the value compares with something else, such as a plan. */
+export interface SensorChipMark {
+  /** Iconify id. */
+  icon: string;
+  /** The difference alone, with its sign: "−8%". */
+  text?: string | undefined;
+  tone: 'success' | 'danger' | 'neutral';
+  /** The whole comparison in words, since the color and the sign can't carry it alone. */
+  label: string;
+}
+
 export interface SensorChipLink {
   /** Accessible name of the chip's button, e.g. "Show Battery Health chart in Battery Charts". */
   label: string;
@@ -82,6 +106,7 @@ export interface SensorChipLink {
  */
 export function SensorChipCard({
   title,
+  shortTitle,
   labelSuffix,
   titleAddons,
   subtitle,
@@ -93,9 +118,13 @@ export function SensorChipCard({
   sprite,
   value,
   inlineSecondary,
+  valueBadge,
+  mark,
+  valueIsControl = false,
   footnote,
   secondary,
-  centered = !sprite,
+  evenRow = false,
+  centered = !sprite && !evenRow,
   link,
   info,
   onInfoOpenChange,
@@ -103,6 +132,8 @@ export function SensorChipCard({
   const LinkIcon = link?.target === 'table' ? Table2 : ChartLine;
   const fullTitle = labelSuffix ? `${title} (${labelSuffix})` : title;
   const chipIcon = resolveIconId(icon);
+  // On a linked chip the link is the trigger, and the "i" stays.
+  const markOpensInfo = Boolean(mark && info && !link);
   return (
     <InfoPopup
       label={fullTitle}
@@ -119,7 +150,9 @@ export function SensorChipCard({
         padding="none"
         hoverable={Boolean(link)}
         className={cn(
-          '@container/chip relative flex h-full min-h-[72px] flex-col overflow-hidden border p-3',
+          '@container/chip relative flex h-full min-h-[72px] flex-col border p-3',
+          evenRow && 'max-[374px]:px-2',
+          valueIsControl ? 'overflow-visible hover:border-border-strong' : 'overflow-hidden',
           accentBorder ? 'shadow-[inset_0_0_0_1px_var(--rm-border-accent)]' : 'border-border',
           link && 'focus-within:border-border-strong',
         )}
@@ -188,14 +221,19 @@ export function SensorChipCard({
                     label.title = label.scrollWidth > label.clientWidth ? fullTitle : '';
                   }}
                 >
-                  {title}
+                  {shortTitle ? (
+                    <>
+                      <span className="@max-[8rem]/chip:hidden">{title}</span>
+                      <span className="hidden @max-[8rem]/chip:inline">{shortTitle}</span>
+                    </>
+                  ) : title}
                   {labelSuffix ? (
                     <span className="ml-1 text-[10px] font-normal normal-case tracking-normal">
                       ({labelSuffix})
                     </span>
                   ) : null}
                 </p>
-                <InfoMark className="pointer-events-auto" />
+                {markOpensInfo ? null : <InfoMark className={cn('pointer-events-auto', valueIsControl && 'z-10')} />}
                 {titleAddons ? (
                   <span
                     className={cn(
@@ -225,11 +263,14 @@ export function SensorChipCard({
             />
           </div>
 
-          <div className="mt-1.5 flex items-baseline gap-1">
+          <div className={cn('mt-1.5 flex items-baseline gap-1', (valueBadge || mark) && 'flex-wrap', valueBadge && 'justify-between')}>
             {value}
+            {mark ? <ChipMark mark={mark} title={title} opensInfo={markOpensInfo} /> : null}
             {inlineSecondary ? (
-              <span className="min-w-0 truncate font-mono text-sm tabular-nums text-fg-tertiary">{inlineSecondary}</span>
+              <span className="ml-1 min-w-0 truncate font-mono text-sm tabular-nums text-fg-tertiary">{inlineSecondary}</span>
             ) : null}
+            {/* The narrowest chips have no room beside the value, so there every badge goes under it. */}
+            {valueBadge ? <span className="flex shrink-0 self-center @max-[7.25rem]/chip:basis-full">{valueBadge}</span> : null}
           </div>
           {footnote}
           {secondary ? <p className="mt-0.5 truncate text-xs text-fg-tertiary">{secondary}</p> : null}
@@ -239,12 +280,55 @@ export function SensorChipCard({
   );
 }
 
+const MARK_TONE: Record<SensorChipMark['tone'], string> = {
+  success: 'text-status-positive',
+  danger: 'text-status-danger',
+  neutral: 'text-fg-tertiary',
+};
+
+function ChipMark({ mark, title, opensInfo }: { mark: SensorChipMark; title: string; opensInfo: boolean }) {
+  const className = cn(
+    'relative mr-auto inline-flex shrink-0 items-center gap-0.5 self-center whitespace-nowrap rounded text-xs font-medium tabular-nums @min-[12rem]/chip:ml-1',
+    MARK_TONE[mark.tone],
+  );
+  const content = (
+    <>
+      <AppIcon icon={mark.icon} aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      {mark.text ? <span aria-hidden="true">{mark.text}</span> : null}
+    </>
+  );
+  const label = `${title}: ${mark.label}`;
+  // On a chip without a link a tap anywhere opens the popup, so the mark needs no larger target of its own.
+  return opensInfo ? (
+    <InfoPopupTrigger
+      aria-label={label}
+      data-testid="sensor-chip-mark"
+      data-tone={mark.tone}
+      className={cn(className, 'before:absolute before:-inset-1 focus:outline-none focus-visible:ring-1 focus-visible:ring-accent')}
+    >
+      {content}
+    </InfoPopupTrigger>
+  ) : (
+    <span data-testid="sensor-chip-mark" data-tone={mark.tone} className={className}>
+      {content}
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
 export interface SensorChipValueProps {
   children: React.ReactNode;
   toneClass: string;
   style?: React.CSSProperties;
   size?: 'sm' | 'md' | 'lg';
+  /** Leaves room for the card's `valueBadge` or `mark` on the same line. */
+  besideBadge?: boolean;
 }
+
+/** Room for a badge as long as "10.2 low", in rem. */
+const BADGE_ROOM_REM = 3.5;
+/** The smallest a value gets to make that room. */
+const BESIDE_BADGE_MIN_REM = 1;
 
 // Each size keeps its type-scale step (xl, 2xl, 3xl) as the ceiling and a
 // floor one step down. A text value takes the largest size between them at
@@ -288,13 +372,15 @@ export function valueWidthEm(value: string): number {
  * beside the number and never wraps away from it; assistive technology
  * reads the value as one phrase.
  */
-export function SensorChipValue({ children, toneClass, style, size = 'md' }: SensorChipValueProps) {
+export function SensorChipValue({ children, toneClass, style, size = 'md', besideBadge = false }: SensorChipValueProps) {
   const text = typeof children === 'string' ? children : null;
   const parts = text === null ? null : splitValueUnit(text);
   const widthEm = text === null ? 0 : valueWidthEm(text);
   // Options are stored untyped, so an imported dashboard can name a size that
   // does not exist; it gets the default rather than failing the page.
   const { min, max, className } = VALUE_SIZE[size] ?? VALUE_SIZE.md;
+  const room = besideBadge ? `(100cqi - ${BADGE_ROOM_REM}rem)` : '100cqi';
+  const smallest = besideBadge ? BESIDE_BADGE_MIN_REM : min;
   return (
     <span
       className={cn(
@@ -305,7 +391,7 @@ export function SensorChipValue({ children, toneClass, style, size = 'md' }: Sen
       )}
       style={{
         textShadow: 'var(--rm-value-halo)',
-        ...(widthEm > 0 ? { fontSize: `clamp(${min}rem, calc(100cqi / ${widthEm.toFixed(2)}), ${max}rem)` } : {}),
+        ...(widthEm > 0 ? { fontSize: `clamp(${smallest}rem, calc(${room} / ${widthEm.toFixed(2)}), ${max}rem)` } : {}),
         ...style,
       }}
     >

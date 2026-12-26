@@ -66,6 +66,12 @@ pub struct TelemetryEvent {
     pub charger_status_ts: Option<DateTime<Utc>>,
     pub time_to_end_of_charge_min_ts: Option<DateTime<Utc>>,
     pub drive_mode: Option<DriveMode>,
+    /// Whether the cold limits acceleration or regenerative braking. Kept as
+    /// a change log (`services::drive_state`), not in telemetry history.
+    pub accel_limited_cold: Option<bool>,
+    pub accel_limited_cold_ts: Option<DateTime<Utc>>,
+    pub regen_limited_cold: Option<bool>,
+    pub regen_limited_cold_ts: Option<DateTime<Utc>>,
     pub gear_status: Option<String>,
     /// When the vehicle reported `gear_status`. Kept in memory for trip
     /// fusion ordering; not stored.
@@ -212,6 +218,10 @@ impl TelemetryEvent {
             charger_status_ts: None,
             time_to_end_of_charge_min_ts: None,
             drive_mode: None,
+            accel_limited_cold: None,
+            accel_limited_cold_ts: None,
+            regen_limited_cold: None,
+            regen_limited_cold_ts: None,
             gear_status: None,
             gear_status_ts: None,
             cabin_temp_c: None,
@@ -451,10 +461,10 @@ impl std::str::FromStr for DriveMode {
     type Err = ();
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Ok(match s.to_lowercase().as_str() {
-            "sport" => DriveMode::Sport,
+            "sport" | "sport_launch" => DriveMode::Sport,
             "all_purpose" | "everyday" | "normal" => DriveMode::AllPurpose,
             "conserve" | "distance" => DriveMode::Conserve,
-            "snow" | "winter" => DriveMode::Snow,
+            "snow" | "winter" | "off_road_snow_ice" => DriveMode::Snow,
             "all_terrain" | "off_road" | "off_road_auto" => DriveMode::AllTerrain,
             "soft_sand" | "off_road_sand" => DriveMode::SoftSand,
             "rock_crawl" | "off_road_rocks" => DriveMode::RockCrawl,

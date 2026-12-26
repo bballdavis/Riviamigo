@@ -190,5 +190,9 @@ cabin temperature, speed, and software update status.
   (**App setting**). You can pick a specific style for this panel instead:
   Positron, Bright, Liberty, Dark, Fiord, or 3D (Liberty).
 
+**Decimals**, under **Appearance**, sets the decimal places for the battery
+panel and the stat rows. The tire readings around the vehicle and the speed on
+the map keep their usual form. See [Decimals](./sensor-chips.md#decimals).
+
 Press **Save** in the drawer's top bar to keep your changes. See
 [Save or discard](./dashboard-editing.md#save-or-discard).

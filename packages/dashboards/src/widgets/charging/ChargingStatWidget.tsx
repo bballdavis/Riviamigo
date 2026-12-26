@@ -6,6 +6,7 @@ import { cn, formatCurrency, formatKwh, formatNumber, formatPercent } from '@riv
 import { StatInfo, StatTitle } from '../sensor/StatInfo';
 import { chargingReason, loadReason, loadStateOf } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
+import { readDecimals, withExactCycles, type CardDecimals } from '../decimals';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { useDashboardDataAvailable, useDashboardDataSelector } from '../../dashboardData';
 import { ChargingDetails, type ChargingCardDetails, type ChargingCardKind } from './ChargingDetails';
@@ -20,6 +21,7 @@ interface ChargingSummarySnapshot {
   ac_kwh: number | null;
   dc_kwh: number | null;
   charging_cycles: number | null;
+  charging_cycles_exact?: number | null;
   charging_efficiency_pct: number | null;
   max_charge_rate_kw: number | null;
   max_charge_limit_pct: number | null;
@@ -32,16 +34,16 @@ interface ChargingStatDefinition {
   accentBorder?: boolean;
   /** Its popup also shows the sessions behind the value. */
   details?: ChargingCardKind;
-  getValue: (summary: ChargingSummarySnapshot) => string;
-  getSecondary?: (summary: ChargingSummarySnapshot) => string | undefined;
+  getValue: (summary: ChargingSummarySnapshot, decimals?: CardDecimals) => string;
+  getSecondary?: (summary: ChargingSummarySnapshot, decimals?: CardDecimals) => string | undefined;
 }
 
 function fmt(value: number | null | undefined, fn: (v: number) => string): string {
   return value == null ? '—' : fn(value);
 }
 
-function fmtKw(value: number | null | undefined): string {
-  return value == null ? '—' : `${formatNumber(value, 1)} kW`;
+function fmtKw(value: number | null | undefined, decimals: CardDecimals | undefined): string {
+  return value == null ? '—' : `${formatNumber(value, decimals ?? 1)} kW`;
 }
 
 const CHARGING_STAT_DEFINITIONS: ChargingStatDefinition[] = [
@@ -56,74 +58,78 @@ const CHARGING_STAT_DEFINITIONS: ChargingStatDefinition[] = [
     title: 'Total Energy',
     icon: 'lucide:bolt',
     accentBorder: true,
-    getValue: (s) => fmt(s.total_energy_kwh, formatKwh),
+    getValue: (s, decimals) => fmt(s.total_energy_kwh, (v) => formatKwh(v, decimals)),
   },
   {
     id: 'total_cost',
     title: 'Total Cost',
     icon: 'lucide:dollar-sign',
-    getValue: (s) => fmt(s.total_cost_usd, formatCurrency),
+    getValue: (s, decimals) => fmt(s.total_cost_usd, (v) => formatCurrency(v, null, decimals)),
   },
   {
     id: 'avg_session',
     details: 'average',
     title: 'Avg / Session',
     icon: 'lucide:zap',
-    getValue: (s) => {
+    getValue: (s, decimals) => {
       if (!s.session_count || s.total_energy_kwh == null) return '—';
-      return formatKwh(s.total_energy_kwh / s.session_count);
+      return formatKwh(s.total_energy_kwh / s.session_count, decimals);
     },
   },
   {
     id: 'charging_cycles',
     title: 'Charging Cycles',
     icon: 'lucide:refresh-ccw',
-    getValue: (s) => fmt(s.charging_cycles, (v) => formatNumber(v, 0)),
+    getValue: (s, decimals) => fmt(s.charging_cycles, (v) => formatNumber(v, decimals ?? 0)),
   },
   {
     id: 'charge_efficiency',
     details: 'efficiency',
     title: 'Charge Efficiency',
     icon: 'lucide:activity',
-    getValue: (s) => fmt(s.charging_efficiency_pct, (v) => formatPercent(v, 1)),
+    getValue: (s, decimals) => fmt(s.charging_efficiency_pct, (v) => formatPercent(v, decimals ?? 1)),
   },
   {
     id: 'max_charge_rate',
     details: 'rate',
     title: 'Max Charge Rate',
     icon: 'lucide:gauge',
-    getValue: (s) => fmtKw(s.max_charge_rate_kw),
+    getValue: (s, decimals) => fmtKw(s.max_charge_rate_kw, decimals),
   },
   {
     id: 'max_charge_limit',
     details: 'limit',
     title: 'Max Charge Limit',
     icon: 'lucide:battery',
-    getValue: (s) => fmt(s.max_charge_limit_pct, (v) => formatPercent(v, 0)),
+    getValue: (s, decimals) => fmt(s.max_charge_limit_pct, (v) => formatPercent(v, decimals ?? 0)),
   },
   {
     id: 'home_share',
     title: 'Home Charging',
     icon: 'lucide:home',
-    getValue: (s) => {
+    getValue: (s, decimals) => {
       const knownEnergy = (s.home_kwh ?? 0) + (s.away_kwh ?? 0) + (s.unknown_location_kwh ?? 0);
       if (!knownEnergy) return '—';
-      return formatPercent(((s.home_kwh ?? 0) / knownEnergy) * 100, 0);
+      return formatPercent(((s.home_kwh ?? 0) / knownEnergy) * 100, decimals ?? 0);
     },
-    getSecondary: (s) =>
-      `Home ${fmt(s.home_kwh, formatKwh)} / Away ${fmt((s.away_kwh ?? 0) + (s.unknown_location_kwh ?? 0), formatKwh)}`,
+    getSecondary: (s, decimals) => {
+      const kwh = (v: number) => formatKwh(v, decimals);
+      return `Home ${fmt(s.home_kwh, kwh)} / Away ${fmt((s.away_kwh ?? 0) + (s.unknown_location_kwh ?? 0), kwh)}`;
+    },
   },
   {
     id: 'dc_share',
     title: 'DC Fast Charging',
     icon: 'lucide:plug-zap',
-    getValue: (s) => {
+    getValue: (s, decimals) => {
       const total = s.total_energy_kwh;
       if (!total) return '—';
-      return formatPercent(((s.dc_kwh ?? 0) / total) * 100, 0);
+      return formatPercent(((s.dc_kwh ?? 0) / total) * 100, decimals ?? 0);
     },
-    getSecondary: (s) =>
-      `AC ${fmt(s.ac_kwh, formatKwh)} / DC ${fmt(s.dc_kwh, formatKwh)}`,
+    getSecondary: (s, decimals) => {
+      const kwh = (v: number) => formatKwh(v, decimals);
+      return `AC ${fmt(s.ac_kwh, kwh)} / DC ${fmt(s.dc_kwh, kwh)}`;
+    },
   },
 ];
 
@@ -157,8 +163,10 @@ export function ChargingStatWidget({ instance, ctx }: { instance: WidgetInstance
   }
 
   const snap = summary as ChargingSummarySnapshot | undefined;
-  const value = isLoading ? '…' : (snap ? definition.getValue(snap) : '—');
-  const secondary = !isLoading && snap ? definition.getSecondary?.(snap) : undefined;
+  const decimals = readDecimals(instance.options);
+  const figures = withExactCycles(snap, decimals);
+  const value = isLoading ? '…' : (figures ? definition.getValue(figures, decimals) : '—');
+  const secondary = !isLoading && figures ? definition.getSecondary?.(figures, decimals) : undefined;
 
   const load = loadStateOf(Boolean(snap), isLoading);
   const reason = value === '—' || isLoading ? (snap ? chargingReason(snap) : loadReason(load)) : null;
@@ -216,6 +224,8 @@ for (const definition of CHARGING_STAT_DEFINITIONS) {
     defaultSize: { w: 3, h: 2 },
     minSize: { w: 2, h: 2 },
     dataRequirements: () => ({ chargingSummary: true }),
+    // The session count is all the Sessions card shows.
+    supportsDecimals: () => definition.id !== 'sessions',
     component: ChargingStatWidget,
   });
 }

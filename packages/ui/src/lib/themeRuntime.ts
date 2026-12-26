@@ -16,6 +16,7 @@ import {
   type ThemePreferencesResponse,
 } from '@riviamigo/types';
 import { getBrandAsset, type BrandAssetKind } from './brandAssets';
+import { contrastRatio, formatRgba, mixRgba, parseRgba } from './color';
 
 export type ThemeSelection = ThemePreferences | ThemePreferencesV2;
 export type ResolvedCustomTheme = ResolvedTheme;
@@ -55,6 +56,25 @@ function isV2(value: ThemeSelection): value is ThemePreferencesV2 {
   return 'selection' in value;
 }
 
+/**
+ * The accent as small text: as much of it as still reads at 4.5:1 on every
+ * surface, the rest the body text color. Custom accents go through it too.
+ */
+export function readableAccentText(tokens: Record<string, string>): string {
+  const accent = parseRgba(tokens['accent'] ?? '');
+  const text = parseRgba(tokens['text-primary'] ?? '');
+  if (!accent || !text) return 'var(--rm-text-primary)';
+  for (let share = 100; share > 0; share -= 5) {
+    const mixed = formatRgba(mixRgba(text, accent, share / 100));
+    if (['bg-page', 'bg-surface', 'bg-elevated'].every((surface) => contrastRatio(mixed, tokens[surface]!) >= 4.5)) {
+      return share === 100
+        ? 'var(--rm-accent)'
+        : `color-mix(in srgb, var(--rm-accent) ${share}%, var(--rm-text-primary))`;
+    }
+  }
+  return 'var(--rm-text-primary)';
+}
+
 function definitionFor(selection: ThemeSelection, custom?: ResolvedTheme | null): { definition: ThemeDefinition; ref: ThemeRef; palette: ThemePalette } {
   if (isV2(selection)) {
     const ref = selection.selection;
@@ -80,6 +100,7 @@ function makeSnapshot(input: ThemeSelection, custom?: ResolvedTheme | null): The
   const values = definition.tokens[effectiveMode];
   const cssVariables: Record<string, string> = {};
   for (const [key, value] of Object.entries(values)) cssVariables[`--rm-${key}`] = value;
+  cssVariables['--rm-accent-text'] = readableAccentText(values);
   for (const key of CHART_KEYS) {
     const alias = definition.chartAliases[key];
     cssVariables[`--rm-chart-${key}`] = typeof alias === 'string' ? definition.tokens[effectiveMode][alias as keyof typeof values] ?? definition.series['series-01']![effectiveMode] : alias?.[effectiveMode] ?? definition.series['series-01']![effectiveMode];

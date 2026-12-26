@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChargingChartSessionPoint, DrivingDay } from '@riviamigo/types';
 import { PeriodBarChart } from '@riviamigo/ui/charts';
-import { labelHitsTallerBar } from '../../../../packages/ui/src/charts/PeriodBarChart';
+import { labelHitsTallerBar, plotTopFor } from '../../../../packages/ui/src/charts/periodBarLayout';
 import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
 import { groupByPeriod, periodAxisLabel, periodLabel, periodStart } from '@riviamigo/ui/lib/chartPeriods';
 import { formatCurrency, setUnitPreferences } from '@riviamigo/ui/lib/utils';
@@ -115,6 +115,16 @@ describe('Charging Cost bars', () => {
     expect(segments.map((segment) => segment.label)).toEqual(['Home', 'Away AC', 'DC fast']);
   });
 
+  it('leaves a cost with no energy reading out of the price, not out of the total', () => {
+    const bar = buildCostBars(
+      [session({ cost_usd: 8, energy_added_kwh: 40 }), session({ cost_usd: 4, energy_added_kwh: null })],
+      'month',
+      COST_COLORS,
+    ).data[0]!;
+    expect(bar.totalLabel).toBe('$12.00');
+    expect(bar.caption).toBe('$0.20/kWh');
+  });
+
   it.each(['day', 'week', 'month'] as const)('names the session fees inside a %s total', (period) => {
     const sessions = [
       session({ cost_usd: 9.21, session_fee_usd: 0.99 }),
@@ -179,9 +189,10 @@ describe('PeriodBarChart bar selection', () => {
     tooltip: { rows: index === 1 ? [] : [{ label: 'A', value: '1' }], summary: [] },
   }));
   const segments = [{ key: 'a', label: 'A', color: 'red' }];
-  const chart = (selectedStart: string | null, onSelectPeriod: (start: string) => void) => (
+  const chart = (selectedStart: string | null, onSelectPeriod: (start: string) => void, markedStarts?: string[]) => (
     <PeriodBarChart renderer="test" label="Distance" axisLabel="mi" period="day" onPeriodChange={() => {}}
-      segments={segments} data={data} selectedStart={selectedStart} onSelectPeriod={onSelectPeriod} />
+      segments={segments} data={data} selectedStart={selectedStart} onSelectPeriod={onSelectPeriod}
+      markedStarts={markedStarts} markedLabel="includes the selected trip" />
   );
   let restore: () => void;
   beforeEach(() => {
@@ -207,6 +218,23 @@ describe('PeriodBarChart bar selection', () => {
     expect(before[0]).toHaveAttribute('aria-pressed', 'true');
     expect(before[2]).toHaveAttribute('aria-pressed', 'false');
     expect(Number(before[2]!.getAttribute('fill-opacity'))).toBeLessThan(Number(before[0]!.getAttribute('fill-opacity')));
+  });
+
+  it('marks the bar of a trip selected elsewhere without picking it', async () => {
+    const view = render(chart(null, vi.fn()));
+    await waitFor(() => expect(bars()).toHaveLength(3));
+    const before = bars();
+    view.rerender(chart(null, vi.fn(), ['2026-06-16', '2026-01-01']));
+    expect(bars()[2]).toBe(before[2]);
+    expect(screen.getAllByTestId('period-marker')).toHaveLength(1);
+    expect(before[2]).toHaveAttribute('aria-pressed', 'false');
+    expect(before[2]!.getAttribute('aria-label')).toMatch(/: 12, includes the selected trip$/);
+    expect(Number(before[0]!.getAttribute('fill-opacity'))).toBeLessThan(Number(before[2]!.getAttribute('fill-opacity')));
+
+    // A trip outside the chart changes nothing.
+    view.rerender(chart(null, vi.fn(), ['2026-01-01']));
+    expect(screen.queryByTestId('period-marker')).toBeNull();
+    expect(before[0]!.getAttribute('fill-opacity')).toBe(before[2]!.getAttribute('fill-opacity'));
   });
 
   it('selects from a bar by click or keyboard, and from anywhere in its column', async () => {
@@ -254,6 +282,19 @@ describe('PeriodBarChart', () => {
     expect(labelHitsTallerBar([5, 8, 200], 1, 40, 80)).toBe(false);
     expect(labelHitsTallerBar([5, 8, 3, 200], 1, 40, 20)).toBe(false);
     expect(labelHitsTallerBar([5, 8, 3, 200], 1, 80, 20)).toBe(true);
+  });
+
+  it('moves the bars down only when one would reach under the period control', () => {
+    const base = { axisMax: 100, plotHeight: 240, slot: 20, control: { width: 180, height: 34 } };
+    const top = (totals: number[]) => plotTopFor({ ...base, totals });
+    const early = [100, ...Array.from({ length: 15 }, () => 20)];
+    const late = [...Array.from({ length: 15 }, () => 20), 100];
+    expect(top(early)).toBe(22);
+    expect(top(late)).toBe(60);
+    // A bar of 90% needs less room than one that reaches the top.
+    expect(top([...early, 90])).toBeGreaterThan(22);
+    expect(top([...early, 90])).toBeLessThan(60);
+    expect(top([])).toBe(22);
   });
 
   it('keeps the period control with nothing to show', () => {

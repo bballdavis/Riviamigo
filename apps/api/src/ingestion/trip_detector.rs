@@ -2,7 +2,9 @@
 //! Extended with odometer, range, power envelope, elevation, inside temp,
 //! regen energy tracking, and an energy-strategy ensemble.
 
-use crate::models::telemetry::{PowerState, TelemetryEvent};
+use std::collections::HashMap;
+
+use crate::models::telemetry::{DriveMode, PowerState, TelemetryEvent};
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
@@ -127,7 +129,11 @@ pub struct TripDetectorState {
     regen_wh_acc: f64,
     last_regen_ts: Option<DateTime<Utc>>,
 
-    drive_modes: Vec<String>,
+    // The vehicle reports its mode only when it changes, so the last one
+    // holds, across trips too, and each mode is weighed by how long it held.
+    drive_mode: Option<&'static str>,
+    drive_mode_since: Option<DateTime<Utc>>,
+    drive_mode_secs: HashMap<&'static str, f64>,
     last_moving_at: Option<DateTime<Utc>>,
     // When the active trip's vehicle shifted into park and has stayed there
     // (not moving). The trip ends at this time once the hold elapses.
@@ -400,6 +406,8 @@ impl TripDetectorState {
             self.last_range = Some(r);
         }
 
+        self.track_drive_mode(event);
+
         let is_moving = speed > STOPPED_SPEED_MPH;
         // Sleep ends a trip unless a newer drive or reverse gear says the
         // vehicle is still being driven.
@@ -446,10 +454,6 @@ impl TripDetectorState {
                     speed_mph: speed,
                     altitude_m: event.altitude_m,
                 });
-            }
-
-            if let Some(dm) = &event.drive_mode {
-                self.drive_modes.push(dm.as_str().to_string());
             }
 
             // Power envelope
@@ -545,6 +549,8 @@ impl TripDetectorState {
             );
             let started_at = if backdated { gear_at.unwrap_or(ts) } else { ts };
             self.trip_started_at = Some(started_at);
+            self.drive_mode_secs.clear();
+            self.drive_mode_since = Some(started_at);
             let parked_fix = self.last_parked_fix.take();
             if backdated {
                 if let Some(fix) = parked_fix.filter(|fix| fresh(fix.ts)) {
@@ -624,8 +630,46 @@ impl TripDetectorState {
         closed_on_arrival.unwrap_or(TripEvent::NoChange)
     }
 
+    /// Credit the held mode with the time since it was last looked at, then
+    /// take on the event's own. An unrecognised mode does not replace a known one.
+    fn track_drive_mode(&mut self, event: &TelemetryEvent) {
+        if self.active_trip_id.is_some() {
+            self.hold_drive_mode_until(event.ts);
+        }
+        if let Some(mode) = event
+            .drive_mode
+            .as_ref()
+            .filter(|mode| **mode != DriveMode::Unknown || self.drive_mode.is_none())
+        {
+            self.drive_mode = Some(mode.as_str());
+        }
+    }
+
+    fn hold_drive_mode_until(&mut self, at: DateTime<Utc>) {
+        let since = *self.drive_mode_since.get_or_insert(at);
+        if at <= since {
+            return;
+        }
+        self.drive_mode_since = Some(at);
+        if let Some(mode) = self.drive_mode {
+            *self.drive_mode_secs.entry(mode).or_default() +=
+                (at - since).num_milliseconds() as f64 / 1_000.0;
+        }
+    }
+
+    /// The mode the trip was driven in longest.
+    fn dominant_drive_mode(&self) -> Option<String> {
+        self.drive_mode_secs
+            .iter()
+            .max_by(|a, b| a.1.total_cmp(b.1).then_with(|| b.0.cmp(a.0)))
+            .map(|(mode, _)| *mode)
+            .or(self.drive_mode)
+            .map(str::to_string)
+    }
+
     fn close_trip(&mut self, ended_at: DateTime<Utc>) -> TripEvent {
         let trip_id = self.active_trip_id.unwrap_or_else(Uuid::new_v4);
+        self.hold_drive_mode_until(ended_at);
 
         let inside_temp_avg = if self.inside_temp_count > 0 {
             Some(self.inside_temp_sum / self.inside_temp_count as f64)
@@ -673,7 +717,7 @@ impl TripDetectorState {
             inside_temp_avg_c: inside_temp_avg,
             outside_temp_avg_c: outside_temp_avg,
             regen_wh,
-            dominant_drive_mode: mode_of(&self.drive_modes),
+            dominant_drive_mode: self.dominant_drive_mode(),
         };
 
         self.active_trip_id = None;
@@ -694,7 +738,7 @@ impl TripDetectorState {
         self.outside_temp_count = 0;
         self.regen_wh_acc = 0.0;
         self.last_regen_ts = None;
-        self.drive_modes.clear();
+        self.drive_mode_since = None;
         if self.in_gear {
             self.gear_odometer = self.last_odometer;
             self.gear_at = Some(ended_at);
@@ -702,20 +746,6 @@ impl TripDetectorState {
 
         TripEvent::TripEnded { trip: data }
     }
-}
-
-fn mode_of(v: &[String]) -> Option<String> {
-    if v.is_empty() {
-        return None;
-    }
-    let mut counts = std::collections::HashMap::<&str, usize>::new();
-    for s in v {
-        *counts.entry(s.as_str()).or_insert(0) += 1;
-    }
-    counts
-        .into_iter()
-        .max_by_key(|&(_, c)| c)
-        .map(|(s, _)| s.to_string())
 }
 
 /// Compute distance from odometer delta if both endpoints are available.
@@ -788,6 +818,79 @@ pub fn haversine_miles(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    mod drive_modes {
+        use super::super::*;
+        use chrono::Duration;
+
+        /// Drives for `minutes`, reporting each mode once at its minute, and
+        /// returns the mode the trip is filed under.
+        fn drive(
+            detector: &mut TripDetectorState,
+            start: DateTime<Utc>,
+            modes: &[(i64, DriveMode)],
+            minutes: i64,
+        ) -> Option<String> {
+            for minute in 0..=minutes {
+                let ts = start + Duration::minutes(minute);
+                let mut event = TelemetryEvent::empty(Uuid::nil(), ts);
+                event.power_state = Some(PowerState::Go);
+                event.power_state_ts = Some(ts);
+                event.speed_mph = Some(40.0);
+                event.drive_mode = modes
+                    .iter()
+                    .find(|(at, _)| *at == minute)
+                    .map(|(_, mode)| mode.clone());
+                detector.process(&event);
+            }
+            let ts = start + Duration::minutes(minutes) + Duration::seconds(10);
+            let mut asleep = TelemetryEvent::empty(Uuid::nil(), ts);
+            asleep.power_state = Some(PowerState::Sleep);
+            asleep.power_state_ts = Some(ts);
+            match detector.process(&asleep) {
+                TripEvent::TripEnded { trip } => trip.dominant_drive_mode,
+                other => panic!("trip did not end: {other:?}"),
+            }
+        }
+
+        #[test]
+        fn a_mode_counts_for_as_long_as_it_held() {
+            let mut detector = TripDetectorState::new(Uuid::nil());
+            let start = Utc::now();
+            // Three reports of Sport, but Conserve for most of the drive.
+            let modes = [
+                (0, DriveMode::Sport),
+                (1, DriveMode::Sport),
+                (2, DriveMode::Sport),
+                (3, DriveMode::Conserve),
+            ];
+            assert_eq!(
+                drive(&mut detector, start, &modes, 20).as_deref(),
+                Some("conserve")
+            );
+        }
+
+        #[test]
+        fn a_mode_reported_once_carries_into_the_next_trip() {
+            let mut detector = TripDetectorState::new(Uuid::nil());
+            let start = Utc::now();
+            drive(&mut detector, start, &[(0, DriveMode::Snow)], 5);
+            let next = start + Duration::hours(3);
+            assert_eq!(drive(&mut detector, next, &[], 5).as_deref(), Some("snow"));
+            // An unrecognised mode does not hide the one it was in.
+            let last = next + Duration::hours(3);
+            assert_eq!(
+                drive(&mut detector, last, &[(1, DriveMode::Unknown)], 5).as_deref(),
+                Some("snow")
+            );
+        }
+
+        #[test]
+        fn a_trip_with_no_mode_has_none() {
+            let mut detector = TripDetectorState::new(Uuid::nil());
+            assert_eq!(drive(&mut detector, Utc::now(), &[], 5), None);
+        }
+    }
+
     mod gear_signals {
         use super::super::*;
         use chrono::Duration;

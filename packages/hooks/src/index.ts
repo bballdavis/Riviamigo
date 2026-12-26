@@ -55,11 +55,14 @@ export {
 	useTripDetailSeries,
 	useTirePressureTimeline,
 	useDrivingDays,
+	useDrivingCost,
 	useTripTags,
 	useCreateTripTag,
 	useUpdateTripTag,
 	useDeleteTripTag,
 	useUpdateTripTagAssignments,
+	useVehicleDrivers,
+	useCorrectTripDriveData,
 } from './useTrips';
 export { invalidateChargingData, useChargeSessions, useChargeSession, useSavedPlaces, useUpdateChargeSessionLocation, useUpdateChargeSession, useChargingNetworkPreferences, useUpdateChargingNetworkPreference, useChargeCurve, useChargeSessionReadings, useChargeCurveAnalysis, useChargingSummary, useChargingChartSeries, useChargingSchedule, useUpdateChargingSchedule, useDepartureSchedules, useCreateDepartureSchedule, useUpdateDepartureSchedule, useDeleteDepartureSchedule, useLiveSession } from './useCharging';
 export { useEfficiencySummary, useEfficiencyByMode, useEfficiencyTrend, useEfficiencyVsTemp, useEfficiencyByTag, useEfficiencyBands, efficiencyBandUnits } from './useEfficiency';
@@ -81,6 +84,7 @@ export type { BasemapConfigPayload } from './useBasemapConfig';
 export {
   dismissedNoticeKey,
   useDismissNotice,
+  useUpdateChartPick,
   useUpdateTableLayout,
   useOwnershipEnabled,
   useUpdateMapStyle,

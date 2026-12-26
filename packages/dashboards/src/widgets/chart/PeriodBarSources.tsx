@@ -18,6 +18,8 @@ import { formatCurrency, formatDuration, formatKwh, formatMph, formatNumber, for
 import type { DashboardChartDefinition } from '../../charts/catalog';
 import { periodGroupingOf } from '../../charts/periodGrouping';
 import type { WidgetCtx } from '../../registry';
+import { tripPeriodStarts } from '../table/tripPeriodFilter';
+import { useTripSelection } from '../table/tripSelectionStore';
 import { useViewerPick } from './viewerPick';
 
 export interface PeriodBarSourceProps {
@@ -29,11 +31,11 @@ export interface PeriodBarSourceProps {
   interactionMode: 'standard' | 'touch-explore';
 }
 
-function usePeriod(slug: string, definition: ChartDefinitionV1) {
+export function usePeriod(slug: string, definition: ChartDefinitionV1) {
   return useViewerPick<ChartPeriod>('period', slug, periodGroupingOf(definition));
 }
 
-function seriesColor(definition: ChartDefinitionV1, field: string, isDark: boolean) {
+export function seriesColor(definition: ChartDefinitionV1, field: string, isDark: boolean) {
   const color = definition.series.find((series) => series.y.field === field)?.color;
   if (!color) return CHART_COLORS.accent;
   return color.mode === 'token' ? getChartColor(color.token) : isDark ? color.dark : color.light;
@@ -169,9 +171,12 @@ const COST_GROUPS = [
 ] as const;
 type CostGroupKey = (typeof COST_GROUPS)[number]['key'];
 
-/** Only priced energy counts: an unpriced session would make the rest look cheap. */
+/**
+ * Only sessions with both a cost and an energy reading count: one without a cost
+ * would make the rest look cheap, and one without energy would make it look dear.
+ */
 function pricePerKwh(sessions: readonly ChargingChartSessionPoint[]) {
-  const priced = sessions.filter((session) => session.cost_usd != null);
+  const priced = sessions.filter((session) => session.cost_usd != null && (session.energy_added_kwh ?? 0) > 0);
   const energy = sum(priced, (session) => session.energy_added_kwh);
   return energy > 0 ? sum(priced, (session) => session.cost_usd) / energy : null;
 }
@@ -327,6 +332,9 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
   const [period, setPeriod] = usePeriod(definition.id, chartDefinition);
   const select = ctx.setTripPeriodSelection;
   const selectedStart = ctx.tripPeriodSelection?.period === period ? ctx.tripPeriodSelection.start : null;
+  const { selectedIds, tripStarts } = useTripSelection();
+  // Only a dashboard with Trip History or Trip Map has trips to select.
+  const markedStarts = select ? tripPeriodStarts(selectedIds.map((id) => tripStarts[id]), period) : [];
   // Another grouping has other bars, so the picked one no longer applies.
   const previousPeriod = React.useRef(period);
   React.useEffect(() => {
@@ -348,6 +356,8 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
       period={period}
       onPeriodChange={setPeriod}
       selectedStart={selectedStart}
+      markedStarts={markedStarts}
+      markedLabel={selectedIds.length === 1 ? 'includes the selected trip' : 'includes a selected trip'}
       onSelectPeriod={select ? (start) => select(start === selectedStart ? null : { period, start }) : undefined}
       axisLabel={distance.unit ?? 'mi'}
       height={height}

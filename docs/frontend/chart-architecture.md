@@ -59,8 +59,8 @@ remain unchanged.
 
 ## Period bar charts
 
-Energy Charged, Charging Cost, and Daily Driving draw one bar per day, week, or
-month through the shared `PeriodBarChart`. The API always returns daily or
+Energy Charged, Charging Cost, Daily Driving, and Cost per Mile draw one bar per
+day, week, or month through the shared `PeriodBarChart`. The API always returns daily or
 per-session rows; `packages/ui/src/lib/chartPeriods.ts` groups them in the
 browser, so switching the period makes no request. The period a chart opens with
 is the `grouping` parameter of its source, allowed only for sources and
@@ -71,10 +71,21 @@ A source can make bars selectable with `selectedStart` and `onSelectPeriod`, as
 Daily Driving does on a dashboard with Trip History or Trip Map. The pick lives
 in `DashboardPageShell` as `WidgetCtx.tripPeriodSelection`; the two widgets
 narrow their own `from`/`to` with `tripPeriodRange`, so the cards and chart keep
-the page's range.
+the page's range. `markedStarts` lights up periods without picking them. Daily
+Driving fills it from the trips selected in `tripSelectionStore`.
+
+`PeriodBarChart` only puts its parts together. In `packages/ui/src/charts`:
+
+- `periodBarLayout.ts`: the measurements, as plain functions.
+- `usePeriodBarLayout.ts`: measures the plot and places everything in it.
+- `usePeriodZoom.ts`: dragging to zoom, and telling a drag from a click.
+- `PeriodBarControls.tsx`: the Day, Week, Month control and the legend.
+- `PeriodBarPlot.tsx`: the Recharts drawing.
+- `periodBarShape.tsx`: one bar, its data type, and how it is picked or marked.
+- `PeriodTooltip.tsx`: the tooltip table.
 
 Recharts 3 remounts every rectangle whenever a `Bar` renders again, which drops
-the click or keyboard focus on a bar. In `PeriodBarChart` keep the `Bar`
+the click or keyboard focus on a bar. In these files keep the `Bar`
 elements and axis props memoized, use a path string for `dataKey`, and pass
 anything that changes per render to the shapes through context.
 
@@ -92,9 +103,9 @@ bands, so their figures cannot differ.
 ## Compatibility and verification
 
 The production renderer contract is tested against a hand-authored oracle from
-`dbd7ae58be996e6eb5a1b01582ab73f46fb388af`, never against the current seed. The matrix covers all 18 active
+`dbd7ae58be996e6eb5a1b01582ab73f46fb388af`, never against the current seed. The matrix covers all 19 active
 bundled slugs (Efficiency by Speed, Efficiency by Trip Length, Charging Cost,
-and Daily Driving were added after the migration and record their own contract), including renderer family, axes, domains, series semantics,
+Daily Driving, and Cost per Mile were added after the migration and record their own contract), including renderer family, axes, domains, series semantics,
 units, legend, smoothing, connection gaps, and empty copy. The editor preview
 uses the same `ManagedChartRuntime` adapter as dashboard assignments, so a
 saved record and its unsaved draft follow the same production renderer and

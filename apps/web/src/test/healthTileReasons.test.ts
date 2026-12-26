@@ -40,6 +40,7 @@ describe('health tile reasons', () => {
         'All four tires are below the 48 psi target (41.7 psi to 42.4 psi).'
       );
       expect(precise.findings[0]?.line).toBe('Front Left: 42.1 psi, 5.9 psi below target');
+      expect(precise.findings[0]?.badge).toBe('5.9 low');
       expect(precise.targetLabel).toBe('48 psi');
     });
 
@@ -75,11 +76,13 @@ describe('health tile reasons', () => {
     it('explains an invalid sensor', () => {
       const result = explainTires(wheels([48, 48, 48, null], [{}, {}, {}, { valid: false }]), 48, 'Unavailable', false);
       expect(result.reasons).toEqual(['Rear Right: sensor is reporting invalid data.']);
+      expect(result.findings[0]?.badge).toBe('Check');
     });
 
     it('explains a tire that has only a status', () => {
       const result = explainTires(wheels([48, 48, 48, null], [{}, {}, {}, { status: 'low' }]), 48, 'Check', false);
       expect(result.reasons).toEqual(['Rear Right reports "Low".']);
+      expect(result.findings[0]?.badge).toBe('Check');
     });
 
     it('explains missing and partial readings', () => {

@@ -9,7 +9,7 @@ import { formatRivianRenewalDate, getRivianCredentialRenewalNotice } from '../..
 import { useSettingsLeaveGuard } from './drafts/SettingsDraftProvider';
 import { saveFailure } from './drafts/saveFailure';
 import { ThemeVehicleImage, formatMembershipRole, membershipBadgeVariant } from './vehicleSettingsDisplay';
-import { VehicleBatteryEditor } from './VehicleBatteryEditor';
+import { VehicleBatteryEditor, type VehicleEditFocus } from './VehicleBatteryEditor';
 import { VehicleConfirmDialogs } from './VehicleConfirmDialogs';
 import { isAuthorizedDriverAccount } from './VehicleRivianAccount';
 import { VehicleSharingPanel } from './VehicleSharingPanel';
@@ -26,6 +26,8 @@ export interface VehiclesSectionProps {
   onLatestInviteTokenChange: (token: string | null) => void;
   /** Opens this vehicle's editor once the list has loaded, if the user may edit it (`?edit=`). */
   initialEditVehicleId?: string;
+  /** The part of that editor to put in view (`?focus=`). */
+  initialEditFocus?: VehicleEditFocus;
 }
 
 /** Vehicle list with defaults, artwork, collection pause, Rivian account role, editing, sharing, and deletion. */
@@ -38,6 +40,7 @@ export function VehiclesSection({
   latestInviteToken,
   onLatestInviteTokenChange,
   initialEditVehicleId,
+  initialEditFocus = 'tire-pressure',
 }: VehiclesSectionProps) {
   const requestLeave = useSettingsLeaveGuard();
   const { setDefaultVehicleId, setActiveVehicleId } = useAuth();
@@ -45,8 +48,8 @@ export function VehiclesSection({
   const queryClient = useQueryClient();
   const [editingBatteryVehicleId, setEditingBatteryVehicleId] = React.useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = React.useState<string | null>(null);
-  // `?edit=` opens one vehicle's editor, once, and puts its tire pressure field in view.
-  const [revealTirePressureFor, setRevealTirePressureFor] = React.useState<string | null>(null);
+  // `?edit=` opens one vehicle's editor, once, and puts its tire pressure field, or what `?focus=` names, in view.
+  const [revealInEditorOf, setRevealInEditorOf] = React.useState<string | null>(null);
   const appliedInitialEdit = React.useRef(false);
   React.useEffect(() => {
     if (!initialEditVehicleId || appliedInitialEdit.current || !vehicles) return;
@@ -54,7 +57,7 @@ export function VehiclesSection({
     const role = vehicles.find((vehicle) => vehicle.id === initialEditVehicleId)?.membership_role;
     if (role !== 'owner' && role !== 'manager') return;
     setEditingBatteryVehicleId(initialEditVehicleId);
-    setRevealTirePressureFor(initialEditVehicleId);
+    setRevealInEditorOf(initialEditVehicleId);
   }, [initialEditVehicleId, vehicles]);
   const [deleteConfirmText, setDeleteConfirmText] = React.useState('');
   const [demoRefreshConfirmId, setDemoRefreshConfirmId] = React.useState<string | null>(null);
@@ -535,7 +538,7 @@ export function VehiclesSection({
                           aria-label={`Edit ${v.display_name}`}
                           {...settingsTarget('vehicles-edit', {
                             label: 'Edit a vehicle',
-                            description: 'Rename the vehicle and set its battery capacity and tire pressure target.',
+                            description: 'Rename the vehicle and set its battery capacity, tire pressure target and driver names.',
                             keywords: ['rename', 'edit vehicle', 'details', 'settings'],
                             also: [
                               {
@@ -555,6 +558,12 @@ export function VehiclesSection({
                                 label: 'Target tire pressure',
                                 description: 'The pressure the tire widgets compare against.',
                                 keywords: ['tpms', 'psi', 'kpa', 'tires', 'tyre', 'inflation'],
+                              },
+                              {
+                                id: 'vehicles-drivers',
+                                label: 'Driver names',
+                                description: 'Name the driver profiles the vehicle has used, shown on trips.',
+                                keywords: ['driver', 'profile', 'who drove', 'rename driver', 'family', 'people'],
                               },
                               {
                                 id: 'vehicles-rivian-driver-account',
@@ -599,7 +608,7 @@ export function VehiclesSection({
                   <VehicleBatteryEditor
                     key={v.id}
                     vehicle={v}
-                    revealTirePressure={revealTirePressureFor === v.id}
+                    {...(revealInEditorOf === v.id ? { reveal: initialEditFocus } : {})}
                     onDone={() => setEditingBatteryVehicleId((current) => (current === v.id ? null : current))}
                   />
                 )}

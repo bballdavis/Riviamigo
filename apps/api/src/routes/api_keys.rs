@@ -511,6 +511,12 @@ fn catalog() -> ApiCatalogResponse {
         ),
         endpoint(
             "GET",
+            "/v1/trips/cost-per-mile",
+            true,
+            "Read driving energy, parked energy, and charging prices per local day.",
+        ),
+        endpoint(
+            "GET",
             "/v1/trips/{id}",
             true,
             "Read a trip and detail, track, speed, elevation, power, or series data.",

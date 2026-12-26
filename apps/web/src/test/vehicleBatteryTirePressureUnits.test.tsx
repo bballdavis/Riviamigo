@@ -1,13 +1,14 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Vehicle } from '@riviamigo/types';
+import type { Vehicle, VehicleDriver } from '@riviamigo/types';
 import { setUnitPreferences, type UnitPreferences } from '@riviamigo/ui/lib/utils';
 
 const draft = vi.hoisted(() => ({
   save: null as null | (() => Promise<void>),
 }));
 const mutateAsync = vi.hoisted(() => vi.fn(async () => undefined));
+const mocks = vi.hoisted(() => ({ drivers: [] as VehicleDriver[] }));
 
 vi.mock('@tanstack/react-query', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tanstack/react-query')>();
@@ -22,6 +23,7 @@ vi.mock('@riviamigo/hooks', () => ({
   api: { updateVehicleSettings: vi.fn(), updateVehicleName: vi.fn() },
   invalidateVehicleCapacityData: vi.fn(),
   queryKeys: {},
+  useVehicleDrivers: () => ({ data: mocks.drivers }),
 }));
 
 vi.mock('../features/settings/drafts/SettingsDraftProvider', () => ({
@@ -118,5 +120,63 @@ describe('target tire pressure input units', () => {
     fireEvent.change(targetInput(), { target: { value: '10' } });
     await expect(draft.save?.()).rejects.toThrow('Enter a target tire pressure between 138 and 551 kPa.');
     expect(mutateAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('VehicleBatteryEditor driver names', () => {
+  const driver = (id: string, name: string | null, label: string): VehicleDriver => ({
+    id, name, label, last_seen_at: '2026-12-01T12:00:00Z', trip_count: 3,
+  });
+
+  afterEach(() => { mocks.drivers = []; });
+
+  it('has no driver fields until the vehicle has reported one', () => {
+    render(<VehicleBatteryEditor vehicle={vehicle} onDone={vi.fn()} />);
+    expect(screen.queryByText('Drivers')).not.toBeInTheDocument();
+  });
+
+  it('saves only the names that changed', async () => {
+    mocks.drivers = [driver('d1', 'Alex', 'Alex'), driver('d2', null, 'Driver 2')];
+    render(<VehicleBatteryEditor vehicle={vehicle} onDone={vi.fn()} />);
+    expect(screen.getByLabelText('Name for Alex')).toHaveValue('Alex');
+    fireEvent.change(screen.getByLabelText('Name for Driver 2'), { target: { value: ' Sam ' } });
+    await act(async () => {
+      await draft.save?.();
+    });
+    const renames = mutateAsync.mock.calls.filter((call) => 'driverId' in (call as unknown as [object])[0]);
+    expect(renames).toEqual([[{ driverId: 'd2', name: 'Sam' }]]);
+  });
+
+  it('keeps the saved names when another field was edited before the drivers loaded', async () => {
+    const { rerender } = render(<VehicleBatteryEditor vehicle={vehicle} onDone={vi.fn()} />);
+    fireEvent.change(targetInput(), { target: { value: '42' } });
+    mocks.drivers = [driver('d1', 'Alex', 'Alex')];
+    rerender(<VehicleBatteryEditor vehicle={vehicle} onDone={vi.fn()} />);
+    expect(screen.getByLabelText('Name for Alex')).toHaveValue('Alex');
+    await act(async () => {
+      await draft.save?.();
+    });
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+    expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ targetTirePressurePsi: 42 }));
+  });
+
+  it('puts the driver names in view once they load, and not the tire pressure', () => {
+    const { rerender } = render(<VehicleBatteryEditor vehicle={vehicle} onDone={vi.fn()} reveal="drivers" />);
+    expect(document.querySelector('[data-settings-highlight]')).toBeNull();
+    mocks.drivers = [driver('d1', 'Alex', 'Alex'), driver('d2', null, 'Driver 2')];
+    rerender(<VehicleBatteryEditor vehicle={vehicle} onDone={vi.fn()} reveal="drivers" />);
+    expect(screen.getByLabelText('Name for Alex')).toHaveFocus();
+    expect(document.querySelector('[data-settings-highlight]')).toContainElement(screen.getByLabelText('Name for Driver 2'));
+    expect(targetInput().closest('[data-settings-highlight]')).toBeNull();
+  });
+
+  it('clears a name when its field is emptied', async () => {
+    mocks.drivers = [driver('d1', 'Alex', 'Alex')];
+    render(<VehicleBatteryEditor vehicle={vehicle} onDone={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Name for Alex'), { target: { value: '' } });
+    await act(async () => {
+      await draft.save?.();
+    });
+    expect(mutateAsync).toHaveBeenCalledWith({ driverId: 'd1', name: '' });
   });
 });

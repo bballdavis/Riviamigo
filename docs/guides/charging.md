@@ -36,8 +36,9 @@ From top to bottom:
   **DC Charging Curve Trend**. See [Charging charts](#charging-charts).
 - **Charging Sessions**, the table of sessions in the period.
 
-Select a day in **Daily Charge Sessions** to limit the table to that day.
-Select it again to clear the limit.
+Select a day in **Daily Charge Sessions** to limit the table to that day. The
+other bars dim, and a label above the table names the day; select its **×**, or
+the same bar again, to show every session.
 
 **Total Energy** adds up the energy Rivian reports the charger delivered. Its
 second line gives the part of it that went into the battery, for example
@@ -47,7 +48,9 @@ estimated, the line adds how much in kWh, for example **Into battery 105.1
 kWh · 24.1 est.** When Rivian reported no delivered energy in the period,
 **Total Energy** shows the estimate from the battery level instead.
 **Charges** counts the sessions, with the battery cycles they add up to (the
-energy into the battery divided by the pack's capacity). **Charge Efficiency**
+energy into the battery divided by the pack's capacity). The cycles are whole
+numbers unless you set [Decimals](./sensor-chips.md#decimals) on the chip.
+**Charge Efficiency**
 is the energy that went into the battery divided by the energy delivered, over
 the sessions where Rivian reported both. When no session in the period has
 both, it shows a dash rather than a guess.
@@ -81,8 +84,8 @@ one. If some sessions had no energy recorded, **Avg / Session** counts them as
 ## Charging charts
 
 **Energy Charged** and **Charging Cost** each draw one bar per day, week, or
-month. Pick the period with **Day**, **Week**, and **Month** at the top right of
-the chart. The pick lasts until you reload the page. To change the period a
+month. Pick the period with **Day**, **Week**, and **Month** in the top right corner of
+the chart. Your pick is saved to your account. To change the period a
 chart opens with, edit the chart: see
 [Default period](./chart-customization.md#default-period). Weeks start on
 Sunday, and a session counts on the day it started.

@@ -13,13 +13,15 @@ import {
   type SensorIconKey,
   type SensorValueColor,
 } from './sensorDefinitions';
-import { SensorChipCard, SensorChipValue, type SensorChipInfo } from './SensorChipCard';
+import { SensorChipCard, SensorChipValue, type SensorChipInfo, type SensorChipMark } from './SensorChipCard';
 
 type SensorChipHistoryPoint = { ts?: string; value: number | null | undefined };
 type SensorValueTone = 'neutral' | 'success' | 'warning' | 'danger' | 'info';
 
 export interface SensorChipSummaryProps {
   title: string;
+  /** Shown instead of the title in the narrowest chips; the popup keeps the full one. */
+  shortTitle?: string;
   value: React.ReactNode;
   /**
    * Shared sensor definition to inherit icon, data accent, value color, and
@@ -29,6 +31,18 @@ export interface SensorChipSummaryProps {
   definitionId?: string;
   icon?: SensorIconKey;
   secondary?: React.ReactNode;
+  /** A second figure of the same kind, small and grey beside the value. */
+  inlineSecondary?: string | undefined;
+  /** A short status badge at the right end of the value's row. */
+  valueBadge?: React.ReactNode;
+  /** How the value compares with a plan: an icon and the difference, which open the info popup. */
+  mark?: SensorChipMark | null | undefined;
+  /** The value is a control, such as a picker, whose menu hangs out of the chip. */
+  valueIsControl?: boolean;
+  /** Small line under the value, such as why a change was not saved. */
+  footnote?: React.ReactNode;
+  /** For a chip in a `ChipRow` with `layout="even"`, so its title lines up with the others. */
+  evenRow?: boolean;
   labelSuffix?: string;
   subtitle?: string;
   accentBorder?: boolean;
@@ -58,10 +72,17 @@ const TONE_CLASS: Record<Exclude<SensorValueTone, 'neutral'>, string> = {
  */
 export function SensorChipSummary({
   title,
+  shortTitle,
   value,
   definitionId,
   icon: iconProp,
   secondary,
+  inlineSecondary,
+  valueBadge,
+  mark,
+  valueIsControl,
+  footnote,
+  evenRow,
   labelSuffix,
   subtitle,
   accentBorder: accentBorderProp,
@@ -93,6 +114,7 @@ export function SensorChipSummary({
   return (
     <SensorChipCard
       title={title}
+      shortTitle={shortTitle}
       {...(labelSuffix ? { labelSuffix } : {})}
       {...(subtitle ? { subtitle } : {})}
       icon={icon}
@@ -112,10 +134,16 @@ export function SensorChipSummary({
           }
         : {})}
       value={
-        <SensorChipValue toneClass={valueToneClass} {...(valueStyle ? { style: valueStyle } : {})} size={valueSize}>
+        <SensorChipValue toneClass={valueToneClass} {...(valueStyle ? { style: valueStyle } : {})} size={valueSize} besideBadge={Boolean(valueBadge || mark)}>
           {value}
         </SensorChipValue>
       }
+      {...(inlineSecondary ? { inlineSecondary } : {})}
+      valueBadge={valueBadge}
+      mark={mark}
+      {...(valueIsControl ? { valueIsControl } : {})}
+      footnote={footnote}
+      {...(evenRow ? { evenRow } : {})}
       secondary={secondary ?? null}
       info={info}
     />

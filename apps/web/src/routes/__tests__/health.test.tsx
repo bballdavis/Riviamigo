@@ -639,9 +639,9 @@ describe('/vehicle-health page cleanup', () => {
     expect(lastUpdated).not.toHaveTextContent('48–50 psi');
   });
 
-  it('uses tailgate fallback from current status and renders the Doors & Windows section', () => {
+  it('uses tailgate fallback from current status and renders the Doors and Windows section', () => {
     render(<HealthContent />);
-    expect(screen.getByText('Doors & Windows')).toBeInTheDocument();
+    expect(screen.getByText('Doors and Windows')).toBeInTheDocument();
     expect(screen.getByText('Tailgate')).toBeInTheDocument();
     expect(screen.getAllByText('Closed').length).toBeGreaterThan(0);
     expect(screen.getByTestId('closure-icon-closure_frunk_closed')).toHaveAttribute(
@@ -711,8 +711,12 @@ describe('/vehicle-health page cleanup', () => {
       expect(badge).toBeInTheDocument();
       const note = screen.getByTestId('tire-target-note');
       expect(note).toHaveTextContent('Target pressure 48 psi');
-      expect(note).toHaveTextContent('Front Left: 43.0 psi, 5.0 psi below target');
-      expect(note).toHaveTextContent('Rear Right: 43.0 psi, 5.0 psi below target');
+      expect(note).not.toHaveTextContent('below target');
+      const cards = screen.getAllByTestId('sensor-chip');
+      expect(cards).toHaveLength(4);
+      for (const card of cards) {
+        expect(within(card).getByTestId('tire-badge')).toHaveTextContent('5.0 low');
+      }
       for (const id of [
         'health-signal-freshness',
         'health-12v-battery',
@@ -727,8 +731,23 @@ describe('/vehicle-health page cleanup', () => {
     }
   });
 
+  it('puts each tire warning in that tire card, and marks the others OK', () => {
+    mockUseCurrentVehicleStatus.mockImplementation(() => ({
+      data: { ...statusBase, tire_fl_psi: 40, tire_fr_psi: 36.6, tire_rl_psi: 40, tire_rr_psi: 40 },
+    }));
+    try {
+      render(<HealthContent />);
+      expect(screen.getAllByTestId('tire-badge').map((badge) => badge.textContent)).toEqual([
+        'OK', '3.4 low', 'OK', 'OK',
+      ]);
+    } finally {
+      mockUseCurrentVehicleStatus.mockImplementation(() => ({ data: statusBase }));
+    }
+  });
+
   it('gives all four status tiles an explanation target', () => {
     render(<HealthContent />);
+    expect(screen.queryByTestId('tire-badge')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Collector: Connected' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '12V: Normal' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Thermal: No event' })).toBeInTheDocument();
@@ -777,7 +796,7 @@ describe('/vehicle-health page cleanup', () => {
     expect(screen.getByTestId('closure-card-front_left')).toHaveTextContent('Door opening…');
   });
 
-  describe('Doors & Windows', () => {
+  describe('Doors and Windows', () => {
     const at = '2026-12-01T14:00:00Z';
     const FIELDS = {
       closure_frunk_closed: true, closure_liftgate_closed: true,
@@ -1170,5 +1189,32 @@ describe('/vehicle-health page cleanup', () => {
     render(<HealthContent />);
     expect(screen.queryByTestId('vehicle-rivian-estimates')).not.toBeInTheDocument();
     expect(screen.queryByText('Rivian estimates')).not.toBeInTheDocument();
+  });
+
+  it('shows battery temperature, cold limits and trailer once the vehicle reports them', () => {
+    const extended = {
+      collector: null, parallax: null, legacy_charging_session: null, session_repair: null,
+      network: null, efficiency: null, mass: null, cold_weather: null,
+    };
+    const show = (reported: object) => mockUseVehicleHealth.mockReturnValueOnce({
+      data: { ...healthDataBase, extended_telemetry: { ...extended, ...reported } },
+      isLoading: false,
+    });
+    const nothing = { accel_limited_cold: null, regen_limited_cold: null, power_limited_cold: null, trailer_connected: null };
+    show({ pack_temperature: null, drive_state: { source_at: null, ...nothing } });
+    const { unmount } = render(<HealthContent />);
+    expect(screen.queryByTestId('vehicle-drive-conditions')).not.toBeInTheDocument();
+    unmount();
+
+    show({
+      pack_temperature: { source_at: '2026-05-30T01:00:00Z', average_c: 4, coldest_c: 2, hottest_c: 6 },
+      drive_state: { source_at: '2026-05-30T01:00:00Z', ...nothing, regen_limited_cold: true, accel_limited_cold: false },
+    });
+    render(<HealthContent />);
+    const card = within(screen.getByTestId('vehicle-drive-conditions'));
+    expect(card.getByText('Battery temperature')).toBeInTheDocument();
+    expect(card.getByText(/^Cells from/)).toBeInTheDocument();
+    expect(card.getByText('Regen')).toBeInTheDocument();
+    expect(card.queryByText('Trailer')).not.toBeInTheDocument();
   });
 });

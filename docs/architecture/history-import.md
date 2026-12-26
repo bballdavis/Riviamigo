@@ -188,7 +188,8 @@ Riviamigo's own trip weather enrichment covers trip temperatures.
 Location and motion are off by default for privacy and because coordinates
 without trips are not shown on trip maps.
 
-Unit conversion: distance (`m`, `km`, `mi`, `ft`) to miles; pressure (`bar`,
+Unit conversion: distance (`m`, `km`, `mi`, `ft`) to miles; altitude (the same
+units) to meters; pressure (`bar`,
 `kPa`, `Pa`, `hPa`, `psi`) to psi; temperature (`°C`, `°F`, `K`) to Celsius;
 energy (`Wh`, `kWh`) to Wh; speed (`m/s`, `km/h`, `mph`, `kn`) to mph;
 percent and minutes pass through. Text values are normalized the way native
@@ -248,7 +249,11 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
 - Long-term statistics (optional, on by default): WebSocket
   `recorder/statistics_during_period`, `period: "hour"`, `types: ["mean",
   "min", "max", "state"]`, in 30-day chunks, with `units` set so Home
-  Assistant converts to the catalog unit. Measurement sensors use the hourly
+  Assistant converts to one known unit per kind of reading. Altitude shares the
+  odometer's unit there, miles, and is converted to meters on arrival. Imports
+  before 2026.12.12 stored it unconverted. Migration 0066 corrects those only on
+  clear evidence of the unit; undoing the import and running it again fixes the
+  rest, while Home Assistant still has the history. Measurement sensors use the hourly
   `mean`, placed mid-hour. An hour whose `min` or `max` is a "no reading"
   placeholder is skipped as no reading, because a placeholder that lasted part
   of the hour skews the mean; one whose `min` or `max` fails the plausibility

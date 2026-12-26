@@ -1,5 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { chartPickStore } from './chartPicks';
+import { NO_DRIVING_COST } from './drivingCost';
 
 /** The Charging Cost and Energy Charged tooltips: like values line up in columns, and nothing wraps. */
 
@@ -78,6 +80,7 @@ async function installMocks(page: Page) {
     headers: { etag: '"theme-dark"' },
     body: JSON.stringify({ schemaVersion: 2, mode: 'dark', selection: { kind: 'builtin', themeId: 'classic' } }),
   }));
+  const chartPicks = chartPickStore();
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -97,8 +100,10 @@ async function installMocks(page: Page) {
     if (path === '/v1/auth/preferences/chart-favorites') {
       return json(route, { chart_favorites: {} });
     }
+    if (path === '/v1/auth/preferences/chart-picks') return json(route, chartPicks.save(request));
     if (path === '/v1/auth/preferences') {
       return json(route, {
+        chart_picks: chartPicks.picks,
         units: {
           mode: 'imperial',
           distance_unit: 'miles',
@@ -160,6 +165,7 @@ async function installMocks(page: Page) {
     if (path === '/v1/places') return json(route, []);
     if (path === '/v1/metrics/catalog') return json(route, { metrics: [] });
     if (path === '/v1/charging/summary') return json(route, {});
+    if (path === '/v1/trips/cost-per-mile') return json(route, NO_DRIVING_COST);
     return json(route, {});
   });
 }

@@ -26,6 +26,11 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
   battery divided by the energy delivered, over the charging sessions where
   Rivian reported both (see [Charging](./charging.md#where-the-energy-figures-come-from));
   without such a session it shows a dash.
+
+  One charge cycle is one full battery's worth of energy. For example, four
+  charges of 25% each make one cycle. **Charging Cycles** counts every recorded
+  charge and shows whole cycles. To see part cycles, set
+  [Decimals](./sensor-chips.md#decimals) on the chip.
 - **Battery Charts**, with a dropdown to switch between **Daily Phantom Drain**,
   **Battery Capacity by Mileage**, and **Projected Range by Mileage**.
 

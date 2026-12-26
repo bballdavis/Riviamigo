@@ -303,54 +303,112 @@ pub(crate) async fn fetch_idle_drain_periods(
             state_overlap.covered_state_seconds,
             telemetry_window.has_reduced_range
         FROM filtered_candidates c
+        -- The nearest reading to each boundary: one index step to either side,
+        -- not every reading of the six days around it.
         LEFT JOIN LATERAL (
             SELECT
-                t.ts AS sample_at,
-                t.battery_level::float8 AS soc,
-                ABS(EXTRACT(EPOCH FROM (t.ts - c.period_start)))::float8 / 60.0::float8 AS gap_minutes
-            FROM timeseries.telemetry t
-            WHERE t.vehicle_id = $1
-            AND t.ts >= c.period_start - INTERVAL '72 hours'
-              AND t.ts <= c.period_start + INTERVAL '72 hours'
-              AND t.battery_level IS NOT NULL
-            ORDER BY ABS(EXTRACT(EPOCH FROM (t.ts - c.period_start))) ASC
+                near.ts AS sample_at,
+                near.value AS soc,
+                ABS(EXTRACT(EPOCH FROM (near.ts - c.period_start)))::float8 / 60.0::float8 AS gap_minutes
+            FROM (
+                (SELECT t.ts, t.battery_level::float8 AS value
+                 FROM timeseries.telemetry t
+                 WHERE t.vehicle_id = $1
+                   AND t.ts <= c.period_start
+                   AND t.ts >= c.period_start - INTERVAL '72 hours'
+                   AND t.battery_level IS NOT NULL
+                 ORDER BY t.ts DESC
+                 LIMIT 1)
+                UNION ALL
+                (SELECT t.ts, t.battery_level::float8 AS value
+                 FROM timeseries.telemetry t
+                 WHERE t.vehicle_id = $1
+                   AND t.ts > c.period_start
+                   AND t.ts <= c.period_start + INTERVAL '72 hours'
+                   AND t.battery_level IS NOT NULL
+                 ORDER BY t.ts ASC
+                 LIMIT 1)
+            ) near
+            ORDER BY gap_minutes ASC
             LIMIT 1
         ) start_soc_sample ON TRUE
         LEFT JOIN LATERAL (
             SELECT
-                t.ts AS sample_at,
-                t.battery_level::float8 AS soc,
-                ABS(EXTRACT(EPOCH FROM (t.ts - c.period_end)))::float8 / 60.0::float8 AS gap_minutes
-            FROM timeseries.telemetry t
-            WHERE t.vehicle_id = $1
-            AND t.ts >= c.period_end - INTERVAL '72 hours'
-              AND t.ts <= c.period_end + INTERVAL '72 hours'
-              AND t.battery_level IS NOT NULL
-            ORDER BY ABS(EXTRACT(EPOCH FROM (t.ts - c.period_end))) ASC
+                near.ts AS sample_at,
+                near.value AS soc,
+                ABS(EXTRACT(EPOCH FROM (near.ts - c.period_end)))::float8 / 60.0::float8 AS gap_minutes
+            FROM (
+                (SELECT t.ts, t.battery_level::float8 AS value
+                 FROM timeseries.telemetry t
+                 WHERE t.vehicle_id = $1
+                   AND t.ts <= c.period_end
+                   AND t.ts >= c.period_end - INTERVAL '72 hours'
+                   AND t.battery_level IS NOT NULL
+                 ORDER BY t.ts DESC
+                 LIMIT 1)
+                UNION ALL
+                (SELECT t.ts, t.battery_level::float8 AS value
+                 FROM timeseries.telemetry t
+                 WHERE t.vehicle_id = $1
+                   AND t.ts > c.period_end
+                   AND t.ts <= c.period_end + INTERVAL '72 hours'
+                   AND t.battery_level IS NOT NULL
+                 ORDER BY t.ts ASC
+                 LIMIT 1)
+            ) near
+            ORDER BY gap_minutes ASC
             LIMIT 1
         ) end_soc_sample ON TRUE
         LEFT JOIN LATERAL (
             SELECT
-                t.distance_to_empty_mi::float8 AS range_mi,
-                ABS(EXTRACT(EPOCH FROM (t.ts - c.period_start)))::float8 / 60.0::float8 AS gap_minutes
-            FROM timeseries.telemetry t
-            WHERE t.vehicle_id = $1
-            AND t.ts >= c.period_start - INTERVAL '72 hours'
-              AND t.ts <= c.period_start + INTERVAL '72 hours'
-              AND t.distance_to_empty_mi IS NOT NULL
-            ORDER BY ABS(EXTRACT(EPOCH FROM (t.ts - c.period_start))) ASC
+                near.value AS range_mi,
+                ABS(EXTRACT(EPOCH FROM (near.ts - c.period_start)))::float8 / 60.0::float8 AS gap_minutes
+            FROM (
+                (SELECT t.ts, t.distance_to_empty_mi::float8 AS value
+                 FROM timeseries.telemetry t
+                 WHERE t.vehicle_id = $1
+                   AND t.ts <= c.period_start
+                   AND t.ts >= c.period_start - INTERVAL '72 hours'
+                   AND t.distance_to_empty_mi IS NOT NULL
+                 ORDER BY t.ts DESC
+                 LIMIT 1)
+                UNION ALL
+                (SELECT t.ts, t.distance_to_empty_mi::float8 AS value
+                 FROM timeseries.telemetry t
+                 WHERE t.vehicle_id = $1
+                   AND t.ts > c.period_start
+                   AND t.ts <= c.period_start + INTERVAL '72 hours'
+                   AND t.distance_to_empty_mi IS NOT NULL
+                 ORDER BY t.ts ASC
+                 LIMIT 1)
+            ) near
+            ORDER BY gap_minutes ASC
             LIMIT 1
         ) start_range_sample ON TRUE
         LEFT JOIN LATERAL (
             SELECT
-                t.distance_to_empty_mi::float8 AS range_mi,
-                ABS(EXTRACT(EPOCH FROM (t.ts - c.period_end)))::float8 / 60.0::float8 AS gap_minutes
-            FROM timeseries.telemetry t
-            WHERE t.vehicle_id = $1
-            AND t.ts >= c.period_end - INTERVAL '72 hours'
-              AND t.ts <= c.period_end + INTERVAL '72 hours'
-              AND t.distance_to_empty_mi IS NOT NULL
-            ORDER BY ABS(EXTRACT(EPOCH FROM (t.ts - c.period_end))) ASC
+                near.value AS range_mi,
+                ABS(EXTRACT(EPOCH FROM (near.ts - c.period_end)))::float8 / 60.0::float8 AS gap_minutes
+            FROM (
+                (SELECT t.ts, t.distance_to_empty_mi::float8 AS value
+                 FROM timeseries.telemetry t
+                 WHERE t.vehicle_id = $1
+                   AND t.ts <= c.period_end
+                   AND t.ts >= c.period_end - INTERVAL '72 hours'
+                   AND t.distance_to_empty_mi IS NOT NULL
+                 ORDER BY t.ts DESC
+                 LIMIT 1)
+                UNION ALL
+                (SELECT t.ts, t.distance_to_empty_mi::float8 AS value
+                 FROM timeseries.telemetry t
+                 WHERE t.vehicle_id = $1
+                   AND t.ts > c.period_end
+                   AND t.ts <= c.period_end + INTERVAL '72 hours'
+                   AND t.distance_to_empty_mi IS NOT NULL
+                 ORDER BY t.ts ASC
+                 LIMIT 1)
+            ) near
+            ORDER BY gap_minutes ASC
             LIMIT 1
         ) end_range_sample ON TRUE
         LEFT JOIN LATERAL (
@@ -469,6 +527,25 @@ pub(crate) async fn fetch_validated_idle_drain_periods_for_chart(
         to,
         CHART_MIN_DURATION_HOURS,
         MAX_LIMIT,
+        false,
+    )
+    .await
+}
+
+/// The same periods, however many there are, for totals that must not stop at a limit.
+pub(crate) async fn fetch_all_validated_idle_drain_periods(
+    pool: &sqlx::PgPool,
+    vehicle_id: Uuid,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+) -> Result<Vec<PhantomPeriod>, AppError> {
+    fetch_idle_drain_periods(
+        pool,
+        vehicle_id,
+        from,
+        to,
+        CHART_MIN_DURATION_HOURS,
+        usize::MAX,
         false,
     )
     .await

@@ -59,6 +59,7 @@ import {
   type DashboardChartPage,
   type DashboardChartSettingsCapabilities,
 } from '../../charts/catalog';
+import { unitAwareTitle } from '../../charts/unitAwareTitle';
 import { getChartRenderer } from '../../charts/rendererRegistry';
 import { normalizeLegacyBundledChartRecord } from '../../charts/legacyBaseline';
 import {
@@ -90,6 +91,7 @@ import { convertEfficiency, getEfficiencyUnit } from './efficiencyDisplay';
 import { EfficiencyBandSource } from './EfficiencyBandSource';
 import { EfficiencyTemperatureSource } from './EfficiencyTemperatureSource';
 import { ChargingCostSource, DailyDrivingSource, EnergyChargedSource } from './PeriodBarSources';
+import { CostPerMileSource } from './CostPerMileSource';
 import { ChartHelpInfo } from './ChartHelpInfo';
 import { ChartViewContext, ChartViewSwitch } from './ChartViewSwitch';
 import { useViewerPick } from './viewerPick';
@@ -240,7 +242,7 @@ export function DashboardChartWidget({
     options.legacyTimeFilter,
     options.legacySmoothness
   );
-  const activeChartTitle = activeChartDefinition?.title ?? instance.title ?? 'Chart';
+  const activeChartTitle = activeChartDefinition ? unitAwareTitle(activeChartDefinition.title) : instance.title ?? 'Chart';
 
   React.useEffect(() => {
     setActiveAxisRanges((current) => (Object.keys(current).length === 0 ? current : {}));
@@ -598,7 +600,7 @@ function AssignedChartRuntime({
 }) {
   const available = availableAssignedCharts(charts, options.requiredChartSlugs);
   const availableIds = available.map((chart) => chart.slug);
-  const chartOptions = available.map((chart) => ({ value: chart.slug, label: chart.name }));
+  const chartOptions = available.map((chart) => ({ value: chart.slug, label: unitAwareTitle(chart.name) }));
   const fallbackChartId =
     options.chartId && availableIds.includes(options.chartId)
       ? options.chartId
@@ -725,7 +727,7 @@ function AssignedChartRuntime({
       favoriteChartId={favoriteChartId}
       onSetDefault={setChartAsDefault}
       onClearDefault={clearChartDefault}
-      chartTitle={active.name}
+      chartTitle={unitAwareTitle(active.name)}
       settings={settings}
       capabilities={activeCapabilities}
       activeAxisRanges={activeAxisRanges}
@@ -1139,6 +1141,8 @@ function ActiveDashboardChartSource(props: ActiveDashboardChartSourceProps) {
       return <ChargingCostSource {...periodBarProps(props)} />;
     case 'daily_driving':
       return <DailyDrivingSource {...periodBarProps(props)} />;
+    case 'cost_per_mile':
+      return <CostPerMileSource {...periodBarProps(props)} />;
     case 'charge_session_curve':
       return <ChargeSessionCurveSource {...props} />;
     case 'charging_curve_analysis':
@@ -3288,6 +3292,7 @@ function ChartAxisRangeField({
 }
 
 function getAxisInputStep(unit: string | undefined) {
+  if (unit?.startsWith('USD/')) return 0.01;
   return unit === '%' || unit === 'mi' || unit === 'km' ? 1 : 0.1;
 }
 

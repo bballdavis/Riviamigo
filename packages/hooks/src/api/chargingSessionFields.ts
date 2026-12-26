@@ -50,6 +50,7 @@ export interface RawChargingSummary {
   dc_kwh?: number;
   by_type?: { ac_kwh?: number; ac_l2_kwh?: number; dc_kwh?: number };
   charging_cycles?: number | null;
+  charging_cycles_exact?: number | null;
   charging_efficiency_pct?: number | null;
   total_energy_used_kwh?: number | null;
   total_delivered_kwh?: number | null;

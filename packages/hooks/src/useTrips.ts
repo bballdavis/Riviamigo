@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ListSort, TripSortColumn, TripTagAssignmentRequest } from '@riviamigo/types';
-import { api } from './api';
+import type { ListSort, TripDriveDataCorrection, TripSortColumn, TripTagAssignmentRequest } from '@riviamigo/types';
+import { api, drivingCostClient } from './api';
 import { queryKeys } from './queryKeys';
 import { useAuthReady } from './useAuthState';
 
@@ -104,6 +104,29 @@ export function useDrivingDays(
   });
 }
 
+/**
+ * Energy used and charging prices per local day, for the Cost per Mile card and
+ * chart. Under `trips`, which an edited charging cost refreshes too.
+ */
+export function useDrivingCost(
+  vehicleId: string | null,
+  from: string | null,
+  to: string | null,
+  filters?: TripTagFilters,
+) {
+  const authReady = useAuthReady();
+  const lifetime = !from && !to;
+  const tagFilters = normalizeTagFilters(filters);
+  return useQuery({
+    queryKey: queryKeys.trips.drivingCost(vehicleId, from, to, lifetime, tagFilters),
+    queryFn: ({ signal }) => drivingCostClient.get(vehicleId!, from, to, tagFilters, signal),
+    enabled: authReady && !!vehicleId,
+    staleTime: 5 * 60 * 1000,
+    refetchOnMount: 'always',
+    placeholderData: (previous) => previous,
+  });
+}
+
 export function useTripTags(vehicleId: string | null) {
   const authReady = useAuthReady();
   return useQuery({
@@ -117,7 +140,7 @@ export function useTripTags(vehicleId: string | null) {
 
 function invalidateTripTags(queryClient: ReturnType<typeof useQueryClient>, vehicleId: string) {
   void queryClient.invalidateQueries({ queryKey: ['trip-tags', vehicleId] });
-  void queryClient.invalidateQueries({ queryKey: ['trips'] });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.trips.all });
 }
 
 export function useCreateTripTag(vehicleId: string | null) {
@@ -149,6 +172,36 @@ export function useUpdateTripTagAssignments(vehicleId: string | null) {
   return useMutation({
     mutationFn: (body: TripTagAssignmentRequest) => api.updateTripTagAssignments(vehicleId!, body),
     onSuccess: () => { if (vehicleId) invalidateTripTags(queryClient, vehicleId); },
+  });
+}
+
+/** The people who have driven a vehicle, as its own profiles tell them apart. */
+export function useVehicleDrivers(vehicleId: string | null) {
+  const authReady = useAuthReady();
+  return useQuery({
+    queryKey: queryKeys.vehicle.drivers(vehicleId),
+    queryFn: () => api.listVehicleDrivers(vehicleId!),
+    enabled: authReady && !!vehicleId,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Correct a trip's driver or trailer. Towing decides which trips the efficiency averages use, so those refresh too. */
+export function useCorrectTripDriveData(vehicleId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ tripId, ...body }: TripDriveDataCorrection & { tripId: string }) =>
+      api.correctTripDriveData(vehicleId!, tripId, body),
+    onSuccess: async (_, { trailer }) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.vehicle.drivers(vehicleId) });
+      if (trailer) {
+        void queryClient.invalidateQueries({ queryKey: ['efficiency'] });
+        void queryClient.invalidateQueries({ queryKey: ['metrics'] });
+        void queryClient.invalidateQueries({ queryKey: ['chart-dataset'] });
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.trips.all });
+    },
   });
 }
 

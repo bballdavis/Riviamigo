@@ -199,6 +199,11 @@ function TripsDashboardGrid({ widgets, ctx, pair }: DashboardGridProps & { pair:
     const { slot, others } = foldTripsViewPair(widgets, pair);
     return [...others, { ...shown, layout: slot }];
   }, [widgets, pair, shown]);
+  // Cards can link to the charts even when the layout borrows them.
+  const linkWidgets = React.useMemo(
+    () => (widgets.some((widget) => widget.id === pair.charts.id) ? widgets : [...widgets, pair.charts]),
+    [widgets, pair.charts],
+  );
   const onOpenSection = React.useCallback((sectionWidgetId: string) => {
     if (sectionWidgetId === pair.charts.id) showCharts();
   }, [pair.charts.id, showCharts]);
@@ -209,7 +214,7 @@ function TripsDashboardGrid({ widgets, ctx, pair }: DashboardGridProps & { pair:
     <ChartPickMemoryContext.Provider value={chartPicks}>
       <DashboardGridCells
         widgets={cells}
-        linkWidgets={widgets}
+        linkWidgets={linkWidgets}
         ctx={ctx}
         onOpenSection={onOpenSection}
         shared={{

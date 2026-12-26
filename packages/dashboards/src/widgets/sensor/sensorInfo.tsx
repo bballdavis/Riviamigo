@@ -1,17 +1,19 @@
 import React from 'react';
 import type { BatteryHealthSummary, ChargingSummary, EfficiencySummary, VehicleStatus } from '@riviamigo/types';
 import { InfoNumber } from '@riviamigo/ui/primitives';
-import { formatKwh, formatMiles, getEfficiencyDisplay, getUnitPreferences } from '@riviamigo/ui/lib/utils';
+import { formatEfficiency, formatKwh, formatMiles, getEfficiencyDisplay, getUnitPreferences } from '@riviamigo/ui/lib/utils';
 import { getStatusDefinitionFields } from '@riviamigo/ui/lib/vehicleStatus';
 import type { SensorChipInfo } from './SensorChipCard';
 import type { SensorDataSource, SensorDefinition } from './sensorDefinitions';
 import {
+  averageSpeedReason,
   batteryHealthReason,
   chargingReason,
   efficiencyReason,
   loadReason,
   metricReason,
   overallEfficiencyReason,
+  regenReason,
   statusReason,
   type LoadState,
 } from './missingValueReasons';
@@ -54,11 +56,21 @@ export interface SensorInfoInput {
   status: VehicleStatus | null | undefined;
   /** "Last updated …" for a reading that is not current. */
   updated: string | null;
+  /** What the Cost per Mile card says, when this is that card. */
+  cost?: Omit<SensorChipInfo, 'value'> | null;
 }
 
-type Help = Pick<SensorChipInfo, 'meaning' | 'numbers' | 'caveat'>;
+type Help = Pick<SensorChipInfo, 'meaning' | 'numbers' | 'notes' | 'caveat'>;
 
 export function buildSensorInfo(input: SensorInfoInput): SensorChipInfo | null {
+  if (input.cost) {
+    const custom = helpFor(input)?.meaning;
+    return {
+      value: input.load === 'loading' && input.missing ? null : input.displayValue,
+      ...input.cost,
+      ...(custom ? { meaning: custom } : {}),
+    };
+  }
   const help = helpFor(input);
   const reason = reasonFor(input);
   if (!help && !reason) return null;
@@ -105,7 +117,20 @@ function averageEfficiencyHelp({ efficiency, tagFiltered, range, selectedTrips }
       <InfoNumber>{formatMiles(efficiency.total_miles)}</InfoNumber> driven
     </>
   );
-  return { meaning: `${ratio}, across ${trips}.`, numbers, caveat: 'Longer trips count for more.' };
+  return {
+    meaning: `${ratio}, across ${trips}.`,
+    numbers,
+    ...(selectedTrips > 0 ? {} : towingNote(efficiency)),
+    caveat: 'Longer trips count for more.',
+  };
+}
+
+/** The average describes the vehicle by itself, so trips with a trailer are not in it. */
+function towingNote(efficiency: SensorInfoInput['efficiency']): Pick<Help, 'notes'> {
+  const towing = efficiency?.towing;
+  if (!towing) return {};
+  const average = towing.avg_wh_per_mi == null ? '' : `, at ${formatEfficiency(towing.avg_wh_per_mi)}`;
+  return { notes: [`${formatMiles(towing.miles)} driven with a trailer ${towing.trip_count === 1 ? 'on 1 trip is' : `on ${towing.trip_count} trips are`} left out${average}.`] };
 }
 
 function overallHelp({ efficiency, tagFiltered }: SensorInfoInput): Help {
@@ -135,6 +160,7 @@ function coverageHelp({ efficiency }: SensorInfoInput): Help {
         <InfoNumber>{formatMiles(efficiency.total_miles)}</InfoNumber> driven
       </>
     ) : null,
+    ...towingNote(efficiency),
     caveat: 'Trips without an estimate are left out of that average.',
   };
 }
@@ -163,5 +189,11 @@ function reasonFor(input: SensorInfoInput): string | null {
   if (options.dataSource === 'batteryHealth' && health) {
     return batteryHealthReason(`${options.valuePath} ${options.fallbackValuePath} ${options.valueFormula}`, health, status);
   }
+  if (input.metric === 'avg_gross_efficiency') {
+    // Until the summary says there were trips to compare, missing regen is only a guess.
+    if (!efficiency) return loadReason('loading');
+    return efficiencyReason(efficiency, tagFiltered) || regenReason(input.range, tagFiltered);
+  }
+  if (input.metric === 'avg_trip_speed_mph') return averageSpeedReason(input.range, tagFiltered);
   return metricReason({ metric: input.metric, outsideRange: input.outsideRange === true, seriesRequested: options.chartType !== 'none', range: input.range, tagFiltered });
 }

@@ -5,6 +5,8 @@ use uuid::Uuid;
 
 use crate::errors::AppError;
 
+mod drive_data;
+
 const FIXTURE_JSON: &str = include_str!("../../fixtures/demo/history-v1.json");
 const DEMO_OSM_ID_BASE: i64 = -9_100_000;
 const DEMO_ACTIVE_DAY_OFFSETS: [i64; 12] = [0, 1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 13];
@@ -191,6 +193,7 @@ pub async fn seed_demo_vehicle(
         &address_ids,
     )
     .await?;
+    drive_data::seed(tx, vehicle_id, anchor).await?;
     seed_charges(tx, vehicle_id, anchor, fixture.charge_count, &address_ids).await?;
     seed_telemetry(tx, vehicle_id, anchor, &fixture, profile).await?;
     seed_state_periods(tx, vehicle_id).await?;
@@ -238,6 +241,10 @@ async fn clear_seeded_history(
         "DELETE FROM riviamigo.vehicle_state_periods WHERE vehicle_id = $1",
         "DELETE FROM riviamigo.rivian_charge_curve_points WHERE vehicle_id = $1",
         "DELETE FROM riviamigo.trips WHERE vehicle_id = $1",
+        "DELETE FROM riviamigo.vehicle_drivers WHERE vehicle_id = $1",
+        "DELETE FROM timeseries.parallax_battery_samples WHERE vehicle_id = $1",
+        "DELETE FROM timeseries.vehicle_drive_state_changes WHERE vehicle_id = $1",
+        "DELETE FROM timeseries.parallax_trip_plan_samples WHERE vehicle_id = $1",
         "DELETE FROM riviamigo.charge_sessions WHERE vehicle_id = $1",
         "DELETE FROM riviamigo.software_versions WHERE vehicle_id = $1",
         "DELETE FROM riviamigo.vehicle_images WHERE vehicle_id = $1",
@@ -1012,6 +1019,18 @@ mod tests {
             .unwrap();
             assert_eq!(pending_weather_jobs, 0);
 
+            let (towing, drivers, plans, undescribed) = sqlx::query_as::<_, (i64, i64, i64, i64)>(
+                "SELECT count(*) FILTER (WHERE trailer_connected), count(DISTINCT driver_id),
+                        count(plan_at), count(*) FILTER (WHERE pack_temp_avg_c IS NULL)
+                 FROM riviamigo.trips WHERE vehicle_id=$1",
+            )
+            .bind(vehicle_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            assert_eq!((towing, drivers, undescribed), (2, 2, 0));
+            assert!(plans > 0, "demo needs a planned trip");
+
             let out_of_bounds_locations = sqlx::query_scalar::<_, i64>(
                 "SELECT count(*) FROM timeseries.telemetry
                  WHERE vehicle_id=$1 AND latitude IS NOT NULL AND longitude IS NOT NULL
@@ -1142,7 +1161,34 @@ mod tests {
                     .await
                     .unwrap();
             assert_eq!(preserved_name, "Keep this demo name");
-            tx.rollback().await.unwrap();
+            tx.commit().await.unwrap();
+
+            // The seeded reports settle to the seeded figures, as they must
+            // when a user takes back a correction on a demo trip.
+            let described = || {
+                sqlx::query_as::<_, (Uuid, bool, Uuid, i32, bool)>(
+                    "SELECT id, trailer_connected, driver_id, regen_limited_cold_seconds,
+                            plan_at IS NOT NULL
+                     FROM riviamigo.trips WHERE vehicle_id=$1 ORDER BY started_at",
+                )
+                .bind(vehicle_id)
+                .fetch_all(&pool)
+            };
+            let seeded = described().await.unwrap();
+            for (trip_id, ..) in &seeded {
+                crate::services::trip_drive_data::settle(&pool, *trip_id)
+                    .await
+                    .unwrap();
+            }
+            assert_eq!(described().await.unwrap(), seeded);
+            let mut tx = pool.begin().await.unwrap();
+            clear_seeded_history(&mut tx, vehicle_id).await.unwrap();
+            sqlx::query("DELETE FROM riviamigo.vehicles WHERE id=$1")
+                .bind(vehicle_id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
         }
 
         sqlx::query("DELETE FROM riviamigo.users WHERE id = $1")
