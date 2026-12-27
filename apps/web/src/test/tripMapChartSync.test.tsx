@@ -121,6 +121,7 @@ describe('TripMapChart', () => {
 
   it('shows a loading indicator instead of tile errors while the first tiles load', async () => {
     const mockMap = new MockMap();
+    mockMap.sources.set('planet', { type: 'vector', setData: vi.fn() } as never);
     const mapLoader = vi.fn(async () => ({ Map: vi.fn(function Map() { return mockMap; }) }));
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -1260,6 +1261,7 @@ describe('TripMapChart recovery from a blank map', () => {
     const mapLoader = vi.fn(async () => ({
       Map: vi.fn(function Map() {
         const map = Object.assign(new MockMap(), { refreshTiles: vi.fn() });
+        map.sources.set('openmaptiles', { type: 'vector', setData: vi.fn() } as never);
         maps.push(map);
         return map;
       }),
@@ -1267,8 +1269,9 @@ describe('TripMapChart recovery from a blank map', () => {
     const view = render(<TripMapChart routes={buildRoutes(1)} track={[]} basemapConfig={VECTOR_CONFIG} mapLoader={mapLoader as never} />);
     const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
     const emit = (event: string, payload?: unknown) => act(async () => { maps.at(-1)!.emit(event, payload); });
-    const addRoutes = () => view.rerender(<TripMapChart routes={buildRoutes(2)} track={[]} basemapConfig={VECTOR_CONFIG} mapLoader={mapLoader as never} />);
-    return { maps, advance, emit, addRoutes, consoleError, unmount: view.unmount };
+    const update = (props: Partial<React.ComponentProps<typeof TripMapChart>>) => view.rerender(<TripMapChart routes={buildRoutes(1)} track={[]} basemapConfig={VECTOR_CONFIG} mapLoader={mapLoader as never} {...props} />);
+    const addRoutes = () => update({ routes: buildRoutes(2) });
+    return { maps, advance, emit, update, addRoutes, consoleError, unmount: view.unmount };
   };
   const setVisibility = (state: 'hidden' | 'visible') => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
@@ -1329,7 +1332,7 @@ describe('TripMapChart recovery from a blank map', () => {
     expect(maps).toHaveLength(6);
   });
 
-  it('asks again for just the tiles that failed, and leaves a hole when they stay missing', async () => {
+  it('asks again for just the vector tiles that failed, and leaves a hole when they stay missing', async () => {
     const { maps, advance, emit } = setup();
     await advance(0);
     await emit('sourcedata', { sourceId: 'openmaptiles', tile: { state: 'loaded' } });
@@ -1347,9 +1350,90 @@ describe('TripMapChart recovery from a blank map', () => {
     expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
   });
 
-  it('says the map is unavailable when no tile ever arrived', async () => {
+  it('builds the map again for a failed raster tile, which MapLibre cannot refresh', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    maps[0]!.sources.set('carto-base', { type: 'raster', setData: vi.fn() } as never);
+    await emit('error', { ...tileFailure(1), sourceId: 'carto-base' });
+    await advance(MAP_RETRY_DELAYS_MS[0]);
+    expect(maps[0]!.refreshTiles).not.toHaveBeenCalled();
+    expect(maps).toHaveLength(2);
+  });
+
+  it('retries a source whose answer could not be read', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('error', { error: new SyntaxError('Unexpected token <'), sourceId: 'openmaptiles' });
+    await emit('load');
+    await emit('idle');
+    await advance(MAP_RETRY_DELAYS_MS[0]);
+    expect(maps).toHaveLength(2);
+  });
+
+  it('ignores a complaint about the style itself', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('error', { error: new Error('Unknown source layer') });
+    await emit('load');
+    await emit('idle');
+    await advance(60_000);
+    expect(maps).toHaveLength(1);
+    expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+  });
+
+  it('takes the error down when a tile arrives after all, and starts fresh on a new style', async () => {
+    const { maps, advance, emit, update } = setup();
+    await advance(0);
+    const failEveryTime = async () => {
+      await emit('error', tileFailure(1));
+      await emit('load');
+      await emit('idle');
+      for (const delay of MAP_RETRY_DELAYS_MS) {
+        await advance(delay);
+        await emit('error', tileFailure(1));
+      }
+      expect(screen.getByText('Map tiles unavailable')).toBeInTheDocument();
+    };
+    await failEveryTime();
+    await emit('sourcedata', { sourceId: 'openmaptiles', tile: { state: 'loaded' } });
+    await emit('idle');
+    expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+
+    await advance(60_000);
+    update({ mapStylePreference: 'positron' });
+    await advance(0);
+    expect(maps).toHaveLength(1);
+    await emit('error', { error: Object.assign(new Error('Forbidden'), { status: 403 }), sourceId: 'openmaptiles' });
+    await emit('idle');
+    expect(screen.getByText('Map tiles unavailable')).toBeInTheDocument();
+    update({ mapStylePreference: 'follow-theme' });
+    await advance(0);
+    expect(maps).toHaveLength(2);
+    expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+  });
+
+  it('centers on where the vehicle is now when the context comes back', async () => {
+    const { maps, advance, emit, update } = setup();
+    const at = (lat: number) => ({ routes: [], focusPoint: { lat, lng: 2 }, camera: 'follow-focus' as const });
+    await advance(0);
+    update(at(1));
+    await advance(0);
+    const map = Object.assign(maps.at(-1)!, { jumpTo: vi.fn() });
+    await emit('load');
+    await emit('idle');
+    await emit('webglcontextlost');
+    update(at(5));
+    expect(map.jumpTo).not.toHaveBeenCalled();
+    await emit('webglcontextrestored');
+    await emit('style.load');
+    expect(map.jumpTo).toHaveBeenLastCalledWith({ center: [2, 5] });
+  });
+
+  it('says the map is unavailable when no tile ever arrived, even with a dot on it', async () => {
     const { advance, emit } = setup();
     await advance(0);
+    await emit('sourcedata', { sourceId: 'trip-active-point', tile: { state: 'loaded' } });
+    await emit('sourcedata', { sourceId: 'trip-routes', tile: { state: 'loaded' } });
     await emit('error', tileFailure(1));
     await emit('load');
     await emit('idle');
@@ -1417,6 +1501,19 @@ describe('TripMapChart recovery from a blank map', () => {
     await emit('webglcontextlost');
     await emit('webglcontextrestored');
     await advance(0);
+    expect(maps).toHaveLength(2);
+  });
+
+  it('builds the map again when a tile retry comes due without a context', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('error', tileFailure(1));
+    await emit('load');
+    await emit('idle');
+    setVisibility('hidden');
+    await emit('webglcontextlost');
+    await advance(MAP_RETRY_DELAYS_MS[0]);
+    expect(maps[0]!.refreshTiles).not.toHaveBeenCalled();
     expect(maps).toHaveLength(2);
   });
 

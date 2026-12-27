@@ -719,9 +719,9 @@ export function TripMapChart({
         });
 
         map.on('sourcedata', (event) => {
-          if (isRecord(event) && event.sourceId !== ROUTE_SOURCE_ID && isRecord(event.tile) && event.tile.state === 'loaded') {
-            recovery.tileDrawn();
-          }
+          if (!isRecord(event) || !isRecord(event.tile) || event.tile.state !== 'loaded') return;
+          if (event.sourceId === ROUTE_SOURCE_ID || event.sourceId === ACTIVE_POINT_SOURCE_ID) return;
+          if (recovery.tileDrawn()) setMapError(null);
         });
 
         map.on('idle', () => {
@@ -731,24 +731,32 @@ export function TripMapChart({
         });
 
         // A map without its context has no style to update until it is back.
-        let loadedWhenLost = false;
+        let completeWhenLost = false;
+        let cameraWhenLost = cameraRef.current;
         map.on('webglcontextlost', () => {
-          loadedWhenLost = isLoadedRef.current;
+          completeWhenLost = isLoadedRef.current && !tilesLoadingRef.current;
+          cameraWhenLost = cameraRef.current;
           isLoadedRef.current = false;
           recovery.contextLost();
         });
         map.on('webglcontextrestored', () => {
           const signature = basemapSignature(basemapRef.current, mapStyleRef.current, mapStylePreferenceRef.current, documentModeRef.current);
-          const usable = loadedWhenLost && signature === appliedBasemapSignatureRef.current;
+          // MapLibre can only give back what it had finished loading.
+          const usable = completeWhenLost
+            && signature === appliedBasemapSignatureRef.current
+            && cameraWhenLost === cameraRef.current;
           recovery.contextRestored(usable);
           if (!usable) return;
-          // MapLibre puts the style back as it was; bring the routes up to date once it has.
+          // MapLibre puts the map back as it was; catch up on what changed meanwhile.
           const onRestored = () => {
             map.off('style.load', onRestored);
             isLoadedRef.current = true;
             syncRoutes(map, latestRoutesRef.current, latestSelectedRouteIdsRef.current, onRouteClickRef, latestVisibleRouteSignatureRef.current);
             lastActivePointRef.current = null;
             syncActivePoint(map, latestActivePointRef.current, lastActivePointRef);
+            repaintThemedBasemap(map, stockBasemapRef.current, basemapRef.current, mapStylePreferenceRef.current, mapStyleRef.current, documentModeRef.current);
+            const point = focusPointRef.current;
+            if (cameraRef.current === 'follow-focus' && point) map.jumpTo?.({ center: [point.lng, point.lat] });
           };
           map.on('style.load', onRestored);
         });
@@ -931,6 +939,12 @@ export function TripMapChart({
   // effect re-fires (rapid dark/light toggle) before it fires.
   React.useEffect(() => {
     if (!isLoadedRef.current || !mapRef.current) return;
+    // Two styles can share a source, and MapLibre keeps one that failed.
+    if (recovery.gaveUp() || recovery.rebuildPending()) {
+      recovery.reset();
+      setMapRetryVersion((version) => version + 1);
+      return;
+    }
 
     const map = mapRef.current;
 
@@ -962,7 +976,7 @@ export function TripMapChart({
     return () => {
       map.off('style.load', onStyleLoad);
     };
-  }, [basemap, beginTileLoad, mapStyle, mapStylePreference, rememberStockBasemap, themedAppearance]);
+  }, [basemap, beginTileLoad, mapStyle, mapStylePreference, recovery, rememberStockBasemap, themedAppearance]);
 
   // Palette and custom-theme changes repaint a themed basemap in place.
   React.useEffect(() => {

@@ -10,14 +10,26 @@ const PERMANENT_STATUSES = new Set([400, 403, 404]);
 interface TileCoordinate { x: number; y: number; z: number }
 
 interface RefreshableMap {
+  getSource(id: string): unknown;
   refreshTiles?(sourceId: string, tiles: TileCoordinate[]): void;
 }
 
+/**
+ * Only a vector tile can be asked for again on its own. MapLibre fails to draw a
+ * raster tile refreshed before it ever loaded, and refreshing a whole vector
+ * source never asks for its failed tiles.
+ */
+function canRefreshTiles(map: RefreshableMap, sourceId: string) {
+  const source = map.getSource(sourceId) as { type?: string } | undefined;
+  return map.refreshTiles !== undefined && source?.type === 'vector';
+}
+
 export interface MapResourceFailure {
-  /** HTTP status, 0 when the request never got an answer, undefined for anything but a request. */
+  /** HTTP status, 0 when the request never got an answer, undefined when the answer could not be read. */
   status?: number | undefined;
   sourceId?: string | undefined;
   url?: string | undefined;
+  /** Set when one tile failed and not its whole source. */
   tile?: TileCoordinate | undefined;
 }
 
@@ -57,17 +69,14 @@ export function createMapRecovery({ rebuild, onWaiting, onGiveUp }: MapRecoveryA
   function retry(map: RefreshableMap) {
     retryTimer = null;
     countAttempt();
+    // A map without its context has no sources to ask, and a new style may have dropped one.
+    if (rebuildPending || contextLost || [...failedTiles.keys()].some((sourceId) => !canRefreshTiles(map, sourceId))) {
+      rebuild();
+      return;
+    }
     const tiles = failedTiles;
     failedTiles = new Map();
-    if (!rebuildPending && map.refreshTiles) {
-      try {
-        for (const [sourceId, coordinates] of tiles) map.refreshTiles(sourceId, coordinates);
-        return;
-      } catch {
-        // The source is gone, so only a new map can bring its tiles back.
-      }
-    }
-    rebuild();
+    for (const [sourceId, coordinates] of tiles) map.refreshTiles?.(sourceId, coordinates);
   }
 
   function rebuildForContext() {
@@ -99,21 +108,29 @@ export function createMapRecovery({ rebuild, onWaiting, onGiveUp }: MapRecoveryA
     rebuildPending: () => rebuildPending,
     /** The basemap is missing and retrying did not help. */
     gaveUp: () => gaveUp,
-    /** One basemap tile is in, so a missing one leaves a hole and not a blank map. */
-    tileDrawn() {
+    /**
+     * One basemap tile is in, so a missing one leaves a hole and not a blank map.
+     * Returns whether the map had been given up on.
+     */
+    tileDrawn(): boolean {
+      const recovered = gaveUp;
       tileDrawn = true;
+      gaveUp = false;
+      return recovered;
     },
     /** Plans a retry for a failed request. Returns false when the map stays blank without it. */
     resourceFailed(map: RefreshableMap, { status, sourceId, url, tile }: MapResourceFailure): boolean {
+      // Not a failed request, but a complaint about the style itself.
+      if (status === undefined && sourceId === undefined) return true;
       // Icons go missing without their sprite; the map does not.
-      if (status === undefined || (!tile && url?.includes('/sprites/'))) return true;
-      const delay = PERMANENT_STATUSES.has(status) ? undefined : nextDelay();
+      if (!tile && url?.includes('/sprites/')) return true;
+      const delay = status !== undefined && PERMANENT_STATUSES.has(status) ? undefined : nextDelay();
       if (delay === undefined && retryTimer === null) {
         if (tile ? tileDrawn : sourceId === undefined) return true;
         gaveUp = true;
         return false;
       }
-      if (tile && sourceId) failedTiles.set(sourceId, [...failedTiles.get(sourceId) ?? [], tile]);
+      if (tile && sourceId && canRefreshTiles(map, sourceId)) failedTiles.set(sourceId, [...failedTiles.get(sourceId) ?? [], tile]);
       else rebuildPending = true;
       retryTimer ??= setTimeout(() => retry(map), delay);
       return true;
