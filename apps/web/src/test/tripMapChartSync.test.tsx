@@ -1504,7 +1504,7 @@ describe('TripMapChart recovery from a blank map', () => {
     expect(maps).toHaveLength(2);
   });
 
-  it('builds the map again when a tile retry comes due without a context', async () => {
+  it('leaves a tile retry that comes due without a context to the context', async () => {
     const { maps, advance, emit } = setup();
     await advance(0);
     await emit('error', tileFailure(1));
@@ -1514,7 +1514,62 @@ describe('TripMapChart recovery from a blank map', () => {
     await emit('webglcontextlost');
     await advance(MAP_RETRY_DELAYS_MS[0]);
     expect(maps[0]!.refreshTiles).not.toHaveBeenCalled();
+    expect(maps).toHaveLength(1);
+    await act(async () => setVisibility('visible'));
+    await advance(MAP_CONTEXT_RESTORE_WAIT_MS);
     expect(maps).toHaveLength(2);
+  });
+
+  it('leaves a hole for a raster tile that keeps failing beside tiles that loaded', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    maps[0]!.sources.set('carto-base', { type: 'raster', setData: vi.fn() } as never);
+    await emit('error', { ...tileFailure(1), sourceId: 'carto-base' });
+    await emit('sourcedata', { sourceId: 'carto-base', tile: { state: 'loaded' } });
+    await emit('load');
+    await emit('idle');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    await advance(60_000);
+    expect(maps).toHaveLength(1);
+    expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['its context came back', async ({ emit }: ReturnType<typeof setup>) => {
+      await emit('webglcontextlost');
+      await emit('webglcontextrestored');
+      await emit('style.load');
+    }],
+    ['its basemap changed', async ({ update }: ReturnType<typeof setup>) => {
+      update({ basemapConfig: { ...VECTOR_CONFIG, resolved_provider: 'custom' as never, revision: 'other' } });
+    }],
+  ])('does not count tiles drawn before %s', async (_name, change) => {
+    const view = setup();
+    const { advance, emit } = view;
+    await advance(0);
+    await emit('sourcedata', { sourceId: 'openmaptiles', tile: { state: 'loaded' } });
+    await emit('load');
+    await emit('idle');
+    await change(view);
+    await emit('error', tileFailure(1));
+    await emit('idle');
+    for (const delay of MAP_RETRY_DELAYS_MS) {
+      await advance(delay);
+      await emit('error', tileFailure(1));
+    }
+    expect(screen.getByText('Map tiles unavailable')).toBeInTheDocument();
+  });
+
+  it('keeps a map whose failed tile belonged to a basemap that is gone', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('error', tileFailure(1));
+    await emit('load');
+    await emit('idle');
+    maps[0]!.sources.delete('openmaptiles');
+    await advance(60_000);
+    expect(maps).toHaveLength(1);
+    expect(maps[0]!.refreshTiles).not.toHaveBeenCalled();
   });
 
   it('plans nothing once the map is gone', async () => {

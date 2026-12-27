@@ -55,6 +55,8 @@ export function createMapRecovery({ rebuild, onWaiting, onGiveUp }: MapRecoveryA
   let contextTimer: ReturnType<typeof setTimeout> | null = null;
   let rebuildPending = false;
   let failedTiles = new Map<string, TileCoordinate[]>();
+  /** A tile that only a new map can ask for again. */
+  let fixedTileFailed = false;
   let tileDrawn = false;
   let gaveUp = false;
   let contextLost = false;
@@ -66,16 +68,23 @@ export function createMapRecovery({ rebuild, onWaiting, onGiveUp }: MapRecoveryA
     lastAttemptAt = Date.now();
   };
 
+  /** A map that shows most of its tiles is worth more than one that starts over. */
+  const needsRebuild = () => rebuildPending || (fixedTileFailed && !tileDrawn);
+
   function retry(map: RefreshableMap) {
     retryTimer = null;
-    countAttempt();
-    // A map without its context has no sources to ask, and a new style may have dropped one.
-    if (rebuildPending || contextLost || [...failedTiles.keys()].some((sourceId) => !canRefreshTiles(map, sourceId))) {
+    const tiles = [...failedTiles].filter(([sourceId]) => canRefreshTiles(map, sourceId));
+    failedTiles = new Map();
+    // Getting the context back loads everything again.
+    if (contextLost) return;
+    if (needsRebuild()) {
+      countAttempt();
       rebuild();
       return;
     }
-    const tiles = failedTiles;
-    failedTiles = new Map();
+    fixedTileFailed = false;
+    if (tiles.length === 0) return;
+    countAttempt();
     for (const [sourceId, coordinates] of tiles) map.refreshTiles?.(sourceId, coordinates);
   }
 
@@ -105,7 +114,7 @@ export function createMapRecovery({ rebuild, onWaiting, onGiveUp }: MapRecoveryA
   return {
     retriedRecently,
     /** The map on screen is about to be replaced, so it is still loading. */
-    rebuildPending: () => rebuildPending,
+    rebuildPending: needsRebuild,
     /** The basemap is missing and retrying did not help. */
     gaveUp: () => gaveUp,
     /**
@@ -131,12 +140,18 @@ export function createMapRecovery({ rebuild, onWaiting, onGiveUp }: MapRecoveryA
         return false;
       }
       if (tile && sourceId && canRefreshTiles(map, sourceId)) failedTiles.set(sourceId, [...failedTiles.get(sourceId) ?? [], tile]);
+      else if (tile) fixedTileFailed = true;
       else rebuildPending = true;
       retryTimer ??= setTimeout(() => retry(map), delay);
       return true;
     },
+    /** The basemap comes from somewhere else now, so tiles drawn before do not count. */
+    basemapReplaced() {
+      tileDrawn = false;
+    },
     contextLost() {
       contextLost = true;
+      tileDrawn = false;
       onWaiting();
       document.addEventListener('visibilitychange', waitForContext);
       waitForContext();
@@ -152,6 +167,7 @@ export function createMapRecovery({ rebuild, onWaiting, onGiveUp }: MapRecoveryA
       if (retryTimer !== null) clearTimeout(retryTimer);
       retryTimer = null;
       rebuildPending = false;
+      fixedTileFailed = false;
       failedTiles = new Map();
       tileDrawn = false;
       gaveUp = false;

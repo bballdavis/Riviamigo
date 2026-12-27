@@ -365,6 +365,12 @@ function repaintThemedBasemap(
   }
 }
 
+/** Where the tiles come from. Vector styles of one provider share their tiles. */
+function basemapTileSource(basemap: BasemapConfig, mode: MapStyleMode, preference: MapStylePreference) {
+  const { descriptor, url } = resolveStyleDescriptor(basemap, preference, mode);
+  return descriptor?.kind === 'style' ? `style|${basemap.resolved_provider ?? ''}` : `raster|${url}`;
+}
+
 function basemapSignature(basemap: BasemapConfig, mode: MapStyleMode, preference: MapStylePreference, documentMode: MapStyleMode) {
   const resolved = resolveStyleDescriptor(basemap, preference, mode);
   const themed = isThemedBasemap(basemap, preference, mode, documentMode) ? 'themed' : 'stock';
@@ -469,6 +475,8 @@ export function TripMapChart({
   const mapStyleRef = React.useRef<MapStyleMode>(mapStyle);
   const mapStylePreferenceRef = React.useRef<MapStylePreference>(mapStylePreference);
   const appliedBasemapSignatureRef = React.useRef('');
+  const tileSource = basemapTileSource(basemap, mapStyle, mapStylePreference);
+  const tileSourceRef = React.useRef(tileSource);
   const [mapError, setMapError] = React.useState<string | null>(null);
   const [mapRetryVersion, setMapRetryVersion] = React.useState(0);
   // Tiles are "loading" from map creation (and every style swap or retry)
@@ -932,6 +940,12 @@ export function TripMapChart({
     marker.setLngLat([focusLng, focusLat]);
     marker.setRotation(focusRotationRef.current);
   }, [customFocusMarkerShown, focusLat, focusLng, focusRotation]);
+
+  React.useEffect(() => {
+    if (tileSourceRef.current === tileSource) return;
+    tileSourceRef.current = tileSource;
+    recovery.basemapReplaced();
+  }, [recovery, tileSource]);
 
   // ── Style swap — update tiles in place without destroying the map ─────────
   // setStyle() clears all sources/layers, so we re-sync routes once the new
