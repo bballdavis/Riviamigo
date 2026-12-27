@@ -12,6 +12,16 @@ use uuid::Uuid;
 
 use crate::services::drive_state::Signal;
 
+/// No leg that small is worth planning: less than this is what is left over at
+/// the end of the last one, not a figure for the next.
+pub(crate) const MIN_PLAN_ENERGY_KWH: f64 = 0.05;
+/// A plan to another stop differs by more than this in distance: more than a
+/// minute of driving could change it.
+pub(crate) const PLAN_DISTANCE_JUMP_M: f64 = 3_000.0;
+/// After setting off, the vehicle takes this long at most to work out the
+/// energy for a leg planned while parked.
+const PLAN_ENERGY_WAIT: Duration = Duration::minutes(10);
+
 /// Someone who unlocked with another key and then picked their own profile
 /// is still the driver.
 const DRIVER_SETTLE: Duration = Duration::seconds(60);
@@ -75,6 +85,42 @@ struct PackTemperature {
     average_c: f64,
     min_c: f64,
     max_c: f64,
+}
+
+/// Settle again, once after startup, the trips saved with a leftover as their
+/// planned energy. Settled, none of them matches any more.
+pub fn start_leftover_plan_repair(pool: PgPool) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        match repair_leftover_plans(&pool).await {
+            Ok(0) => {}
+            Ok(trips) => tracing::info!(trips, "planned energy repaired on saved trips"),
+            Err(error) => {
+                tracing::warn!(error = %error, "planned energy on saved trips could not be repaired");
+            }
+        }
+    })
+}
+
+async fn repair_leftover_plans(pool: &PgPool) -> Result<usize, sqlx::Error> {
+    let trips: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM riviamigo.trips
+         WHERE ended_at IS NOT NULL AND plan_energy_kwh < $1
+         ORDER BY ended_at",
+    )
+    .bind(MIN_PLAN_ENERGY_KWH)
+    .fetch_all(pool)
+    .await?;
+    let mut repaired = 0;
+    for trip_id in trips {
+        match settle(pool, trip_id).await {
+            Ok(()) => repaired += 1,
+            Err(error) if is_refused(&error) => {
+                tracing::warn!(trip_id = %trip_id, error = %error, "trip drive data could not be worked out");
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(repaired)
 }
 
 /// Settle again the trips that ended at or after `since`, oldest first: a
@@ -149,10 +195,16 @@ pub async fn settle(pool: &PgPool, trip_id: Uuid) -> Result<(), sqlx::Error> {
     let limited = |signal| on_seconds(signal).map(|(on, _)| on.round() as i32);
     let trailer = on_seconds(Signal::Trailer).map(|(on, known)| on / known >= TOWING_SHARE);
     let driver = driver_of(&changes, trip.started_at, trip.ended_at);
-    let plan = plan_of(&load_plans(&mut tx, &trip).await?, trip.started_at);
+    let (plan, figure) = plan_of(&load_plans(&mut tx, &trip).await?, trip.started_at).unzip();
     let (driven_mi, used_kwh) = match &plan {
         Some(plan) => since_plan(&mut tx, &trip, plan.source_at).await?,
         None => (None, None),
+    };
+    let energy_kwh = match (&plan, figure.flatten()) {
+        (Some(plan), Some(figure)) => {
+            planned_kwh(&mut tx, &trip, plan.source_at, used_kwh, &figure).await?
+        }
+        _ => None,
     };
 
     sqlx::query(
@@ -183,7 +235,7 @@ pub async fn settle(pool: &PgPool, trip_id: Uuid) -> Result<(), sqlx::Error> {
     .bind(plan.as_ref().map(|plan| plan.source_at))
     .bind(plan.as_ref().and_then(|plan| plan.start_soc))
     .bind(plan.as_ref().and_then(|plan| plan.arrival_soc))
-    .bind(plan.as_ref().and_then(|plan| plan.energy_kwh))
+    .bind(energy_kwh)
     .bind(
         plan.as_ref()
             .and_then(|plan| plan.distance_m)
@@ -379,18 +431,86 @@ async fn load_plans(
 
 /// The plan the trip set out with, else the first one made along the way.
 /// Later ones are recomputed from the drive itself and would only ever agree.
-fn plan_of(plans: &[PlanSample], started_at: DateTime<Utc>) -> Option<PlanSample> {
+///
+/// Beside it, the sample to take its energy from: the plan itself, or, as a leg
+/// planned while parked gets that figure only after leaving, a later one.
+fn plan_of(
+    plans: &[PlanSample],
+    started_at: DateTime<Utc>,
+) -> Option<(PlanSample, Option<PlanSample>)> {
     let settled = started_at + PLAN_SETTLE;
-    plans
+    let chosen = plans
         .iter()
-        .rfind(|plan| plan.source_at <= settled)
-        .filter(|plan| plan.active)
+        .rposition(|plan| plan.source_at <= settled)
+        .filter(|&index| plans[index].active)
         .or_else(|| {
             plans
                 .iter()
-                .find(|plan| plan.active && plan.source_at > settled)
+                .position(|plan| plan.active && plan.source_at > settled)
+        })?;
+    let plan = &plans[chosen];
+    let figure = if planned_energy(plan).is_some() {
+        Some(plan)
+    } else {
+        plans[chosen + 1..]
+            .iter()
+            .take_while(|later| {
+                later.source_at <= started_at + PLAN_ENERGY_WAIT && same_stop(plan, later)
+            })
+            .find(|later| planned_energy(later).is_some())
+    };
+    // One made before leaving and only updated since counts from before, or the
+    // first miles would be missing beside the whole leg's distance.
+    let made_at = plans[..chosen]
+        .iter()
+        .rposition(|earlier| earlier.source_at <= started_at)
+        .filter(|&before| {
+            plan.source_at <= settled
+                && plans[before..chosen]
+                    .iter()
+                    .all(|earlier| earlier.active && same_stop(earlier, plan))
         })
-        .cloned()
+        .map_or(plan.source_at, |before| plans[before].source_at);
+    let basis = PlanSample {
+        source_at: made_at,
+        ..plan.clone()
+    };
+    Some((basis, figure.cloned()))
+}
+
+/// Rows already stored hold leftovers too.
+fn planned_energy(plan: &PlanSample) -> Option<f64> {
+    plan.energy_kwh.filter(|kwh| *kwh >= MIN_PLAN_ENERGY_KWH)
+}
+
+fn same_stop(plan: &PlanSample, later: &PlanSample) -> bool {
+    later.active
+        && matches!(
+            (plan.distance_m, later.distance_m),
+            (Some(before), Some(now)) if (now - before).abs() <= PLAN_DISTANCE_JUMP_M
+        )
+}
+
+/// The energy planned from `plan_at`: what `figure` says was left, plus what had
+/// been used by then, where the battery level can tell.
+async fn planned_kwh(
+    db: &mut PgConnection,
+    trip: &TripSpan,
+    plan_at: DateTime<Utc>,
+    used_kwh: Option<f64>,
+    figure: &PlanSample,
+) -> Result<Option<f64>, sqlx::Error> {
+    let Some(left) = planned_energy(figure) else {
+        return Ok(None);
+    };
+    if figure.source_at == plan_at {
+        return Ok(Some(left));
+    }
+    let (_, used_after) = since_plan(db, trip, figure.source_at).await?;
+    let used_before = used_kwh
+        .zip(used_after)
+        .map_or(0.0, |(all, after)| (all - after).max(0.0));
+    Ok(Some(left + used_before))
 }
 
 /// Miles driven and energy used from the plan to the end of the trip.

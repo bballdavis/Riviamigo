@@ -195,6 +195,27 @@ fn a_plan_is_read_to_the_next_stop() {
 }
 
 #[test]
+fn energy_left_over_from_the_last_leg_is_not_a_figure() {
+    let read = |kwh| plan(vec![place(None)], vec![leg(253_883.0, kwh)], None).energy_kwh;
+    assert_eq!(read(0.00527), None);
+    assert_eq!(read(0.049), None);
+    assert_eq!(read(0.298), Some(0.298));
+    assert_eq!(read(74.147), Some(74.147));
+}
+
+#[test]
+fn a_frame_says_why_it_has_no_temperature() {
+    let gap = |cells| temperature_gap(&battery(cells, None));
+    assert_eq!(gap(None), Some(NoTemperature::Missing));
+    assert_eq!(gap(cells(0.0, 0.0, 0.0)), Some(NoTemperature::AllZero));
+    assert_eq!(
+        gap(cells(20.0, 200.0, 19.0)),
+        Some(NoTemperature::Implausible([20.0, 200.0, 19.0]))
+    );
+    assert_eq!(gap(cells(20.0, 21.0, 19.0)), None);
+}
+
+#[test]
 fn navigation_ending_is_an_inactive_plan() {
     assert_eq!(decode_plan(&[]).unwrap(), Plan::default());
     assert!(!plan(vec![], vec![], None).active);
@@ -255,6 +276,13 @@ fn a_plan_is_stored_at_most_every_minute_unless_navigation_starts_or_ends() {
         distance_m: Some(distance_m),
         ..active(20.0)
     };
+    // Nor does the energy the last stored plan was still waiting for.
+    let waiting = Plan {
+        energy_kwh: None,
+        ..active(0.0)
+    };
+    memory.plan = Some((at(0), waiting));
+    assert!(memory.wants_plan(at(30), &active(74.0)));
     memory.plan = Some((at(0), to(50_000.0)));
     assert!(!memory.wants_plan(at(30), &to(49_000.0)));
     assert!(memory.wants_plan(at(30), &to(12_000.0)));
