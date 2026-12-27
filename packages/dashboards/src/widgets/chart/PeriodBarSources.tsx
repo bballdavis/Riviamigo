@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useChargingChartSeries, useDrivingDays } from '@riviamigo/hooks';
-import type { ChartDefinitionV1, ChargingChartSessionPoint, DrivingDay } from '@riviamigo/types';
+import type { ChartDefinitionV1, ChargingChartSessionPoint, DrivingDay, DrivingTrip, ThemePalette } from '@riviamigo/types';
 import {
   CHART_COLORS,
   PeriodBarChart,
@@ -9,9 +9,10 @@ import {
   type PeriodBarSegment,
   type PeriodBarTooltipRow,
 } from '@riviamigo/ui/charts';
-import { useDocumentTheme } from '@riviamigo/ui/hooks';
+import { useDocumentPalette, useDocumentTheme } from '@riviamigo/ui/hooks';
 import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
 import { groupByPeriod, type ChartPeriod } from '@riviamigo/ui/lib/chartPeriods';
+import { formatAppTime } from '@riviamigo/ui/lib/dateTime';
 import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { formatCurrency, formatDuration, formatKwh, formatMph, formatNumber, formatPercent, formatSmartNumber } from '@riviamigo/ui/lib/utils';
@@ -39,6 +40,12 @@ export function seriesColor(definition: ChartDefinitionV1, field: string, isDark
   const color = definition.series.find((series) => series.y.field === field)?.color;
   if (!color) return CHART_COLORS.accent;
   return color.mode === 'token' ? getChartColor(color.token) : isDark ? color.dark : color.light;
+}
+
+/** Whether a series still has the app's accent, so nobody has picked a color for it. */
+function hasDefaultColor(definition: ChartDefinitionV1, field: string) {
+  const color = definition.series.find((series) => series.y.field === field)?.color;
+  return !color || (color.mode === 'token' && color.token === 'accent');
 }
 
 function sum<T>(items: readonly T[], value: (item: T) => number | null | undefined) {
@@ -285,10 +292,44 @@ export function ChargingCostSource({ definition, chartDefinition, ctx, height, y
 
 // Daily Driving ------------------------------------------------------------
 
+/** How many trips a day's tooltip lists. With its figures it has to fit inside the chart, which is short on a phone. */
+const tripRowsThatFit = (height: number) => (height >= 400 ? 8 : 4);
+
+/**
+ * The colors a day's trips take, in order: the theme's own brand colors first,
+ * then brighter ones for busier days. Picked by hand per theme, so that no two
+ * neighbors look alike in light or dark. RAD has three brand colors, Classic one.
+ */
+export const TRIP_COLORS: Record<ThemePalette, readonly string[]> = {
+  classic: [getChartColor('accent'), routeColor(0), routeColor(3), routeColor(1), routeColor(2)],
+  rad: [getChartColor('series-01'), getChartColor('series-03'), getChartColor('series-02'), getChartColor('series-05'), getChartColor('series-13')],
+};
+
+function routeColor(slot: number) {
+  return `var(--rm-map-route-${slot})`;
+}
+
+type ColoredTrip = DrivingTrip & { color: string };
+
+/** A row per trip. Past the limit, the longest ones and the rest together. */
+function tripRows(trips: readonly ColoredTrip[], formatDistance: (miles: number) => string, maxRows: number): PeriodBarTooltipRow[] {
+  const row = (trip: ColoredTrip) => ({ label: formatAppTime(trip.started_at), color: trip.color, value: formatDistance(trip.distance_miles) });
+  if (trips.length <= maxRows) return trips.map(row);
+  const longest = new Set([...trips].sort((a, b) => b.distance_miles - a.distance_miles).slice(0, maxRows - 1));
+  const rest = trips.filter((trip) => !longest.has(trip));
+  return [
+    ...trips.filter((trip) => longest.has(trip)).map(row),
+    { label: `${rest.length} more`, value: formatDistance(sum(rest, (trip) => trip.distance_miles)) },
+  ];
+}
+
 export function buildDrivingBars(
   days: readonly DrivingDay[],
   period: ChartPeriod,
   color: string,
+  /** Cuts each day's bar into its trips, in these colors. A week or month has too many to tell apart. */
+  tripColors?: readonly string[],
+  maxTripRows = 8,
 ): { data: PeriodBarDatum[]; segments: PeriodBarSegment[] } {
   const distance = resolveDisplayUnit('mi');
   const unit = distance.unit ?? 'mi';
@@ -296,29 +337,45 @@ export function buildDrivingBars(
     const value = distance.convert(miles) ?? 0;
     return `${formatSmartNumber(value, value >= 100 ? 0 : 1)} ${unit}`;
   };
-  const data = groupByPeriod(days, period).map(({ start, items }) => {
+  const groups = groupByPeriod(days, period);
+  const groupTrips = groups.map(({ items }) =>
+    tripColors && period === 'day' ? items.flatMap((item) => item.trips ?? []).filter((trip) => trip.distance_miles > 0) : [],
+  );
+  const data = groups.map(({ start, items }, index) => {
+    const dayTrips = groupTrips[index]!.map((trip, at) => ({ ...trip, color: tripColors![at % tripColors!.length]! }));
+    // One trip needs no list: the Distance row is that trip.
+    const listed = dayTrips.length > 1;
     const miles = sum(items, (item) => item.distance_miles);
     const trips = sum(items, (item) => item.trip_count);
     const seconds = sum(items, (item) => item.duration_seconds);
     const topSpeed = Math.max(0, ...items.map((item) => item.max_speed_mph ?? 0));
     const value = distance.convert(miles) ?? 0;
+    const figures: PeriodBarTooltipRow[] = trips > 0
+      ? [
+          // Under a list of trips the two are its total, on one line.
+          ...(listed
+            ? [{ label: count(trips, 'trip'), value: formatDistance(miles) }]
+            : [
+                { label: 'Distance', color: dayTrips[0]?.color ?? color, value: formatDistance(miles) },
+                { label: 'Trips', value: String(trips) },
+              ]),
+          { label: 'Time driving', value: formatDuration(seconds / 60) },
+          { label: 'Avg trip length', value: formatDistance(miles / trips) },
+          { label: 'Avg speed', value: seconds > 0 ? formatMph(miles / (seconds / 3600)) : '—' },
+          { label: 'Top speed', value: topSpeed > 0 ? formatMph(topSpeed) : '—' },
+        ]
+      : [];
     return {
       start,
       values: { distance: value },
       total: value,
+      ...(dayTrips.length > 0
+        ? { pieces: dayTrips.map((trip) => ({ value: trip.distance_miles, color: trip.color })) }
+        : {}),
       totalLabel: value > 0 ? formatSmartNumber(value, value >= 100 ? 0 : 1) : undefined,
       tooltip: {
-        rows: trips > 0
-          ? [
-              { label: 'Distance', color, value: formatDistance(miles) },
-              { label: 'Trips', value: String(trips) },
-              { label: 'Time driving', value: formatDuration(seconds / 60) },
-              { label: 'Avg trip length', value: formatDistance(miles / trips) },
-              { label: 'Avg speed', value: seconds > 0 ? formatMph(miles / (seconds / 3600)) : '—' },
-              { label: 'Top speed', value: topSpeed > 0 ? formatMph(topSpeed) : '—' },
-            ]
-          : [],
-        summary: [],
+        rows: listed ? tripRows(dayTrips, formatDistance, maxTripRows) : figures,
+        summary: listed ? figures : [],
         ...(trips === 0 ? { note: 'No trips' } : {}),
       },
     } satisfies PeriodBarDatum;
@@ -344,8 +401,11 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
   }, [period, select]);
   const { data, isLoading } = useDrivingDays(ctx.vehicleId, ctx.from, ctx.to, ctx.tripTagFilter);
   const color = seriesColor(chartDefinition, 'distance_miles', isDark);
+  const palette = useDocumentPalette();
+  const tripColors = hasDefaultColor(chartDefinition, 'distance_miles') ? TRIP_COLORS[palette] : undefined;
+  const maxTripRows = tripRowsThatFit(height);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- unit preferences are read while building
-  const bars = React.useMemo(() => buildDrivingBars(data ?? [], period, color), [color, data, period, unitsVersion]);
+  const bars = React.useMemo(() => buildDrivingBars(data ?? [], period, color, tripColors, maxTripRows), [color, data, maxTripRows, period, tripColors, unitsVersion]);
   const distance = resolveDisplayUnit('mi');
   const hasTagFilter = Boolean(ctx.tripTagFilter?.tagIds.length || ctx.tripTagFilter?.untagged);
   return (

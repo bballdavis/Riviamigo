@@ -26,7 +26,8 @@ export function PeriodTooltip({ datum, period }: { datum: PeriodBarDatum; period
             </thead>
           ) : null}
           <tbody className={cn(summary.length > 0 && 'after:block after:h-1 after:content-[\'\']')}>
-            {rows.map((row) => <TooltipRow key={row.label} row={row} valueColumns={valueColumns} />)}
+            {/* By position too: two trips can start in the same minute. */}
+            {rows.map((row, index) => <TooltipRow key={`${index}-${row.label}`} row={row} valueColumns={valueColumns} />)}
           </tbody>
           {summary.length > 0 ? (
             <tbody className={cn(rows.length > 0 && 'border-t border-border before:block before:h-1.5 before:content-[\'\']')}>

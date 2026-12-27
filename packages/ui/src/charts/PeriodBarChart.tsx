@@ -5,6 +5,7 @@ import { PeriodBarPlot } from './PeriodBarPlot';
 import {
   BarSelectionContext,
   type PeriodBarDatum,
+  type PeriodBarPiece,
   type PeriodBarSegment,
   type PeriodBarTooltipRow,
 } from './periodBarShape';
@@ -14,7 +15,7 @@ import { ChartSkeleton } from '../primitives/Skeleton';
 import { periodLabel, type ChartPeriod } from '../lib/chartPeriods';
 import { cn, formatSmartNumber } from '../lib/utils';
 
-export type { PeriodBarDatum, PeriodBarSegment, PeriodBarTooltipRow };
+export type { PeriodBarDatum, PeriodBarPiece, PeriodBarSegment, PeriodBarTooltipRow };
 
 export interface PeriodBarChartProps {
   /** Renderer id, exposed for diagnostics and tests. */

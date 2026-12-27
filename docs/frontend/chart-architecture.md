@@ -82,6 +82,8 @@ Driving fills it from the trips selected in `tripSelectionStore`.
 - `PeriodBarControls.tsx`: the Day, Week, Month control and the legend.
 - `PeriodBarPlot.tsx`: the Recharts drawing.
 - `periodBarShape.tsx`: one bar, its data type, and how it is picked or marked.
+  A datum's `pieces` color parts of the one bar inside its rounded shape; they
+  are not separate `Bar`s, so the bar stays one control.
 - `PeriodTooltip.tsx`: the tooltip table.
 
 Recharts 3 remounts every rectangle whenever a `Bar` renders again, which drops

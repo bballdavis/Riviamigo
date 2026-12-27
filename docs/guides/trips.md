@@ -80,10 +80,20 @@ top right corner. Weeks start on Sunday, and a trip counts on the day it started
 your time zone. Days without a trip keep their empty place, so gaps in your
 driving stay visible.
 
+By **Day**, a bar is cut into that day's trips, with the first trip at the
+bottom. Each trip has its own color, so you can see how long each one was.
+Every day starts with one of your theme's brand colors, the same one each day,
+and busier days move on to brighter colors. After five trips the colors repeat.
+They do not match the route colors on the map. **Week** and **Month** bars are
+one color. Picking a color other than **Accent** for the chart in the chart
+editor also makes every bar that one color.
+
 Hover over a bar for its distance, trips, time driving, average trip length,
-average speed, and top speed. Average speed is distance over time driving, so
-stops during a trip count. The chart follows the page's tag filter when it has
-one. The chart is also in **Charts** on the Overview.
+average speed, and top speed. By **Day**, a day with several trips also lists
+each trip's start time and distance. A day with a lot of trips lists the
+longest ones and adds up the rest. Average speed is distance over time driving,
+so stops during a trip count. The chart follows the page's tag filter when it
+has one. The chart is also in **Charts** on the Overview.
 
 ### Show the trips behind a bar
 

@@ -5,10 +5,13 @@ import type { ChargingChartSessionPoint, DrivingDay } from '@riviamigo/types';
 import { PeriodBarChart } from '@riviamigo/ui/charts';
 import { labelHitsTallerBar, plotTopFor } from '../../../../packages/ui/src/charts/periodBarLayout';
 import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
+import { BUILT_IN_THEMES } from '@riviamigo/themes';
+import { formatAppTime } from '@riviamigo/ui/lib/dateTime';
 import { groupByPeriod, periodAxisLabel, periodLabel, periodStart } from '@riviamigo/ui/lib/chartPeriods';
 import { formatCurrency, setUnitPreferences } from '@riviamigo/ui/lib/utils';
 import {
   buildCostBars,
+  TRIP_COLORS,
   buildDrivingBars,
   buildEnergyBars,
 } from '../../../../packages/dashboards/src/widgets/chart/PeriodBarSources';
@@ -177,6 +180,134 @@ describe('Daily Driving bars', () => {
     expect(rows(buildDrivingBars(days, 'week', 'c').data[0]!)).toEqual({
       Distance: '40 mi', Trips: '3', 'Time driving': '1h 20m', 'Avg trip length': '13.3 mi', 'Avg speed': '30 mph', 'Top speed': '71 mph',
     });
+  });
+
+  const tripDay = (day: string, miles: number[]): DrivingDay => ({
+    day_local: day,
+    day_start: '',
+    trip_count: miles.length,
+    distance_miles: miles.reduce((total, value) => total + value, 0),
+    duration_seconds: 600 * miles.length,
+    max_speed_mph: 60,
+    trips: miles.map((distance_miles, index) => ({ started_at: `${day}T${String(index + 1).padStart(2, '0')}:00:00Z`, distance_miles })),
+  });
+  const [firstColor, secondColor] = TRIP_COLORS.classic;
+
+  it('cuts a day into its trips and lists them above the day’s figures', () => {
+    const [first, second] = buildDrivingBars([tripDay('2026-06-15', [20, 0, 10]), tripDay('2026-06-16', [8])], 'day', 'c', TRIP_COLORS.classic).data;
+    expect(first!.pieces).toEqual([{ value: 20, color: firstColor }, { value: 10, color: secondColor }]);
+    expect(first!.tooltip.rows).toEqual([
+      { label: formatAppTime('2026-06-15T01:00:00Z'), color: firstColor, value: '20 mi' },
+      { label: formatAppTime('2026-06-15T03:00:00Z'), color: secondColor, value: '10 mi' },
+    ]);
+    expect(first!.tooltip.summary.map((row) => row.label)).toEqual(['3 trips', 'Time driving', 'Avg trip length', 'Avg speed', 'Top speed']);
+    expect(first!.tooltip.summary[0]).toEqual({ label: '3 trips', value: '30 mi' });
+    // Each day starts at the first color. One trip keeps the short tooltip, in that color.
+    expect(second!.pieces).toEqual([{ value: 8, color: firstColor }]);
+    expect(second!.tooltip.rows[0]).toEqual({ label: 'Distance', color: firstColor, value: '8 mi' });
+    expect(second!.tooltip.summary).toEqual([]);
+  });
+
+  it.each(['classic', 'rad'] as const)('keeps neighboring trip colors apart in %s', (palette) => {
+    const theme = BUILT_IN_THEMES[palette];
+    const channels = (hex: string) => hex.slice(1).match(/../g)!.map((value) => Number.parseInt(value, 16));
+    for (const mode of ['light', 'dark'] as const) {
+      const colors = TRIP_COLORS[palette].map((color) => {
+        const name = color.slice('var(--rm-'.length, -1);
+        if (name === 'chart-accent') return (theme.chartAliases.accent as { light: string; dark: string })[mode];
+        return (theme.series as Record<string, { light: string; dark: string }>)[name]?.[mode] ?? (theme.tokens[mode] as Record<string, string>)[name]!;
+      });
+      expect(new Set(colors).size).toBe(colors.length);
+      colors.forEach((color, index) => {
+        const next = channels(colors[(index + 1) % colors.length]!);
+        expect(Math.hypot(...channels(color).map((value, at) => value - next[at]!)), `${mode} ${index}`).toBeGreaterThanOrEqual(100);
+      });
+    }
+  });
+
+  it('keeps one color by week and month, with a picked color, and without trips', () => {
+    const tripDays = [tripDay('2026-06-15', [20, 10])];
+    for (const bars of [
+      buildDrivingBars(tripDays, 'week', 'c', TRIP_COLORS.classic),
+      buildDrivingBars(tripDays, 'month', 'c', TRIP_COLORS.classic),
+      buildDrivingBars(tripDays, 'day', 'c'),
+      buildDrivingBars(days, 'day', 'c', TRIP_COLORS.classic),
+    ]) {
+      expect(bars.data[0]!.pieces).toBeUndefined();
+      expect(bars.data[0]!.tooltip.rows[0]).toEqual({ label: 'Distance', color: 'c', value: '30 mi' });
+      expect(bars.data[0]!.tooltip.summary).toEqual([]);
+    }
+  });
+
+  it('lists the longest trips of a long day in start order and adds up the rest', () => {
+    const four = buildDrivingBars([tripDay('2026-06-15', [1, 2, 3, 4])], 'day', 'c', TRIP_COLORS.classic, 4).data[0]!;
+    expect(four.tooltip.rows).toHaveLength(4);
+    const miles = [9, 1, 8, 7, 2, 6, 5, 3, 4, 10];
+    const long = buildDrivingBars([tripDay('2026-06-15', miles)], 'day', 'c', TRIP_COLORS.classic, 4).data[0]!;
+    expect(long.pieces).toHaveLength(10);
+    expect(long.tooltip.rows.map((row) => row.value)).toEqual(['9 mi', '8 mi', '10 mi', '28 mi']);
+    expect(long.tooltip.rows.at(-1)).toEqual({ label: '7 more', value: '28 mi' });
+  });
+});
+
+describe('PeriodBarChart bar pieces', () => {
+  const pieces = [{ value: 10, color: 'red' }, { value: 30, color: 'blue' }];
+  const data = ['2026-06-14', '2026-06-15'].map((start) => ({
+    start,
+    values: { a: 40 },
+    pieces,
+    total: 40,
+    totalLabel: '40',
+    tooltip: { rows: [{ label: '8:00 AM', value: '10' }, { label: '8:00 AM', value: '30' }], summary: [] },
+  }));
+  // The same array every render: a new one remounts the bars.
+  const segments = [{ key: 'a', label: 'A', color: 'green' }];
+  const chart = (selectedStart: string | null, onSelectPeriod: (start: string) => void) => (
+    <PeriodBarChart renderer="test" label="Distance" axisLabel="mi" period="day" onPeriodChange={() => {}}
+      segments={segments} data={data} selectedStart={selectedStart} onSelectPeriod={onSelectPeriod} />
+  );
+  let restore: () => void;
+  beforeEach(() => {
+    const spy = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ left: 0, top: 0, width: 640, height: 240, right: 640, bottom: 240, x: 0, y: 0, toJSON: () => ({}) });
+    restore = () => spy.mockRestore();
+  });
+  afterEach(() => restore());
+
+  it('draws the pieces bottom up inside one button that survives selection', async () => {
+    const onSelect = vi.fn();
+    const view = render(chart(null, onSelect));
+    await waitFor(() => expect(screen.getAllByTestId('period-segment')).toHaveLength(2));
+    const bar = screen.getAllByTestId('period-segment')[0]!;
+    expect(screen.getAllByRole('button', { name: /: 40$/ })).toHaveLength(2);
+
+    const group = bar.parentElement!;
+    const clip = group.querySelector('clipPath')!;
+    expect(clip.querySelector('path')!.getAttribute('d')).toBe(bar.getAttribute('d'));
+    expect(clip.id).toMatch(/^[\w-]+$/);
+    expect(document.querySelectorAll('clipPath[id^="period-bar-"]')).toHaveLength(2);
+    expect(new Set([...document.querySelectorAll('clipPath[id^="period-bar-"]')].map((node) => node.id)).size).toBe(2);
+    expect(group.querySelector('g')!.getAttribute('clip-path')).toBe(`url(#${clip.id})`);
+
+    const [bottom, top] = [...group.querySelectorAll('rect')].map((rect) => ({
+      fill: rect.getAttribute('fill'), y: Number(rect.getAttribute('y')), height: Number(rect.getAttribute('height')),
+    }));
+    expect([bottom!.fill, top!.fill]).toEqual(['red', 'blue']);
+    expect(top!.height).toBeCloseTo(bottom!.height * 3);
+    expect(top!.y + top!.height).toBeCloseTo(bottom!.y);
+
+    bar.focus();
+    fireEvent.click(bar);
+    expect(onSelect).toHaveBeenCalledWith('2026-06-14');
+    view.rerender(chart('2026-06-15', onSelect));
+    expect(screen.getAllByTestId('period-segment')[0]).toBe(bar);
+    expect(document.activeElement).toBe(bar);
+    // The pieces dim with their bar, and only the picked one is outlined.
+    expect(group.querySelector('g')!.getAttribute('opacity')).toBe(bar.getAttribute('fill-opacity'));
+    const picked = screen.getAllByTestId('period-segment')[1]!;
+    expect(Number(bar.getAttribute('fill-opacity'))).toBeLessThan(Number(picked.getAttribute('fill-opacity')));
+    expect(picked).toHaveAttribute('stroke-width', '2');
+    expect(bar).not.toHaveAttribute('stroke');
   });
 });
 
