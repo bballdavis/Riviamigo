@@ -20,3 +20,27 @@ export function pickRouteColorSlot(usedSlots: readonly number[], paletteSize: nu
   }
   return best;
 }
+
+/**
+ * The order to use the palette in where colors touch. In map order two
+ * neighbors (amber, coral) look alike in Classic; this order keeps neighbors
+ * apart in every theme.
+ */
+export const ROUTE_COLOR_ROTATION = [0, 3, 4, 2, 1, 5] as const;
+
+/**
+ * Palette slots for the pieces of consecutive bars, given each bar's piece
+ * count. The rotation carries on from bar to bar, and a bar that would open in
+ * the same color as the last one with pieces skips a step.
+ */
+export function rotateRouteColorSlots(pieceCounts: readonly number[]): number[][] {
+  const slotAt = (step: number) => ROUTE_COLOR_ROTATION[step % ROUTE_COLOR_ROTATION.length]!;
+  let step = 0;
+  let previousFirst: number | undefined;
+  return pieceCounts.map((count) => {
+    if (count <= 0) return [];
+    if (slotAt(step) === previousFirst) step += 1;
+    previousFirst = slotAt(step);
+    return Array.from({ length: count }, () => slotAt(step++));
+  });
+}

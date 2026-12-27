@@ -719,6 +719,12 @@ export interface ChargingChartSessionPoint {
 
 export type ChargeCostGroup = 'home' | 'away_ac' | 'dc' | 'unknown';
 
+/** One trip inside a day's totals. */
+export interface DrivingTrip {
+  started_at: string;
+  distance_miles: number;
+}
+
 /** Trips totalled for one local day. Days without a trip are not returned. */
 export interface DrivingDay {
   /** `YYYY-MM-DD` in the app timezone. */
@@ -728,6 +734,8 @@ export interface DrivingDay {
   distance_miles: number;
   duration_seconds: number;
   max_speed_mph: number | null;
+  /** The day's trips in start order. An older server does not send them. */
+  trips?: DrivingTrip[];
 }
 
 /** One local day of `GET /v1/trips/cost-per-mile`. */

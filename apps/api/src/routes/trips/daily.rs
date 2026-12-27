@@ -10,7 +10,7 @@ use axum::{
     Json,
 };
 use chrono::{DateTime, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -22,6 +22,14 @@ use crate::{
     routes::charging::day_start_from_label,
     routes::trip_tag_filter::{require_known_vehicle_tags, sql_predicate, TripTagFilter},
 };
+
+/// One trip inside a day's totals.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DrivingTrip {
+    pub started_at: DateTime<Utc>,
+    /// Zero where the trip has no recorded distance.
+    pub distance_miles: f64,
+}
 
 /// One local day with at least one trip. Days without trips are not returned.
 #[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
@@ -37,6 +45,9 @@ pub struct DrivingDay {
     pub duration_seconds: i64,
     /// The highest top speed of the day's trips; null without speed readings.
     pub max_speed_mph: Option<f64>,
+    /// The day's trips in start order, from the same rows as the totals.
+    #[sqlx(json)]
+    pub trips: Vec<DrivingTrip>,
 }
 
 pub async fn load_driving_days(
@@ -55,7 +66,11 @@ pub async fn load_driving_days(
                 COALESCE(sum(t.distance_miles), 0)::float8 AS distance_miles,
                 COALESCE(sum(COALESCE(t.duration_seconds::float8,
                     EXTRACT(EPOCH FROM (t.ended_at - t.started_at)))), 0)::bigint AS duration_seconds,
-                max(NULLIF(t.max_speed_mph, 0))::float8 AS max_speed_mph
+                max(NULLIF(t.max_speed_mph, 0))::float8 AS max_speed_mph,
+                json_agg(json_build_object(
+                    'started_at', t.started_at,
+                    'distance_miles', COALESCE(t.distance_miles, 0)
+                ) ORDER BY t.started_at, t.id) AS trips
          FROM riviamigo.trips t
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
          {tags} GROUP BY 1 ORDER BY 1",
