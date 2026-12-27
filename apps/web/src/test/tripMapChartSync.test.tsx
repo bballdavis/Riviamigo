@@ -120,7 +120,7 @@ describe('TripMapChart', () => {
   });
 
   it('shows a loading indicator instead of tile errors while the first tiles load', async () => {
-    const mockMap = new MockMap();
+    const mockMap = Object.assign(new MockMap(), { refreshTiles: vi.fn() });
     mockMap.sources.set('planet', { type: 'vector', setData: vi.fn() } as never);
     const mapLoader = vi.fn(async () => ({ Map: vi.fn(function Map() { return mockMap; }) }));
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
