@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useChargingChartSeries, useDrivingDays } from '@riviamigo/hooks';
-import type { ChartDefinitionV1, ChargingChartSessionPoint, DrivingDay, DrivingTrip } from '@riviamigo/types';
+import type { ChartDefinitionV1, ChargingChartSessionPoint, DrivingDay, DrivingTrip, ThemePalette } from '@riviamigo/types';
 import {
   CHART_COLORS,
   PeriodBarChart,
@@ -9,11 +9,10 @@ import {
   type PeriodBarSegment,
   type PeriodBarTooltipRow,
 } from '@riviamigo/ui/charts';
-import { useDocumentTheme } from '@riviamigo/ui/hooks';
+import { useDocumentPalette, useDocumentTheme } from '@riviamigo/ui/hooks';
 import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
 import { groupByPeriod, type ChartPeriod } from '@riviamigo/ui/lib/chartPeriods';
 import { formatAppTime } from '@riviamigo/ui/lib/dateTime';
-import { stackedRouteColorSlot } from '@riviamigo/ui/lib/routeColors';
 import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { formatCurrency, formatDuration, formatKwh, formatMph, formatNumber, formatPercent, formatSmartNumber } from '@riviamigo/ui/lib/utils';
@@ -296,6 +295,20 @@ export function ChargingCostSource({ definition, chartDefinition, ctx, height, y
 /** How many trips a day's tooltip lists. With its figures it has to fit inside the chart, which is short on a phone. */
 const tripRowsThatFit = (height: number) => (height >= 400 ? 8 : 4);
 
+/**
+ * The colors a day's trips take, in order: the theme's own brand colors first,
+ * then brighter ones for busier days. Picked by hand per theme, so that no two
+ * neighbors look alike in light or dark. RAD has three brand colors, Classic one.
+ */
+export const TRIP_COLORS: Record<ThemePalette, readonly string[]> = {
+  classic: [getChartColor('accent'), routeColor(0), routeColor(3), routeColor(1), routeColor(2)],
+  rad: [getChartColor('series-01'), getChartColor('series-03'), getChartColor('series-02'), getChartColor('series-05'), getChartColor('series-13')],
+};
+
+function routeColor(slot: number) {
+  return `var(--rm-map-route-${slot})`;
+}
+
 type ColoredTrip = DrivingTrip & { color: string };
 
 /** A row per trip. Past the limit, the longest ones and the rest together. */
@@ -314,8 +327,8 @@ export function buildDrivingBars(
   days: readonly DrivingDay[],
   period: ChartPeriod,
   color: string,
-  /** Cuts each day's bar into its trips. A week or month has too many to tell apart. */
-  colorTrips = false,
+  /** Cuts each day's bar into its trips, in these colors. A week or month has too many to tell apart. */
+  tripColors?: readonly string[],
   maxTripRows = 8,
 ): { data: PeriodBarDatum[]; segments: PeriodBarSegment[] } {
   const distance = resolveDisplayUnit('mi');
@@ -326,10 +339,10 @@ export function buildDrivingBars(
   };
   const groups = groupByPeriod(days, period);
   const groupTrips = groups.map(({ items }) =>
-    colorTrips && period === 'day' ? items.flatMap((item) => item.trips ?? []).filter((trip) => trip.distance_miles > 0) : [],
+    tripColors && period === 'day' ? items.flatMap((item) => item.trips ?? []).filter((trip) => trip.distance_miles > 0) : [],
   );
   const data = groups.map(({ start, items }, index) => {
-    const dayTrips = groupTrips[index]!.map((trip, at) => ({ ...trip, color: `var(--rm-map-route-${stackedRouteColorSlot(at)})` }));
+    const dayTrips = groupTrips[index]!.map((trip, at) => ({ ...trip, color: tripColors![at % tripColors!.length]! }));
     // One trip needs no list: the Distance row is that trip.
     const listed = dayTrips.length > 1;
     const miles = sum(items, (item) => item.distance_miles);
@@ -388,10 +401,11 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
   }, [period, select]);
   const { data, isLoading } = useDrivingDays(ctx.vehicleId, ctx.from, ctx.to, ctx.tripTagFilter);
   const color = seriesColor(chartDefinition, 'distance_miles', isDark);
-  const colorTrips = hasDefaultColor(chartDefinition, 'distance_miles');
+  const palette = useDocumentPalette();
+  const tripColors = hasDefaultColor(chartDefinition, 'distance_miles') ? TRIP_COLORS[palette] : undefined;
   const maxTripRows = tripRowsThatFit(height);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- unit preferences are read while building
-  const bars = React.useMemo(() => buildDrivingBars(data ?? [], period, color, colorTrips, maxTripRows), [color, colorTrips, data, maxTripRows, period, unitsVersion]);
+  const bars = React.useMemo(() => buildDrivingBars(data ?? [], period, color, tripColors, maxTripRows), [color, data, maxTripRows, period, tripColors, unitsVersion]);
   const distance = resolveDisplayUnit('mi');
   const hasTagFilter = Boolean(ctx.tripTagFilter?.tagIds.length || ctx.tripTagFilter?.untagged);
   return (

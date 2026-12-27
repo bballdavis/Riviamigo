@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pickRouteColorSlot, stackedRouteColorSlot, ROUTE_COLOR_COUNT } from './routeColors';
+import { pickRouteColorSlot, ROUTE_COLOR_COUNT } from './routeColors';
 
 describe('pickRouteColorSlot', () => {
   it('starts at the first color', () => {
@@ -21,18 +21,5 @@ describe('pickRouteColorSlot', () => {
 
   it('ignores slots outside the palette', () => {
     expect(pickRouteColorSlot([-1, 99])).toBe(0);
-  });
-});
-
-describe('stackedRouteColorSlot', () => {
-  const slots = Array.from({ length: 14 }, (_, index) => stackedRouteColorSlot(index));
-
-  it('uses every color once before repeating', () => {
-    expect(slots.slice(0, 7)).toEqual([0, 3, 4, 2, 1, 5, 0]);
-    expect(new Set(slots.slice(0, ROUTE_COLOR_COUNT)).size).toBe(ROUTE_COLOR_COUNT);
-  });
-
-  it('never puts a color beside itself', () => {
-    slots.slice(1).forEach((slot, index) => expect(slot).not.toBe(slots[index]));
   });
 });

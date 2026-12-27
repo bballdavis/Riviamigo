@@ -5,11 +5,13 @@ import type { ChargingChartSessionPoint, DrivingDay } from '@riviamigo/types';
 import { PeriodBarChart } from '@riviamigo/ui/charts';
 import { labelHitsTallerBar, plotTopFor } from '../../../../packages/ui/src/charts/periodBarLayout';
 import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
+import { BUILT_IN_THEMES } from '@riviamigo/themes';
 import { formatAppTime } from '@riviamigo/ui/lib/dateTime';
 import { groupByPeriod, periodAxisLabel, periodLabel, periodStart } from '@riviamigo/ui/lib/chartPeriods';
 import { formatCurrency, setUnitPreferences } from '@riviamigo/ui/lib/utils';
 import {
   buildCostBars,
+  TRIP_COLORS,
   buildDrivingBars,
   buildEnergyBars,
 } from '../../../../packages/dashboards/src/widgets/chart/PeriodBarSources';
@@ -189,30 +191,47 @@ describe('Daily Driving bars', () => {
     max_speed_mph: 60,
     trips: miles.map((distance_miles, index) => ({ started_at: `${day}T${String(index + 1).padStart(2, '0')}:00:00Z`, distance_miles })),
   });
-  const route = (slot: number) => `var(--rm-map-route-${slot})`;
+  const [firstColor, secondColor] = TRIP_COLORS.classic;
 
   it('cuts a day into its trips and lists them above the day’s figures', () => {
-    const [first, second] = buildDrivingBars([tripDay('2026-06-15', [20, 0, 10]), tripDay('2026-06-16', [8])], 'day', 'c', true).data;
-    expect(first!.pieces).toEqual([{ value: 20, color: route(0) }, { value: 10, color: route(3) }]);
+    const [first, second] = buildDrivingBars([tripDay('2026-06-15', [20, 0, 10]), tripDay('2026-06-16', [8])], 'day', 'c', TRIP_COLORS.classic).data;
+    expect(first!.pieces).toEqual([{ value: 20, color: firstColor }, { value: 10, color: secondColor }]);
     expect(first!.tooltip.rows).toEqual([
-      { label: formatAppTime('2026-06-15T01:00:00Z'), color: route(0), value: '20 mi' },
-      { label: formatAppTime('2026-06-15T03:00:00Z'), color: route(3), value: '10 mi' },
+      { label: formatAppTime('2026-06-15T01:00:00Z'), color: firstColor, value: '20 mi' },
+      { label: formatAppTime('2026-06-15T03:00:00Z'), color: secondColor, value: '10 mi' },
     ]);
     expect(first!.tooltip.summary.map((row) => row.label)).toEqual(['3 trips', 'Time driving', 'Avg trip length', 'Avg speed', 'Top speed']);
     expect(first!.tooltip.summary[0]).toEqual({ label: '3 trips', value: '30 mi' });
     // Each day starts at the first color. One trip keeps the short tooltip, in that color.
-    expect(second!.pieces).toEqual([{ value: 8, color: route(0) }]);
-    expect(second!.tooltip.rows[0]).toEqual({ label: 'Distance', color: route(0), value: '8 mi' });
+    expect(second!.pieces).toEqual([{ value: 8, color: firstColor }]);
+    expect(second!.tooltip.rows[0]).toEqual({ label: 'Distance', color: firstColor, value: '8 mi' });
     expect(second!.tooltip.summary).toEqual([]);
+  });
+
+  it.each(['classic', 'rad'] as const)('keeps neighboring trip colors apart in %s', (palette) => {
+    const theme = BUILT_IN_THEMES[palette];
+    const channels = (hex: string) => hex.slice(1).match(/../g)!.map((value) => Number.parseInt(value, 16));
+    for (const mode of ['light', 'dark'] as const) {
+      const colors = TRIP_COLORS[palette].map((color) => {
+        const name = color.slice('var(--rm-'.length, -1);
+        if (name === 'chart-accent') return (theme.chartAliases.accent as { light: string; dark: string })[mode];
+        return (theme.series as Record<string, { light: string; dark: string }>)[name]?.[mode] ?? (theme.tokens[mode] as Record<string, string>)[name]!;
+      });
+      expect(new Set(colors).size).toBe(colors.length);
+      colors.forEach((color, index) => {
+        const next = channels(colors[(index + 1) % colors.length]!);
+        expect(Math.hypot(...channels(color).map((value, at) => value - next[at]!)), `${mode} ${index}`).toBeGreaterThanOrEqual(100);
+      });
+    }
   });
 
   it('keeps one color by week and month, with a picked color, and without trips', () => {
     const tripDays = [tripDay('2026-06-15', [20, 10])];
     for (const bars of [
-      buildDrivingBars(tripDays, 'week', 'c', true),
-      buildDrivingBars(tripDays, 'month', 'c', true),
+      buildDrivingBars(tripDays, 'week', 'c', TRIP_COLORS.classic),
+      buildDrivingBars(tripDays, 'month', 'c', TRIP_COLORS.classic),
       buildDrivingBars(tripDays, 'day', 'c'),
-      buildDrivingBars(days, 'day', 'c', true),
+      buildDrivingBars(days, 'day', 'c', TRIP_COLORS.classic),
     ]) {
       expect(bars.data[0]!.pieces).toBeUndefined();
       expect(bars.data[0]!.tooltip.rows[0]).toEqual({ label: 'Distance', color: 'c', value: '30 mi' });
@@ -221,10 +240,10 @@ describe('Daily Driving bars', () => {
   });
 
   it('lists the longest trips of a long day in start order and adds up the rest', () => {
-    const four = buildDrivingBars([tripDay('2026-06-15', [1, 2, 3, 4])], 'day', 'c', true, 4).data[0]!;
+    const four = buildDrivingBars([tripDay('2026-06-15', [1, 2, 3, 4])], 'day', 'c', TRIP_COLORS.classic, 4).data[0]!;
     expect(four.tooltip.rows).toHaveLength(4);
     const miles = [9, 1, 8, 7, 2, 6, 5, 3, 4, 10];
-    const long = buildDrivingBars([tripDay('2026-06-15', miles)], 'day', 'c', true, 4).data[0]!;
+    const long = buildDrivingBars([tripDay('2026-06-15', miles)], 'day', 'c', TRIP_COLORS.classic, 4).data[0]!;
     expect(long.pieces).toHaveLength(10);
     expect(long.tooltip.rows.map((row) => row.value)).toEqual(['9 mi', '8 mi', '10 mi', '28 mi']);
     expect(long.tooltip.rows.at(-1)).toEqual({ label: '7 more', value: '28 mi' });
