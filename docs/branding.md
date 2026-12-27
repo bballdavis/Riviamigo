@@ -105,7 +105,8 @@ six map colors in order before repeating. Explicit route colors still take
 precedence. Trips stacked in one Daily Driving bar use `TRIP_COLORS` from
 `packages/dashboards/src/widgets/chart/PeriodBarSources.tsx`: a short list per
 built-in theme that opens with its brand colors (orange in Classic; gold, teal,
-and red-orange in RAD) and moves to brighter ones on busier days.
+and red-orange in RAD), moves to brighter ones on busier days, and repeats after
+five.
 
 Chart definitions persist theme-independent tokens or literal light/dark custom
 colors. New categorical series use `series-01` through `series-16`; legacy names
