@@ -200,9 +200,9 @@ describe('Daily Driving bars', () => {
     ]);
     expect(first!.tooltip.summary.map((row) => row.label)).toEqual(['3 trips', 'Time driving', 'Avg trip length', 'Avg speed', 'Top speed']);
     expect(first!.tooltip.summary[0]).toEqual({ label: '3 trips', value: '30 mi' });
-    // One trip keeps the short tooltip, in that trip's color.
-    expect(second!.pieces).toEqual([{ value: 8, color: route(4) }]);
-    expect(second!.tooltip.rows[0]).toEqual({ label: 'Distance', color: route(4), value: '8 mi' });
+    // Each day starts at the first color. One trip keeps the short tooltip, in that color.
+    expect(second!.pieces).toEqual([{ value: 8, color: route(0) }]);
+    expect(second!.tooltip.rows[0]).toEqual({ label: 'Distance', color: route(0), value: '8 mi' });
     expect(second!.tooltip.summary).toEqual([]);
   });
 

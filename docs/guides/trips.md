@@ -82,8 +82,8 @@ driving stay visible.
 
 By **Day**, a bar is cut into that day's trips, with the first trip at the
 bottom. Each trip has its own color, so you can see how long each one was.
-The colors repeat from one bar to the next. They do not match the route colors
-on the map, and they do not mean anything about the trip. **Week** and
+Every day uses the same order, so the first trip of a day is always the same
+color. The colors do not match the route colors on the map. **Week** and
 **Month** bars are one color. Picking a color for the chart in the chart editor
 also makes every bar that one color.
 

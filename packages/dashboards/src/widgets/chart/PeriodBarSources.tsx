@@ -13,7 +13,7 @@ import { useDocumentTheme } from '@riviamigo/ui/hooks';
 import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
 import { groupByPeriod, type ChartPeriod } from '@riviamigo/ui/lib/chartPeriods';
 import { formatAppTime } from '@riviamigo/ui/lib/dateTime';
-import { rotateRouteColorSlots } from '@riviamigo/ui/lib/routeColors';
+import { stackedRouteColorSlot } from '@riviamigo/ui/lib/routeColors';
 import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { formatCurrency, formatDuration, formatKwh, formatMph, formatNumber, formatPercent, formatSmartNumber } from '@riviamigo/ui/lib/utils';
@@ -328,9 +328,8 @@ export function buildDrivingBars(
   const groupTrips = groups.map(({ items }) =>
     colorTrips && period === 'day' ? items.flatMap((item) => item.trips ?? []).filter((trip) => trip.distance_miles > 0) : [],
   );
-  const slots = rotateRouteColorSlots(groupTrips.map((trips) => trips.length));
   const data = groups.map(({ start, items }, index) => {
-    const dayTrips = groupTrips[index]!.map((trip, at) => ({ ...trip, color: `var(--rm-map-route-${slots[index]![at]})` }));
+    const dayTrips = groupTrips[index]!.map((trip, at) => ({ ...trip, color: `var(--rm-map-route-${stackedRouteColorSlot(at)})` }));
     // One trip needs no list: the Distance row is that trip.
     const listed = dayTrips.length > 1;
     const miles = sum(items, (item) => item.distance_miles);
