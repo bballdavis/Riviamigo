@@ -742,7 +742,7 @@ export function TripMapChart({
         let completeWhenLost = false;
         let cameraWhenLost = cameraRef.current;
         map.on('webglcontextlost', () => {
-          completeWhenLost = isLoadedRef.current && !tilesLoadingRef.current;
+          completeWhenLost = isLoadedRef.current && !tilesLoadingRef.current && !recovery.rebuildPending();
           cameraWhenLost = cameraRef.current;
           isLoadedRef.current = false;
           recovery.contextLost();

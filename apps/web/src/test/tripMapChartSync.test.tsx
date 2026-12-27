@@ -1520,6 +1520,20 @@ describe('TripMapChart recovery from a blank map', () => {
     expect(maps).toHaveLength(2);
   });
 
+  it('does not reuse a map that was about to be built again when its context went', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('error', tileFailure(1));
+    await emit('load');
+    await emit('idle');
+    await advance(MAP_RETRY_DELAYS_MS[0]);
+    await emit('error', { error: Object.assign(new Error('Bad gateway'), { status: 502 }), sourceId: 'openmaptiles' });
+    await emit('webglcontextlost');
+    await emit('webglcontextrestored');
+    await advance(MAP_CONTEXT_RESTORE_WAIT_MS);
+    expect(maps).toHaveLength(2);
+  });
+
   it('leaves a hole for a raster tile that keeps failing beside tiles that loaded', async () => {
     const { maps, advance, emit } = setup();
     await advance(0);
