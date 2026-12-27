@@ -122,7 +122,7 @@ function NameDriversButton({ unnamed, onClick }: { unnamed: boolean; onClick: ()
       )}
     >
       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-      {unnamed ? <span className="hidden @min-[12rem]/chip:inline">Add name</span> : null}
+      {unnamed ? <span className="hidden self-baseline @min-[12rem]/chip:inline">Add name</span> : null}
     </button>
   );
 }
