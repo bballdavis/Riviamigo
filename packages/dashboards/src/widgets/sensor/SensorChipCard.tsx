@@ -269,8 +269,9 @@ export function SensorChipCard({
             {inlineSecondary ? (
               <span className="ml-1 min-w-0 truncate font-mono text-sm tabular-nums text-fg-tertiary">{inlineSecondary}</span>
             ) : null}
-            {/* The narrowest chips have no room beside the value, so there every badge goes under it. */}
-            {valueBadge ? <span className="flex shrink-0 self-center @max-[7.25rem]/chip:basis-full">{valueBadge}</span> : null}
+            {/* Small text here sits on the value's baseline. A badge that starts with an icon puts `self-baseline` on its text.
+                The narrowest chips have no room beside the value, so there every badge goes under it. */}
+            {valueBadge ? <span className="flex shrink-0 @max-[7.25rem]/chip:basis-full">{valueBadge}</span> : null}
           </div>
           {footnote}
           {secondary ? <p className="mt-0.5 truncate text-xs text-fg-tertiary">{secondary}</p> : null}
@@ -288,13 +289,13 @@ const MARK_TONE: Record<SensorChipMark['tone'], string> = {
 
 function ChipMark({ mark, title, opensInfo }: { mark: SensorChipMark; title: string; opensInfo: boolean }) {
   const className = cn(
-    'relative mr-auto inline-flex shrink-0 items-center gap-0.5 self-center whitespace-nowrap rounded text-xs font-medium tabular-nums @min-[12rem]/chip:ml-1',
+    'relative mr-auto inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded text-xs font-medium tabular-nums @min-[12rem]/chip:ml-1',
     MARK_TONE[mark.tone],
   );
   const content = (
     <>
       <AppIcon icon={mark.icon} aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-      {mark.text ? <span aria-hidden="true">{mark.text}</span> : null}
+      {mark.text ? <span aria-hidden="true" className="self-baseline">{mark.text}</span> : null}
     </>
   );
   const label = `${title}: ${mark.label}`;

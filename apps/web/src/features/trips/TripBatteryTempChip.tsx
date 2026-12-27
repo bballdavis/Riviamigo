@@ -50,8 +50,8 @@ export function TripBatteryTempChip({ trip }: { trip: Trip }) {
       valueBadge={limited.length && temperature ? (
         <span className="inline-flex items-center gap-1 rounded-md border border-status-info/30 bg-status-info/10 p-1 text-xs font-medium text-status-info @min-[8.5rem]/chip:px-1.5">
           <Snowflake className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="sr-only @min-[8.5rem]/chip:not-sr-only">Limited</span>
-          <span className="sr-only @min-[12rem]/chip:not-sr-only">by cold</span>
+          <span className="sr-only self-baseline @min-[8.5rem]/chip:not-sr-only">Limited</span>
+          <span className="sr-only self-baseline @min-[12rem]/chip:not-sr-only">by cold</span>
         </span>
       ) : null}
       info={info}

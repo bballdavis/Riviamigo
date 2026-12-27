@@ -103,7 +103,7 @@ export function TripSummaryChips({ trip, loading, vehicleId, canEdit, avgSpeed, 
         valueBadge={trip?.trailer_connected ? (
           <span className="inline-flex items-center text-xs text-fg-tertiary">
             <Caravan className="h-3.5 w-3.5 @min-[12rem]/chip:hidden" aria-hidden="true" />
-            <span className="sr-only @min-[12rem]/chip:not-sr-only">With trailer</span>
+            <span className="sr-only self-baseline @min-[12rem]/chip:not-sr-only">With trailer</span>
           </span>
         ) : null}
         info={trip?.efficiency_wh_mi == null
