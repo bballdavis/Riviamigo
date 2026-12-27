@@ -1,5 +1,6 @@
-//! Migration 0066 converts altitude that Home Assistant imports stored in feet
-//! or miles, and leaves alone every import that was right or cannot be judged.
+//! Migrations 0066 and 0068 convert altitude that Home Assistant imports stored
+//! in feet or miles, and leave alone every import that was right or cannot be
+//! judged.
 //! Needs the local TimescaleDB.
 
 mod support;
@@ -8,7 +9,17 @@ use sqlx::{postgres::PgPoolOptions, PgPool};
 use support::TestDatabase;
 use uuid::Uuid;
 
-const REPAIR_SQL: &str = include_str!("../migrations/0066_imported_altitude_units.sql");
+const REPAIRS: [&str; 2] = [
+    include_str!("../migrations/0066_imported_altitude_units.sql"),
+    include_str!("../migrations/0068_imported_altitude_feet.sql"),
+];
+
+/// Both repairs, in order, as an upgrade runs them.
+async fn repair(pool: &PgPool) {
+    for sql in REPAIRS {
+        sqlx::raw_sql(sql).execute(pool).await.expect("repair");
+    }
+}
 
 async fn test_pool() -> (TestDatabase, PgPool) {
     let database = TestDatabase::create("riviamigo_altitude_repair_test").await;
@@ -86,6 +97,27 @@ impl Vehicle<'_> {
         .expect("insert import");
         self.write(Some(import), readings).await;
         import
+    }
+
+    /// The import was run by the vehicle's owner, who chose metric units.
+    async fn made_by_a_metric_account(&self, import: Uuid) {
+        sqlx::query(
+            "INSERT INTO riviamigo.user_preferences (user_id, unit_mode)
+             SELECT user_id, 'metric' FROM riviamigo.vehicles WHERE id = $1",
+        )
+        .bind(self.id)
+        .execute(self.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE riviamigo.history_imports
+             SET created_by = (SELECT user_id FROM riviamigo.vehicles WHERE id = $1) WHERE id = $2",
+        )
+        .bind(self.id)
+        .bind(import)
+        .execute(self.pool)
+        .await
+        .unwrap();
     }
 
     /// Altitudes the import holds after the repair, whole meters, in order.
@@ -313,10 +345,7 @@ async fn only_altitude_in_the_wrong_unit_is_converted() {
         let import = vehicle.import(source, metrics, readings).await;
         imports.push((name, vehicle, import, expected, collected));
     }
-    sqlx::raw_sql(REPAIR_SQL)
-        .execute(&pool)
-        .await
-        .expect("repair");
+    repair(&pool).await;
     for (name, vehicle, import, expected, collected) in &imports {
         assert_eq!(&vehicle.altitudes(*import).await, *expected, "{name}");
         let untouched: Vec<f64> = sqlx::query_scalar(
@@ -345,23 +374,7 @@ async fn metric_accounts_and_imports_without_statistics_are_left_alone() {
     metric.write(None, &[(0, 245, Some(344.0))]).await;
     let high = [30, 90, 150, 210].map(|minute| (0, minute, Some(1128.0)));
     let driven_down = metric.import(HA, &["altitude_m"], &high).await;
-    sqlx::query(
-        "INSERT INTO riviamigo.user_preferences (user_id, unit_mode)
-         SELECT user_id, 'metric' FROM riviamigo.vehicles WHERE id = $1",
-    )
-    .bind(metric.id)
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "UPDATE riviamigo.history_imports
-         SET created_by = (SELECT user_id FROM riviamigo.vehicles WHERE id = $1) WHERE id = $2",
-    )
-    .bind(metric.id)
-    .bind(driven_down)
-    .execute(&pool)
-    .await
-    .unwrap();
+    metric.made_by_a_metric_account(driven_down).await;
 
     // Only detailed history, so a small altitude is meters at sea level.
     let coast = Vehicle {
@@ -383,10 +396,298 @@ async fn metric_accounts_and_imports_without_statistics_are_left_alone() {
     .await
     .unwrap();
 
-    sqlx::raw_sql(REPAIR_SQL)
-        .execute(&pool)
-        .await
-        .expect("repair");
+    repair(&pool).await;
     assert_eq!(metric.altitudes(driven_down).await, [1128; 4]);
     assert_eq!(coast.altitudes(detailed).await, [3, 3]);
+}
+
+/// One reading an hour from `minute` after midnight on `day`.
+fn hours(day: i32, minute: i32, heights: &[f64]) -> Vec<Reading> {
+    (0i32..)
+        .zip(heights)
+        .map(|(hour, height)| (day, hour * 60 + minute, Some(*height)))
+        .collect()
+}
+
+/// Two days at home with an outing each day, as one height an hour. The
+/// height changes three times.
+fn two_days(home: f64, out: f64) -> Vec<f64> {
+    (0..48)
+        .map(|hour| if hour % 24 < 20 { home } else { out })
+        .collect()
+}
+
+const FEET: f64 = 1.0 / 0.3048;
+
+/// An import from midnight on day 1, and what Riviamigo collected.
+struct Case {
+    source: &'static str,
+    metrics: &'static [&'static str],
+    /// The true heights, one an hour.
+    truth: Vec<f64>,
+    /// What the import stored them times.
+    stored: f64,
+    /// Minutes of each hour at which it has other sensors in detail.
+    detail: &'static [i32],
+    /// Detailed altitude a minute apart, which was only accepted in meters.
+    detailed_altitude: &'static [f64],
+    collected: Vec<Reading>,
+    /// Whoever imported it chose metric units.
+    metric: bool,
+}
+
+impl Default for Case {
+    /// In feet, high up, with everything needed to know it.
+    fn default() -> Self {
+        Self {
+            source: HA,
+            metrics: &["altitude_m", "speed_mph"],
+            truth: two_days(1280.0, 1400.0),
+            stored: FEET,
+            detail: &[5, 40],
+            detailed_altitude: &[],
+            collected: hours(20, 5, &two_days(1282.0, 1500.0)),
+            metric: false,
+        }
+    }
+}
+
+/// Migration 0068 judges a whole import by the detailed history it lacks and
+/// the heights the vehicle keeps going back to.
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn feet_are_known_by_refused_detail_and_familiar_heights() {
+    let (_database, pool) = test_pool().await;
+    let two_days_and_a_morning = |home: f64, out: f64| {
+        let mut heights = two_days(home, out);
+        heights.extend([home; 6]);
+        heights
+    };
+    // Three readings near where the import ended, 4 to 6 hours later, then a
+    // home at a third of the height.
+    let moved_down = || {
+        let mut collected = hours(3, 545, &[208.0; 3]);
+        collected.extend(hours(20, 5, &[61.0; 48]));
+        collected
+    };
+    let fixed = [
+        ("feet, high up", Case::default()),
+        (
+            "feet, near sea level",
+            Case {
+                truth: two_days(12.0, 60.0),
+                collected: hours(20, 5, &two_days(10.0, 55.0)),
+                ..Case::default()
+            },
+        ),
+        (
+            "feet, below sea level",
+            Case {
+                truth: two_days(-10.0, 20.0),
+                collected: hours(20, 5, &two_days(-12.0, 25.0)),
+                ..Case::default()
+            },
+        ),
+        (
+            "feet, that 0066 converts, then a move to a third of the height",
+            Case {
+                truth: two_days_and_a_morning(200.0, 260.0),
+                collected: moved_down(),
+                ..Case::default()
+            },
+        ),
+    ];
+    let left_alone = [
+        (
+            "no detailed history",
+            Case {
+                detail: &[],
+                ..Case::default()
+            },
+        ),
+        (
+            "one detailed row an hour, beside the odometer's statistics",
+            Case {
+                detail: &[5, 59],
+                ..Case::default()
+            },
+        ),
+        (
+            "an altitude that hardly changed",
+            Case {
+                truth: vec![1280.0; 48],
+                ..Case::default()
+            },
+        ),
+        (
+            "detailed altitude, on a climb",
+            Case {
+                detailed_altitude: &[1000.0, 1600.0],
+                ..Case::default()
+            },
+        ),
+        (
+            "meters, from a sensor switched to them",
+            Case {
+                stored: 1.0,
+                ..Case::default()
+            },
+        ),
+        (
+            "meters, with outings to where feet would put home",
+            Case {
+                truth: two_days(10.0, 33.0),
+                stored: 1.0,
+                collected: hours(20, 5, &two_days(10.0, 33.0)),
+                ..Case::default()
+            },
+        ),
+        (
+            "meters, then a move to a third of the height",
+            Case {
+                truth: two_days_and_a_morning(200.0, 260.0),
+                stored: 1.0,
+                collected: moved_down(),
+                ..Case::default()
+            },
+        ),
+        (
+            "meters on a metric account, then a move to a third of the height",
+            Case {
+                truth: two_days(1128.0, 1200.0),
+                stored: 1.0,
+                collected: hours(20, 5, &[344.0; 48]),
+                metric: true,
+                ..Case::default()
+            },
+        ),
+        (
+            "too low to tell feet from meters",
+            Case {
+                truth: two_days(1.0, 2.0),
+                collected: hours(20, 5, &two_days(1.0, 40.0)),
+                ..Case::default()
+            },
+        ),
+        (
+            "somewhere it hardly went back to",
+            Case {
+                collected: hours(20, 5, &[&[1280.0][..], &[20.0; 47]].concat()),
+                ..Case::default()
+            },
+        ),
+        (
+            "hardly anything collected",
+            Case {
+                collected: hours(20, 5, &[1280.0; 5]),
+                ..Case::default()
+            },
+        ),
+        (
+            "nothing collected for months",
+            Case {
+                collected: hours(100, 5, &two_days(1282.0, 1500.0)),
+                ..Case::default()
+            },
+        ),
+        (
+            "hardly anything imported",
+            Case {
+                truth: [1280.0, 1400.0].repeat(5),
+                ..Case::default()
+            },
+        ),
+        (
+            "the odometer was asked for",
+            Case {
+                metrics: &["altitude_m", "odometer_miles"],
+                ..Case::default()
+            },
+        ),
+        (
+            "a file",
+            Case {
+                source: "file",
+                ..Case::default()
+            },
+        ),
+    ];
+
+    let mut imports = Vec::new();
+    for (name, case, is_fixed) in fixed
+        .into_iter()
+        .map(|(name, case)| (name, case, true))
+        .chain(
+            left_alone
+                .into_iter()
+                .map(|(name, case)| (name, case, false)),
+        )
+    {
+        let vehicle = Vehicle {
+            pool: &pool,
+            id: insert_vehicle(&pool).await,
+        };
+        vehicle.write(None, &case.collected).await;
+        let raw: Vec<f64> = case
+            .truth
+            .iter()
+            .map(|height| height * case.stored)
+            .collect();
+        let mut readings = hours(1, 30, &raw);
+        for hour in (0i32..).take(raw.len()) {
+            readings.extend(
+                case.detail
+                    .iter()
+                    .map(|minute| (1, hour * 60 + minute, None)),
+            );
+        }
+        readings.extend(
+            (12i32..)
+                .zip(case.detailed_altitude)
+                .map(|(minute, height)| (5, minute, Some(*height))),
+        );
+        let import = vehicle.import(case.source, case.metrics, &readings).await;
+        if case.metric {
+            vehicle.made_by_a_metric_account(import).await;
+        }
+        let mut expected = if is_fixed { case.truth } else { raw };
+        expected.extend_from_slice(case.detailed_altitude);
+        imports.push((name, vehicle, import, expected));
+    }
+
+    // Feet further back than an import in miles.
+    let both = Vehicle {
+        pool: &pool,
+        id: insert_vehicle(&pool).await,
+    };
+    let truth = two_days(1280.0, 1400.0);
+    both.write(None, &hours(20, 5, &truth)).await;
+    let feet: Vec<f64> = truth.iter().map(|height| height * FEET).collect();
+    let mut readings = hours(1, 30, &feet);
+    readings.extend((0..96).map(|half_hour| (1, half_hour * 30 + 5, None)));
+    let older = both.import(HA, &["altitude_m"], &readings).await;
+    let miles: Vec<f64> = truth.iter().map(|height| height / 1609.344).collect();
+    let newer = both
+        .import(HA, &["altitude_m", "odometer_miles"], &hours(3, 30, &miles))
+        .await;
+    for (name, import) in [("feet behind miles", older), ("miles", newer)] {
+        let vehicle = Vehicle { ..both };
+        imports.push((name, vehicle, import, truth.clone()));
+    }
+
+    // Running again must not convert anything twice.
+    for run in ["first", "second"] {
+        repair(&pool).await;
+        for (name, vehicle, import, expected) in &imports {
+            let expected: Vec<i64> = expected
+                .iter()
+                .map(|height| height.round() as i64)
+                .collect();
+            assert_eq!(
+                vehicle.altitudes(*import).await,
+                expected,
+                "{name}, {run} run"
+            );
+        }
+    }
 }
