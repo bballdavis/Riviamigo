@@ -9,6 +9,7 @@ use prost::Message as ProstMessage;
 use serde::Serialize;
 
 use crate::models::telemetry::DriveMode;
+use crate::services::trip_drive_data::MIN_PLAN_ENERGY_KWH;
 
 const TEMPERATURE_RANGE_C: std::ops::RangeInclusive<f64> = -40.0..=100.0;
 /// The three readings are rounded apart, so the average may just miss its bounds.
@@ -132,6 +133,24 @@ pub(in crate::parallax) struct PackTemperature {
     pub(super) hottest_c: f64,
 }
 
+/// Why a battery frame gave no temperature.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum NoTemperature {
+    Missing,
+    AllZero,
+    /// Average, hottest and coldest as sent.
+    Implausible([f64; 3]),
+}
+
+/// None when the frame has a temperature, or is not one.
+pub(super) fn temperature_gap(payload: &[u8]) -> Option<NoTemperature> {
+    let state = HvBatteryState::decode(payload).ok()?;
+    match state.temperatures {
+        None => Some(NoTemperature::Missing),
+        Some(cells) => pack_temperature(&cells).err(),
+    }
+}
+
 /// The parts of a battery frame that are stored.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 pub(in crate::parallax) struct BatteryReading {
@@ -170,7 +189,14 @@ pub(in crate::parallax) fn decode_battery(
             .filter(|kwh| kwh.is_finite() && *kwh > 0.0 && *kwh <= 500.0),
         temperature: state
             .temperatures
-            .and_then(|cells| pack_temperature(&cells, notes)),
+            .and_then(|cells| match pack_temperature(&cells) {
+                Ok(temperature) => Some(temperature),
+                Err(NoTemperature::Implausible(_)) => {
+                    notes.push("skipped implausible pack temperatures".into());
+                    None
+                }
+                Err(_) => None,
+            }),
         power_limited_cold: match state.power_output {
             None | Some(0) => None,
             Some(1) => Some(false),
@@ -185,13 +211,13 @@ pub(in crate::parallax) fn decode_battery(
 
 /// Temperatures come only while the vehicle is awake; otherwise all three
 /// read zero, which is not a temperature.
-fn pack_temperature(cells: &CellTemperatures, notes: &mut Vec<String>) -> Option<PackTemperature> {
+fn pack_temperature(cells: &CellTemperatures) -> Result<PackTemperature, NoTemperature> {
     let average_c = f64::from(cells.average_c);
     let hottest_c = f64::from(cells.hottest_c);
     let coldest_c = f64::from(cells.coldest_c);
     let readings = [average_c, hottest_c, coldest_c];
     if readings.iter().all(|reading| reading.abs() < 0.01) {
-        return None;
+        return Err(NoTemperature::AllZero);
     }
     let plausible = readings
         .iter()
@@ -199,10 +225,9 @@ fn pack_temperature(cells: &CellTemperatures, notes: &mut Vec<String>) -> Option
         && coldest_c - ROUNDING_C <= average_c
         && average_c <= hottest_c + ROUNDING_C;
     if !plausible {
-        notes.push("skipped implausible pack temperatures".into());
-        return None;
+        return Err(NoTemperature::Implausible(readings));
     }
-    Some(PackTemperature {
+    Ok(PackTemperature {
         average_c,
         coldest_c,
         hottest_c,
@@ -277,11 +302,13 @@ pub(in crate::parallax) fn decode_plan(payload: &[u8]) -> Result<Plan> {
         active: true,
         start_soc: percent(info.origin_soc),
         arrival_soc: percent(arrival),
+        // What is left on the leg; a leftover from the last one is no figure.
         energy_kwh: positive(
             leg.and_then(|leg| leg.energy.as_ref())
                 .and_then(|energy| energy.total_kwh),
             500.0,
-        ),
+        )
+        .filter(|kwh| *kwh >= MIN_PLAN_ENERGY_KWH),
         distance_m: positive(leg.and_then(|leg| leg.distance_m), 5_000_000.0),
         duration_s: positive(leg.and_then(|leg| leg.duration_s), 604_800.0),
     })

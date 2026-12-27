@@ -169,6 +169,7 @@ async fn run() -> anyhow::Result<()> {
     );
     let _history_import_rollup_sweep =
         services::history_import::rollups::start_startup_sweep(pool.clone());
+    let _leftover_plan_repair = services::trip_drive_data::start_leftover_plan_repair(pool.clone());
     tracing::info!("background tasks started");
 
     let app = routes::build_router(state);

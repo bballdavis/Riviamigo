@@ -278,7 +278,9 @@ and when the plan was made.
 The plan is the one in effect as the trip began, or the first one made during
 it, and the comparison counts from that moment. For a plan made partway, the
 actual figure in the popup is therefore smaller than the one on the chip. The
-energy used is worked out from the change in battery level.
+energy used is worked out from the change in battery level. A plan made while
+parked often gets its energy figure only a few minutes after setting off; what
+was used by then is added to it, so the planned energy covers the same drive.
 
 The comparison covers the drive to the next stop. If the trip ended somewhere
 else, or there are too few readings to tell, one chip shows the icon in grey

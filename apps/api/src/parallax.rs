@@ -2929,6 +2929,7 @@ async fn persist_allowlisted_envelope(
                     return Ok(EnvelopeOutcome::Rejected);
                 }
             };
+            drive_data::note_missing_temperature(vehicle_id, payload);
             if reading.is_empty() {
                 record_empty_frame(pool, vehicle_id).await?;
                 return Ok(EnvelopeOutcome::Empty);
