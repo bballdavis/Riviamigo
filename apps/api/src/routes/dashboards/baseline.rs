@@ -6,13 +6,15 @@
 //! that has none, where the linked section or table is still there. Revision
 //! 10 (2026.12.10) linked cards to their charts and tables; revision 11
 //! (2026.12.11) links DC Fast Charging and moves Trip Charts above the Trip Map;
-//! revision 12 adds Cost per Mile to Trips.
+//! revision 12
+//! (2026.12.12) adds a Cost per Mile card and chart to Trips; revision 13 takes the
+//! card back out, so the cards fit one row, and keeps the chart.
 
 use serde_json::Value;
 use uuid::Uuid;
 
 /// The revisions whose edited rows are kept. Older rows are replaced.
-const KEPT_REVISIONS: [i32; 3] = [9, 10, 11];
+const KEPT_REVISIONS: [i32; 4] = [9, 10, 11, 12];
 
 /// The built-in dashboards as `revision` shipped them, by slug.
 fn previous_bundle(revision: i32, slug: &str) -> Option<Value> {
@@ -36,6 +38,7 @@ fn previous_bundle(revision: i32, slug: &str) -> Option<Value> {
         9 => bundles!("baseline-9"),
         10 => bundles!("baseline-10"),
         11 => bundles!("baseline-11"),
+        12 => bundles!("baseline-12"),
         _ => return None,
     };
     serde_json::from_str(source).ok()

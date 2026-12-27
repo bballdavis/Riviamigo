@@ -5,6 +5,7 @@ import type { BasemapStyleDescriptor, MapStylePreference } from '@riviamigo/type
 import { CHART_COLORS } from './ChartProvider';
 import { cn } from '../lib/utils';
 import { MapLoadingState } from './MapLoadingState';
+import { createMapRecovery } from './mapRecovery';
 import { useDocumentPalette } from '../hooks/useDocumentPalette';
 import { useDocumentTheme } from '../hooks/useDocumentTheme';
 import { resolveBasemapThemeColors, themeBasemapStyle, type BasemapStyleLike } from '../lib/basemapTheme';
@@ -188,6 +189,7 @@ interface MapApi {
   getCanvas(): HTMLCanvasElement;
   setStyle(style: unknown, options?: BasemapStyleOptions): void;
   triggerRepaint?(): void;
+  refreshTiles?(sourceId: string, tiles: Array<{ x: number; y: number; z: number }>): void;
   setPitch?(pitch: number): void;
   setBearing?(bearing: number): void;
   dragRotate?: { enable(): void; disable(): void };
@@ -562,14 +564,20 @@ export function TripMapChart({
     tilesLoadingRef.current = true;
     setTilesLoading(true);
     setMapError(null);
-    tileLoadTimeoutRef.current = setTimeout(() => {
+    const giveUp = () => {
       tileLoadTimeoutRef.current = null;
       if (!tilesLoadingRef.current) return;
+      // A hidden page draws nothing, so time spent hidden says nothing about the tiles.
+      if (document.visibilityState === 'hidden') {
+        tileLoadTimeoutRef.current = setTimeout(giveUp, MAP_TILE_LOAD_TIMEOUT_MS);
+        return;
+      }
       tilesLoadingRef.current = false;
       setTilesLoading(false);
       setLoadingCarried(false);
       setMapError(MAP_TILES_UNAVAILABLE);
-    }, MAP_TILE_LOAD_TIMEOUT_MS);
+    };
+    tileLoadTimeoutRef.current = setTimeout(giveUp, MAP_TILE_LOAD_TIMEOUT_MS);
   }, [clearTileLoadTimeout]);
 
   const finishTileLoad = React.useCallback(() => {
@@ -592,6 +600,12 @@ export function TripMapChart({
   }, [clearTileLoadTimeout]);
 
   React.useEffect(() => clearTileLoadTimeout, [clearTileLoadTimeout]);
+
+  const recovery = React.useMemo(() => createMapRecovery({
+    rebuild: () => setMapRetryVersion((version) => version + 1),
+    onWaiting: beginTileLoad,
+    onGiveUp: failTileLoad,
+  }), [beginTileLoad, failTileLoad]);
 
   React.useEffect(() => {
     if (!tilesLoading) {
@@ -697,12 +711,46 @@ export function TripMapChart({
           // While the style and its first tiles are still loading, a single
           // slow or failed resource is not an outage. Keep the loading state;
           // the load timeout decides if the map never becomes usable.
-          if (tilesLoadingRef.current) return;
+          const loading = tilesLoadingRef.current;
+          if (loading || recovery.retriedRecently()) {
+            if (recovery.resourceFailed(map, details) || loading) return;
+          }
           if (basemapRef.current.enabled) setMapError(MAP_TILES_UNAVAILABLE);
         });
 
+        map.on('sourcedata', (event) => {
+          if (isRecord(event) && event.sourceId !== ROUTE_SOURCE_ID && isRecord(event.tile) && event.tile.state === 'loaded') {
+            recovery.tileDrawn();
+          }
+        });
+
         map.on('idle', () => {
+          if (recovery.rebuildPending()) return;
           finishTileLoad();
+          if (recovery.gaveUp() && basemapRef.current.enabled) setMapError(MAP_TILES_UNAVAILABLE);
+        });
+
+        // A map without its context has no style to update until it is back.
+        let loadedWhenLost = false;
+        map.on('webglcontextlost', () => {
+          loadedWhenLost = isLoadedRef.current;
+          isLoadedRef.current = false;
+          recovery.contextLost();
+        });
+        map.on('webglcontextrestored', () => {
+          const signature = basemapSignature(basemapRef.current, mapStyleRef.current, mapStylePreferenceRef.current, documentModeRef.current);
+          const usable = loadedWhenLost && signature === appliedBasemapSignatureRef.current;
+          recovery.contextRestored(usable);
+          if (!usable) return;
+          // MapLibre puts the style back as it was; bring the routes up to date once it has.
+          const onRestored = () => {
+            map.off('style.load', onRestored);
+            isLoadedRef.current = true;
+            syncRoutes(map, latestRoutesRef.current, latestSelectedRouteIdsRef.current, onRouteClickRef, latestVisibleRouteSignatureRef.current);
+            lastActivePointRef.current = null;
+            syncActivePoint(map, latestActivePointRef.current, lastActivePointRef);
+          };
+          map.on('style.load', onRestored);
         });
 
         map.on('render', () => {
@@ -777,6 +825,7 @@ export function TripMapChart({
 
     return () => {
       cancelled = true;
+      recovery.stop();
       clearTileLoadTimeout();
       isLoadedRef.current = false;
       setMapLoaded(false);
@@ -921,18 +970,13 @@ export function TripMapChart({
     repaintThemedBasemap(mapRef.current, stockBasemapRef.current, basemapRef.current, mapStylePreferenceRef.current, mapStyleRef.current, documentModeRef.current);
   }, [palette, themeRevision]);
 
+  // A new map, because MapLibre skips a style it already has and so would not
+  // ask again for whatever failed.
   const retryMap = React.useCallback(() => {
-    const map = mapRef.current;
-    if (!map) {
-      setMapError(null);
-      setMapRetryVersion((version) => version + 1);
-      return;
-    }
-    appliedBasemapSignatureRef.current = '';
-    beginTileLoad();
-    applyBasemapStyle(map, mapStyleRef.current, basemapRef.current, mapStylePreferenceRef.current, documentModeRef.current, rememberStockBasemap);
-    map.triggerRepaint?.();
-  }, [beginTileLoad, rememberStockBasemap]);
+    recovery.reset();
+    setMapError(null);
+    setMapRetryVersion((version) => version + 1);
+  }, [recovery]);
 
   // Sync routes whenever routes or selection changes
   React.useEffect(() => {
@@ -1232,6 +1276,7 @@ function mapLibreErrorDetails(event: unknown): {
   resourceKind?: string | undefined;
   sourceId?: string | undefined;
   url?: string | undefined;
+  tile?: { x: number; y: number; z: number } | undefined;
 } {
   if (!isRecord(event)) return { error: event };
 
@@ -1240,6 +1285,7 @@ function mapLibreErrorDetails(event: unknown): {
   const url = firstString(event.url, nestedError?.url, event.resource, event.source);
   const sourceId = firstString(event.sourceId, nestedError?.sourceId);
   const resourceKind = firstString(event.resourceType, nestedError?.resourceType, event.type);
+  const tileId = isRecord(event.tile) && isRecord(event.tile.tileID) ? event.tile.tileID.canonical : undefined;
 
   return {
     error: nestedError ?? event.error ?? event,
@@ -1247,6 +1293,7 @@ function mapLibreErrorDetails(event: unknown): {
     resourceKind,
     sourceId,
     url,
+    tile: isRecord(tileId) ? { x: Number(tileId.x), y: Number(tileId.y), z: Number(tileId.z) } : undefined,
   };
 }
 

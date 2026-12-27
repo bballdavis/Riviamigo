@@ -26,8 +26,9 @@ place. Without **Trip Map**, the charts stay and the buttons to switch go away.
 From top to bottom:
 
 - **Summary chips** for the period: **Miles Driven**, **Trips**, **Avg
-  Duration**, **Avg Efficiency**, and [Cost per Mile](#cost-per-mile). Select
-  trips on the map or in the history and the chips cover just those trips.
+  Efficiency**, and **Avg Duration**. Select trips on the map or in the history
+  and the chips cover just those trips. You can add
+  [Cost per Mile](#cost-per-mile) as well.
 - **Map** or **Charts**, one at a time. Trips opens on the map. The **Charts**
   and **Map** buttons in the top left corner switch between them (on a phone they
   are icons), and your account remembers the last one you chose, on every
@@ -50,7 +51,7 @@ Selecting **Miles Driven** shows **Daily Driving**, switching from the map to
 the charts if needed; that switch is for this visit and does not change the
 view your account remembers. **Trips** brings up the
 trip history, **Avg Efficiency** sorts it by the least efficient trip, and **Avg
-Duration** by the longest. **Cost per Mile** shows the chart of the same name. You can change or remove those links: see
+Duration** by the longest. You can change or remove those links: see
 [Link a card to a table](./dashboard-editing.md#link-a-card-to-a-table).
 
 ### If the Charts and Map buttons are missing
@@ -119,7 +120,12 @@ bring every bar back.
 
 ## Cost per Mile
 
-The **Cost per Mile** card shows what the energy for your driving cost:
+**Cost per Mile** is in the **Charts** dropdown on Trips. There is a card too,
+which is not on the page unless you add it: edit the page and pick **Cost per
+Mile** from the sensor chips. To have it open the chart, set **Cost per Mile** as
+the card's **Linked chart**.
+
+The card shows what the energy for your driving cost:
 
 > energy used driving × average price paid ÷ miles driven
 
@@ -151,9 +157,8 @@ Parked energy belongs to no trip. With a tag filter on, or with trips selected,
 only driving is counted. Selected trips use the average price of the whole date
 range.
 
-If you changed your Trips page, your layout stays as it is and does not gain the
-card. To add it, edit the page and pick **Cost per Mile** from the sensor chips.
-To have it open the chart, set **Cost per Mile** as the card's **Linked chart**.
+2026.12.12 and 2026.12.13 put the card on the default Trips page. Updating takes
+it off again, unless you changed the page: then your layout stays as it is.
 
 ## Trip history
 
