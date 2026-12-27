@@ -78,7 +78,20 @@ fn the_plan_is_the_one_the_trip_set_out_with() {
         plan(1, true, 20.0),
         plan(15, true, 9.0),
     ];
-    assert_eq!(plan_of(&plans, at(0)), Some(plans[1].clone()));
+    // Updated a minute after leaving, but made before: it counts from there.
+    assert_eq!(
+        plan_of(&plans, at(0)),
+        Some((made(&plans[1], at(-10)), Some(plans[1].clone())))
+    );
+    // To another stop, it is a new plan.
+    let elsewhere = [
+        PlanSample {
+            distance_m: Some(9_000.0),
+            ..plans[0].clone()
+        },
+        plans[1].clone(),
+    ];
+    assert_eq!(plan_of(&elsewhere, at(0)), own(&plans[1]));
     // Navigation ended before leaving; a new one was set on the way.
     let plans = [
         plan(-10, true, 21.0),
@@ -86,9 +99,86 @@ fn the_plan_is_the_one_the_trip_set_out_with() {
         plan(15, true, 9.0),
         plan(20, true, 5.0),
     ];
-    assert_eq!(plan_of(&plans, at(0)), Some(plans[2].clone()));
+    assert_eq!(plan_of(&plans, at(0)), own(&plans[2]));
     assert_eq!(plan_of(&plans[..2], at(0)), None);
 }
+
+fn made(plan: &PlanSample, source_at: DateTime<Utc>) -> PlanSample {
+    PlanSample {
+        source_at,
+        ..plan.clone()
+    }
+}
+
+/// A plan with an energy figure of its own.
+fn own(plan: &PlanSample) -> Option<(PlanSample, Option<PlanSample>)> {
+    Some((plan.clone(), Some(plan.clone())))
+}
+
+fn sampled(second: i64, soc: f64, energy_kwh: f64, distance_m: f64) -> PlanSample {
+    PlanSample {
+        source_at: at(0) + Duration::seconds(second),
+        active: true,
+        start_soc: Some(soc),
+        arrival_soc: Some(11.0),
+        energy_kwh: Some(energy_kwh),
+        distance_m: Some(distance_m),
+    }
+}
+
+#[test]
+fn a_leftover_gives_way_to_the_energy_worked_out_after_leaving() {
+    // Seconds from a departure at 16:41:11.9.
+    let plans = [
+        sampled(-72, 81.0, 0.00527, 253_883.0),
+        sampled(19, 81.0, 0.00527, 253_883.0),
+        sampled(80, 81.0, 0.00527, 253_883.0),
+        sampled(141, 81.0, 74.147, 253_883.0),
+        sampled(202, 80.0, 74.147, 253_883.0),
+    ];
+    assert_eq!(
+        plan_of(&plans, at(0)),
+        Some((made(&plans[2], plans[0].source_at), Some(plans[3].clone())))
+    );
+
+    // None to come: the plan stands, without an energy.
+    let unknown = Some((plans[2].clone(), None));
+    assert_eq!(
+        plan_of(&plans[..3], at(0)),
+        Some((made(&plans[2], plans[0].source_at), None))
+    );
+
+    // Too long after, or past another destination or the end of navigation,
+    // it is not this leg's.
+    let late = [plans[2].clone(), sampled(601, 70.0, 60.0, 253_883.0)];
+    assert_eq!(plan_of(&late, at(0)), unknown);
+    let ended = PlanSample {
+        active: false,
+        ..sampled(130, 81.0, 0.0, 253_883.0)
+    };
+    for between in [sampled(130, 81.0, 0.00527, 12_000.0), ended] {
+        let plans = [plans[2].clone(), between, plans[3].clone()];
+        assert_eq!(plan_of(&plans, at(0)), unknown);
+    }
+
+    // A plan first made on the way reads the same.
+    let along = [
+        sampled(200, 80.0, 0.00527, 253_883.0),
+        sampled(260, 80.0, 73.0, 253_883.0),
+    ];
+    assert_eq!(
+        plan_of(&along, at(0)),
+        Some((along[0].clone(), Some(along[1].clone())))
+    );
+}
+
+type Repaired = (
+    Option<f64>,
+    Option<DateTime<Utc>>,
+    Option<bool>,
+    Option<String>,
+    Option<String>,
+);
 
 type Settled = (
     Option<f64>,
@@ -429,5 +519,196 @@ async fn a_plan_made_on_the_way_is_compared_from_there() {
     let (driven, used) = compared(later).await.unwrap();
     assert_eq!(driven, Some(21.0));
     assert!((used.unwrap() - 13.1).abs() < 1e-6);
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn a_saved_leftover_is_repaired_once_and_corrections_are_kept() {
+    let (_database, pool) = test_pool("riviamigo_trip_leftover_repair_test").await;
+    let vehicle = seed_vehicle(&pool).await;
+    let trip = insert_trip(&pool, vehicle, 0, 40).await;
+    for (minute, energy_kwh) in [(-1, 0.00527), (3, 74.147)] {
+        sqlx::query(
+            "INSERT INTO timeseries.parallax_trip_plan_samples
+                 (vehicle_id, source_at, received_at, active, arrival_soc, energy_kwh, distance_m)
+             VALUES ($1, $2, $2, true, 11, $3, 253883)",
+        )
+        .bind(vehicle)
+        .bind(at(minute))
+        .bind(energy_kwh)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    // 2 % had gone by the time the figure came.
+    insert_reading(&pool, vehicle, at(2), 1002.0, 78.0).await;
+    sqlx::query(
+        "UPDATE riviamigo.trips SET plan_at = $2, plan_energy_kwh = 0.00527, plan_used_kwh = 72.4,
+                trailer_connected = true, trailer_source = 'manual', driver_source = 'manual'
+         WHERE id = $1",
+    )
+    .bind(trip)
+    .bind(at(-1))
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(repair_leftover_plans(&pool).await.unwrap(), 1);
+    let (energy, plan_at, trailer, trailer_source, driver_source): Repaired = sqlx::query_as(
+        "SELECT plan_energy_kwh, plan_at, trailer_connected, trailer_source, driver_source
+         FROM riviamigo.trips WHERE id = $1",
+    )
+    .bind(trip)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    // 74.147 left, and 2 % of the 131 kWh pack used before that.
+    assert!((energy.unwrap() - 76.767).abs() < 1e-6);
+    assert_eq!(plan_at, Some(at(-1)));
+    let (driven, used): (f64, f64) =
+        sqlx::query_as("SELECT plan_driven_mi, plan_used_kwh FROM riviamigo.trips WHERE id = $1")
+            .bind(trip)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(driven, 31.0);
+    assert!((used - 26.2).abs() < 1e-6);
+    assert_eq!(trailer, Some(true));
+    assert_eq!(trailer_source.as_deref(), Some("manual"));
+    assert_eq!(driver_source.as_deref(), Some("manual"));
+
+    assert_eq!(repair_leftover_plans(&pool).await.unwrap(), 0);
+    pool.close().await;
+}
+
+async fn insert_reading(
+    pool: &PgPool,
+    vehicle: Uuid,
+    ts: DateTime<Utc>,
+    odometer_mi: f64,
+    battery_level: f64,
+) {
+    sqlx::query(
+        "INSERT INTO timeseries.telemetry (vehicle_id, ts, odometer_miles, battery_level)
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(vehicle)
+    .bind(ts)
+    .bind(odometer_mi)
+    .bind(battery_level)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn insert_plan(
+    pool: &PgPool,
+    vehicle: Uuid,
+    ts: DateTime<Utc>,
+    energy_kwh: f64,
+    meters: f64,
+) {
+    sqlx::query(
+        "INSERT INTO timeseries.parallax_trip_plan_samples
+             (vehicle_id, source_at, received_at, active, arrival_soc, energy_kwh, distance_m)
+         VALUES ($1, $2, $2, true, 11, $3, $4)",
+    )
+    .bind(vehicle)
+    .bind(ts)
+    .bind(energy_kwh)
+    .bind(meters)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[derive(sqlx::FromRow)]
+struct Compared {
+    plan_at: DateTime<Utc>,
+    plan_distance_mi: f64,
+    plan_driven_mi: f64,
+    plan_used_kwh: f64,
+    plan_energy_kwh: Option<f64>,
+    reached: bool,
+}
+
+async fn compare(pool: &PgPool, trip: Uuid) -> Compared {
+    settle(pool, trip).await.unwrap();
+    // `reached` as the trip API works it out.
+    sqlx::query_as(
+        "SELECT plan_at, plan_distance_mi, plan_driven_mi, plan_used_kwh, plan_energy_kwh,
+                abs(plan_driven_mi - plan_distance_mi)
+                    <= greatest(1.0, plan_distance_mi * 0.05) AS reached
+         FROM riviamigo.trips WHERE id = $1",
+    )
+    .bind(trip)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+async fn a_leftover_plan_stays_the_basis_and_gets_the_whole_legs_energy() {
+    let (_database, pool) = test_pool("riviamigo_trip_leftover_basis_test").await;
+    let vehicle = seed_vehicle(&pool).await;
+    let second = |minute: i64, second: i64| at(minute) + Duration::seconds(second);
+    let ten_miles = 16_093.44;
+
+    // A short leg planned while parked; the figure comes 1.5 miles in.
+    let short = insert_trip(&pool, vehicle, 0, 40).await;
+    sqlx::query(
+        "UPDATE riviamigo.trips SET distance_miles = 10, end_odometer_mi = 1010, soc_end = 76
+         WHERE id = $1",
+    )
+    .bind(short)
+    .execute(&pool)
+    .await
+    .unwrap();
+    insert_reading(&pool, vehicle, at(0), 1000.0, 80.0).await;
+    insert_reading(&pool, vehicle, at(3), 1001.5, 79.0).await;
+    insert_reading(&pool, vehicle, second(1, 15), 1001.3, 80.0).await;
+    insert_plan(&pool, vehicle, at(-1), 0.00527, ten_miles).await;
+    // Updated on the way: still the plan it left with, first miles included.
+    insert_plan(&pool, vehicle, second(1, 20), 0.00527, ten_miles).await;
+    insert_plan(&pool, vehicle, at(3), 5.0, ten_miles).await;
+    let compared = compare(&pool, short).await;
+    assert_eq!(compared.plan_at, at(-1));
+    assert_eq!(compared.plan_driven_mi, 10.0);
+    assert!((compared.plan_distance_mi - 10.0).abs() < 1e-6);
+    // 4 % of the 131 kWh pack; 1 % of it before the figure came.
+    assert!((compared.plan_used_kwh - 5.24).abs() < 1e-6);
+    assert!((compared.plan_energy_kwh.unwrap() - 6.31).abs() < 1e-6);
+    assert!(compared.reached);
+
+    // A long leg, seconds from a departure at 16:41:11.9: the plan was
+    // made while parked, and its figure comes at 16:43:33.
+    let long = insert_trip(&pool, vehicle, 200, 400).await;
+    for (seconds, energy_kwh) in [(-72, 0.00527), (80, 0.00527), (141, 74.147)] {
+        insert_plan(&pool, vehicle, second(200, seconds), energy_kwh, 253_883.0).await;
+    }
+    insert_reading(&pool, vehicle, second(200, 30), 1000.2, 80.0).await;
+    insert_reading(&pool, vehicle, second(200, 120), 1001.0, 79.0).await;
+    let compared = compare(&pool, long).await;
+    assert_eq!(compared.plan_at, second(200, -72));
+    assert!((compared.plan_energy_kwh.unwrap() - 75.457).abs() < 1e-6);
+
+    // No figure to come, or one only for another stop: the rest is kept.
+    for (minute, later) in [
+        (500, vec![]),
+        (600, vec![(3, 0.00527, 500_000.0), (4, 5.0, ten_miles)]),
+    ] {
+        let trip = insert_trip(&pool, vehicle, minute, minute + 40).await;
+        insert_plan(&pool, vehicle, at(minute - 1), 0.00527, ten_miles).await;
+        for (after, energy_kwh, meters) in later {
+            insert_plan(&pool, vehicle, at(minute + after), energy_kwh, meters).await;
+        }
+        let compared = compare(&pool, trip).await;
+        assert_eq!(compared.plan_energy_kwh, None);
+        assert_eq!(compared.plan_at, at(minute - 1));
+        assert_eq!(compared.plan_driven_mi, 31.0);
+        assert!((compared.plan_used_kwh - 26.2).abs() < 1e-6);
+    }
     pool.close().await;
 }

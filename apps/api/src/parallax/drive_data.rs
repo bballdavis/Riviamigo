@@ -3,6 +3,9 @@
 //! navigation plan. This part decides what is worth storing and stores it;
 //! `decode` reads the messages.
 
+use std::collections::BTreeSet;
+use std::sync::{Mutex, PoisonError};
+
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use prost::Message as ProstMessage;
@@ -12,6 +15,7 @@ use uuid::Uuid;
 
 use super::SCHEMA_VERSION;
 use crate::services::drive_state::{flag, Signal, Source, StateRecorder};
+use crate::services::trip_drive_data::PLAN_DISTANCE_JUMP_M;
 
 mod decode;
 
@@ -20,7 +24,7 @@ pub(super) use decode::HvBatteryState;
 pub(super) use decode::{
     decode_battery, decode_drive_mode, decode_plan, decode_trailer, BatteryReading, Plan,
 };
-use decode::{ActiveUserProfile, DriveModeState, PackTemperature};
+use decode::{temperature_gap, ActiveUserProfile, DriveModeState, NoTemperature, PackTemperature};
 
 pub(super) const BATTERY_STATE_TOPIC: &str = "energy.high_voltage.battery_state";
 pub(super) const DRIVE_MODE_TOPIC: &str = "dynamics.vehicle.drive_mode";
@@ -38,11 +42,9 @@ pub(super) const HELD_STATE_TOPICS: [&str; 4] = [
 const TEMPERATURE_STEP_C: f64 = 0.5;
 /// ...or this long has passed, so a steady pack still leaves a trace.
 const TEMPERATURE_MAX_GAP: Duration = Duration::minutes(5);
-/// The plan is recomputed all through a drive; this is often enough.
+/// The plan is recomputed all through a drive; this is often enough, unless
+/// the next stop's distance jumps (another destination) or its energy arrives.
 const PLAN_MIN_GAP: Duration = Duration::seconds(60);
-/// ...unless the next stop's distance jumps by more than a minute of driving
-/// could change it: that is another destination.
-const PLAN_DISTANCE_JUMP_M: f64 = 3_000.0;
 
 /// One vehicle's drive data state, kept between frames.
 #[derive(Debug)]
@@ -273,9 +275,35 @@ impl DriveDataMemory {
             (Some(now), Some(before)) => (now - before).abs() > PLAN_DISTANCE_JUMP_M,
             (now, before) => now.is_some() != before.is_some(),
         };
+        let energy_arrived = stored.energy_kwh.is_none() && plan.energy_kwh.is_some();
         source_at > *at
             && plan != stored
-            && (plan.active != stored.active || another_stop || source_at - *at >= PLAN_MIN_GAP)
+            && (plan.active != stored.active
+                || another_stop
+                || energy_arrived
+                || source_at - *at >= PLAN_MIN_GAP)
+    }
+}
+
+/// Say in the log why a battery frame gave no temperature, once per vehicle
+/// and reason while the process runs.
+pub(super) fn note_missing_temperature(vehicle_id: Uuid, payload: &[u8]) {
+    static NOTED: Mutex<BTreeSet<(Uuid, &str)>> = Mutex::new(BTreeSet::new());
+    let Some(gap) = temperature_gap(payload) else {
+        return;
+    };
+    let (reason, readings) = match gap {
+        NoTemperature::Missing => ("field missing", None),
+        NoTemperature::AllZero => ("all zero", None),
+        NoTemperature::Implausible(readings) => ("implausible", Some(readings)),
+    };
+    let first = NOTED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert((vehicle_id, reason));
+    if first {
+        tracing::info!(vehicle_id = %vehicle_id, reason, average_hottest_coldest_c = ?readings,
+            "battery frame gave no cell temperature");
     }
 }
 
