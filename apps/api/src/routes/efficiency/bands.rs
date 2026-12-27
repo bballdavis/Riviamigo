@@ -21,7 +21,8 @@ use crate::{
     errors::AppError,
     middleware::auth::{require_vehicle_access, AppState, AuthUser},
     routes::trip_tag_filter::{
-        parse_tag_filter, require_known_vehicle_tags, sql_predicate, TripTagFilter, TripTagMatch,
+        parse_tag_filter, require_known_vehicle_tags, sql_predicate, without_towing, TripTagFilter,
+        TripTagMatch,
     },
 };
 
@@ -169,10 +170,11 @@ pub async fn load_efficiency_bands(
          FROM riviamigo.trips t
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
            AND t.efficiency_wh_per_mile IS NOT NULL
-           AND t.distance_miles > 0{extra}
+           AND t.distance_miles > 0{extra}{towing}
          {tags} GROUP BY 1 ORDER BY 1",
         value = dimension.value_sql(),
         extra = dimension.extra_predicate(),
+        towing = without_towing("t", tag_filter),
         tags = sql_predicate("t", 4, 5, 6),
     );
     let rows = sqlx::query_as::<_, BandRow>(sqlx::AssertSqlSafe(sql.as_str()))

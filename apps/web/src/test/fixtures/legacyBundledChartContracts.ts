@@ -18,6 +18,7 @@ export type LegacyBundledChartContract = {
     | 'daily-energy-bars'
     | 'charging-cost-bars'
     | 'daily-driving-bars'
+    | 'cost-per-mile-bars'
     | 'efficiency-pill-bars'
     | 'efficiency-band-combo'
     | 'phantom-drain'
@@ -38,6 +39,8 @@ export const LEGACY_BUNDLED_CHART_CONTRACTS: Readonly<Record<string, LegacyBundl
   'charging-weekly-energy': { source: 'charging_weekly_energy', renderer: 'daily-energy-bars', x: 'time:day_start', series: ['total_energy_kwh|Energy Charged|bar|no-fill|y|accent'], axes: { yUnit: 'kWh', yDomain: 'auto:includeZero' }, display: { legend: 'hide', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No charging energy for this period' },
   // Added after the migration (issues 272 and 264); not part of the dbd7ae58 renderer.
   'charging-cost': { source: 'charging_cost', renderer: 'charging-cost-bars', x: 'time:day_start', series: ['home_cost_usd|Home|bar|no-fill|y|emerald', 'away_ac_cost_usd|Away AC|bar|no-fill|y|sky', 'dc_cost_usd|DC fast|bar|no-fill|y|amber', 'unknown_cost_usd|Unknown|bar|no-fill|y|muted'], axes: { yUnit: 'USD', yDomain: 'auto:includeZero' }, display: { legend: 'auto', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No charging costs for this period' },
+  // Added after the migration (issue 311).
+  'cost-per-mile': { source: 'cost_per_mile', renderer: 'cost-per-mile-bars', x: 'time:day_start', series: ['driving_cost_per_mi|Driving|bar|no-fill|y|accent', 'parked_cost_per_mi|Parked|bar|no-fill|y|sky'], axes: { yUnit: 'USD/mi', yDomain: 'auto:includeZero' }, display: { legend: 'auto', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No driving with a known price for this period' },
   'daily-driving': { source: 'daily_driving', renderer: 'daily-driving-bars', x: 'time:day_start', series: ['distance_miles|Distance|bar|no-fill|y|accent'], axes: { yUnit: 'mi', yDomain: 'auto:includeZero' }, display: { legend: 'hide', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No trips for this period' },
   'efficiency-mode': { source: 'efficiency_mode', renderer: 'efficiency-pill-bars', x: 'category:drive_mode', series: ['avg_efficiency_wh_mi|Efficiency|bar|no-fill|y|accent'], axes: { yUnit: 'Wh/mi', yDomain: 'auto:includeZero' }, display: { legend: 'hide', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No drive mode efficiency data for this period' },
   'efficiency-tags': { source: 'efficiency_tags', renderer: 'efficiency-pill-bars', x: 'category:tag_name', series: ['avg_efficiency_wh_mi|Efficiency|bar|no-fill|y|accent'], axes: { yUnit: 'Wh/mi', yDomain: 'auto:includeZero' }, display: { legend: 'hide', smoothness: 'straight', connectGaps: false }, emptyTitle: 'No tagged trip efficiency data for this period' },

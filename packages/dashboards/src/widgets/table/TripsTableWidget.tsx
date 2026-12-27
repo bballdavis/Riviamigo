@@ -6,7 +6,7 @@ import { LuBadgeInfo } from 'react-icons/lu';
 import { PiArrowFatLinesRight } from 'react-icons/pi';
 import { api, queryKeys, useAuth, useBasemapConfig, useTrips, useTripMapRoutes, useUpdateTripTagAssignments, useUserPreferences } from '@riviamigo/hooks';
 import { useDocumentTheme, useTableFit } from '@riviamigo/ui/hooks';
-import { DataTable, createTripColumns, getTableInfo, type TableSort, type TripRow } from '@riviamigo/ui/tables';
+import { DataTable, TrailerMark, createTripColumns, getTableInfo, type TableSort, type TripRow } from '@riviamigo/ui/tables';
 import { Badge, Button, SelectPicker, Tooltip } from '@riviamigo/ui/primitives';
 import { TripMapChart, type TripMapRoute, type MapStyleMode } from '@riviamigo/ui/charts';
 import { formatMiles, formatDuration, formatPercent, formatEfficiency, getEfficiencyDisplay } from '@riviamigo/ui/lib/utils';
@@ -70,11 +70,14 @@ function TripCard({
         <span className="text-xs text-fg-tertiary">
           {format(parseISO(trip.started_at), 'MMM d, h:mm a')}
         </span>
-        {trip.drive_mode && (
-          <Badge size="sm" className={getDriveModeBadgeClass(trip.drive_mode)}>
-            {formatDriveMode(trip.drive_mode)}
-          </Badge>
-        )}
+        <span className="flex min-w-0 items-center gap-1.5">
+          {trip.trailer_connected ? <TrailerMark /> : null}
+          {trip.drive_mode && (
+            <Badge size="sm" className={getDriveModeBadgeClass(trip.drive_mode)}>
+              {formatDriveMode(trip.drive_mode)}
+            </Badge>
+          )}
+        </span>
       </div>
       {(startLabel || endLabel) && (
         <div className="flex min-w-0 items-center gap-1 mb-2 text-sm font-medium text-fg">
@@ -113,6 +116,7 @@ import {
   toggleTripSelection,
   clearTripSelection,
   registerTripsInStore,
+  registerTripStarts,
 } from './tripSelectionStore';
 import {
   resetTripTableState,
@@ -145,6 +149,9 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
     }) satisfies TripMapRoute),
     [mapQuery.data, colorSlots],
   );
+  React.useEffect(() => {
+    registerTripStarts((mapQuery.data?.routes ?? []).map((route) => ({ id: route.trip_id, started_at: route.started_at })));
+  }, [mapQuery.data]);
   const routeIds = React.useMemo(() => new Set(routes.map((route) => route.id)), [routes]);
   const { ref, height } = useMeasuredWidgetHeight(360, 180);
   const basemap = useBasemapConfig();

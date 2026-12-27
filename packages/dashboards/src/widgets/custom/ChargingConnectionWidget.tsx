@@ -8,6 +8,7 @@ import type { VehicleStatus } from '@riviamigo/types';
 import { StatInfo } from '../sensor/StatInfo';
 import { chargingReason, loadReason, statusReason } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
+import { readDecimals, type CardDecimals } from '../decimals';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { isVehiclePluggedIn } from '../../dashboardVisibility';
 import { findBestChargingSideOverlay, findSideChargingImage } from './imageUtils';
@@ -71,7 +72,7 @@ interface ChargingSummarySnapshot {
 }
 
 function ChargingConnectionWidget({
-  instance: _instance,
+  instance,
   ctx,
 }: {
   instance: WidgetInstance;
@@ -83,6 +84,7 @@ function ChargingConnectionWidget({
   const { data: vehicles } = useVehicles();
   const { data: summary, isFetching: summaryFetching } = useChargingSummary(ctx.vehicleId, ctx.from, ctx.to);
   const activeVehicle = vehicles?.find((vehicle) => vehicle.id === vehicleId);
+  const decimals = readDecimals(instance.options);
   const pluggedIn = ctx.visibilityState
     ? ctx.visibilityState['vehicle-connection'] === 'plugged'
     : isVehiclePluggedIn(status);
@@ -113,25 +115,25 @@ function ChargingConnectionWidget({
     },
     {
       label: 'Charge Efficiency',
-      value: snapshot ? formatMaybePercent(snapshot.charging_efficiency_pct, 1) : '-',
+      value: snapshot ? formatMaybePercent(snapshot.charging_efficiency_pct, decimals ?? 1) : '-',
       reason: summaryReason,
     },
     {
       label: 'Avg / Session',
       value:
         snapshot && snapshot.session_count > 0 && snapshot.total_energy_kwh != null
-          ? formatKwh(snapshot.total_energy_kwh / snapshot.session_count)
+          ? formatKwh(snapshot.total_energy_kwh / snapshot.session_count, decimals)
           : '-',
       reason: summaryReason,
     },
     {
       label: 'Max Charge Rate',
-      value: snapshot?.max_charge_rate_kw == null ? '-' : `${formatNumber(snapshot.max_charge_rate_kw, 1)} kW`,
+      value: formatMaybeKw(snapshot?.max_charge_rate_kw, decimals),
       reason: summaryReason,
     },
     {
       label: 'Max Charge Limit',
-      value: formatMaybePercent(status?.battery_limit ?? snapshot?.max_charge_limit_pct ?? null, 0),
+      value: formatMaybePercent(status?.battery_limit ?? snapshot?.max_charge_limit_pct ?? null, decimals ?? 0),
       reason: statusReason('Max Charge Limit', status, [], false),
     },
     {
@@ -375,6 +377,10 @@ function formatMaybePercent(value: number | null | undefined, digits: number) {
   return value == null ? '-' : formatDashboardPercent(value, digits);
 }
 
+function formatMaybeKw(value: number | null | undefined, decimals: CardDecimals | undefined) {
+  return value == null ? '-' : `${formatNumber(value, decimals ?? 1)} kW`;
+}
+
 function isActivelyCharging(status: VehicleStatus | null | undefined) {
   return isVehicleCharging(status);
 }
@@ -392,5 +398,6 @@ registerWidget({
     fixedSize: true,
     description: 'Custom charging chip with plug-aware artwork and fixed composition.',
   },
+  supportsDecimals: () => true,
   component: ChargingConnectionWidget,
 });

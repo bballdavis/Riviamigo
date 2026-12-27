@@ -116,6 +116,11 @@ pub fn parse_ws_message(raw: &str, vehicle_id: Uuid) -> Result<Option<TelemetryE
         charger_status_ts: extract_timestamp(state, "/chargerStatus/timeStamp"),
         time_to_end_of_charge_min_ts: extract_timestamp(state, "/timeToEndOfCharge/timeStamp"),
         drive_mode: parse_enum(state, "/driveMode/value", "drive_mode"),
+        // Percent limited: 0 is normal.
+        accel_limited_cold: extract_f64(state, "/limitedAccelCold/value").map(|pct| pct > 0.0),
+        accel_limited_cold_ts: extract_timestamp(state, "/limitedAccelCold/timeStamp"),
+        regen_limited_cold: extract_f64(state, "/limitedRegenCold/value").map(|pct| pct > 0.0),
+        regen_limited_cold_ts: extract_timestamp(state, "/limitedRegenCold/timeStamp"),
         gear_status: extract_str(state, "/gearStatus/value").map(String::from),
         gear_status_ts: extract_timestamp(state, "/gearStatus/timeStamp"),
 

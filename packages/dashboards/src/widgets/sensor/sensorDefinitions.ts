@@ -6,7 +6,7 @@ export type SensorIconKey = string;
 
 /** Background-graph mode. `daily_delta` renders per-day activity or change. */
 export type SensorChartType = MiniSparklineType | 'daily_delta' | 'none';
-export type SensorDataSource = 'metric' | 'batteryHealth' | 'chargingSummary' | 'efficiencySummary' | 'vehicleStatus';
+export type SensorDataSource = 'metric' | 'batteryHealth' | 'chargingSummary' | 'efficiencySummary' | 'vehicleStatus' | 'costPerMile';
 export type SensorDataAccent = Extract<ChartColorToken, `series-${string}`>;
 export type SensorValueColor = 'accent' | 'data' | 'default';
 
@@ -39,17 +39,21 @@ export interface SensorDefinition {
   cumulative?: boolean;
 }
 
+const CYCLE_MEANING = "One cycle is one full battery's worth of energy. For example, four charges of 25% each make one cycle.";
+
 export const SENSOR_DEFINITIONS: SensorDefinition[] = [
   { id: 'total_miles', title: 'Total Distance', metric: 'total_miles', icon: 'lucide:route', chartType: 'daily_delta', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-03', accent: true, cumulative: true },
   { id: 'total_trips', title: 'Total Trips', metric: 'total_trips', icon: 'lucide:calendar-days', chartType: 'bar', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-02', cumulative: true },
   { id: 'energy_charged', title: 'Energy Charged', metric: 'energy_charged', icon: 'lucide:bolt', chartType: 'daily_delta', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-01', cumulative: true },
-  { id: 'avg_efficiency', title: 'Avg Consumption', metric: 'avg_efficiency', icon: 'lucide:gauge', chartType: 'line', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-04', helpText: 'Total estimated battery energy used ÷ miles driven, distance-weighted for the selected range.' },
+  { id: 'avg_efficiency', title: 'Avg Consumption', metric: 'avg_efficiency', icon: 'lucide:gauge', chartType: 'line', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-04', helpText: 'Total estimated battery energy used ÷ miles driven, distance-weighted for the selected range. Trips with a trailer are left out.' },
   { id: 'avg_gross_efficiency', title: 'Avg Consumption (gross)', metric: 'avg_gross_efficiency', icon: 'lucide:zap', chartType: 'line', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-05' },
   { id: 'overall_efficiency', title: 'Overall Efficiency (incl. parked)', dataSource: 'efficiencySummary', valuePath: 'overall.wh_per_mi', unit: 'Wh/mi', icon: 'lucide:circle-parking', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-12', helpText: 'Miles driven for all the energy that left the battery in this range, driving and parked. It looks worse than the driving figures, more so the less you drive.' },
-  { id: 'efficiency_coverage', title: 'Consumption Data Coverage', dataSource: 'efficiencySummary', valuePath: 'coverage_percent', unit: '%', inlineSecondaryTemplate: '[efficiency_miles:mi] / [total_miles:mi]', icon: 'lucide:database-zap', chartType: 'none', valueMode: 'latest', valueColor: 'default', helpText: 'Share of miles in this range with enough battery data to calculate average consumption. Trips without a consumption estimate are excluded from that average.' },
+  { id: 'efficiency_coverage', title: 'Consumption Data Coverage', dataSource: 'efficiencySummary', valuePath: 'coverage_percent', unit: '%', inlineSecondaryTemplate: '[efficiency_miles:mi] / [total_miles:mi]', icon: 'lucide:database-zap', chartType: 'none', valueMode: 'latest', valueColor: 'default', helpText: 'Share of miles in this range with enough battery data to calculate average consumption. Trips without a consumption estimate, and trips with a trailer, are excluded from that average.' },
   { id: 'avg_outside_temp_c', title: 'Avg Outside (estimated)', metric: 'avg_outside_temp_c', icon: 'lucide:thermometer', chartType: 'line', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-06' },
   { id: 'trip_miles', title: 'Miles Driven', metric: 'trip_miles', icon: 'lucide:map', chartType: 'line', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-03', accent: true },
   { id: 'avg_trip_duration', title: 'Avg Duration', metric: 'avg_trip_duration', icon: 'lucide:clock-3', chartType: 'bar', valueMode: 'latest' },
+  { id: 'avg_trip_speed_mph', title: 'Avg Speed', metric: 'avg_trip_speed_mph', icon: 'lucide:circle-gauge', chartType: 'line', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-07', helpText: "Distance driven ÷ total trip time, stops included, so it's lower than your cruising speed." },
+  { id: 'cost_per_mile', title: 'Cost per Mile', dataSource: 'costPerMile', unit: 'USD/mi', icon: 'lucide:dollar-sign', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-08' },
   { id: 'battery_level', title: 'Current SOC', metric: 'battery_level', icon: 'lucide:battery', chartType: 'area', valueMode: 'latest', accent: true },
   { id: 'range_miles', title: 'Estimated Range', metric: 'range_miles', icon: 'lucide:route', chartType: 'area', valueMode: 'latest' },
   { id: 'odometer_miles', title: 'Odometer', metric: 'odometer_miles', icon: 'lucide:route', chartType: 'daily_delta', valueMode: 'latest', cumulative: true },
@@ -96,7 +100,7 @@ export const SENSOR_DEFINITIONS: SensorDefinition[] = [
     timeframeScope: 'current',
   },
   { id: 'charge_count', title: 'Charges', dataSource: 'batteryHealth', valuePath: 'charge_count', inlineSecondaryTemplate: '([charging_cycles:plural:cycle:cycles])', icon: 'lucide:refresh-cw', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-02', timeframeScope: 'lifetime' },
-  { id: 'charging_cycles_health', title: 'Charging Cycles', dataSource: 'batteryHealth', valuePath: 'charging_cycles', fallbackValuePath: 'charge_count', icon: 'lucide:refresh-ccw', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-13', timeframeScope: 'lifetime' },
+  { id: 'charging_cycles_health', title: 'Charging Cycles', dataSource: 'batteryHealth', valuePath: 'charging_cycles', fallbackValuePath: 'charge_count', icon: 'lucide:refresh-ccw', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-13', timeframeScope: 'lifetime', helpText: `${CYCLE_MEANING} The total includes every charge Riviamigo has recorded, regardless of date range.` },
   { id: 'battery_energy_added', title: 'Energy Added', dataSource: 'batteryHealth', valuePath: 'total_energy_added_kwh', unit: 'kWh', icon: 'lucide:bolt', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-01', timeframeScope: 'lifetime' },
   { id: 'battery_charge_efficiency', title: 'Charge Efficiency', dataSource: 'batteryHealth', valuePath: 'charging_efficiency_pct', unit: '%', icon: 'lucide:zap', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-04', timeframeScope: 'lifetime' },
   { id: 'charging_sessions_summary', title: 'Sessions', dataSource: 'chargingSummary', valuePath: 'session_count', icon: 'lucide:calendar-days', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-02' },
@@ -105,7 +109,7 @@ export const SENSOR_DEFINITIONS: SensorDefinition[] = [
   { id: 'charging_total_into_battery', title: 'Into Battery', dataSource: 'chargingSummary', valuePath: 'total_into_battery_kwh', unit: 'kWh', secondaryTemplate: 'incl. [estimated_into_battery_kwh:kWh] estimated', icon: 'lucide:battery-charging', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-01' },
   { id: 'charging_total_cost', title: 'Total Cost', dataSource: 'chargingSummary', valuePath: 'total_cost_usd', unit: 'USD', icon: 'lucide:dollar-sign', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-08' },
   { id: 'charging_avg_session', title: 'Avg / Session', dataSource: 'chargingSummary', valueFormula: '[total_energy_kwh] / [session_count]', unit: 'kWh', icon: 'lucide:zap', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-01' },
-  { id: 'charging_cycles_summary', title: 'Charges', dataSource: 'chargingSummary', valuePath: 'session_count', secondaryTemplate: '[charging_cycles:plural:cycle:cycles]', icon: 'lucide:refresh-cw', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-13' },
+  { id: 'charging_cycles_summary', title: 'Charges', dataSource: 'chargingSummary', valuePath: 'session_count', secondaryTemplate: '[charging_cycles:plural:cycle:cycles]', icon: 'lucide:refresh-cw', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-13', helpText: `${CYCLE_MEANING} The total includes every charge Riviamigo has recorded in the date range shown on the page.` },
   { id: 'charging_efficiency_summary', title: 'Charge Efficiency', dataSource: 'chargingSummary', valuePath: 'charging_efficiency_pct', unit: '%', icon: 'lucide:activity', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-04' },
   { id: 'charging_max_rate', title: 'Max Charge Rate', dataSource: 'chargingSummary', valuePath: 'max_charge_rate_kw', unit: 'kW', icon: 'lucide:gauge', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-11' },
   { id: 'charging_max_limit', title: 'Max Charge Limit', dataSource: 'chargingSummary', valuePath: 'max_charge_limit_pct', unit: '%', icon: 'lucide:battery', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-10' },
@@ -198,6 +202,7 @@ const DATA_ACCENT_BY_METRIC: Readonly<Record<string, SensorDataAccent>> = {
   avg_efficiency: 'series-04',
   avg_gross_efficiency: 'series-05',
   avg_outside_temp_c: 'series-06',
+  avg_trip_speed_mph: 'series-07',
 };
 
 export function getSensorDataAccent(

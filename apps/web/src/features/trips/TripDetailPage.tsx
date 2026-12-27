@@ -5,7 +5,7 @@ import {
 } from '@riviamigo/hooks';
 import { useDocumentTheme } from '@riviamigo/ui/hooks';
 import { Button, PageLayout } from '@riviamigo/ui/primitives';
-import { SensorChipSummary, TripTagPicker } from '@riviamigo/dashboards';
+import { TripTagPicker } from '@riviamigo/dashboards';
 import type { TripDetailSamples } from '@riviamigo/types';
 import { TripTagBadge } from '@riviamigo/ui/tables';
 import {
@@ -17,11 +17,7 @@ import {
 import { AppLayout } from '../../components/layout/AppLayout';
 import { NoVehicleState } from '../../components/layout/NoVehicleState';
 import {
-  formatMiles,
-  formatDuration,
-  formatEfficiencyValue,
-  formatMph,
-  getEfficiencyUnitLabel,
+  formatTemp,
   getUnitPreferences,
 } from '@riviamigo/ui/lib/utils';
 import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
@@ -30,8 +26,14 @@ import { anchorRouteEndpoints, resolveTripLocation, TRIP_LOCATION_UNAVAILABLE_CO
 import { formatAppDateTime } from '@riviamigo/ui/lib/dateTime';
 import { parseISO } from 'date-fns';
 import { ArrowLeft, Eraser, Save, Tag } from 'lucide-react';
+import { TripSummaryChips } from './TripSummaryChips';
+import { TripTrailerFlag } from './TripTrailerFlag';
+import { buildSpeedHistogram } from './tripSpeedHistogram';
 
 const TRIP_PRIMARY_CHART_HEIGHT = 360;
+
+/** The icon buttons after the page title. */
+const TITLE_BUTTON = 'inline-flex h-11 w-11 items-center justify-center rounded-md text-fg-tertiary/80 transition-colors hover:bg-bg-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg-page disabled:opacity-50';
 
 export function TripDetailContent() {
   const { accessToken } = useAuth();
@@ -72,17 +74,13 @@ export function TripDetailContent() {
 
   const { data: detailData, isLoading: detailLoading } = useTripDetailData(tripId, effectiveVehicleId);
   const trip = detailData?.trip;
-  const canManageTripTags = ['owner', 'manager'].includes(vehicles?.find((vehicle) => vehicle.id === effectiveVehicleId)?.membership_role ?? '');
+  const canManageTrip = ['owner', 'manager'].includes(vehicles?.find((vehicle) => vehicle.id === effectiveVehicleId)?.membership_role ?? '');
   const updateAssignments = useUpdateTripTagAssignments(effectiveVehicleId);
   const [isEditingTags, setIsEditingTags] = React.useState(false);
   const [draftTagIds, setDraftTagIds] = React.useState<string[]>([]);
   const [tagSaveError, setTagSaveError] = React.useState('');
   const samples = detailData?.samples;
   const hasVehicle = !!effectiveVehicleId;
-  // Why a stat shows a dash, for its info popup.
-  const missingStat = (missing: boolean, reason: string) => missing
-    ? { value: '—', reasons: [trip ? reason : detailLoading ? 'Still loading.' : "This trip hasn't loaded."] }
-    : null;
   const chartLoading = detailLoading;
   const trackLoading = detailLoading;
   const mapStyle = isDark ? 'dark' : 'light';
@@ -174,6 +172,16 @@ export function TripDetailContent() {
       { key: 'outside', label: outsideTemperatureLabel, color: CHART_COLORS.sky, values: timeline.map((point) => point.outside_temp_c == null ? null : temperatureDisplay.convert(point.outside_temp_c)) },
       { key: 'cabin', label: 'Cabin', color: CHART_COLORS.emerald, values: timeline.map((point) => point.cabin_temp_c == null ? null : temperatureDisplay.convert(point.cabin_temp_c)) },
       { key: 'driver', label: 'Driver setpoint', color: CHART_COLORS.warning, values: timeline.map((point) => point.driver_temp_c == null ? null : temperatureDisplay.convert(point.driver_temp_c)) },
+      // Left out of the legend on trips from before the vehicle's battery readings were kept.
+      ...(timeline.some((point) => point.pack_temp_avg_c != null) ? [{
+        key: 'pack',
+        label: 'Battery',
+        color: CHART_COLORS.rose,
+        values: timeline.map((point) => point.pack_temp_avg_c == null ? null : temperatureDisplay.convert(point.pack_temp_avg_c)),
+        tooltipDetails: timeline.map((point) => point.pack_temp_min_c == null || point.pack_temp_max_c == null
+          ? null
+          : `cells ${formatTemp(point.pack_temp_min_c)} to ${formatTemp(point.pack_temp_max_c)}`),
+      }] : []),
     ],
     elevation: [
       { key: 'elevation', label: 'Elevation', color: CHART_COLORS.teal, values: timeline.map((point) => point.altitude_m == null ? null : altitudeDisplay.convert(point.altitude_m)) },
@@ -195,7 +203,7 @@ export function TripDetailContent() {
       if (drivePowerIsEstimated
         ? point.estimated_net_power_kw != null
         : point.power_kw != null || point.regen_kw != null) powerSamples += 1;
-      if (point.outside_temp_c != null || point.cabin_temp_c != null || point.driver_temp_c != null) tempSamples += 1;
+      if (point.outside_temp_c != null || point.cabin_temp_c != null || point.driver_temp_c != null || point.pack_temp_avg_c != null) tempSamples += 1;
       if (point.tire_fl_psi != null || point.tire_fr_psi != null || point.tire_rl_psi != null || point.tire_rr_psi != null) {
         tireSamples += 1;
       }
@@ -239,13 +247,13 @@ export function TripDetailContent() {
     </button>
   );
 
-  const editTagsButton = canManageTripTags ? (
+  const editTagsButton = canManageTrip ? (
     <button
       type="button"
       aria-label={isEditingTags ? 'Close trip tag editor' : 'Show trip tags'}
       title={isEditingTags ? 'Close trip tag editor' : 'Show trip tags'}
       aria-expanded={isEditingTags}
-      className="inline-flex h-11 w-11 items-center justify-center rounded-md text-fg-tertiary/80 transition-colors hover:bg-bg-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg-page disabled:opacity-50"
+      className={TITLE_BUTTON}
       onClick={() => {
         if (isEditingTags) {
           setIsEditingTags(false);
@@ -279,7 +287,7 @@ export function TripDetailContent() {
         <div className="min-w-0 flex-1">
           <TripTagPicker
             vehicleId={effectiveVehicleId}
-            canManage={canManageTripTags}
+            canManage={canManageTrip}
             selectedIds={draftTagIds}
             onChange={setDraftTagIds}
             label="Add tags to this trip"
@@ -333,7 +341,12 @@ export function TripDetailContent() {
         subtitle={tripSubtitle}
         titleAction={backButton}
         titleActionPosition="left"
-        titleActionAfter={editTagsButton}
+        titleActionAfter={trip ? (
+          <div className="flex shrink-0">
+            {editTagsButton}
+            <TripTrailerFlag trip={trip} vehicleId={effectiveVehicleId} canEdit={canManageTrip} className={TITLE_BUTTON} />
+          </div>
+        ) : editTagsButton}
       >
         {tagEditor}
         {!authReady || !vehicleSelectionReady ? (
@@ -345,20 +358,15 @@ export function TripDetailContent() {
           />
         ) : (
           <>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
-              <SensorChipSummary title="Distance Driven" value={trip ? formatMiles(trip.distance_mi) : '—'} icon="lucide:map-pin" dataAccent="series-03" valueColor="data" info={missingStat(!trip, '')} />
-              <SensorChipSummary
-                title={`Avg. Effic. (${getEfficiencyUnitLabel()})`}
-                value={trip?.efficiency_wh_mi != null ? formatEfficiencyValue(trip.efficiency_wh_mi) : '—'}
-                icon="lucide:gauge"
-                dataAccent="series-04"
-                valueColor="data"
-                info={missingStat(trip?.efficiency_wh_mi == null, "This trip doesn't have an efficiency figure.")}
-              />
-              <SensorChipSummary title="Avg. Speed" value={avgSpeed != null ? formatMph(avgSpeed) : '—'} icon="lucide:car" info={missingStat(avgSpeed == null, 'This trip has no recorded duration to work out a speed from.')} />
-              <SensorChipSummary title="Top Speed" value={topSpeed != null ? formatMph(topSpeed) : '—'} icon="lucide:zap" info={missingStat(topSpeed == null, 'This trip was saved without speed readings.')} />
-              <SensorChipSummary title="Duration" value={durationMin !== undefined ? formatDuration(durationMin) : '—'} icon="lucide:clock-3" info={missingStat(durationMin === undefined, 'This trip has no recorded duration.')} />
-            </div>
+            <TripSummaryChips
+              trip={trip}
+              loading={detailLoading}
+              vehicleId={effectiveVehicleId}
+              canEdit={canManageTrip}
+              avgSpeed={avgSpeed}
+              topSpeed={topSpeed}
+              durationMin={durationMin}
+            />
 
             <section className="space-y-4">
               <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -540,6 +548,9 @@ interface TimelinePoint {
   outside_temp_c: number | null;
   cabin_temp_c: number | null;
   driver_temp_c: number | null;
+  pack_temp_avg_c: number | null;
+  pack_temp_min_c: number | null;
+  pack_temp_max_c: number | null;
   hvac_active: boolean | null;
   tire_fl_psi: number | null;
   tire_fr_psi: number | null;
@@ -548,15 +559,6 @@ interface TimelinePoint {
   altitude_m: number | null;
   lat: number | null;
   lng: number | null;
-}
-
-interface HistogramBin {
-  label: string;
-  min: number;
-  max: number;
-  count: number;
-  duration_seconds: number;
-  sample_elapsed_s: number | null;
 }
 
 function formatElapsed(seconds: number) {
@@ -583,6 +585,9 @@ function buildTimeline(
     outside_temp_c: samples.outside_temp_c[index] ?? null,
     cabin_temp_c: samples.cabin_temp_c[index] ?? null,
     driver_temp_c: samples.driver_temp_c[index] ?? null,
+    pack_temp_avg_c: samples.pack_temp_avg_c?.[index] ?? null,
+    pack_temp_min_c: samples.pack_temp_min_c?.[index] ?? null,
+    pack_temp_max_c: samples.pack_temp_max_c?.[index] ?? null,
     hvac_active: samples.hvac_active[index] ?? null,
     tire_fl_psi: samples.tire_fl_psi[index] ?? null,
     tire_fr_psi: samples.tire_fr_psi[index] ?? null,
@@ -592,48 +597,4 @@ function buildTimeline(
     lat: samples.lat[index] ?? null,
     lng: samples.lng[index] ?? null,
   }));
-}
-
-/**
- * Bins trip speeds in the display speed unit. `toDisplaySpeed` converts the
- * stored mph value, so bin edges and labels are whole numbers in mph or km/h.
- */
-function buildSpeedHistogram(
-  timeline: TimelinePoint[],
-  sampleIntervalSeconds = 10,
-  toDisplaySpeed: (speedMph: number) => number = (speedMph) => speedMph,
-  binSize = 5,
-): HistogramBin[] {
-  const speedRows = timeline
-    .filter((point) => point.speed_mph != null && point.speed_mph >= 0)
-    .map((point) => ({ elapsed_s: point.elapsed_s, speed: toDisplaySpeed(point.speed_mph ?? 0) }));
-  if (speedRows.length === 0) return [];
-
-  const maxSpeed = Math.max(...speedRows.map((row) => row.speed));
-  const maxEdge = Math.ceil(maxSpeed / binSize) * binSize + binSize;
-  const bins: HistogramBin[] = [];
-
-  for (let min = 0; min < maxEdge; min += binSize) {
-    bins.push({
-      label: `${min}-${min + binSize}`,
-      min,
-      max: min + binSize,
-      count: 0,
-      duration_seconds: 0,
-      sample_elapsed_s: null,
-    });
-  }
-
-  for (const row of speedRows) {
-    const index = Math.min(bins.length - 1, Math.floor(row.speed / binSize));
-    const bin = bins[index];
-    if (!bin) continue;
-    bin.count += 1;
-    bin.duration_seconds += sampleIntervalSeconds;
-    if (bin.sample_elapsed_s == null) {
-      bin.sample_elapsed_s = row.elapsed_s;
-    }
-  }
-
-  return bins;
 }

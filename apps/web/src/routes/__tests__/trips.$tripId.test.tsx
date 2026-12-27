@@ -35,6 +35,8 @@ vi.mock('@riviamigo/ui/charts', () => ({
 
 vi.mock('@riviamigo/hooks', () => ({
   useAuth:            () => ({ defaultVehicleId: null }),
+  useVehicleDrivers: () => ({ data: [] }),
+  useCorrectTripDriveData: () => ({ isPending: false, isError: false, mutate: vi.fn() }),
   useBasemapConfig:   () => ({ style: undefined, attribution: undefined }),
   useUserPreferences: () => ({ data: { units: {}, map_style: 'follow-theme' } }),
   useResolvedVehicleSelection: () => ({ authReady: true, effectiveVehicleId: 'v1', vehicleSelectionReady: true }),
@@ -95,8 +97,8 @@ describe('Trip Detail page', () => {
   it('renders all four stat card labels', () => {
     render(<TripDetailContent />);
     expect(screen.getByText('Location unavailable')).toBeInTheDocument();
-    expect(screen.getByText('Distance Driven')).toBeInTheDocument();
-    expect(screen.getByText('Avg. Effic. (Wh/mi)')).toBeInTheDocument();
+    expect(screen.getByText('Distance')).toBeInTheDocument();
+    expect(screen.getByText('Avg. Effic.')).toBeInTheDocument();
     expect(screen.getByText('Avg. Speed')).toBeInTheDocument();
     expect(screen.getByText('Duration')).toBeInTheDocument();
   });
@@ -138,6 +140,6 @@ describe('Trip Detail page', () => {
   it('renders stat values from trip data', () => {
     render(<TripDetailContent />);
     expect(screen.getByText('42.5 mi')).toBeInTheDocument();
-    expect(screen.getByText('289')).toBeInTheDocument();
+    expect(screen.getByText('289 Wh/mi')).toBeInTheDocument();
   });
 });

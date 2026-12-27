@@ -188,7 +188,8 @@ Riviamigo's own trip weather enrichment covers trip temperatures.
 Location and motion are off by default for privacy and because coordinates
 without trips are not shown on trip maps.
 
-Unit conversion: distance (`m`, `km`, `mi`, `ft`) to miles; pressure (`bar`,
+Unit conversion: distance (`m`, `km`, `mi`, `ft`) to miles; altitude (the same
+units) to meters; pressure (`bar`,
 `kPa`, `Pa`, `hPa`, `psi`) to psi; temperature (`°C`, `°F`, `K`) to Celsius;
 energy (`Wh`, `kWh`) to Wh; speed (`m/s`, `km/h`, `mph`, `kn`) to mph;
 percent and minutes pass through. Text values are normalized the way native
@@ -248,7 +249,17 @@ binary sensor is `on` when open, so `door_*_closed` is its negation).
 - Long-term statistics (optional, on by default): WebSocket
   `recorder/statistics_during_period`, `period: "hour"`, `types: ["mean",
   "min", "max", "state"]`, in 30-day chunks, with `units` set so Home
-  Assistant converts to the catalog unit. Measurement sensors use the hourly
+  Assistant converts to one known unit per kind of reading. Altitude shares the
+  odometer's unit there, miles, and is converted to meters on arrival. Imports
+  before 2026.12.12 stored it unconverted. Two migrations correct those, only on
+  clear evidence of the unit. 0066 goes by the size of the values and by readings
+  in meters within hours of them. 0068 finds more in feet: an import with
+  detailed history but no detailed altitude, which was refused in any unit but
+  meters, that read as feet fits the heights the vehicle keeps going back to. An
+  import neither is sure of stays as it was, such as one in feet where home is
+  within a few meters of sea level. Undoing it and running it again corrects it,
+  but detailed history that Home Assistant has since deleted comes back only as
+  hourly values. Measurement sensors use the hourly
   `mean`, placed mid-hour. An hour whose `min` or `max` is a "no reading"
   placeholder is skipped as no reading, because a placeholder that lasted part
   of the hour skews the mean; one whose `min` or `max` fails the plausibility

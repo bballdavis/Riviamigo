@@ -7,6 +7,7 @@ import { cn, formatMiles, formatDuration, formatEfficiency } from '@riviamigo/ui
 import { StatInfo, StatTitle } from '../sensor/StatInfo';
 import { efficiencyReason, loadReason, loadStateOf, metricReason } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
+import { readDecimals } from '../decimals';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
 import {
   useDashboardDataAvailable,
@@ -38,12 +39,17 @@ function readOptions(instance: WidgetInstance): TripStatOptions {
   };
 }
 
-function formatApiValue(value: number | null | undefined, unit: string | null | undefined): string {
+function formatApiValue(
+  value: number | null | undefined,
+  unit: string | null | undefined,
+  digits: number | undefined,
+): string {
   const v = value ?? null;
   if (v === null || !Number.isFinite(v)) return '-';
-  if (unit === 'mi') return formatMiles(v);
+  if (unit === 'mi') return formatMiles(v, digits);
   if (unit === 'min') return formatDuration(v);
-  if (unit === 'Wh/mi') return formatEfficiency(v);
+  if (unit === 'Wh/mi') return formatEfficiency(v, digits);
+  if (digits !== undefined) return v.toFixed(digits);
   if (!unit && Number.isInteger(v)) return v.toFixed(0);
   return Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1);
 }
@@ -99,12 +105,13 @@ export function TripStatWidget({ instance, ctx }: { instance: WidgetInstance; ct
   const aggregatedValue = aggregateSeriesForStat(options.stat, series);
   const fallbackValue = isLifetime ? value?.value : null;
   const summaryValue = options.stat === 'efficiency' ? efficiencySummary?.avg ?? null : null;
+  const decimals = options.stat === 'count' ? undefined : readDecimals(instance.options);
 
   const displayValue = hasSelection
-    ? formatTripStat(options.stat, computeTripStat(options.stat, selectedTrips))
+    ? formatTripStat(options.stat, computeTripStat(options.stat, selectedTrips), decimals)
     : options.stat === 'efficiency'
-      ? formatApiValue(summaryValue ?? aggregatedValue ?? fallbackValue, value?.unit)
-      : formatApiValue(aggregatedValue ?? fallbackValue, value?.unit);
+      ? formatApiValue(summaryValue ?? aggregatedValue ?? fallbackValue, value?.unit, decimals)
+      : formatApiValue(aggregatedValue ?? fallbackValue, value?.unit, decimals);
 
   const spriteData = series.filter(
     (p): p is { ts: string; value: number } =>
@@ -195,6 +202,10 @@ registerWidget({
       metrics: [{ metric: options.metric, include_latest: true, include_series: true }],
       ...(options.stat === 'efficiency' ? { efficiencySummary: true } : {}),
     };
+  },
+  supportsDecimals: (instance) => {
+    const { stat } = readOptions(instance);
+    return stat === 'miles' || stat === 'efficiency';
   },
   component: TripStatWidget,
 });

@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { createColumnHelper, type ColumnDef } from '@tanstack/react-table';
-import { Tag } from 'lucide-react';
+import { Caravan, Tag } from 'lucide-react';
 import { FaInfo } from 'react-icons/fa6';
 import { LuTags } from 'react-icons/lu';
 import { PiArrowFatLinesRight } from 'react-icons/pi';
@@ -12,6 +12,7 @@ import {
   formatPercent,
   formatEfficiencyValue,
   formatMph,
+  formatTemp,
   getEfficiencyDisplay,
   getEfficiencyUnitLabel,
   whPerMileToMiPerKwh,
@@ -34,6 +35,9 @@ export interface TripRow {
   soc_start: number | null;
   soc_end: number | null;
   drive_mode?: string | null;
+  driver_name?: string | null;
+  trailer_connected?: boolean | null;
+  pack_temp_avg_c?: number | null;
   start_lat?: number | null;
   start_lng?: number | null;
   end_lat?: number | null;
@@ -57,7 +61,7 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
   const includeTags = options.includeTags ?? true;
   const columns: ColumnDef<TripRow, any>[] = [
     col.accessor('started_at', {
-      header: () => <span>Date</span>,
+      header: 'Date',
       meta: {
         headerClassName: 'w-[10.75rem]',
         cellClassName: 'w-[10.75rem]',
@@ -113,7 +117,7 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
       },
     }),
     col.accessor('efficiency_wh_mi', {
-      header: () => <span className="whitespace-nowrap">Avg. Eff.</span>,
+      header: 'Avg. Eff.',
       meta: {
         // Distance per energy runs the other way from the stored Wh/mi.
         sortValue: ({ efficiency_wh_mi: value }: TripRow) =>
@@ -143,12 +147,45 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
       },
       cell: (info) => {
         const mode = info.getValue();
-        if (!mode) return <span className="text-fg-tertiary">-</span>;
+        const trailer = info.row.original.trailer_connected === true;
+        if (!mode && !trailer) return <span className="text-fg-tertiary">-</span>;
         return (
-          <Badge size="sm" className={`mx-auto max-w-[6.5rem] truncate ${getDriveModeBadgeClass(mode)}`} title={formatDriveMode(mode)}>
-            {formatDriveMode(mode)}
-          </Badge>
+          <span className="mx-auto flex max-w-[6.5rem] items-center justify-center gap-1">
+            {mode ? (
+              <Badge size="sm" className={`min-w-0 truncate ${getDriveModeBadgeClass(mode)}`} title={formatDriveMode(mode)}>
+                {formatDriveMode(mode)}
+              </Badge>
+            ) : null}
+            {trailer ? <TrailerMark /> : null}
+          </span>
         );
+      },
+    }),
+    col.accessor('driver_name', {
+      header: 'Driver',
+      meta: {
+        headerClassName: 'w-[7rem]',
+        cellClassName: 'w-[7rem]',
+      },
+      cell: (info) => {
+        const name = info.getValue();
+        return name
+          ? <span className="block truncate text-fg" title={name}>{name}</span>
+          : <span className="text-fg-tertiary">-</span>;
+      },
+    }),
+    col.accessor('pack_temp_avg_c', {
+      header: 'Battery Temp.',
+      meta: {
+        headerClassName: 'w-[7rem]',
+        cellClassName: 'w-[7rem] whitespace-nowrap text-center',
+        headerContentClassName: 'w-full justify-center',
+      },
+      cell: (info) => {
+        const value = info.getValue();
+        return value == null
+          ? <span className="text-fg-tertiary">-</span>
+          : <span className="font-mono text-fg">{formatTemp(value)}</span>;
       },
     }),
   ];
@@ -224,6 +261,15 @@ export function createTripColumns(places: Place[] = [], options: CreateTripColum
   }
 
   return withCatalog('trips', columns);
+}
+
+/** Marks a trip driven with a trailer. */
+export function TrailerMark() {
+  return (
+    <span role="img" aria-label="Trailer connected" title="Trailer connected" className="inline-flex shrink-0 text-fg-secondary">
+      <Caravan className="h-4 w-4" aria-hidden="true" />
+    </span>
+  );
 }
 
 export function TripTagBadge({ tag }: { tag: Pick<TripTag, 'name' | 'color_token'> }) {

@@ -14,7 +14,7 @@ use crate::{
     middleware::auth::{require_vehicle_access, AppState, AuthUser},
     routes::efficiency_math::weighted_average_from_totals,
     routes::trip_tag_filter::{
-        parse_tag_filter, require_known_vehicle_tags, sql_predicate, TripTagMatch,
+        parse_tag_filter, require_known_vehicle_tags, sql_predicate, without_towing, TripTagMatch,
     },
 };
 
@@ -277,12 +277,14 @@ fn with_rolling_average(
 
 #[derive(Debug, sqlx::FromRow)]
 struct SummaryRow {
-    total_distance_miles: Option<f64>,
     weighted_efficiency_wh_mi: Option<f64>,
     total_miles: f64,
     efficiency_miles: f64,
     p10: Option<f64>,
     p90: Option<f64>,
+    towing_trips: i64,
+    towing_miles: f64,
+    towing_wh_per_mi: Option<f64>,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -327,15 +329,23 @@ async fn get_summary(
     let tag_filter_active = tag_filter.is_active();
     let (from, to) = resolve_time_bounds(p.from, p.to, p.lifetime.unwrap_or(false), 90);
 
-    let sql = format!("SELECT COALESCE(SUM(t.distance_miles) FILTER (WHERE t.efficiency_wh_per_mile IS NOT NULL), 0)::float8 AS total_distance_miles,
-                COALESCE(SUM(distance_miles * efficiency_wh_per_mile) FILTER (WHERE efficiency_wh_per_mile IS NOT NULL), 0)::float8 AS weighted_efficiency_wh_mi,
-                COALESCE(SUM(distance_miles), 0)::float8 AS total_miles,
-                COALESCE(SUM(distance_miles) FILTER (WHERE efficiency_wh_per_mile IS NOT NULL), 0)::float8 AS efficiency_miles,
-                PERCENTILE_CONT(0.1) WITHIN GROUP (ORDER BY efficiency_wh_per_mile) FILTER (WHERE efficiency_wh_per_mile IS NOT NULL) AS p10,
-                PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY efficiency_wh_per_mile) FILTER (WHERE efficiency_wh_per_mile IS NOT NULL) AS p90
+    // Trips the averages describe, and the towing trips left out of them.
+    let solo = format!("true{}", without_towing("t", &tag_filter));
+    let sql = format!(
+        "SELECT COALESCE(SUM(t.distance_miles) FILTER (WHERE {solo} AND t.efficiency_wh_per_mile IS NOT NULL), 0)::float8 AS efficiency_miles,
+                COALESCE(SUM(t.distance_miles * t.efficiency_wh_per_mile) FILTER (WHERE {solo}), 0)::float8 AS weighted_efficiency_wh_mi,
+                COALESCE(SUM(t.distance_miles) FILTER (WHERE {solo}), 0)::float8 AS total_miles,
+                PERCENTILE_CONT(0.1) WITHIN GROUP (ORDER BY t.efficiency_wh_per_mile) FILTER (WHERE {solo}) AS p10,
+                PERCENTILE_CONT(0.9) WITHIN GROUP (ORDER BY t.efficiency_wh_per_mile) FILTER (WHERE {solo}) AS p90,
+                COUNT(*) FILTER (WHERE NOT ({solo})) AS towing_trips,
+                COALESCE(SUM(t.distance_miles) FILTER (WHERE NOT ({solo})), 0)::float8 AS towing_miles,
+                (SUM(t.distance_miles * t.efficiency_wh_per_mile) FILTER (WHERE NOT ({solo}))
+                 / NULLIF(SUM(t.distance_miles) FILTER (WHERE NOT ({solo}) AND t.efficiency_wh_per_mile IS NOT NULL), 0))::float8 AS towing_wh_per_mi
          FROM riviamigo.trips t
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
-           AND t.distance_miles > 0{}", sql_predicate("t", 4, 5, 6));
+           AND t.distance_miles > 0{}",
+        sql_predicate("t", 4, 5, 6)
+    );
     let row = sqlx::query_as::<_, SummaryRow>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(vid)
         .bind(from)
@@ -347,7 +357,7 @@ async fn get_summary(
         .await?;
 
     let avg_wh_per_mi =
-        weighted_average_from_totals(row.total_distance_miles, row.weighted_efficiency_wh_mi);
+        weighted_average_from_totals(Some(row.efficiency_miles), row.weighted_efficiency_wh_mi);
     // Parked use belongs to no trip, so there is no overall figure for a tag.
     let overall = if tag_filter_active {
         None
@@ -361,6 +371,12 @@ async fn get_summary(
         "total_miles":    row.total_miles,
         "efficiency_miles": row.efficiency_miles,
         "coverage_percent": if row.total_miles > 0.0 { row.efficiency_miles / row.total_miles * 100.0 } else { 0.0 },
+        // In none of the figures above; null when there were none.
+        "towing": (row.towing_trips > 0).then(|| serde_json::json!({
+            "trip_count": row.towing_trips,
+            "miles": row.towing_miles,
+            "avg_wh_per_mi": row.towing_wh_per_mi,
+        })),
         "p10_wh_per_mi":  row.p10.unwrap_or(0.0),
         "p90_wh_per_mi":  row.p90.unwrap_or(0.0),
     })))
@@ -387,13 +403,18 @@ async fn get_by_mode(
         avg_wh_per_mi: Option<f64>,
     }
 
+    // Towing mode is its own row, so its trips belong there.
+    let towing = match without_towing("t", &tag_filter) {
+        solo if solo.is_empty() => solo,
+        solo => format!(" AND (t.drive_mode = 'towing' OR true{solo})"),
+    };
     let sql = format!("SELECT t.drive_mode, COUNT(*) AS trip_count,
                 COALESCE(SUM(distance_miles), 0)::float8 AS total_miles,
                 (SUM(distance_miles * efficiency_wh_per_mile) / NULLIF(SUM(distance_miles), 0))::float8 AS avg_wh_per_mi
          FROM riviamigo.trips t
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
-           AND t.drive_mode IS NOT NULL AND t.efficiency_wh_per_mile IS NOT NULL AND t.distance_miles > 0{}
-         GROUP BY t.drive_mode ORDER BY avg_wh_per_mi", sql_predicate("t", 4, 5, 6));
+           AND t.drive_mode IS NOT NULL AND t.efficiency_wh_per_mile IS NOT NULL AND t.distance_miles > 0{}{}
+         GROUP BY t.drive_mode ORDER BY avg_wh_per_mi", sql_predicate("t", 4, 5, 6), towing);
     let rows = sqlx::query_as::<_, ModeRow>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(vid)
         .bind(from)
@@ -441,7 +462,7 @@ async fn get_vs_temp_binned(
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
            AND t.outside_temp_c IS NOT NULL AND t.efficiency_wh_per_mile IS NOT NULL
            AND t.distance_miles > 0
-         {} GROUP BY 1, 2 ORDER BY 1", sql_predicate("t", 4, 5, 6));
+         {}{} GROUP BY 1, 2 ORDER BY 1", sql_predicate("t", 4, 5, 6), without_towing("t", &tag_filter));
     let rows = sqlx::query_as::<_, VsTempPoint>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(vid)
         .bind(from)
@@ -481,8 +502,9 @@ async fn get_trend(
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
            AND t.efficiency_wh_per_mile IS NOT NULL
            AND t.distance_miles > 0
-         {} ORDER BY t.started_at",
-        sql_predicate("t", 4, 5, 6)
+         {}{} ORDER BY t.started_at",
+        sql_predicate("t", 4, 5, 6),
+        without_towing("t", &tag_filter)
     );
     let samples = sqlx::query_as::<_, TrendSample>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(vid)
@@ -519,8 +541,9 @@ async fn get_range_vs_temp(
          WHERE t.vehicle_id=$1 AND t.started_at>=$2 AND t.started_at<=$3
            AND t.efficiency_wh_per_mile IS NOT NULL AND t.distance_miles > 1.0
            AND t.outside_temp_c IS NOT NULL
-         {} ORDER BY t.started_at DESC LIMIT 500",
-        sql_predicate("t", 4, 5, 6)
+         {}{} ORDER BY t.started_at DESC LIMIT 500",
+        sql_predicate("t", 4, 5, 6),
+        without_towing("t", &tag_filter)
     );
     let rows = sqlx::query_as::<_, RangeVsTempRow>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(vid)

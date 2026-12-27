@@ -2501,6 +2501,80 @@ async fn stats_summary_returns_aggregated_trip_and_charge_values() {
 }
 
 #[tokio::test]
+async fn charging_cycles_come_rounded_down_and_exact() {
+    let app = TestApp::new().await;
+    let email = "cycles@example.com";
+    let token = register_and_login(&app, email).await;
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM riviamigo.users WHERE email = $1")
+        .bind(email)
+        .fetch_one(&app.pool)
+        .await
+        .expect("user id");
+    let vehicle_id = insert_vehicle(&app.pool, user_id, "cycles-vehicle", "Cycles Truck").await;
+    sqlx::query("UPDATE riviamigo.vehicles SET battery_capacity_wh = 100000 WHERE id = $1")
+        .bind(vehicle_id)
+        .execute(&app.pool)
+        .await
+        .expect("capacity");
+    let paths = [
+        format!("/v1/battery/health?vehicle_id={vehicle_id}"),
+        format!("/v1/charging/summary?vehicle_id={vehicle_id}&lifetime=true"),
+    ];
+
+    let health = app
+        .request(Method::GET, &paths[0], None, Some(&token), None)
+        .await;
+    assert_eq!(health.status, StatusCode::OK);
+    assert_eq!(health.body["charging_cycles"], json!(null));
+    assert_eq!(health.body["charging_cycles_exact"], json!(null));
+
+    sqlx::query(
+        "INSERT INTO riviamigo.charge_sessions (vehicle_id, started_at, ended_at, kwh_added, duration_minutes)
+         VALUES ($1, now() - interval '1 day', now() - interval '23 hours', 170, 60)",
+    )
+    .bind(vehicle_id)
+    .execute(&app.pool)
+    .await
+    .expect("charge session");
+
+    for path in &paths {
+        let res = app
+            .request(Method::GET, path, None, Some(&token), None)
+            .await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert_eq!(res.body["charging_cycles"], json!(1.0), "{path}");
+        assert_eq!(res.body["charging_cycles_exact"], json!(1.7), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_saved_dashboard_keeps_a_cards_decimals() {
+    let app = TestApp::new().await;
+    let token = register_and_login(&app, "card-decimals@example.com").await;
+    let body = json!({
+        "slug": "card-decimals",
+        "name": "Card decimals",
+        "config": { "widgets": [{ "options": { "decimals": 0 } }] },
+    });
+
+    let created = app
+        .request(
+            Method::POST,
+            "/v1/dashboards",
+            Some(body),
+            Some(&token),
+            None,
+        )
+        .await;
+
+    assert_eq!(created.status, StatusCode::CREATED);
+    assert_eq!(
+        created.body["config"]["widgets"][0]["options"]["decimals"],
+        json!(0)
+    );
+}
+
+#[tokio::test]
 async fn vehicle_status_reports_facing_corrected_after_backing_in() {
     let app = TestApp::new().await;
     let email = "vehicle-facing@example.com";
@@ -5353,6 +5427,81 @@ async fn sorting_charging_sessions_uses_the_values_shown() {
         )
         .await;
     assert_eq!(invalid.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn chart_picks_are_saved_per_user() {
+    let app = TestApp::new().await;
+    let token = register_and_login(&app, "chart-picks@example.com").await;
+    let other =
+        insert_user_and_login(&app, "chart-picks-other@example.com", "correctpassword123").await;
+    let picks = |token: String| {
+        let app = &app;
+        async move {
+            app.request(
+                Method::GET,
+                "/v1/auth/preferences",
+                None,
+                Some(&token),
+                None,
+            )
+            .await
+            .body["chart_picks"]
+                .clone()
+        }
+    };
+    let save = |body: Value| {
+        let (app, token) = (&app, token.clone());
+        async move {
+            app.request(
+                Method::PUT,
+                "/v1/auth/preferences/chart-picks",
+                Some(body),
+                Some(&token),
+                None,
+            )
+            .await
+        }
+    };
+    assert_eq!(picks(token.clone()).await, json!({}));
+
+    let temperature = "view:efficiency-temperature";
+    save(json!({ "key": temperature, "authored": "bar", "value": "bar-line" })).await;
+    save(json!({ "key": "period:daily-driving", "authored": "day", "value": "week" })).await;
+    let saved =
+        save(json!({ "key": "period:daily-driving", "authored": "day", "value": "month" })).await;
+    assert_eq!(saved.status, StatusCode::OK, "response: {}", saved.body);
+    let expected = json!({
+        temperature: { "authored": "bar", "value": "bar-line" },
+        "period:daily-driving": { "authored": "day", "value": "month" },
+    });
+    assert_eq!(saved.body["chart_picks"], expected);
+    assert_eq!(picks(token.clone()).await, expected);
+    assert_eq!(picks(other).await, json!({}), "another user is untouched");
+
+    for body in [
+        json!({ "key": temperature, "authored": "bar", "value": "week" }),
+        json!({ "key": temperature, "authored": "pie", "value": "bar" }),
+        json!({ "key": "color:trips", "authored": "bar", "value": "bar" }),
+    ] {
+        let response = save(body.clone()).await;
+        assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+
+    // A full list takes no new chart, and still changes one it has.
+    sqlx::query(
+        "UPDATE riviamigo.user_preferences SET chart_picks = chart_picks || (
+             SELECT jsonb_object_agg('view:chart-' || n, '{}'::jsonb)
+             FROM generate_series(1, 198) n)
+         WHERE chart_picks <> '{}'::jsonb",
+    )
+    .execute(&app.pool)
+    .await
+    .unwrap();
+    let full = save(json!({ "key": "view:one-more", "authored": "bar", "value": "bar" })).await;
+    assert_eq!(full.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let changed = save(json!({ "key": temperature, "authored": "bar", "value": "bar" })).await;
+    assert_eq!(changed.status, StatusCode::OK, "response: {}", changed.body);
 }
 
 #[tokio::test]

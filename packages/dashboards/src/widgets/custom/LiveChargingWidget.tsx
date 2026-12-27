@@ -7,6 +7,7 @@ import { InfoMark } from '@riviamigo/ui/primitives';
 import { StatInfo } from '../sensor/StatInfo';
 import { loadReason, loadStateOf, type LoadState } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
+import { readDecimals, type CardDecimals } from '../decimals';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -20,19 +21,19 @@ function formatTimeRemaining(mins: number | null): string {
   return `${h}h ${m}m`;
 }
 
-function formatKw(kw: number | null): string {
+function formatKw(kw: number | null, decimals: CardDecimals | undefined): string {
   if (kw === null) return '—';
-  return `${kw.toFixed(1)} kW`;
+  return `${kw.toFixed(decimals ?? 1)} kW`;
 }
 
-function formatKwh(kwh: number | null): string {
+function formatKwh(kwh: number | null, decimals: CardDecimals | undefined): string {
   if (kwh === null) return '—';
-  return `${kwh.toFixed(2)} kWh`;
+  return `${kwh.toFixed(decimals ?? 2)} kWh`;
 }
 
-function formatSoc(soc: number | null): string {
+function formatSoc(soc: number | null, decimals: CardDecimals | undefined): string {
   if (soc === null) return '—';
-  return `${Math.round(soc)}%`;
+  return decimals ? `${soc.toFixed(decimals)}%` : `${Math.round(soc)}%`;
 }
 
 // ── Live stat row ─────────────────────────────────────────────────────────────
@@ -67,7 +68,11 @@ function LiveStat({ label, value, icon, session, accent = false }: {
 
 // ── Not charging placeholder ──────────────────────────────────────────────────
 
-function NotChargingPlaceholder({ soc, range }: { soc: number | null; range: number | null }) {
+function NotChargingPlaceholder({ soc, range, decimals }: {
+  soc: number | null;
+  range: number | null;
+  decimals: CardDecimals | undefined;
+}) {
   return (
     <div className="flex h-full items-center gap-6 px-4">
       <div className="flex items-center gap-2 text-fg-tertiary">
@@ -77,14 +82,14 @@ function NotChargingPlaceholder({ soc, range }: { soc: number | null; range: num
       {soc !== null && (
         <div className="flex items-center gap-1.5 text-sm">
           <Battery className="h-4 w-4 text-fg-tertiary" />
-          <span className="font-mono font-medium text-fg">{Math.round(soc)}%</span>
+          <span className="font-mono font-medium text-fg">{formatSoc(soc, decimals)}</span>
           <span className="text-fg-tertiary">SoC</span>
         </div>
       )}
       {range !== null && (
         <div className="flex items-center gap-1.5 text-sm">
           <RouteIcon className="h-4 w-4 text-fg-tertiary" />
-          <span className="font-mono font-medium text-fg">{formatMiles(range)}</span>
+          <span className="font-mono font-medium text-fg">{formatMiles(range, decimals)}</span>
           <span className="text-fg-tertiary">range</span>
         </div>
       )}
@@ -95,13 +100,14 @@ function NotChargingPlaceholder({ soc, range }: { soc: number | null; range: num
 // ── Main widget ───────────────────────────────────────────────────────────────
 
 function LiveChargingWidget({
-  instance: _instance,
+  instance,
   ctx,
 }: {
   instance: WidgetInstance;
   ctx: WidgetCtx;
 }) {
   const vehicleId = ctx.vehicleId ?? null;
+  const decimals = readDecimals(instance.options);
   const { data: status } = useCurrentVehicleStatus(vehicleId);
 
   const isCharging = isVehicleCharging(status);
@@ -139,20 +145,20 @@ function LiveChargingWidget({
           <LiveStat
             session={sessionLoad}
             label="Power"
-            value={formatKw(session?.power_kw ?? null)}
+            value={formatKw(session?.power_kw ?? null, decimals)}
             icon={<Zap className="h-4 w-4" />}
             accent
           />
           <LiveStat
             session={sessionLoad}
             label="Battery"
-            value={formatSoc(session?.soc_pct ?? status?.battery_level ?? null)}
+            value={formatSoc(session?.soc_pct ?? status?.battery_level ?? null, decimals)}
             icon={<Battery className="h-4 w-4" />}
           />
           <LiveStat
             session={sessionLoad}
             label="Added"
-            value={formatKwh(session?.energy_kwh ?? null)}
+            value={formatKwh(session?.energy_kwh ?? null, decimals)}
             icon={<TrendingUp className="h-4 w-4" />}
           />
           <LiveStat
@@ -163,7 +169,7 @@ function LiveChargingWidget({
           />
         </div>
       ) : (
-        <NotChargingPlaceholder soc={status?.battery_level ?? null} range={status?.range_miles ?? null} />
+        <NotChargingPlaceholder soc={status?.battery_level ?? null} range={status?.range_miles ?? null} decimals={decimals} />
       )}
 
       {/* SoC progress bar when charging */}
@@ -206,5 +212,6 @@ registerWidget({
   minSize: { w: 6, h: 3 },
   defaultOptions: {},
   dataRequirements: () => ({ status: true }),
+  supportsDecimals: () => true,
   component: LiveChargingWidget,
 });

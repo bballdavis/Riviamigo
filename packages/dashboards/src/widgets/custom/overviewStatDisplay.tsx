@@ -8,9 +8,11 @@ import { resolveIconId } from '../../editor/iconMigration';
 import { getSensorDataAccent, type SensorDefinition } from '../sensor/sensorDefinitions';
 import {
   buildSourceValues,
+  configuredValuePath,
   formatMetricValue,
   resolveConfiguredValue,
 } from '../sensor/sensorValueResolution';
+import { figureDigits, withExactCycles, type CardDecimals } from '../decimals';
 import { batteryHealthReason, loadReason, statusReason } from '../sensor/missingValueReasons';
 import { getOverviewSensorDefinition, getOverviewStatDefinition } from './overviewStats';
 
@@ -59,19 +61,19 @@ function presentSensor(
   sensor: SensorDefinition,
   status: VehicleStatus | null | undefined,
   data: OverviewStatData,
+  decimals: CardDecimals | undefined,
 ): React.ReactNode {
   if (sensor.dataSource === 'vehicleStatus') return presentVehicleStatusDefinition(sensor.id, status).label;
-  const values = buildSourceValues('batteryHealth', data.batteryHealth, undefined, undefined, status);
+  const values = buildSourceValues('batteryHealth', withExactCycles(data.batteryHealth, decimals), undefined, undefined, status);
+  const spec = {
+    valuePath: sensor.valuePath ?? '',
+    fallbackValuePath: sensor.fallbackValuePath ?? '',
+    valueFormula: sensor.valueFormula ?? '',
+  };
   return formatMetricValue(
-    resolveConfiguredValue(
-      {
-        valuePath: sensor.valuePath ?? '',
-        fallbackValuePath: sensor.fallbackValuePath ?? '',
-        valueFormula: sensor.valueFormula ?? '',
-      },
-      values,
-    ),
+    resolveConfiguredValue(spec, values),
     sensor.unit,
+    figureDigits(configuredValuePath(spec, values), decimals),
   );
 }
 
@@ -108,11 +110,12 @@ export function presentOverviewStat(
   id: string,
   status: VehicleStatus | null | undefined,
   data: OverviewStatData = {},
+  decimals?: CardDecimals,
 ): PresentedOverviewStat {
   const legacy = getOverviewStatDefinition(id);
   if (legacy) {
     const StatIcon = legacy.icon;
-    const value = legacy.format(status);
+    const value = legacy.format(status, decimals);
     return {
       label: legacy.label,
       value,
@@ -122,6 +125,6 @@ export function presentOverviewStat(
   }
 
   const sensor = getOverviewSensorDefinition(id)!;
-  const value = presentSensor(sensor, status, data);
+  const value = presentSensor(sensor, status, data, decimals);
   return { label: sensor.title, value, icon: sensorIcon(sensor), reason: sensorReason(sensor, status, data, value) };
 }

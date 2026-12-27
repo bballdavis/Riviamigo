@@ -105,7 +105,10 @@ const ownershipMocks = vi.hoisted(() => ({
   },
 }));
 
+const driverMocks = vi.hoisted(() => ({ data: undefined as unknown }));
+
 vi.mock('@riviamigo/hooks', () => ({
+  useVehicleDrivers: () => ({ data: driverMocks.data }),
   useOwnershipSettings: () => ({
     data: ownershipMocks.data,
     isLoading: false,
@@ -649,9 +652,9 @@ vi.mock('lucide-react', () => ({
   UserRoundPen: () => <svg data-testid="icon-user-round-pen" />,
 }));
 
-import { SettingsContent } from '../settings';
+import { SettingsContent, settingsRoute } from '../settings';
 
-type SettingsSearch = { section?: string; edit?: string };
+type SettingsSearch = { section?: string; edit?: string; focus?: 'drivers' };
 type InitialSection = NonNullable<NonNullable<Parameters<typeof SettingsContent>[0]>['initialSection']>;
 
 /** Sets the Settings route search from outside the page, as a sidebar link or back/forward would. */
@@ -677,6 +680,7 @@ function SettingsRouteHarness({ initialSearch }: { initialSearch: SettingsSearch
     <SettingsContent
       {...(search.section ? { initialSection: search.section as InitialSection } : {})}
       {...(search.edit ? { initialEditVehicleId: search.edit } : {})}
+      {...(search.focus ? { initialEditFocus: search.focus } : {})}
     />
   );
 }
@@ -2735,6 +2739,27 @@ describe('Settings ?edit= deep link (Vehicle Health tire target)', () => {
     await waitFor(() => expect(field).toHaveFocus());
     // Ringed the way a Settings search jump rings its control.
     expect(field.closest('label')).toHaveAttribute('data-settings-highlight');
+  });
+
+  it('puts the driver names in view with focus=drivers', async () => {
+    driverMocks.data = [{ id: 'd1', name: 'Alex', label: 'Alex', last_seen_at: '2026-12-01T12:00:00Z', trip_count: 3 }];
+    try {
+      renderSettings({ edit: 'v1', focus: 'drivers' });
+      const field = await screen.findByLabelText('Name for Alex');
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(field.closest('[data-settings-highlight]')).not.toBeNull();
+      expect(screen.getByLabelText('Target Tire Pressure').closest('[data-settings-highlight]')).toBeNull();
+    } finally {
+      driverMocks.data = undefined;
+    }
+  });
+
+  it('ignores a focus it does not know', () => {
+    const edit = '00000000-0000-4000-8000-000000000000';
+    const parse = (search: Record<string, unknown>) =>
+      (settingsRoute.options.validateSearch as unknown as { parse: (value: unknown) => unknown }).parse(search);
+    expect(parse({ edit, focus: 'drivers' })).toEqual({ edit, focus: 'drivers' });
+    expect(parse({ edit, focus: 'wheels' })).toEqual({ edit });
   });
 
   it('opens nothing for a vehicle that is not in the list', async () => {

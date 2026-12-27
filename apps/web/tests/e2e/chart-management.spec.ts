@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { NO_DRIVING_COST } from './drivingCost';
 
 test('chart manager and editor remain usable at desktop and phone widths', async ({ page }) => {
   const apiState = await installMocks(page);
@@ -185,6 +186,7 @@ async function installMocks(page: Page, options: { persistMutations?: boolean } 
     ]);
     if (path.endsWith('/status')) return json(route, {});
     if (path.endsWith('/images')) return json(route, { all: [] });
+    if (path === '/v1/trips/cost-per-mile') return json(route, NO_DRIVING_COST);
     return json(route, {});
   });
   return { createdCharts };

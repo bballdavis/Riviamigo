@@ -7,8 +7,9 @@ mod support;
 
 use chrono::{DateTime, Duration, Utc};
 use riviamigo_api::routes::{
-    efficiency::overall::load_overall_efficiency, trip_tag_filter::TripTagFilter,
-    trips::daily::load_driving_days,
+    efficiency::overall::load_overall_efficiency,
+    trip_tag_filter::TripTagFilter,
+    trips::daily::{load_driving_days, DrivingDay},
 };
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use support::TestDatabase;
@@ -134,8 +135,30 @@ async fn trips_add_up_on_the_local_day_they_started() {
     assert_eq!((days[0].trip_count, days[0].duration_seconds), (2, 3600));
     assert_eq!(days[0].distance_miles, 15.0);
     assert_eq!(days[0].max_speed_mph, Some(72.0));
+    let trips = |day: usize, days: &[DrivingDay]| {
+        days[day]
+            .trips
+            .iter()
+            .map(|trip| (trip.started_at, trip.distance_miles))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(trips(0, &days), [(at(20), 10.0), (at(26), 5.0)]);
     assert_eq!(days[1].day_local, "2026-06-03");
     assert_eq!(days[1].max_speed_mph, None);
+    assert_eq!(trips(1, &days), [(at(60), 2.5)]);
+
+    // Saved without a distance, and started before the day's other trips.
+    sqlx::query("INSERT INTO riviamigo.trips (vehicle_id, started_at, ended_at) VALUES ($1, $2, $2 + interval '5 minutes')")
+        .bind(vehicle_id)
+        .bind(at(58))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let days = load_driving_days(&pool, vehicle_id, at(0), at(100), &all)
+        .await
+        .unwrap();
+    assert_eq!((days[1].trip_count, days[1].distance_miles), (2, 2.5));
+    assert_eq!(trips(1, &days), [(at(58), 0.0), (at(60), 2.5)]);
 
     let tag_id: Uuid = sqlx::query_scalar(
         "INSERT INTO riviamigo.trip_tags (vehicle_id, name, normalized_name, created_by) VALUES ($1, 'Commute', 'commute', $2) RETURNING id",
@@ -160,6 +183,11 @@ async fn trips_add_up_on_the_local_day_they_started() {
         .await
         .unwrap();
     assert_eq!((days.len(), days[0].distance_miles), (1, 10.0));
+    assert_eq!(
+        days[0].trips.len(),
+        1,
+        "the trips are narrowed like the totals"
+    );
 }
 
 #[tokio::test]

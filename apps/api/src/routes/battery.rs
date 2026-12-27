@@ -347,8 +347,8 @@ async fn get_health(
         (Some(now), Some(new)) if new > 0.0 => Some((now / new * 100.0).min(100.0)),
         _ => None,
     };
-    let charging_cycles = match (total_added, usable_new_kwh) {
-        (Some(added), Some(new)) if new > 0.0 => Some((added / new).floor()),
+    let charging_cycles_exact = match (total_added, usable_new_kwh) {
+        (Some(added), Some(new)) if new > 0.0 => Some(added / new),
         _ => None,
     };
     // Energy into the battery over energy delivered, from sessions where
@@ -363,7 +363,8 @@ async fn get_health(
         "usable_new_kwh": usable_new_kwh,
         "battery_health_pct": battery_health_pct,
         "estimated_degradation_pct": battery_health_pct.map(|pct| (100.0 - pct).max(0.0)),
-        "charging_cycles": charging_cycles,
+        "charging_cycles": charging_cycles_exact.map(f64::floor),
+        "charging_cycles_exact": charging_cycles_exact,
         "charge_count": charges.charge_count,
         "total_energy_added_kwh": total_added,
         "total_energy_used_kwh": total_used,

@@ -28,6 +28,7 @@ export type {
 } from './widgets/chart/PhantomDrainChart';
 export { SensorChipSummary } from './widgets/sensor/SensorChipSummary';
 export type { SensorChipSummaryProps } from './widgets/sensor/SensorChipSummary';
+export type { SensorChipInfo, SensorChipMark } from './widgets/sensor/SensorChipCard';
 export type { SensorDataAccent } from './widgets/sensor/sensorDefinitions';
 export { CurrentVehicleStatePanel } from './widgets/custom/OverviewVehicleWidget';
 export { OverviewVehicleStylePreview } from './widgets/custom/OverviewVehicleStylePreview';

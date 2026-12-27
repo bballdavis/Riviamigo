@@ -143,8 +143,16 @@ describe('Trips view toggle', () => {
     expect(cell(CHARTS_ID)).not.toBeNull();
     expect(cell(MAP_ID)).toBeNull();
     expect(mocks.mapRoutes).not.toHaveBeenCalled();
-    expect(row(CHARTS_ID)).toBe('3 / span 10');
-    expect(row(TABLE_ID)).toBe('13 / span 14');
+    expect(row(CHARTS_ID)).toBe('5 / span 10');
+    expect(row(TABLE_ID)).toBe('15 / span 14');
+  });
+
+  it('shows the Cost per Mile chart from its card', async () => {
+    mocks.preferences = { data: { trips_view: 'map' } };
+    render(<DashboardRenderer config={trips} ctx={ctx} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Show Cost per Mile chart in Trip Charts' }));
+    expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent('Cost per Mile'));
   });
 
   it('opens on the saved map, without mounting or fetching the charts', () => {
@@ -153,8 +161,8 @@ describe('Trips view toggle', () => {
     expect(option('Map')).toHaveAttribute('aria-pressed', 'true');
     expect(cell(CHARTS_ID)).toBeNull();
     expect(mocks.drivingDays).not.toHaveBeenCalled();
-    expect(row(MAP_ID)).toBe('3 / span 10');
-    expect(row(TABLE_ID)).toBe('13 / span 14');
+    expect(row(MAP_ID)).toBe('5 / span 10');
+    expect(row(TABLE_ID)).toBe('15 / span 14');
   });
 
   it.each([
@@ -287,13 +295,10 @@ describe('Trips view toggle', () => {
     }
   });
 
-  it.each([
-    ['charts', MAP_ID, CHARTS_ID, 'map'],
-    ['map', CHARTS_ID, MAP_ID, 'charts'],
-  ])('shows only the %s, with no toggle, once the other card is removed', (_name, removed, kept, saved) => {
-    mocks.preferences = { data: { trips_view: saved } };
-    render(<DashboardRenderer config={without(removed)} ctx={ctx} />);
-    expect(cell(kept)).not.toBeNull();
+  it('shows only the charts, with no toggle, once the map is removed', () => {
+    mocks.preferences = { data: { trips_view: 'map' } };
+    render(<DashboardRenderer config={without(MAP_ID)} ctx={ctx} />);
+    expect(cell(CHARTS_ID)).not.toBeNull();
     expect(screen.queryByRole('group', { name: 'Trips view' })).toBeNull();
   });
 
@@ -311,6 +316,33 @@ describe('Trips view toggle', () => {
     expect(slot.getAllByRole('button')[0]).toBe(option('Charts'));
     if (search) expect(toggle.compareDocumentPosition(slot.getByPlaceholderText(search))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     else expect(slot.queryByPlaceholderText('Search charts')).toBeNull();
+  });
+
+  it('borrows the built-in charts for a saved page that has only the map', async () => {
+    mocks.preferences = { data: {} };
+    const saved = without(CHARTS_ID);
+    const before = structuredClone(saved);
+    render(<DashboardRenderer config={saved} ctx={ctx} />);
+    expect(option('Map')).toHaveAttribute('aria-pressed', 'true');
+    const place = row(MAP_ID);
+    const table = row(TABLE_ID);
+    await userEvent.click(option('Charts'));
+    expect(mocks.save).toHaveBeenCalledWith('charts');
+    expect(within(cell(CHARTS_ID)!).getByPlaceholderText('Search charts')).toBeInTheDocument();
+    expect(cell(MAP_ID)).toBeNull();
+    expect(row(CHARTS_ID)).toBe(place);
+    expect(row(TABLE_ID)).toBe(table);
+    expect(saved).toEqual(before);
+  });
+
+  it('never adds the borrowed charts to a page being edited', async () => {
+    const onConfigChange = vi.fn();
+    render(<DashboardRenderer config={without(CHARTS_ID)} ctx={ctx} mode="edit" onConfigChange={onConfigChange} />);
+    await waitFor(() => expect(document.querySelector(`[data-widget-frame="edit"][data-widget-id="${MAP_ID}"]`)).not.toBeNull());
+    expect(document.querySelector(`[data-widget-id="${CHARTS_ID}"]`)).toBeNull();
+    for (const [next] of onConfigChange.mock.calls) {
+      expect((next as DashboardConfig).widgets.some((widget) => widget.id === CHARTS_ID)).toBe(false);
+    }
   });
 
   it('gives the other chart sections no leading control', () => {
@@ -356,6 +388,13 @@ describe('foldTripsViewPair', () => {
     expect(fold(at('chip', 0, 0, 12, 2), map(0, 2, 12, 8), at('between', 0, 10, 12, 3), charts(0, 13, 12, 10), at('table', 0, 23, 12, 14))).toEqual({
       slot: { x: 0, y: 2, w: 12, h: 10 },
       others: { chip: [0, 0, 12, 2], between: [0, 12, 12, 3], table: [0, 15, 12, 14] },
+    });
+  });
+
+  it('puts borrowed charts exactly where a map without charts is, and moves nothing', () => {
+    expect(fold(at('chip', 0, 0, 12, 2), map(0, 2, 7, 8), at('side', 7, 2, 5, 8), at('table', 0, 12, 12, 14))).toEqual({
+      slot: { x: 0, y: 2, w: 7, h: 8 },
+      others: { chip: [0, 0, 12, 2], side: [7, 2, 5, 8], table: [0, 12, 12, 14] },
     });
   });
 

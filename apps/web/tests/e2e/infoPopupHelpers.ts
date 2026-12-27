@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import type { DashboardConfig } from '../../../../packages/dashboards/src/schema';
+import { NO_DRIVING_COST } from './drivingCost';
 
 const tokenPart = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 /** The app reads the user from the token, and only applies that user's preferences. It is not signed. */
@@ -196,6 +197,7 @@ export async function installApiMocks(page: Page, theme: 'dark' | 'light', { mod
       return json(route, { usable_now_kwh: 128, usable_new_kwh: 131, battery_health_pct: 97.7, estimated_degradation_pct: 2.3, charging_cycles: 40, charge_count: 90, total_energy_added_kwh: 900, total_energy_used_kwh: 850, charging_efficiency_pct: null });
     }
     if (path === '/v1/trips') return json(route, { trips: [], total: 0, page: 1, per_page: 25 });
+    if (path === '/v1/trips/cost-per-mile') return json(route, NO_DRIVING_COST);
     if (path.startsWith('/v1/trips/') || path.startsWith('/v1/battery/') || path.startsWith('/v1/efficiency/')) return json(route, []);
     return json(route, {});
   });

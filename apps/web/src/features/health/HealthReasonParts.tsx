@@ -50,8 +50,8 @@ export function ReasonBadge({
 
 /**
  * Under the Tire Pressure title: a full-width chip with the target the tires are
- * judged against, a button to change it in Settings when the viewer may, and
- * which tires are off it.
+ * judged against, and a button to change it in Settings when the viewer may.
+ * Each tire's own card says how far below it that tire is.
  */
 export function TireTargetNote({
   explanation,
@@ -85,13 +85,6 @@ export function TireTargetNote({
           <span className="shrink-0 text-fg-tertiary">Settings &gt; Vehicles</span>
         )}
       </div>
-      {explanation.findings.length > 0 ? (
-        <ul className="grid gap-0.5 text-status-warning">
-          {explanation.findings.map((finding) => (
-            <li key={finding.position}>{finding.line}</li>
-          ))}
-        </ul>
-      ) : null}
     </div>
   );
 }

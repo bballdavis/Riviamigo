@@ -13,6 +13,7 @@ import { useChargingSummary } from '@riviamigo/hooks';
 import { formatKwh, formatCurrency, formatNumber } from '@riviamigo/ui/lib/utils';
 import { DASHBOARD_ROW_HEIGHT } from '../../dashboardModel';
 import { registerWidget } from '../../registry';
+import { readDecimals } from '../decimals';
 import type { WidgetInstance, WidgetCtx } from '../../registry';
 
 interface NetworkBreakdownEntry {
@@ -100,6 +101,7 @@ function NetworkBreakdownWidget({ instance, ctx }: { instance: WidgetInstance; c
     ctx.updateWidgetLayout(instance.id, clampRows(targetRows));
   }, [ctx, instance.id, isLoading, contentSignature]);
 
+  const decimals = readDecimals(instance.options);
   const totalEnergy = breakdown.reduce((sum, r) => sum + (r.energy_kwh ?? 0), 0);
 
   if (isLoading) {
@@ -145,7 +147,7 @@ function NetworkBreakdownWidget({ instance, ctx }: { instance: WidgetInstance; c
                 )}
               </div>
               <span className="font-mono text-sm text-fg-secondary">
-                {row.energy_kwh != null ? formatKwh(row.energy_kwh) : '—'}
+                {row.energy_kwh != null ? formatKwh(row.energy_kwh, decimals) : '—'}
               </span>
             </div>
             <NetworkBar fraction={fraction} />
@@ -154,11 +156,11 @@ function NetworkBreakdownWidget({ instance, ctx }: { instance: WidgetInstance; c
               {row.cost_usd != null && row.cost_usd > 0 && (
                 <>
                   <span>·</span>
-                  <span className="font-mono">{formatCurrency(row.cost_usd)}</span>
+                  <span className="font-mono">{formatCurrency(row.cost_usd, null, decimals)}</span>
                 </>
               )}
               <span className="ml-auto">
-                {(fraction * 100).toFixed(0)}%
+                {(fraction * 100).toFixed(decimals ?? 0)}%
               </span>
             </div>
           </div>
@@ -176,5 +178,6 @@ registerWidget({
   minSize: { w: 3, h: 1 },
   defaultOptions: {},
   dataRequirements: () => ({ chargingSummary: true }),
+  supportsDecimals: () => true,
   component: NetworkBreakdownWidget,
 });

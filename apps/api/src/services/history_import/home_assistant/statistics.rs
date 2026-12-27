@@ -246,6 +246,34 @@ mod tests {
         assert_eq!(battery[0].ts.to_rfc3339(), "2024-03-01T08:30:00+00:00");
     }
 
+    /// Home Assistant converts every distance in one request to one unit, so
+    /// altitude comes back in miles whether or not the odometer is asked for.
+    #[test]
+    fn altitude_statistics_are_asked_for_in_miles_and_stored_in_meters() {
+        let altitude = entity("sensor.altitude", vec!["altitude_m"], Some("ft"), true);
+        let odo = entity("sensor.odo", vec!["odometer_miles"], Some("mi"), true);
+        let selected = all_metrics();
+        let hour = 1_709_280_000_000_i64;
+        let result = json!({
+            "sensor.altitude": [{"start": hour, "mean": 0.8, "min": 0.79, "max": 0.81}]
+        });
+        for entities in [vec![&altitude], vec![&altitude, &odo]] {
+            let targets = statistic_targets(&entities, &selected);
+            assert_eq!(
+                statistics_units(&targets).get("distance"),
+                Some(&json!("mi"))
+            );
+            let parsed = parse_statistics(&result, &targets, &HashMap::new());
+            let [sample] = parsed.samples.as_slice() else {
+                panic!("one altitude expected");
+            };
+            let V::Number(meters) = sample.value else {
+                panic!("a number expected");
+            };
+            assert!((meters - 1_287.475).abs() < 0.01, "{meters}");
+        }
+    }
+
     /// Rivian's 638 kPa "no reading" placeholder arrives as 92.534 psi. An
     /// hour where it lasted the whole hour is caught by its mean; one where it
     /// lasted part of the hour by its `max`, though the mean looks real. Both

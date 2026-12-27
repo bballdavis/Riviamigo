@@ -8,6 +8,7 @@ import type { VehicleStatus } from '@riviamigo/types';
 import { StatInfo, StatTitle } from '../sensor/StatInfo';
 import { batteryHealthReason, loadReason, loadStateOf } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
+import { readDecimals, withExactCycles, type CardDecimals } from '../decimals';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 
 type StatCtx = { health: BatteryHealthSummary; status: VehicleStatus | null | undefined };
@@ -20,9 +21,9 @@ interface BatteryStatDefinition {
   labelSuffix?: string;
   /** The readings the value uses, so a missing one can be named. */
   needs?: string;
-  getValue: (ctx: StatCtx) => string;
-  getInlineSecondary?: (ctx: StatCtx) => string | undefined;
-  getSecondary?: (ctx: StatCtx) => string | undefined;
+  getValue: (ctx: StatCtx, decimals?: CardDecimals) => string;
+  getInlineSecondary?: (ctx: StatCtx, decimals?: CardDecimals) => string | undefined;
+  getSecondary?: (ctx: StatCtx, decimals?: CardDecimals) => string | undefined;
 }
 
 function fmt(value: number | null | undefined, fn: (v: number) => string): string {
@@ -36,14 +37,14 @@ const BATTERY_STAT_DEFINITIONS: BatteryStatDefinition[] = [
     title: 'Battery Health',
     icon: 'lucide:shield-check',
     accentBorder: true,
-    getValue: ({ health }) => fmt(health.battery_health_pct, (v) => formatPercent(v, 1)),
+    getValue: ({ health }, decimals) => fmt(health.battery_health_pct, (v) => formatPercent(v, decimals ?? 1)),
   },
   {
     id: 'estimated_degradation_pct',
     needs: 'estimated_degradation_pct',
     title: 'Estimated Degradation',
     icon: 'lucide:trending-down',
-    getValue: ({ health }) => fmt(health.estimated_degradation_pct, (v) => formatPercent(v, 1)),
+    getValue: ({ health }, decimals) => fmt(health.estimated_degradation_pct, (v) => formatPercent(v, decimals ?? 1)),
   },
   {
     id: 'usable_capacity',
@@ -51,9 +52,9 @@ const BATTERY_STAT_DEFINITIONS: BatteryStatDefinition[] = [
     title: 'Capacity',
     icon: 'lucide:battery',
     labelSuffix: 'now/new',
-    getValue: ({ health }) => fmt(health.usable_now_kwh, formatKwh),
-    getInlineSecondary: ({ health }) =>
-      health.usable_new_kwh != null ? `/${formatKwh(health.usable_new_kwh)}` : undefined,
+    getValue: ({ health }, decimals) => fmt(health.usable_now_kwh, (v) => formatKwh(v, decimals)),
+    getInlineSecondary: ({ health }, decimals) =>
+      health.usable_new_kwh != null ? `/${formatKwh(health.usable_new_kwh, decimals)}` : undefined,
   },
   {
     id: 'max_range',
@@ -61,20 +62,20 @@ const BATTERY_STAT_DEFINITIONS: BatteryStatDefinition[] = [
     title: 'Max Range',
     icon: 'lucide:route',
     labelSuffix: 'now/new',
-    getValue: ({ status }) => {
+    getValue: ({ status }, decimals) => {
       const range = status?.range_miles ?? null;
       const level = status?.battery_level ?? null;
       if (range == null || level == null || level <= 0) return '—';
-      return formatMiles(range / level * 100);
+      return formatMiles(range / level * 100, decimals);
     },
-    getInlineSecondary: ({ health, status }) => {
+    getInlineSecondary: ({ health, status }, decimals) => {
       const range = status?.range_miles ?? null;
       const level = status?.battery_level ?? null;
       if (range == null || level == null || level <= 0) return undefined;
       const maxNow = range / level * 100;
       const healthPct = health.battery_health_pct;
       if (healthPct == null || healthPct <= 0) return undefined;
-      return `/${formatMiles(maxNow / healthPct * 100)}`;
+      return `/${formatMiles(maxNow / healthPct * 100, decimals)}`;
     },
   },
   {
@@ -82,16 +83,17 @@ const BATTERY_STAT_DEFINITIONS: BatteryStatDefinition[] = [
     title: 'Charges',
     icon: 'lucide:refresh-cw',
     getValue: ({ health }) => formatNumber(health.charge_count, 0),
-    getSecondary: ({ health }) =>
+    getSecondary: ({ health }, decimals) =>
       health.charging_cycles != null
-        ? `${formatNumber(health.charging_cycles, 0)} cycles`
+        ? `${formatNumber(health.charging_cycles, decimals ?? 0)} cycles`
         : undefined,
   },
   {
     id: 'charging_cycles',
     title: 'Charging Cycles',
     icon: 'lucide:refresh-ccw',
-    getValue: ({ health }) => {
+    getValue: ({ health }, decimals) => {
+      if (decimals && health.charging_cycles != null) return formatNumber(health.charging_cycles, decimals);
       const cycles = health.charging_cycles || health.charge_count;
       return formatNumber(cycles, 0);
     },
@@ -101,14 +103,14 @@ const BATTERY_STAT_DEFINITIONS: BatteryStatDefinition[] = [
     needs: 'total_energy_added_kwh',
     title: 'Energy Added',
     icon: 'lucide:bolt',
-    getValue: ({ health }) => fmt(health.total_energy_added_kwh, formatKwh),
+    getValue: ({ health }, decimals) => fmt(health.total_energy_added_kwh, (v) => formatKwh(v, decimals)),
   },
   {
     id: 'charge_efficiency',
     needs: 'charging_efficiency_pct',
     title: 'Charge Efficiency',
     icon: 'lucide:zap',
-    getValue: ({ health }) => fmt(health.charging_efficiency_pct, (v) => formatPercent(v, 1)),
+    getValue: ({ health }, decimals) => fmt(health.charging_efficiency_pct, (v) => formatPercent(v, decimals ?? 1)),
   },
 ];
 
@@ -130,10 +132,11 @@ export function BatteryStatWidget({ instance, ctx }: { instance: WidgetInstance;
     );
   }
 
-  const statCtx: StatCtx = { health: health ?? {} as BatteryHealthSummary, status };
-  const value = isLoading ? '…' : (health ? definition.getValue(statCtx) : '—');
-  const inlineSecondary = !isLoading && health ? definition.getInlineSecondary?.(statCtx) : undefined;
-  const secondary = !isLoading && health ? definition.getSecondary?.(statCtx) : undefined;
+  const decimals = readDecimals(instance.options);
+  const statCtx: StatCtx = { health: withExactCycles(health, decimals) ?? {} as BatteryHealthSummary, status };
+  const value = isLoading ? '…' : (health ? definition.getValue(statCtx, decimals) : '—');
+  const inlineSecondary = !isLoading && health ? definition.getInlineSecondary?.(statCtx, decimals) : undefined;
+  const secondary = !isLoading && health ? definition.getSecondary?.(statCtx, decimals) : undefined;
 
   const reason = value === '—' || isLoading
     ? loadReason(loadStateOf(Boolean(health), isLoading)) ?? batteryHealthReason(definition.needs ?? '', statCtx.health, status)
@@ -198,6 +201,7 @@ for (const definition of BATTERY_STAT_DEFINITIONS) {
       batteryHealth: true,
       ...(definition.id === 'max_range' ? { status: true } : {}),
     }),
+    supportsDecimals: () => true,
     component: BatteryStatWidget,
   });
 }

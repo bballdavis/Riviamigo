@@ -7,7 +7,7 @@ import {
   type UnitPreferences,
 } from './utils';
 
-export type UnitQuantity = 'distance' | 'speed' | 'efficiency' | 'temperature' | 'pressure' | 'altitude';
+export type UnitQuantity = 'distance' | 'speed' | 'efficiency' | 'distance_cost' | 'temperature' | 'pressure' | 'altitude';
 
 /** How a value stored in one unit is shown under the user's unit preferences. */
 export interface DisplayUnit {
@@ -25,6 +25,7 @@ type Canonical =
   | { quantity: 'distance'; metric: boolean }
   | { quantity: 'speed'; metric: boolean }
   | { quantity: 'efficiency'; metric: boolean; form: 'energy_per_distance' | 'distance_per_energy' }
+  | { quantity: 'distance_cost'; metric: boolean }
   | { quantity: 'temperature'; metric: boolean }
   | { quantity: 'pressure'; metric: boolean }
   | { quantity: 'altitude'; metric: boolean };
@@ -39,6 +40,8 @@ function canonicalUnit(unit: string): Canonical | null {
     case 'wh/km': return { quantity: 'efficiency', metric: true, form: 'energy_per_distance' };
     case 'mi/kwh': return { quantity: 'efficiency', metric: false, form: 'distance_per_energy' };
     case 'km/kwh': return { quantity: 'efficiency', metric: true, form: 'distance_per_energy' };
+    case 'usd/mi': return { quantity: 'distance_cost', metric: false };
+    case 'usd/km': return { quantity: 'distance_cost', metric: true };
     case 'f': case '°f': case 'fahrenheit': return { quantity: 'temperature', metric: false };
     case 'c': case '°c': case 'celsius': return { quantity: 'temperature', metric: true };
     case 'psi': return { quantity: 'pressure', metric: false };
@@ -52,6 +55,7 @@ function canonicalUnit(unit: string): Canonical | null {
 function wantsMetric(quantity: UnitQuantity, prefs: UnitPreferences): boolean {
   switch (quantity) {
     case 'distance':
+    case 'distance_cost':
     case 'efficiency': return prefs.distance_unit === 'kilometers';
     case 'speed': return prefs.speed_unit === 'kmh';
     case 'temperature': return prefs.temperature_unit === 'celsius';
@@ -64,6 +68,7 @@ const LABELS: Record<UnitQuantity, { metric: string; imperial: string }> = {
   distance: { metric: 'km', imperial: 'mi' },
   speed: { metric: 'km/h', imperial: 'mph' },
   efficiency: { metric: 'Wh/km', imperial: 'Wh/mi' },
+  distance_cost: { metric: 'USD/km', imperial: 'USD/mi' },
   temperature: { metric: '°C', imperial: '°F' },
   pressure: { metric: 'kPa', imperial: 'psi' },
   altitude: { metric: 'm', imperial: 'ft' },
@@ -76,6 +81,8 @@ function converter(canonical: Canonical, toMetric: boolean): (value: number) => 
       return toMetric ? (value) => value * MILES_TO_KM : (value) => value / MILES_TO_KM;
     case 'speed':
       return toMetric ? (value) => value * MPH_TO_KMH : (value) => value / MPH_TO_KMH;
+    case 'distance_cost':
+      return toMetric ? (value) => value / MILES_TO_KM : (value) => value * MILES_TO_KM;
     case 'efficiency':
       // Energy per distance scales inversely with the distance unit; distance per energy directly.
       if (canonical.form === 'energy_per_distance') {

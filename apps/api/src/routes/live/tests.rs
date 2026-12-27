@@ -174,3 +174,12 @@ fn stale_parallax_never_replaces_legacy_and_no_active_session_returns_none() {
     assert_eq!(value["power_kw"], 6.6);
     assert!(merge_live_session(Some(r#"{"power_kw":6.6}"#.into()), None, now).is_none());
 }
+
+#[test]
+fn a_check_cut_short_by_the_end_of_the_session_closes_as_expired() {
+    let now = tokio::time::Instant::now();
+    let second = std::time::Duration::from_secs(1);
+    assert_eq!(unanswered_check_close(now, now).0, 4401);
+    assert_eq!(unanswered_check_close(now, now + second).0, 4401);
+    assert_eq!(unanswered_check_close(now + second, now).0, 1011);
+}

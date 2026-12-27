@@ -155,6 +155,8 @@ const VEHICLE_STATE_FIELDS: &[VehicleStateField] = &[
     VehicleStateField::optional("gnssAltitude", "gnssAltitude { timeStamp value }"),
     VehicleStateField::optional("gnssBearing", "gnssBearing { timeStamp value }"),
     VehicleStateField::critical("driveMode", "driveMode { timeStamp value }", "trips"),
+    VehicleStateField::optional("limitedAccelCold", "limitedAccelCold { timeStamp value }"),
+    VehicleStateField::optional("limitedRegenCold", "limitedRegenCold { timeStamp value }"),
     VehicleStateField::critical("gearStatus", "gearStatus { timeStamp value }", "trips"),
     VehicleStateField::critical(
         "vehicleMileage",
@@ -1265,6 +1267,8 @@ fn event_has_meaningful_payload(event: &TelemetryEvent) -> bool {
         || event.charger_status.is_some()
         || event.time_to_end_of_charge_min.is_some()
         || event.drive_mode.is_some()
+        || event.accel_limited_cold.is_some()
+        || event.regen_limited_cold.is_some()
         || event.gear_status.is_some()
         || event.cabin_temp_c.is_some()
         || event.driver_temp_c.is_some()

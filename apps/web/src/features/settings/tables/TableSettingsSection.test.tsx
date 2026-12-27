@@ -34,7 +34,7 @@ describe('Settings > Tables', () => {
       expect(screen.getByRole('heading', { name })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: `Edit ${name}` })).toBeInTheDocument();
     }
-    expect(screen.getByText('9 of 11 columns · Sorted by Date, newest first')).toBeInTheDocument();
+    expect(screen.getByText('9 of 13 columns · Sorted by Date, newest first')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Reset/ })).not.toBeInTheDocument();
   });
 
@@ -107,7 +107,7 @@ describe('Settings > Tables', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
     await waitFor(() => expect(mocks.save).toHaveBeenCalledWith({ tableId: 'trips', layout: null }));
     view.rerender(section());
-    expect(await screen.findByText('9 of 11 columns · Sorted by Date, newest first')).toBeInTheDocument();
+    expect(await screen.findByText('9 of 13 columns · Sorted by Date, newest first')).toBeInTheDocument();
   });
 
   it('keeps edits and explains when saving fails', async () => {

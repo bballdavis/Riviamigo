@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import type { DashboardConfig } from '../../../../packages/dashboards/src/schema';
+import { NO_DRIVING_COST } from './drivingCost';
 
 /**
  * Linked charts (issue #219) in a browser: a Battery Health card linked to the
@@ -199,6 +200,7 @@ async function installApiMocks(page: Page) {
     if (path === '/v1/battery/health') return json(route, { battery_health_pct: 94.2 });
     if (path.startsWith('/v1/battery/')) return json(route, []);
     if (path === '/v1/charging/summary') return json(route, {});
+    if (path === '/v1/trips/cost-per-mile') return json(route, NO_DRIVING_COST);
     return json(route, {});
   });
   return writes;

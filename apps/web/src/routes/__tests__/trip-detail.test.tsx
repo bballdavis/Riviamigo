@@ -47,6 +47,8 @@ vi.mock('@riviamigo/ui/charts', () => ({
 
 vi.mock('@riviamigo/hooks', () => ({
   useBasemapConfig: () => ({ data: undefined, isLoading: false }),
+  useVehicleDrivers: () => ({ data: [] }),
+  useCorrectTripDriveData: () => ({ isPending: false, isError: false, mutate: vi.fn() }),
   useUserPreferences: () => ({ data: { map_style: 'follow-theme' } }),
   useAuth: () => ({ defaultVehicleId: null }),
   useResolvedVehicleSelection: () => ({ authReady: true, effectiveVehicleId: 'vehicle-1', vehicleSelectionReady: true, vehicles: [{ id: 'vehicle-1', membership_role: 'owner' }] }),
@@ -101,11 +103,11 @@ describe('Trip detail page', () => {
     render(<TripDetailContent />);
 
     expect(screen.getByText('Location unavailable')).toBeInTheDocument();
-    expect(screen.getByText('Distance Driven')).toBeInTheDocument();
-    expect(screen.getByText('Avg. Effic. (Wh/mi)')).toBeInTheDocument();
+    expect(screen.getByText('Distance')).toBeInTheDocument();
+    expect(screen.getByText('Avg. Effic.')).toBeInTheDocument();
     expect(screen.getByText('Avg. Speed')).toBeInTheDocument();
-    expect(screen.getByText('Top Speed')).toBeInTheDocument();
-    expect(screen.getByText('72.0 mph')).toBeInTheDocument();
+    expect(screen.queryByText('Top Speed')).not.toBeInTheDocument();
+    expect(screen.getByText('Max 72.0')).toBeInTheDocument();
     expect(screen.getByText('Duration')).toBeInTheDocument();
     expect(screen.getByText('Drive Chart')).toBeInTheDocument();
     expect(screen.getByText('Speed Histogram')).toBeInTheDocument();

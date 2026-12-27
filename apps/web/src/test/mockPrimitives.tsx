@@ -5,6 +5,10 @@
  */
 import React from 'react';
 
+export function ChipRow({ children, perRow: _perRow, twoOnPhones: _twoOnPhones, ...rest }: React.HTMLAttributes<HTMLDivElement> & { perRow?: number; twoOnPhones?: boolean }) {
+  return <div {...rest}>{children}</div>;
+}
+
 export const PageLayout = ({ children, title, titleAction, titleActionAfter, subtitle, actions }: {
   children: React.ReactNode; title: string; titleAction?: React.ReactNode; titleActionAfter?: React.ReactNode; subtitle?: React.ReactNode; actions?: React.ReactNode;
 }) => (

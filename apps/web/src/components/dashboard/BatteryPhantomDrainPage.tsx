@@ -10,7 +10,7 @@ import {
   sortTableRows,
 } from '@riviamigo/ui/tables';
 import { useTableFit } from '@riviamigo/ui/hooks';
-import { EmptyState } from '@riviamigo/ui/primitives';
+import { ChipRow, EmptyState } from '@riviamigo/ui/primitives';
 import { formatMiles, formatPercent } from '@riviamigo/ui/lib/utils';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { DashboardPageShell, type DashboardPageShellRenderState } from './DashboardPageShell';
@@ -123,7 +123,7 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
         </div>
       </div>
 
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <ChipRow>
         {summaryCards.map((card) => (
           <SensorChipSummary
             key={card.key}
@@ -144,7 +144,7 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
             {...(card.secondary === undefined ? {} : { secondary: card.secondary })}
           />
         ))}
-      </div>
+      </ChipRow>
 
       <section className="h-[380px] min-w-0" data-testid="phantom-drain-chart-section">
         <DashboardChartWidget instance={PHANTOM_DRAIN_CHART_INSTANCE} ctx={ctx} />

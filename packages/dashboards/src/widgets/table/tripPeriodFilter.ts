@@ -1,5 +1,5 @@
-import { appDatePartsToDate } from '@riviamigo/ui/lib/dateTime';
-import { nextPeriodStart, periodAxisLabel, periodLabel, type ChartPeriod } from '@riviamigo/ui/lib/chartPeriods';
+import { appDatePartsToDate, getAppDateParts } from '@riviamigo/ui/lib/dateTime';
+import { nextPeriodStart, periodAxisLabel, periodLabel, periodStart, type ChartPeriod } from '@riviamigo/ui/lib/chartPeriods';
 
 /**
  * A Daily Driving bar picked to narrow Trip History and Trip Map. Only those
@@ -36,6 +36,17 @@ export function tripPeriodRange(
       ? to
       : new Date(end.getTime() - 1).toISOString().replace(/Z$/, '999Z'),
   };
+}
+
+/** The first day of each period the trips started in, in the app timezone. */
+export function tripPeriodStarts(startedAt: ReadonlyArray<string | undefined>, period: ChartPeriod): string[] {
+  const starts = startedAt.flatMap((value) => {
+    const parts = value ? getAppDateParts(value) : null;
+    if (!parts) return [];
+    const day = [String(parts.year).padStart(4, '0'), ...[parts.month, parts.day].map((part) => String(part).padStart(2, '0'))].join('-');
+    return [periodStart(day, period)];
+  });
+  return [...new Set(starts)];
 }
 
 /** `Dec 19`, `Week of Dec 14`, or `December 2026`; other years are named. */

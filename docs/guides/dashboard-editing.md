@@ -117,6 +117,8 @@ The settings depend on the widget:
   dashboard. See [Link a card to a chart](#link-a-card-to-a-chart).
 - The Vehicle Overview adds its five stat rows and the location map. See
   [Vehicle Overview](./vehicle-overview.md).
+- Cards that show figures have a **Decimals** setting under **Appearance**. See
+  [Decimals](./sensor-chips.md#decimals).
 - Charts choose which charts the widget offers. See
   [Chart widgets](#chart-widgets).
 - Most widgets have an **Advanced (raw JSON)** or **Custom config (JSON)**

@@ -940,6 +940,10 @@ async fn persist_replayed_trip(
     .bind(energy_strategy.as_deref())
     .execute(pool)
     .await?;
+    // The trip is rebuilt either way: a stop here would leave the rest unbuilt.
+    if let Err(error) = riviamigo_api::services::trip_drive_data::settle(pool, trip.trip_id).await {
+        warn!(trip_id = %trip.trip_id, error = %error, "trip drive data could not be worked out");
+    }
 
     if let Some(user_id) = owner_id {
         sqlx::query(

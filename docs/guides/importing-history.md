@@ -178,7 +178,7 @@ timestamp,metric,value,unit
 | `time_to_end_of_charge_min` | min | min |
 | `tire_fl_psi`, `tire_fr_psi`, `tire_rl_psi`, `tire_rr_psi` | psi | psi, bar, kPa, hPa, Pa |
 | `cabin_temp_c`, `driver_temp_c`, `outside_temp_c` | °C | °C, °F, K |
-| `altitude_m` | m | m |
+| `altitude_m` | m | m, ft, km, mi |
 | `heading_deg`, `latitude`, `longitude` | degrees | ° |
 | `speed_mph` | mph | mph, km/h, m/s, kn |
 | `tire_fl_status` (and `fr`, `rl`, `rr`) | text | `OK` or the warning name |

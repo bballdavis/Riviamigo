@@ -75,3 +75,38 @@ async fn stored_temperature_charts_survive_the_upgrade_and_stay_valid() {
         assert!(parse_and_validate_for_slug(SLUG, &with_view).is_ok());
     }
 }
+
+#[tokio::test]
+async fn an_existing_installation_gains_cost_per_mile_and_keeps_its_edited_charts() {
+    let database = TestDatabase::create("riviamigo_chart_baseline_test").await;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(database.url())
+        .await
+        .expect("db connect");
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("migrate schema");
+    seed_defaults(&pool).await.unwrap();
+    sqlx::query("DELETE FROM riviamigo.charts WHERE slug = 'cost-per-mile'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE riviamigo.charts SET name = 'My chart' WHERE slug = $1")
+        .bind(SLUG)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    seed_defaults(&pool).await.unwrap();
+
+    let names: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM riviamigo.charts WHERE slug IN ('cost-per-mile', $1) ORDER BY slug",
+    )
+    .bind(SLUG)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(names, ["Cost per Mile", "My chart"]);
+}

@@ -3,7 +3,7 @@ import { useNavigate, useParams } from '@tanstack/react-router';
 import { useChargeSession, useResolvedVehicleSelection, useSavedPlaces, useUpdateChargeSession, useVehicles } from '@riviamigo/hooks';
 import type { ChargeSessionUpdate, Place } from '@riviamigo/types';
 import {
-  PageLayout, Card, CardContent, CardHeader, CardTitle, Button, Input, SegmentedControl, SelectPicker,
+  ChipRow, PageLayout, Card, CardContent, CardHeader, CardTitle, Button, Input, SegmentedControl, SelectPicker,
 } from '@riviamigo/ui/primitives';
 import { ChargeSessionCurveDetail, SensorChipSummary } from '@riviamigo/dashboards';
 import { AppLayout } from '../../components/layout/AppLayout';
@@ -150,7 +150,7 @@ function ChargeSessionContentInner() {
             )}
 
             {session ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <ChipRow>
                 <ChargeSessionEnergyChip session={session} />
                 {socChange ? (
                   <SensorChipSummary
@@ -183,16 +183,16 @@ function ChargeSessionContentInner() {
                         : undefined}
                   />
                 ) : null}
-              </div>
+              </ChipRow>
             ) : null}
 
             {session && isActiveSession ? (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="status" aria-label="Live charging status">
+              <ChipRow twoOnPhones role="status" aria-label="Live charging status">
                 {livePower != null ? <SensorChipSummary title="Power" value={`${livePower.toFixed(1)} kW`} icon="lucide:activity" /> : null}
                 {liveRate != null ? <SensorChipSummary title="Charge rate" value={formatMph(liveRate / MPH_TO_KMH)} icon="lucide:gauge" /> : null}
                 {session.live_time_remaining_min != null ? <SensorChipSummary title="Remaining" value={formatDuration(session.live_time_remaining_min)} icon="lucide:timer" /> : null}
                 {liveState ? <SensorChipSummary title="State" value={liveState.replaceAll('_', ' ')} icon="lucide:plug-zap" /> : null}
-              </div>
+              </ChipRow>
             ) : null}
 
             {session ? <ChargeEnergyBreakdownCard session={session} /> : null}
@@ -462,7 +462,7 @@ function SessionSourcePanel({ session }: { session: ChargeSessionDetail }) {
       <h2 id="source-information-title" className="mb-3 text-sm font-semibold text-fg">
         Source Information
       </h2>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <ChipRow perRow={5}>
         {facts.map((fact) => (
           <SensorChipSummary
             key={`${fact.label}-${fact.value}`}
@@ -472,7 +472,7 @@ function SessionSourcePanel({ session }: { session: ChargeSessionDetail }) {
             icon={fact.icon}
           />
         ))}
-      </div>
+      </ChipRow>
     </section>
   );
 }

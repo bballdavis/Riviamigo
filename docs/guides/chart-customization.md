@@ -57,10 +57,10 @@ first few trips.
 
 ### Default period
 
-**Energy Charged**, **Charging Cost**, and **Daily Driving** draw one bar per
-day, week, or month. In **Curves**, **Default period** sets which one the chart
+**Energy Charged**, **Charging Cost**, **Daily Driving**, and **Cost per Mile**
+draw one bar per day, week, or month. In **Curves**, **Default period** sets which one the chart
 opens with. Anyone looking at the chart can still switch it there; that pick
-lasts until the page reloads and does not change the chart. It is saved as the
+is saved to their account and does not change the chart for anyone else. It is saved as the
 `grouping` parameter of the chart's source (`day`, `week`, or `month`); any
 other value is rejected.
 
@@ -70,8 +70,8 @@ other value is rejected.
 temperature band, or as a **Bar + line chart**, with distance as bars and
 efficiency as a line. In **Curves**, **Default view** sets which one the chart
 opens with; the app default is **Bar chart**. Anyone looking at the chart can
-still switch it there; that pick lasts until the page reloads and does not
-change the chart. It is saved as the `view` parameter of the chart's
+still switch it there; that pick is saved to their account and does not
+change the chart for anyone else. It is saved as the `view` parameter of the chart's
 `efficiency.temperature` source: `bar-line`, or `bar` or nothing for bars. Any
 other value is rejected. An independent copy made with **Duplicate** uses the
 custom chart renderer and has no view switch.

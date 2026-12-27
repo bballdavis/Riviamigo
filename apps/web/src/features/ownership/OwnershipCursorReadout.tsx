@@ -127,7 +127,7 @@ export function CursorReadout({
           </div>
         ) : null}
         <div className="grid content-start gap-1.5">
-          <ReadoutHeading icon={<Fuel />}>Driving &amp; prices</ReadoutHeading>
+          <ReadoutHeading icon={<Fuel />}>Driving and prices</ReadoutHeading>
           <dl className="grid gap-1.5 text-sm">
           <ReadoutRow label={distanceUnit() === 'km' ? 'Kilometers' : 'Miles'} value={formatWholeDistance(period.miles)} />
           <ReadoutRow

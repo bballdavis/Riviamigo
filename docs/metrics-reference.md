@@ -38,6 +38,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Charger type | AC/L2/DCFC | Per session | |
 | Charger power (live) | kW | Time-series | Peak and live |
 | Energy added | kWh | Per session | |
+| Charge cycles | cycles | Aggregate | Energy into the battery ÷ usable capacity when new. The API gives it rounded down (`charging_cycles`) and exact (`charging_cycles_exact`) |
 | SoC start → end | % | Per session | |
 | Duration | min | Per session | |
 | Charge cost | $ | Per session | Calculated from rate × kWh, plus the place's session fee on the first session of each plug-in |
@@ -66,8 +67,13 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Efficiency | Wh/mi | Per trip | |
 | Max speed | mph | Per trip | |
 | Avg speed | mph | Per trip | |
-| Drive mode | enum | Per trip | Sport / All-Purpose / Conserve / Off-Road |
-| Outside temp | °C / °F | Per trip | Snapshot at trip start |
+| Drive mode | enum | Per trip | Sport / All-Purpose / Conserve / Off-Road; the mode used for the most time |
+| Outside temp | °C / °F | Per trip | Time-weighted along the route from Open-Meteo after the trip; Rivian accounts have not been seen to send one, but a reading from the vehicle is preferred |
+| Battery temp | °C / °F | Per trip | Time-weighted average of the cells, with the coldest and hottest; from Parallax |
+| Limited by the cold | s | Per trip | How long regen, acceleration, and power were each held back |
+| Trailer | bool | Per trip | Connected for at least half the trip, or corrected by a user |
+| Driver | name | Per trip | The driver profile in use a minute after setting off, or corrected by a user |
+| Planned and actual | points, % | Per trip | Navigation plan to the next stop beside the drive from then on |
 | Elevation gain | ft / m | Per trip | From GPS track |
 | Route map (GPS track) | path | Per trip | Lat/lng polyline. It begins and ends at the trip's stored start and end points when the first or last position fix lands more than 25 m from them, as the trip list map does. `GET /v1/trips/{id}/track` adds those points at `started_at` and `ended_at` with no speed or altitude; a trip with no fixes returns an empty track. Track points are the stored position samples: a new GPS fix is stored at least 5 s after the last one and only when the vehicle is moving or has moved 100 m, so a once-a-minute source gives about one point per minute while driving; see [Telemetry persistence gate](./architecture/backend-data-flow.md#telemetry-persistence-gate). |
 | Speed profile | mph over time | Per trip | For speed-over-elapsed chart |
@@ -109,25 +115,27 @@ Used to ensure full parity with the best-in-class EV trackers.
 
 ---
 
-## 5. Efficiency & Performance
+## 5. Efficiency and Performance
 
 | Metric | Unit | Source | Notes |
 |--------|------|--------|-------|
-| Avg efficiency (period) | Wh/mi | Aggregate | Configurable window |
+| Avg efficiency (period) | Wh/mi | Aggregate | Configurable window; leaves out trips with a trailer unless a tag filter is on |
+| Avg gross efficiency (period) | Wh/mi | Aggregate | The same trips, with regenerated energy added back; empty when none of them has a regen reading |
+| Avg trip speed (period) | mph | Aggregate | Distance ÷ trip time, stops included, over every trip; the average in Overview's Speed popup |
 | Overall efficiency (incl. parked) | Wh/mi | Aggregate | (Usable energy at the start − at the end + energy charged into the battery) ÷ trip miles; empty under 48 h, 1 mi, or 5% of the pack, and with a tag filter |
 | P10 / P90 efficiency | Wh/mi | Aggregate | Distribution percentiles |
 | Efficiency by drive mode | Wh/mi | Aggregate | Grouped bar chart |
 | Efficiency vs temperature | Wh/mi | Aggregate | Cold/warm correction insight |
 | Avg outside temperature | °C | Trip weather timeline | Time-weighted merged vehicle/Open-Meteo samples; estimated provenance is shown in the UI |
 | Efficiency trend (rolling) | Wh/mi | Per trip time-series | Distance-weighted rolling average over the chart's window: 24 hours, 7 days (default), or 30 days |
-| Cost per mile | $/mi | Derived | From kWh rate setting |
+| Cost per mile | $/mi | Derived | Energy used driving × average price paid ÷ miles, from trips with an energy reading. The price is session cost ÷ energy added over sessions with a cost, or the last such session before the period. Parked energy is a separate part |
 | Energy cost total (period) | $ | Aggregate | By day, week, or month in Charging Cost, split home / away AC / DC fast / unknown |
 | Regen recovered (period) | kWh | Aggregate | |
 | Regen as % of consumption | % | Derived | |
 
 ---
 
-## 6. Climate & Environment
+## 6. Climate and Environment
 
 | Metric | Unit | Source | Notes |
 |--------|------|--------|-------|
@@ -138,7 +146,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 
 ---
 
-## 7. Odometer & Lifetime Stats
+## 7. Odometer and Lifetime Stats
 
 | Metric | Unit | Source | Notes |
 |--------|------|--------|-------|

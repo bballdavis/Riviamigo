@@ -63,6 +63,8 @@ export const TABLE_CATALOG: readonly TableInfo[] = [
       { id: 'soc_range', label: 'SoC', widthRem: 5.25 },
       { id: 'efficiency_wh_mi', label: 'Average Efficiency', sort: 'number', widthRem: 7.75 },
       { id: 'drive_mode', label: 'Mode', widthRem: 6.5 },
+      { id: 'driver_name', label: 'Driver', hidden: true, widthRem: 7 },
+      { id: 'pack_temp_avg_c', label: 'Battery Temperature', hidden: true, widthRem: 7 },
       { id: 'tags', label: 'Tags', widthRem: 3.25, note: 'Shown when a trip on the page has tags.' },
     ],
   },

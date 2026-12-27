@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 2,
+  "id": "00000000-0000-0000-0000-000000000003",
+  "slug": "efficiency",
+  "name": "Efficiency",
+  "isDefault": true,
+  "isLocked": true,
+  "ownerId": null,
+  "controls": { "dateRange": true },
+  "widgets": [
+    { "id": "d3000003-0000-0000-0000-000000000001", "componentType": "sensor", "definitionId": "avg_efficiency", "title": "Avg Consumption (net)", "options": { "metric": "avg_efficiency", "icon": "gauge", "chartType": "line", "valueSize": "md", "showSprite": true, "showSubtitle": false, "accentBorder": true, "linkedChart": { "sectionWidgetId": "d3000003-0000-0000-0000-000000000005", "chartSlug": "efficiency-trend" } }, "layout": { "x": 0, "y": 0, "w": 4, "h": 2 } },
+    { "id": "d3000003-0000-0000-0000-000000000006", "componentType": "sensor", "definitionId": "overall_efficiency", "title": "Overall Efficiency (incl. parked)", "options": {}, "layout": { "x": 4, "y": 0, "w": 4, "h": 2 } },
+    { "id": "d3000003-0000-0000-0000-000000000002", "componentType": "sensor", "definitionId": "trip_miles", "title": "Miles Driven", "options": { "metric": "trip_miles", "icon": "map", "chartType": "bar", "valueSize": "md", "showSprite": true, "showSubtitle": false, "curveSmoothing": 0, "linkedChart": { "sectionWidgetId": "d3000003-0000-0000-0000-000000000005", "chartSlug": "efficiency-trip-length" } }, "layout": { "x": 0, "y": 2, "w": 6, "h": 2 } },
+    { "id": "d3000003-0000-0000-0000-000000000003", "componentType": "sensor", "definitionId": "avg_gross_efficiency", "title": "Avg Consumption (gross)", "options": { "metric": "avg_gross_efficiency", "icon": "zap", "chartType": "line", "valueSize": "md", "showSprite": true, "showSubtitle": false }, "layout": { "x": 8, "y": 0, "w": 4, "h": 2 } },
+    { "id": "d3000003-0000-0000-0000-000000000004", "componentType": "sensor", "definitionId": "avg_outside_temp_c", "title": "Avg Outside Temp", "options": { "metric": "avg_outside_temp_c", "icon": "thermometer", "chartType": "line", "valueSize": "md", "showSprite": true, "showSubtitle": false, "curveSmoothing": 0.05, "linkedChart": { "sectionWidgetId": "d3000003-0000-0000-0000-000000000005", "chartSlug": "efficiency-temperature" } }, "layout": { "x": 6, "y": 2, "w": 6, "h": 2 } },
+    {
+      "id": "d3000003-0000-0000-0000-000000000005",
+      "componentType": "chart",
+      "definitionId": "catalog",
+      "title": "Efficiency Charts",
+      "options": {
+        "page": "efficiency",
+        "chartId": "efficiency-temperature",
+        "chartIds": ["efficiency-trend", "efficiency-temperature", "efficiency-mode", "efficiency-tags"],
+        "showPicker": true
+      },
+      "layout": { "x": 0, "y": 4, "w": 12, "h": 10 }
+    }
+  ]
+}

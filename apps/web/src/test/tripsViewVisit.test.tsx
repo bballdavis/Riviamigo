@@ -121,7 +121,7 @@ describe('the Trips view of a visit', () => {
     render(<Trips />);
     await followMilesDriven();
     await userEvent.click(screen.getByRole('button', { name: 'Edit dashboard' }));
-    await waitFor(() => expect(document.querySelectorAll('[data-widget-frame="edit"]')).toHaveLength(7));
+    await waitFor(() => expect(document.querySelectorAll('[data-widget-frame="edit"]')).toHaveLength(8));
     expect(screen.queryByRole('group', { name: 'Trips view' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Discard dashboard changes' }));
     expectView('Charts');

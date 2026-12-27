@@ -53,6 +53,7 @@ describe('reflowColumnSpans', () => {
 
   it.each([
     ['five half-width chips leave the last one the whole row', row(4, 4, 6, 4, 6), [6, 6, 6, 6, 12]],
+    ['the Trips cards, three over two, leave the fifth the whole row', row(4, 4, 4, 6, 6), [6, 6, 6, 6, 12]],
     ['a lone chip above a full-width widget fills its row', row(4, 12, 4, 4), [12, 12, 6, 6]],
     ['an uneven row is shared equally', row(2, 2, 12, 2, 4), [6, 6, 12, 6, 6]],
     ['full rows stay as they are', row(2, 2, 2, 4, 4), [4, 4, 4, 6, 6]],

@@ -1,7 +1,7 @@
 import React from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, invalidateVehicleCapacityData, queryKeys, vehicleRivianAccessClient } from '@riviamigo/hooks';
-import { type Vehicle } from '@riviamigo/types';
+import { api, invalidateVehicleCapacityData, queryKeys, useVehicleDrivers, vehicleRivianAccessClient } from '@riviamigo/hooks';
+import type { Vehicle, VehicleDriver } from '@riviamigo/types';
 import { Button, SelectPicker } from '@riviamigo/ui/primitives';
 import { DEFAULT_TARGET_TIRE_PRESSURE_PSI } from '@riviamigo/ui/lib/vehicleTires';
 import { convertFromDisplay, displayLimit, resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
@@ -11,7 +11,11 @@ import { useSettingsDraft, useSettingsLeaveGuard } from './drafts/SettingsDraftP
 import { useStagedValue } from './drafts/useStagedValue';
 import { saveFailure } from './drafts/saveFailure';
 import { revealElement } from './search/settingsSearchJump';
+import { VehicleDriversFields } from './VehicleDriversFields';
 import { VehicleRivianAccountControl, rivianDriverControlNeeded } from './VehicleRivianAccount';
+
+/** A part of the editor a link can put in view. */
+export type VehicleEditFocus = 'tire-pressure' | 'drivers';
 
 type BatteryGen = 'gen1' | 'gen2';
 
@@ -67,7 +71,7 @@ function batteryPresetFor(gen: BatteryGen, key: string) {
   return RIVIAN_BATTERY_PRESETS[gen].find((p) => p.key === key) || ALL_PRESETS.find((p) => p.key === key);
 }
 
-/** Fields staged by the vehicle editor: name, battery, tire pressure, and the Authorized Driver declaration. */
+/** Fields staged by the vehicle editor: name, battery, tire pressure, driver names, and the Authorized Driver declaration. */
 interface VehicleBatteryForm {
   name: string;
   gen: BatteryGen;
@@ -76,7 +80,11 @@ interface VehicleBatteryForm {
   targetTirePressure: string;
   /** Riviamigo signs in with an Authorized Driver account Rivian would not name. */
   rivianDriverDeclared: boolean;
+  /** Names typed over the saved ones, by driver id. The drivers load on their own, so a saved name is never copied in here. */
+  driverNames: Record<string, string>;
 }
+
+const NO_DRIVERS: VehicleDriver[] = [];
 
 type VehicleBatteryErrors = Partial<Record<'name' | 'pack' | 'customKwh' | 'targetTirePressure', string>>;
 
@@ -100,6 +108,7 @@ function vehicleBatteryForm(vehicle: Vehicle): VehicleBatteryForm {
     gen,
     targetTirePressure: String(pressureInUnit(vehicle.target_tire_pressure_psi ?? DEFAULT_TARGET_TIRE_PRESSURE_PSI)),
     rivianDriverDeclared: vehicle.rivian_driver_declared === true,
+    driverNames: {},
   };
 
   if (isR2Model(vehicle.model)) {
@@ -123,29 +132,30 @@ function vehicleBatteryForm(vehicle: Vehicle): VehicleBatteryForm {
 
 
 /**
- * Name, battery capacity, pack, and target tire pressure for one vehicle, plus the
- * Authorized Driver switch while Rivian has not named the account's role. The edits are
+ * Name, battery capacity, pack, target tire pressure, and driver names for one vehicle,
+ * plus the Authorized Driver switch while Rivian has not named the account's role. The edits are
  * staged in the page-level draft; Save on the page bar runs `save`. Mounted per open
  * editor, so closing it (or switching vehicles) unregisters its draft.
  */
 export function VehicleBatteryEditor({
   vehicle,
   onDone,
-  revealTirePressure = false,
+  reveal,
 }: {
   vehicle: Vehicle;
   onDone: () => void;
-  /** Scroll to the tire pressure field, focus it and ring it once (from the Health page's Change button). */
-  revealTirePressure?: boolean;
+  /** Scroll to this part, focus it and ring it once, for links from the Health and trip pages. */
+  reveal?: VehicleEditFocus;
 }) {
   const tirePressureRef = React.useRef<HTMLLabelElement | null>(null);
   React.useEffect(() => {
-    if (revealTirePressure && tirePressureRef.current) revealElement(tirePressureRef.current, { ring: true });
-  }, [revealTirePressure]);
+    if (reveal === 'tire-pressure' && tirePressureRef.current) revealElement(tirePressureRef.current, { ring: true });
+  }, [reveal]);
   const queryClient = useQueryClient();
   const requestLeave = useSettingsLeaveGuard();
   // The tire pressure field shows the user's pressure unit; re-derive the saved form when it changes.
   const unitsVersion = useUnitPreferencesVersion();
+  const { data: drivers = NO_DRIVERS } = useVehicleDrivers(vehicle.id);
   const saved = React.useMemo(() => vehicleBatteryForm(vehicle), [vehicle, unitsVersion]);
   const { value, setValue, isDirty, reset, commit } = useStagedValue<VehicleBatteryForm>(saved);
   const [errors, setErrors] = React.useState<VehicleBatteryErrors>({});
@@ -182,10 +192,26 @@ export function VehicleBatteryEditor({
   });
   const showRivianAccount = rivianDriverControlNeeded(vehicle);
 
+  const renameDriver = useMutation({
+    mutationFn: ({ driverId, name }: { driverId: string; name: string }) =>
+      api.renameVehicleDriver(vehicle.id, driverId, name),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.vehicle.drivers(vehicle.id) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.trips.all });
+    },
+  });
+
   /** Any edit clears the previous inline errors so they never describe stale input. */
   function edit(patch: Partial<VehicleBatteryForm>) {
     setErrors((current) => (Object.keys(current).length > 0 ? {} : current));
     setValue((current) => ({ ...current, ...patch }));
+  }
+
+  /** Typing a driver's saved name back in drops the edit, so the page is clean again. */
+  function editDriverName(driver: VehicleDriver, name: string) {
+    const driverNames = { ...value.driverNames, [driver.id]: name };
+    if (name === (driver.name ?? '')) delete driverNames[driver.id];
+    edit({ driverNames });
   }
 
   async function save() {
@@ -238,6 +264,15 @@ export function VehicleBatteryEditor({
         await updateVehicleRivianAccess.mutateAsync({ vehicleId: vehicle.id, driverDeclared: snapshot.rivianDriverDeclared });
       } catch (error) {
         throw saveFailure(error, 'Your other changes were saved, but the Authorized Driver setting could not be saved. Try again.');
+      }
+    }
+    for (const driver of drivers) {
+      const driverName = snapshot.driverNames[driver.id]?.trim();
+      if (driverName === undefined || driverName === (driver.name ?? '')) continue;
+      try {
+        await renameDriver.mutateAsync({ driverId: driver.id, name: driverName });
+      } catch (error) {
+        throw saveFailure(error, `Your other changes were saved, but the name for ${driver.label} could not be saved. Try again.`);
       }
     }
     commit(snapshot);
@@ -359,6 +394,14 @@ export function VehicleBatteryEditor({
           This value is used as the baseline for battery health % and degradation charts.
           Defaults can be overridden if your vehicle came with a different pack. Target tire pressure is the recommended cold PSI; confirm it against the driver-door placard.
         </p>
+        {drivers.length > 0 && (
+          <VehicleDriversFields
+            drivers={drivers}
+            names={value.driverNames}
+            onChange={editDriverName}
+            reveal={reveal === 'drivers'}
+          />
+        )}
         {showRivianAccount && (
           <VehicleRivianAccountControl
             vehicleId={vehicle.id}

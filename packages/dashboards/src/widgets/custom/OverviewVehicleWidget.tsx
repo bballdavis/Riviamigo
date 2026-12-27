@@ -9,6 +9,7 @@ import type { OverviewVehicleStyle, VehicleImages, VehicleNavigation, VehicleSta
 import { StatInfo } from '../sensor/StatInfo';
 import { statusReason } from '../sensor/missingValueReasons';
 import { registerWidget } from '../../registry';
+import { readDecimals, type CardDecimals } from '../decimals';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { isPlugStateKnown, isVehiclePluggedIn } from '../../dashboardVisibility';
 import { getDoorOverlayUrls, getOpenDoorStates } from './imageUtils';
@@ -163,6 +164,7 @@ function OverviewVehicleWidget({ instance, ctx }: { instance: WidgetInstance; ct
       targetTirePressurePsi={activeVehicle?.target_tire_pressure_psi}
       statIds={statIds}
       statData={statData}
+      decimals={readDecimals(instance.options)}
       range={vehicleId ? { vehicleId, from: ctx.from, to: ctx.to, label: rangeLabelOf(ctx) } : undefined}
       mapOptions={resolveOverviewMapOptions(instance.options)}
       view={chosenView ?? savedView}
@@ -184,6 +186,7 @@ export function CurrentVehicleStatePanel({
   targetTirePressurePsi,
   statIds,
   statData,
+  decimals,
   range,
   mapOptions,
   view: controlledView,
@@ -204,6 +207,8 @@ export function CurrentVehicleStatePanel({
   statIds?: unknown;
   /** Metric and summary values for rows that read more than live vehicle status. */
   statData?: OverviewStatData;
+  /** Saved `decimals` option for the battery panel and stat rows. Automatic when absent. */
+  decimals?: CardDecimals | undefined;
   /** The page's date range. With it the default rows' popups summarize the range. */
   range?: OverviewRange | undefined;
   /** Location map settings. Omitted or disabled, the panel offers no cluster/map toggle. */
@@ -284,7 +289,7 @@ export function CurrentVehicleStatePanel({
   const [mapFrames] = useState(createMapFrameSource);
   const [imageStageHeight, setImageStageHeight] = useState(0);
   const [imageStageWidth, setImageStageWidth] = useState(0);
-  const stats = resolveOverviewStatIds(statIds).map((id) => ({ id, ...presentOverviewStat(id, status, statData) }));
+  const stats = resolveOverviewStatIds(statIds).map((id) => ({ id, ...presentOverviewStat(id, status, statData, decimals) }));
   const rearGateLock = vehicleModel === 'R1T'
     ? status?.closure_tailgate_locked
     : status?.closure_liftgate_locked ?? status?.closure_tailgate_locked;
@@ -345,8 +350,8 @@ export function CurrentVehicleStatePanel({
             <div
               data-testid="overview-soc-rail"
               role="img"
-              aria-label={`State of charge ${formatPercent(status?.battery_level)}`}
-              title={mapExpanded ? `SoC ${formatPercent(status?.battery_level)}` : undefined}
+              aria-label={`State of charge ${formatPercent(status?.battery_level, decimals)}`}
+              title={mapExpanded ? `SoC ${formatPercent(status?.battery_level, decimals)}` : undefined}
               className="absolute inset-1 flex items-end overflow-hidden rounded-xl p-1"
             >
               <div
@@ -366,11 +371,11 @@ export function CurrentVehicleStatePanel({
           >
             <StatInfo title="State of charge" icon={<Battery />} value="-" reason={statusReason('State of charge', status, [], status?.battery_level != null)} className="min-w-0">
               <span className="flex items-center gap-1.5 text-xs uppercase tracking-[0.16em] text-fg-tertiary">SoC<InfoMark /></span>
-              <p className="mt-1 font-mono text-4xl font-semibold tabular-nums text-fg @min-[34rem]/overview:text-3xl @min-[58rem]/overview:text-4xl">{formatPercent(status?.battery_level)}</p>
+              <p className="mt-1 font-mono text-4xl font-semibold tabular-nums text-fg @min-[34rem]/overview:text-3xl @min-[58rem]/overview:text-4xl">{formatPercent(status?.battery_level, decimals)}</p>
             </StatInfo>
             <div className="grid gap-2 text-sm @min-[34rem]/overview:gap-1.5 @min-[58rem]/overview:gap-2">
-              <SocDatum label="Range" value={formatMiles(status?.range_miles)} reason={statusReason('Range', status, [], status?.range_miles != null)} />
-              <SocDatum label="Limit" value={formatPercent(status?.battery_limit)} reason={statusReason('Charge limit', status, [], status?.battery_limit != null)} />
+              <SocDatum label="Range" value={formatMiles(status?.range_miles, decimals)} reason={statusReason('Range', status, [], status?.range_miles != null)} />
+              <SocDatum label="Limit" value={formatPercent(status?.battery_limit, decimals)} reason={statusReason('Charge limit', status, [], status?.battery_limit != null)} />
               <ChargingStatus status={status} />
               {isCharging(status) ? (
                 <SocDatum label="To Limit" value={formatTimeToFull(status?.time_to_end_of_charge_min)} reason={statusReason('Time to limit', status, [], Boolean(status?.time_to_end_of_charge_min))} />
@@ -905,8 +910,9 @@ function VehicleOverheadLayers({
   );
 }
 
-function formatPercent(value: number | null | undefined) {
-  return value === null || value === undefined ? '-' : `${Math.round(value)}%`;
+function formatPercent(value: number | null | undefined, decimals: CardDecimals | undefined) {
+  if (value === null || value === undefined) return '-';
+  return decimals ? `${value.toFixed(decimals)}%` : `${Math.round(value)}%`;
 }
 
 function formatTimeToFull(minutes: number | null | undefined) {
@@ -934,5 +940,6 @@ registerWidget({
   minSize: { w: 8, h: 6 },
   defaultOptions: {},
   dataRequirements: (instance) => getOverviewStatRequirements(resolveOverviewStatIds(instance.options?.stats)),
+  supportsDecimals: () => true,
   component: OverviewVehicleWidget,
 });

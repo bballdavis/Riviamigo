@@ -7,7 +7,7 @@ import { summarizeStatusAvailability } from '@riviamigo/ui/lib/vehicleStatus';
 import type { HealthInfo } from './HealthInfoCard';
 import type { HealthTileState, HealthTileVariant } from './healthTypes';
 
-/** What the Doors & Windows section shows: one card per opening, each door with its window. */
+/** What the Doors and Windows section shows: one card per opening, each door with its window. */
 
 type StatusField = keyof VehicleStatus & string;
 type ClosureField = keyof NonNullable<VehicleHealth['closures']> & StatusField;

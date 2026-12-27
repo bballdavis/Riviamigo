@@ -85,13 +85,16 @@ describe('RawTelemetryExplorer', () => {
   it('searches, resets pagination, and exposes the selected record as grouped normalized data', async () => {
     renderExplorer();
     await screen.findAllByText('78 %');
+    for (const group of ['Battery and charging', 'Drive and location', 'Closures and locks', 'Software and health']) {
+      expect(screen.getAllByText(group).length).toBeGreaterThan(0);
+    }
 
     fireEvent.change(screen.getByLabelText('Search fields or values'), { target: { value: 'tire' } });
     await waitFor(() => expect(api.getRawTelemetry).toHaveBeenLastCalledWith('vehicle-1', expect.objectContaining({ page: 1, search: 'tire' })));
 
     fireEvent.click(screen.getByText('Front-left pressure'));
     await waitFor(() => expect(api.getRawTelemetry).toHaveBeenLastCalledWith('vehicle-1', expect.objectContaining({ fields: ['tire_fl_psi'], page: 1 })));
-    expect(screen.getByLabelText('Selected telemetry record')).toHaveTextContent('Battery & charging');
+    expect(screen.getByLabelText('Selected telemetry record')).toHaveTextContent('Battery and charging');
     expect(screen.getAllByText('Tires')).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy record JSON' }));

@@ -1,7 +1,8 @@
 //! The Overview range summary and the charging summary details (issue #285)
 //! over HTTP, against the migrated schema: every value, an empty range, local
-//! day edges, imported history, and who may read them. Needs the local
-//! TimescaleDB.
+//! day edges, imported history, and who may read them. Also the trip averages
+//! that must agree with them or with each other: average speed with Overview,
+//! gross consumption with net. Needs the local TimescaleDB.
 
 mod support;
 
@@ -116,7 +117,11 @@ impl TestApp {
         if let Some(token) = token {
             request = request.header(AUTHORIZATION, format!("Bearer {token}"));
         }
-        let mut request = request.body(Body::empty()).expect("request");
+        self.send(request.body(Body::empty()).expect("request"))
+            .await
+    }
+
+    async fn send(&self, mut request: Request<Body>) -> (StatusCode, Value) {
         request.extensions_mut().insert(ConnectInfo(SocketAddr::new(
             IpAddr::V4(Ipv4Addr::LOCALHOST),
             12345,
@@ -136,6 +141,98 @@ impl TestApp {
         let (status, body) = self.get(path, Some(token)).await;
         assert_eq!(status, StatusCode::OK, "{path}: {body}");
         body
+    }
+
+    async fn batch(&self, token: &str, body: &Value) -> Value {
+        let request = Request::builder()
+            .method("POST")
+            .uri("/v1/metrics/batch")
+            .header(AUTHORIZATION, format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .expect("request");
+        let (status, body) = self.send(request).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    /// A trip metric over days 0 to 30: its value, and its points by hour.
+    async fn metric(
+        &self,
+        token: &str,
+        vehicle: Uuid,
+        metric: &str,
+        density: Value,
+        tag: Option<Uuid>,
+    ) -> (Option<f64>, Vec<(i64, f64)>) {
+        let mut body = json!({
+            "vehicle_id": vehicle, "metrics": [{ "metric": metric }],
+            "from": at(0), "to": at(30 * DAY), "tag_ids": tag,
+        });
+        for (key, value) in density.as_object().expect("density") {
+            body[key] = value.clone();
+        }
+        let body = self.batch(token, &body).await;
+        let points = body["series"][0]["points"]
+            .as_array()
+            .expect("points")
+            .iter()
+            .map(|point| {
+                let ts: DateTime<Utc> = point["ts"].as_str().unwrap().parse().unwrap();
+                (
+                    (ts - at(0)).num_hours(),
+                    point["value"].as_f64().expect("a point has a value"),
+                )
+            })
+            .collect();
+        (body["values"][0]["value"].as_f64(), points)
+    }
+
+    /// Tags `trips`, and returns the tag.
+    async fn tag(&self, user: Uuid, vehicle: Uuid, name: &str, trips: &[Uuid]) -> Uuid {
+        let tag: Uuid = sqlx::query_scalar(
+            "INSERT INTO riviamigo.trip_tags (vehicle_id, name, normalized_name, created_by)
+             VALUES ($1, $2, $2, $3) RETURNING id",
+        )
+        .bind(vehicle)
+        .bind(name)
+        .bind(user)
+        .fetch_one(&self.pool)
+        .await
+        .expect("insert tag");
+        for trip in trips {
+            sqlx::query(
+                "INSERT INTO riviamigo.trip_tag_assignments (trip_id, tag_id, assigned_by) VALUES ($1, $2, $3)",
+            )
+            .bind(trip)
+            .bind(tag)
+            .bind(user)
+            .execute(&self.pool)
+            .await
+            .expect("tag trip");
+        }
+        tag
+    }
+
+    async fn drive(&self, vehicle: Uuid, start: i64, drive: Drive) -> Uuid {
+        sqlx::query_scalar(
+            "INSERT INTO riviamigo.trips
+                 (vehicle_id, started_at, ended_at, distance_miles, duration_seconds,
+                  efficiency_wh_per_mile, energy_wh, regen_wh, trailer_connected)
+             VALUES ($1, $2, $2 + make_interval(mins => $3), $4, $5, $6, $7, $8, $9) RETURNING id",
+        )
+        .bind(vehicle)
+        .bind(at(start))
+        .bind(drive.minutes)
+        .bind(drive.miles)
+        .bind((!drive.untimed).then_some(drive.minutes * 60))
+        .bind(drive.net)
+        .bind(drive.energy)
+        .bind(drive.regen)
+        .bind(drive.trailer)
+        .fetch_one(&self.pool)
+        .await
+        .expect("insert drive")
     }
 
     /// An account with one vehicle, and its session token.
@@ -260,6 +357,19 @@ struct Charge {
     home: Option<bool>,
 }
 
+#[derive(Default, Clone, Copy)]
+struct Drive {
+    miles: f64,
+    minutes: i32,
+    /// Saved without a duration; its start and end still say how long it took.
+    untimed: bool,
+    net: Option<f64>,
+    /// Empty on a trip that used less than 1% of the battery.
+    energy: Option<f64>,
+    regen: Option<f64>,
+    trailer: Option<bool>,
+}
+
 /// Minutes after 2026-06-01T00:00:00Z.
 fn at(minutes: i64) -> DateTime<Utc> {
     "2026-06-01T00:00:00Z".parse::<DateTime<Utc>>().unwrap() + Duration::minutes(minutes)
@@ -279,6 +389,10 @@ fn range(from: i64, to: i64) -> String {
 
 fn overview(vehicle: Uuid, query: &str) -> String {
     format!("/v1/dashboard/overview/{vehicle}/range-summary?{query}")
+}
+
+fn cost_per_mile(vehicle: Uuid, query: &str) -> String {
+    format!("/v1/trips/cost-per-mile?vehicle_id={vehicle}&{query}")
 }
 
 fn details(vehicle: Uuid, query: &str) -> String {
@@ -747,6 +861,7 @@ async fn only_members_read_a_vehicle() {
     for path in [
         overview(vehicle, &range(0, DAY)),
         details(vehicle, &range(0, DAY)),
+        cost_per_mile(vehicle, &range(0, DAY)),
     ] {
         assert_eq!(app.get(&path, None).await.0, StatusCode::UNAUTHORIZED);
         for token in [&owner, &own_key] {
@@ -767,6 +882,7 @@ async fn only_members_read_a_vehicle() {
     for path in [
         overview(other, &range(0, DAY)),
         details(other, &range(0, DAY)),
+        cost_per_mile(other, &range(0, DAY)),
     ] {
         for token in [&owner, &own_key, &foreign_key] {
             assert_eq!(
@@ -789,6 +905,7 @@ async fn only_members_read_a_vehicle() {
     for path in [
         overview(vehicle, &range(0, DAY)),
         details(vehicle, &range(0, DAY)),
+        cost_per_mile(vehicle, &range(0, DAY)),
     ] {
         assert_eq!(
             app.get(&path, Some(&viewer)).await.0,
@@ -796,4 +913,224 @@ async fn only_members_read_a_vehicle() {
             "{path}"
         );
     }
+}
+
+fn near(actual: Option<f64>, expected: f64) {
+    let actual = actual.expect("a value");
+    assert!(
+        (actual - expected).abs() < 1e-6,
+        "{actual} is not {expected}"
+    );
+}
+
+fn raw() -> Value {
+    json!({ "density": "full" })
+}
+
+fn daily() -> Value {
+    json!({ "bucket": "day" })
+}
+
+#[tokio::test]
+async fn gross_consumption_is_net_plus_regen_over_the_same_trips() {
+    let app = TestApp::new().await;
+    let (user, vehicle, token) = app.owner().await;
+    let drive = |miles, net| Drive {
+        miles,
+        minutes: 30,
+        net: Some(net),
+        ..Default::default()
+    };
+
+    // A short trip has an efficiency but no energy of its own.
+    let short = app.drive(vehicle, DAY, drive(2.0, 900.0)).await;
+    let long = Drive {
+        energy: Some(12_345.0),
+        ..drive(38.0, 400.0)
+    };
+    let long = app.drive(vehicle, DAY + 2 * HOUR, long).await;
+    // Neither counts in net: no estimate, and no distance.
+    let no_estimate = Drive {
+        net: None,
+        regen: Some(9_000.0),
+        ..drive(50.0, 0.0)
+    };
+    app.drive(vehicle, 2 * DAY, no_estimate).await;
+    app.drive(
+        vehicle,
+        2 * DAY + HOUR,
+        Drive {
+            regen: Some(9_000.0),
+            ..drive(0.0, 500.0)
+        },
+    )
+    .await;
+    let towing = Drive {
+        trailer: Some(true),
+        regen: Some(1_000.0),
+        ..drive(10.0, 1000.0)
+    };
+    let towing = app.drive(vehicle, 3 * DAY, towing).await;
+    let plain = app.tag(user, vehicle, "plain", &[short, long]).await;
+    let all = app.tag(user, vehicle, "all", &[short, long, towing]).await;
+
+    let net = (2.0 * 900.0 + 38.0 * 400.0) / 40.0;
+    let summary = app
+        .ok(
+            &format!(
+                "/v1/efficiency/summary?vehicle_id={vehicle}&{}",
+                range(0, 30 * DAY)
+            ),
+            &token,
+        )
+        .await;
+    close(&summary["avg_wh_per_mi"], net);
+
+    // Net has a figure, and without regen gross has neither figure nor points.
+    for tag in [None, Some(plain)] {
+        for density in [raw(), daily()] {
+            let (value, points) = app
+                .metric(&token, vehicle, "avg_efficiency", density.clone(), tag)
+                .await;
+            near(value, net);
+            assert!(!points.is_empty());
+            assert_eq!(
+                app.metric(&token, vehicle, "avg_gross_efficiency", density, tag)
+                    .await,
+                (None, vec![])
+            );
+        }
+    }
+
+    // One reading is enough. The short trip still counts, with nothing added.
+    sqlx::query("UPDATE riviamigo.trips SET regen_wh = 1200 WHERE id = $1")
+        .bind(long)
+        .execute(&app.pool)
+        .await
+        .unwrap();
+    let long_gross = 400.0 + 1200.0 / 38.0;
+    for tag in [None, Some(plain)] {
+        let (value, points) = app
+            .metric(&token, vehicle, "avg_gross_efficiency", raw(), tag)
+            .await;
+        near(value, net + 1200.0 / 40.0);
+        assert_eq!(points.len(), 1, "the short trip reported no regen");
+        assert_eq!(points[0].0, 26);
+        near(Some(points[0].1), long_gross);
+        let (_, days) = app
+            .metric(&token, vehicle, "avg_gross_efficiency", daily(), tag)
+            .await;
+        assert_eq!(days.len(), 1);
+        near(Some(days[0].1), net + 1200.0 / 40.0);
+    }
+
+    // The Efficiency page asks for all its cards at once, tag filter or not.
+    for tag in [None, Some(plain)] {
+        for density in [raw(), daily()] {
+            let mut body = json!({
+                "vehicle_id": vehicle, "from": at(0), "to": at(30 * DAY), "tag_ids": tag,
+                "metrics": [
+                    { "metric": "trip_miles" }, { "metric": "avg_efficiency" },
+                    { "metric": "avg_gross_efficiency" }, { "metric": "avg_trip_speed_mph" },
+                ],
+            });
+            for (key, value) in density.as_object().unwrap() {
+                body[key] = value.clone();
+            }
+            let body = app.batch(&token, &body).await;
+            let series = body["series"].as_array().unwrap();
+            assert_eq!(series.len(), 4);
+            assert!(series
+                .iter()
+                .all(|entry| !entry["points"].as_array().unwrap().is_empty()));
+        }
+    }
+
+    // A tag filter keeps the trailer trip, in net and gross alike.
+    let net = (2.0 * 900.0 + 38.0 * 400.0 + 10.0 * 1000.0) / 50.0;
+    let (value, _) = app
+        .metric(&token, vehicle, "avg_efficiency", raw(), Some(all))
+        .await;
+    near(value, net);
+    let (value, points) = app
+        .metric(&token, vehicle, "avg_gross_efficiency", raw(), Some(all))
+        .await;
+    near(value, net + 2200.0 / 50.0);
+    assert_eq!(points.len(), 2);
+}
+
+#[tokio::test]
+async fn average_trip_speed_matches_the_overview_popup() {
+    let app = TestApp::new().await;
+    let (user, vehicle, token) = app.owner().await;
+    let metric = "avg_trip_speed_mph";
+    assert_eq!(
+        app.metric(&token, vehicle, metric, raw(), None).await,
+        (None, vec![])
+    );
+
+    let drive = |miles, minutes| Drive {
+        miles,
+        minutes,
+        ..Default::default()
+    };
+    // An errand at 10 mph and a highway drive at 60: time counts, not trips.
+    let errand = app.drive(vehicle, DAY, drive(1.0, 6)).await;
+    app.drive(vehicle, DAY + 2 * HOUR, drive(120.0, 120)).await;
+    let towing = Drive {
+        trailer: Some(true),
+        ..drive(40.0, 60)
+    };
+    app.drive(vehicle, 2 * DAY, towing).await;
+    let untimed = Drive {
+        untimed: true,
+        ..drive(15.0, 30)
+    };
+    app.drive(vehicle, 3 * DAY, untimed).await;
+    // No distance, and outside the range.
+    app.drive(vehicle, 4 * DAY, drive(0.0, 300)).await;
+    app.drive(vehicle, 40 * DAY, drive(500.0, 60)).await;
+
+    let expected = 176.0 / 3.6;
+    let popup = app
+        .ok(&overview(vehicle, &range(0, 30 * DAY)), &token)
+        .await;
+    close(&popup["speed"]["average_mph"], expected);
+
+    let (value, points) = app.metric(&token, vehicle, metric, raw(), None).await;
+    near(value, expected);
+    let hours: Vec<_> = points.iter().map(|(hour, _)| *hour).collect();
+    assert_eq!(hours, [24, 26, 48, 72]);
+    for ((_, speed), expected) in points.iter().zip([10.0, 60.0, 40.0, 30.0]) {
+        near(Some(*speed), expected);
+    }
+    let (value, days) = app.metric(&token, vehicle, metric, daily(), None).await;
+    near(value, expected);
+    assert_eq!(days.len(), 3);
+    near(Some(days[0].1), 121.0 / 2.1);
+
+    let tag = app.tag(user, vehicle, "errands", &[errand]).await;
+    for density in [raw(), daily()] {
+        let (value, points) = app
+            .metric(&token, vehicle, metric, density, Some(tag))
+            .await;
+        near(value, 10.0);
+        assert_eq!(points.len(), 1);
+        near(Some(points[0].1), 10.0);
+    }
+    let unused = app.tag(user, vehicle, "unused", &[]).await;
+    assert_eq!(
+        app.metric(&token, vehicle, metric, raw(), Some(unused))
+            .await,
+        (None, vec![])
+    );
+
+    let catalog = app.ok("/v1/metrics/catalog", &token).await;
+    let entry = catalog["metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == metric)
+        .expect("catalog entry");
+    assert_eq!(entry["unit"], "mph");
 }

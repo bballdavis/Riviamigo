@@ -5,6 +5,7 @@ import {
   isWidgetVisible,
 } from '../../../../packages/dashboards/src/dashboardVisibility';
 import type { DashboardConfig } from '../../../../packages/dashboards/src/schema';
+import { NO_DRIVING_COST } from './drivingCost';
 
 const dashboard = loadDashboard('dashboard');
 const battery = loadDashboard('battery');
@@ -677,6 +678,7 @@ function fallbackApiResponse(path: string): unknown {
   if (path.startsWith('/v1/charging/')) return [];
   if (path === '/v1/trips/map') return { routes: [] };
   if (path === '/v1/trips') return paginated();
+  if (path === '/v1/trips/cost-per-mile') return NO_DRIVING_COST;
   if (path.startsWith('/v1/trips/')) return [];
   if (path === '/v1/efficiency/summary') {
     return { avg_wh_per_mi: 0, p10_wh_per_mi: 0, p90_wh_per_mi: 0, total_miles: 0 };

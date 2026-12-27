@@ -16,7 +16,7 @@ export type { ResolvedTableColumn, ResolvedTableLayout } from './tableLayout';
 export { columnIdOf, sortTableRows } from './columnModel';
 export { getTablePreview } from './tablePreviews';
 export type { TablePreview } from './tablePreviews';
-export { tripColumns, createTripColumns, TripTagBadge, formatTripTagName } from './tripColumns';
+export { tripColumns, createTripColumns, TrailerMark, TripTagBadge, formatTripTagName } from './tripColumns';
 export type { TripRow } from './tripColumns';
 export { chargingColumns } from './chargingColumns';
 export type { ChargeSessionRow } from './chargingColumns';

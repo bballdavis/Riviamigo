@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { getUnitPreferences, setUnitPreferences } from '@riviamigo/ui/lib/utils';
 import { SensorChipValue, splitValueUnit, valueWidthEm } from '../../../../packages/dashboards/src/widgets/sensor/SensorChipCard';
 
 const metricMocks = vi.hoisted(() => ({
@@ -346,6 +347,7 @@ describe('dashboard sensor chips', () => {
       ['avg_efficiency', 'series-04'],
       ['avg_gross_efficiency', 'series-05'],
       ['avg_outside_temp_c', 'series-06'],
+      ['avg_trip_speed_mph', 'series-07'],
     ] as const;
 
     for (const [metric, token] of mappings) {
@@ -562,6 +564,27 @@ describe('dashboard sensor chips', () => {
 
     expect(screen.getByText('3.0 mi/kWh')).toBeInTheDocument();
     expect(screen.queryByText('32.3 mi/kWh')).not.toBeInTheDocument();
+  });
+
+  it.each([['mph', '38 mph'], ['kmh', '61 km/h']] as const)('shows average trip speed in %s', (speed_unit, shown) => {
+    const units = getUnitPreferences();
+    onTestFinished(() => { setUnitPreferences(units); });
+    setUnitPreferences({ ...units, speed_unit });
+    metricMocks.value = { metric: 'avg_trip_speed_mph', value: 38, unit: 'mph', label: 'Avg Trip Speed', ts: '2026-05-07T00:00:00Z' };
+    metricMocks.series = [{ ts: '2026-05-01T00:00:00Z', value: 20 }, { ts: '2026-05-02T00:00:00Z', value: 55 }];
+
+    render(<DashboardRenderer config={config(true, false, {}, 'avg_trip_speed_mph', 'Avg Speed')} ctx={defaultCtx} />);
+
+    expect(screen.getByText(shown)).toBeInTheDocument();
+  });
+
+  it.each([['avg_trip_speed_mph', 'mph'], ['avg_gross_efficiency', 'Wh/mi']])('shows a dash for %s without a value', (metric, unit) => {
+    metricMocks.value = { metric, value: null, unit, label: metric, ts: '2026-05-07T00:00:00Z' };
+    metricMocks.series = [];
+
+    render(<DashboardRenderer config={config(true, false, {}, metric, 'Card')} ctx={defaultCtx} />);
+
+    expect(screen.getByText('-')).toBeInTheDocument();
   });
 
   it('uses the server-calculated range value instead of the latest temperature bucket', () => {
@@ -877,6 +900,32 @@ describe('dashboard sensor chips', () => {
 
     expect(screen.queryByText('Current')).not.toBeInTheDocument();
     expect(screen.getAllByText('Lifetime')).toHaveLength(4);
+  });
+
+  it('hides the Lifetime badge in a narrow chip only where a long title also has an "i"', () => {
+    metricMocks.batteryHealth = {
+      usable_now_kwh: null, usable_new_kwh: null, battery_health_pct: null, estimated_degradation_pct: null,
+      charging_cycles: 77, charge_count: 228, total_energy_added_kwh: null, total_energy_used_kwh: null, charging_efficiency_pct: 96,
+    };
+    const chip = (definitionId: string, title: string, options = {}) => ({
+      ...config(false), widgets: [{
+        id: 'd9000009-0000-0000-0000-000000000021', componentType: 'sensor' as const, definitionId, title, options,
+        layout: { x: 0, y: 0, w: 3, h: 2 },
+      }],
+    });
+    const badgeClass = () => screen.getByText('Lifetime').parentElement?.className;
+
+    const view = render(<DashboardRenderer config={chip('charging_cycles_health', 'Charging Cycles')} ctx={defaultCtx} />);
+    // Still in the page for screen readers, and said in the popup.
+    expect(badgeClass()).toContain('@max-[15rem]/chip:sr-only');
+    fireEvent.click(screen.getByRole('button', { name: 'About Charging Cycles' }));
+    expect(screen.getByText('Lifetime figure. The dates you pick do not change it.')).toBeInTheDocument();
+
+    // A short title fits beside both, and a chip without an "i" already had room.
+    view.rerender(<DashboardRenderer config={chip('charging_cycles_health', 'Cycles')} ctx={defaultCtx} />);
+    expect(badgeClass()).not.toContain('sr-only');
+    view.rerender(<DashboardRenderer config={chip('battery_charge_efficiency', 'Charge Efficiency')} ctx={defaultCtx} />);
+    expect(badgeClass()).not.toContain('sr-only');
   });
 
   it('folds unknown charging energy into away for the home share chip', () => {

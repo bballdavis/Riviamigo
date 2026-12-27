@@ -82,6 +82,7 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     expect(screen.getByText(/ask an administrator for an activation link/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /create one/i })).not.toBeInTheDocument();
+    expect(screen.getByText('Sessions and cost')).toBeInTheDocument();
   });
 
   it('renders first-owner setup for an empty installation', () => {

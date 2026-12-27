@@ -22,6 +22,8 @@ export interface SelectPickerProps<TValue extends string = string> {
   'aria-label'?: string;
   placeholder?: React.ReactNode;
   disabled?: boolean;
+  /** Won't open for now, such as while a choice is saved, but keeps the keyboard focus, unlike `disabled`. */
+  busy?: boolean;
   className?: string;
   triggerClassName?: string;
   menuClassName?: string;
@@ -56,6 +58,7 @@ export function SelectPicker<TValue extends string = string>({
   'aria-label': ariaLabel,
   placeholder = 'Select an option',
   disabled = false,
+  busy = false,
   className,
   triggerClassName,
   menuClassName,
@@ -134,7 +137,7 @@ export function SelectPicker<TValue extends string = string>({
   }
 
   function openPicker() {
-    if (disabled) return;
+    if (disabled || busy) return;
     setQuery('');
     setActiveIndex(searchable ? -1 : getEnabledIndex(selectedIndex >= 0 ? selectedIndex : firstEnabledIndex, 1));
     setOpen(true);
@@ -211,6 +214,7 @@ export function SelectPicker<TValue extends string = string>({
         id={id}
         type="button"
         disabled={disabled}
+        aria-disabled={busy || undefined}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -220,7 +224,7 @@ export function SelectPicker<TValue extends string = string>({
         className={cn(
           'flex w-full min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-bg-elevated text-left text-fg-secondary transition-colors',
           'hover:border-border-strong hover:text-fg focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent',
-          'disabled:cursor-not-allowed disabled:opacity-60',
+          'disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-not-allowed aria-disabled:opacity-60',
           triggerSize,
           triggerClassName
         )}

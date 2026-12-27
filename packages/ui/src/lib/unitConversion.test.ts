@@ -40,6 +40,9 @@ describe('resolveDisplayUnit', () => {
     expect(resolveDisplayUnit('psi', metric).convert(48)).toBeCloseTo(330.95, 1);
     expect(resolveDisplayUnit('Wh/mi', metric).unit).toBe('Wh/km');
     expect(resolveDisplayUnit('Wh/mi', metric).convert(400)).toBeCloseTo(248.55, 1);
+    expect(resolveDisplayUnit('USD/mi', metric).unit).toBe('USD/km');
+    expect(resolveDisplayUnit('USD/mi', metric).convert(0.1)).toBeCloseTo(0.0621, 4);
+    expect(convertFromDisplay(0.0621, 'USD/mi', metric)).toBeCloseTo(0.1, 3);
   });
 
   it('converts stored metric units to imperial', () => {

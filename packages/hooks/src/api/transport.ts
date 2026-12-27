@@ -53,6 +53,7 @@ import type {
   Place,
   PlaceSearchSuggestion,
   UpsertPlaceBody,
+  VehicleDriver,
   VehicleHealth,
   OwnershipLookupOption,
   OwnershipLookupVehicle,
@@ -107,6 +108,7 @@ import type {
   TestExternalConnectionResponse,
   PurgeExternalConnectionCacheResponse,
   TripTag,
+  TripDriveDataCorrection,
   TripTagAssignmentRequest,
   ListSort,
   TripSortColumn,
@@ -1542,6 +1544,19 @@ export class AuthenticatedTransport {
     return this.request<{ ok: true }>('DELETE', `/v1/vehicles/${vehicleId}/trip-tags/${tagId}`);
   }
 
+  async listVehicleDrivers(vehicleId: string) {
+    return this.request<VehicleDriver[]>('GET', `/v1/vehicles/${vehicleId}/drivers`);
+  }
+
+  /** An empty name goes back to the numbered one. */
+  async renameVehicleDriver(vehicleId: string, driverId: string, name: string) {
+    return this.request<VehicleDriver>('PATCH', `/v1/vehicles/${vehicleId}/drivers/${driverId}`, { name });
+  }
+
+  async correctTripDriveData(vehicleId: string, tripId: string, body: TripDriveDataCorrection) {
+    return this.request<{ ok: true }>('PATCH', `/v1/vehicles/${vehicleId}/trips/${tripId}/drive-data`, body);
+  }
+
   async updateTripTagAssignments(vehicleId: string, body: TripTagAssignmentRequest) {
     return this.request<{ updated_trip_count: number }>('POST', `/v1/vehicles/${vehicleId}/trip-tags/assignments`, body);
   }
@@ -1812,6 +1827,7 @@ export class AuthenticatedTransport {
       ac_kwh: acKwh,
       dc_kwh: dcKwh,
       charging_cycles: summary.charging_cycles ?? null,
+      charging_cycles_exact: summary.charging_cycles_exact ?? null,
       charging_efficiency_pct: summary.charging_efficiency_pct ?? null,
       total_energy_used_kwh: summary.total_energy_used_kwh ?? null,
       ...chargingEnergyTotals(summary),
@@ -1965,6 +1981,7 @@ export class AuthenticatedTransport {
       efficiency_miles: number;
       coverage_percent: number;
       overall?: EfficiencySummary['overall'];
+      towing?: EfficiencySummary['towing'];
     }>('GET', '/v1/efficiency/summary', undefined, {
       vehicle_id: vehicleId,
       ...buildTimeframeParams(from, to, lifetime),
@@ -1979,6 +1996,7 @@ export class AuthenticatedTransport {
       efficiency_miles: summary.efficiency_miles,
       coverage_percent: summary.coverage_percent,
       overall: summary.overall ?? null,
+      towing: summary.towing ?? null,
     } satisfies EfficiencySummary;
   }
 
@@ -2254,7 +2272,7 @@ export function buildTimeframeParams(from: string | null, to: string | null, lif
   };
 }
 
-function buildTripTagFilterParams(filters?: { tagIds?: string[]; tagMatch?: 'all' | 'any'; untagged?: boolean }) {
+export function buildTripTagFilterParams(filters?: { tagIds?: string[]; tagMatch?: 'all' | 'any'; untagged?: boolean }) {
   const tagIds = [...new Set(filters?.tagIds ?? [])].sort();
   if (tagIds.length > 0) {
     return {

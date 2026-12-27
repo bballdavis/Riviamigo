@@ -19,6 +19,7 @@ use crate::{
     services::{authentication_settings, oidc},
 };
 
+mod chart_picks;
 mod table_layouts;
 
 const MIN_PASSWORD_LEN: usize = 12;
@@ -87,6 +88,10 @@ pub fn metadata_router() -> Router<AppState> {
         .route(
             "/auth/preferences/table-layouts",
             axum::routing::put(table_layouts::update_table_layout),
+        )
+        .route(
+            "/auth/preferences/chart-picks",
+            axum::routing::put(chart_picks::update_chart_pick),
         )
         .route(
             "/auth/preferences/chart-favorites",
@@ -1076,6 +1081,9 @@ struct PreferencesResponse {
     /// Saved table layouts by table id; a table without one uses the app
     /// default.
     table_layouts: serde_json::Value,
+    /// The view or period last picked on a chart's own switch, keyed
+    /// `view:<chart>` or `period:<chart>`.
+    chart_picks: serde_json::Value,
 }
 
 #[derive(Deserialize)]
@@ -1819,7 +1827,8 @@ async fn get_preferences(
                 custom_pressure_unit, custom_altitude_unit, custom_place_radius_unit, \
                 custom_efficiency_display, theme_mode, theme_palette, map_style, \
                 ownership_enabled, overview_view, overview_map_expanded, \
-                trips_view, overview_vehicle_style, dismissed_notices, table_layouts \
+                trips_view, overview_vehicle_style, dismissed_notices, table_layouts, \
+                chart_picks \
          FROM riviamigo.user_preferences WHERE user_id = $1",
     )
     .bind(auth.user_id)
@@ -1866,6 +1875,11 @@ async fn get_preferences(
     let table_layouts = row
         .as_ref()
         .and_then(|row| row.try_get::<serde_json::Value, _>("table_layouts").ok())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    let chart_picks = row
+        .as_ref()
+        .and_then(|row| row.try_get::<serde_json::Value, _>("chart_picks").ok())
         .filter(serde_json::Value::is_object)
         .unwrap_or_else(|| serde_json::json!({}));
 
@@ -1951,6 +1965,7 @@ async fn get_preferences(
         overview_vehicle_style,
         dismissed_notices,
         table_layouts,
+        chart_picks,
     }))
 }
 

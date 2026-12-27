@@ -45,6 +45,21 @@ import { ChargingTableWidget } from '../../../../packages/dashboards/src/widgets
 import { getWidget } from '../../../../packages/dashboards/src/registry';
 
 describe('ChargingTableWidget', () => {
+  it('names the day picked in Daily Charge Sessions and clears it', () => {
+    const setChargeSessionDayLocal = vi.fn();
+    const show = (chargeSessionDayLocal: string | null) => (
+      <ChargingTableWidget
+        instance={{} as never}
+        ctx={{ vehicleId: 'vehicle-1', from: '2024-01-01', to: '2024-01-31', chargeSessionDayLocal, setChargeSessionDayLocal }}
+      />
+    );
+    const { rerender } = render(show('2024-01-09'));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Jan 9, 2024 filter' }));
+    expect(setChargeSessionDayLocal).toHaveBeenCalledWith(null);
+    rerender(show(null));
+    expect(screen.queryByRole('button', { name: /^Clear .* filter$/ })).toBeNull();
+  });
+
   it('renders every session for a 100-row desktop page', () => {
     const { container } = render(
       <ChargingTableWidget

@@ -31,6 +31,19 @@ describe('SelectPicker', () => {
     expect(onChange).toHaveBeenCalledWith('r1t');
   });
 
+  it('stays shut but focusable while busy', async () => {
+    const user = userEvent.setup();
+    render(<SelectPicker busy value="a" onChange={() => undefined} aria-label="Letter" options={[{ value: 'a', label: 'A' }]} />);
+    const trigger = screen.getByRole('button', { name: 'Letter' });
+
+    await user.click(trigger);
+    await user.keyboard('{Enter}');
+
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
   describe('searchable', () => {
     const options = [
       { value: 'odometer', label: 'Odometer', group: 'Vehicle state' },

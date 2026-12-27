@@ -42,7 +42,7 @@ export type { InfoCardContent, InfoFact, InfoTone } from './InfoCard';
 export { DateRangePicker, presetToRange } from './DateRangePicker';
 export type { DateRange, DateRangePickerProps, PresetKey } from './DateRangePicker';
 
-export { PageLayout, StatCardGrid, ChartSection } from './PageLayout';
+export { PageLayout, ChipRow, StatCardGrid, ChartSection } from './PageLayout';
 export type { PageLayoutProps, ChartSectionProps } from './PageLayout';
 
 export { Sidebar, DEFAULT_NAV_ITEMS } from './Sidebar';

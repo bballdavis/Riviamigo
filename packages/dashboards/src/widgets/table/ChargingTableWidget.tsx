@@ -13,6 +13,7 @@ import type { WidgetInstance, WidgetCtx } from '../../registry';
 import type { Row } from '@tanstack/react-table';
 import type { ChargeSortColumn } from '@riviamigo/types';
 import { usePageForSort, useTableView } from '../../tables/useTableView';
+import { ChargeDayChip } from './BarFilterChip';
 
 const CHARGER_VARIANT: Record<string, 'accent' | 'info' | 'success' | 'warning'> = {
   dcfc: 'warning', dc: 'warning', ac: 'success', ac_l2: 'success',
@@ -195,19 +196,22 @@ export function ChargingTableWidget({ instance, ctx }: { instance: WidgetInstanc
             className="w-full rounded-lg border border-border bg-bg-surface px-3 py-2 text-sm text-fg outline-none placeholder:text-fg-tertiary focus:border-accent"
           />
         </label>
-        {!phone && (
-          <label className="flex items-center gap-2 text-xs text-fg-tertiary shrink-0">
-            Rows
-            <SelectPicker
-              className="min-w-[4.5rem]"
-              value={String(pageSize)}
-              onChange={(value) => setPageSize(Number(value))}
-              aria-label="Charging sessions per page"
-              size="sm"
-              options={[15, 25, 50, 100].map((option) => ({ value: String(option), label: String(option) }))}
-            />
-          </label>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <ChargeDayChip ctx={ctx} />
+          {!phone && (
+            <label className="flex items-center gap-2 text-xs text-fg-tertiary shrink-0">
+              Rows
+              <SelectPicker
+                className="min-w-[4.5rem]"
+                value={String(pageSize)}
+                onChange={(value) => setPageSize(Number(value))}
+                aria-label="Charging sessions per page"
+                size="sm"
+                options={[15, 25, 50, 100].map((option) => ({ value: String(option), label: String(option) }))}
+              />
+            </label>
+          )}
+        </div>
       </div>
 
       {/* Table content */}
