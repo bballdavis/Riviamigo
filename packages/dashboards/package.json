@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
+    "./pageVisit": "./src/pageVisit.ts",
     "./registry": "./src/registry.tsx"
   },
   "scripts": {

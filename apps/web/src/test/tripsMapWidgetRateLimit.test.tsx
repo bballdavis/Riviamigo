@@ -55,12 +55,9 @@ vi.mock('../../../../packages/dashboards/src/widgets/table/tripSelectionStore', 
   registerTripStarts: vi.fn(),
 }));
 
-vi.mock('../../../../packages/dashboards/src/widgets/table/tripTableStateStore', () => ({
-  useTripTableState: () => mockTableState(),
-  resetTripTableState: vi.fn(),
-  setTripTablePage: vi.fn(),
-  setTripTablePageSize: vi.fn(),
-  setTripTableSearch: vi.fn(),
+vi.mock('../../../../packages/dashboards/src/widgets/table/useTableVisitState', () => ({
+  useTableVisitState: () => mockTableState(),
+  useFirstPageForFilter: vi.fn(),
 }));
 
 import { TripsMapWidget } from '../../../../packages/dashboards/src/widgets/table/TripsTableWidget';

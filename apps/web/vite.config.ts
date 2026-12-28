@@ -72,6 +72,7 @@ export default mergeConfig(
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
+        '@riviamigo/dashboards/pageVisit': path.resolve(__dirname, '../../packages/dashboards/src/pageVisit.ts'),
         '@riviamigo/dashboards': path.resolve(__dirname, '../../packages/dashboards/src/index.ts'),
         '@riviamigo/hooks': path.resolve(__dirname, '../../packages/hooks/src/index.ts'),
         '@riviamigo/config/typescript/react.json': path.resolve(

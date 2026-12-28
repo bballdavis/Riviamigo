@@ -231,7 +231,7 @@ describe('DailyChargeSessionsChart', () => {
               },
             ]}
             selectedDayLocal={selectedDay}
-            onDayClick={setSelectedDay}
+            onDayClick={(day) => setSelectedDay((current) => (current === day ? null : day))}
           />
           <p data-testid="selected-day">{selectedDay ?? 'none'}</p>
         </>
@@ -272,10 +272,10 @@ describe('DailyChargeSessionsChart', () => {
     pointerEvent('pointermove', 700);
     pointerEvent('pointerup', 700);
 
-    const reset = screen.getByRole('button', { name: 'Return to full chart view' });
+    const reset = screen.getByRole('button', { name: 'Reset zoom' });
     expect(reset.querySelector('svg')).toBeTruthy();
     fireEvent.click(reset);
-    expect(screen.queryByRole('button', { name: 'Return to full chart view' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset zoom' })).toBeNull();
   });
 
   it('leaves a press uncaptured until the drag reaches a second day, so a click reaches its bar', () => {
@@ -322,7 +322,7 @@ describe('DailyChargeSessionsChart', () => {
     expect(capture).toHaveBeenCalledWith(3);
     pointerEvent('pointerup', 700);
     expect(onDayClick).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Return to full chart view' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reset zoom' })).toBeTruthy();
 
     // The drag's click went to the svg; the next click on a bar still counts.
     const zoomedBar = screen.getByRole('button', { name: /^Jan 2:/ });
@@ -401,7 +401,7 @@ describe('DailyChargeSessionsChart', () => {
       screen.getAllByTestId('daily-energy-bar').length,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Return to full chart view' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }));
     expect(screen.getAllByTestId('daily-charge-axis-label')).toHaveLength(fullLabelCount);
   });
 

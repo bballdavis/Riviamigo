@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useChargeSessions } from '@riviamigo/hooks';
 import { DataTable, chargingColumns, type ChargeSessionRow } from '@riviamigo/ui/tables';
@@ -13,7 +13,10 @@ import type { WidgetInstance, WidgetCtx } from '../../registry';
 import type { Row } from '@tanstack/react-table';
 import type { ChargeSortColumn } from '@riviamigo/types';
 import { usePageForSort, useTableView } from '../../tables/useTableView';
-import { ChargeDayChip } from './BarFilterChip';
+import { ChargeFilterChip } from './BarFilterChip';
+import { chartBarFilterRange } from './chartBarFilter';
+import { useFirstPageForFilter, useTableVisitState } from './useTableVisitState';
+import { openChargeSession } from '../openDetail';
 
 const CHARGER_VARIANT: Record<string, 'accent' | 'info' | 'success' | 'warning'> = {
   dcfc: 'warning', dc: 'warning', ac: 'success', ac_l2: 'success',
@@ -126,22 +129,23 @@ function ChargeSessionCard({ session, onClick }: { session: ChargeSessionRow; on
 
 export function ChargingTableWidget({ instance, ctx }: { instance: WidgetInstance; ctx: WidgetCtx }) {
   const navigate = useNavigate();
-  const [search, setSearch] = useState('');
-  const [chosenPage, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(15);
+  const { page: chosenPage, setPage, pageSize, setPageSize, search, setSearch } = useTableVisitState(ctx, 'charging');
   const view = useTableView('charging-sessions', instance.id);
   const page = usePageForSort(chosenPage, setPage, view.sortId);
   const deferredSearch = React.useDeferredValue(search);
   const normalizedSearch = deferredSearch.trim();
   const { ref: layoutRef, showCards, phone } = useTableFit(view.cardsBelowRem);
+  const pickedDay = ctx.chargeBarFilter?.picked ?? null;
+  // The API narrows to one day by itself.
+  const shown = chartBarFilterRange(pickedDay ? null : ctx.chargeBarFilter, ctx.from, ctx.to);
   const sessionsQuery = useChargeSessions(
     view.ready ? ctx.vehicleId : null,
-    ctx.from,
-    ctx.to,
+    shown.from,
+    shown.to,
     page,
     pageSize,
     normalizedSearch,
-    ctx.chargeSessionDayLocal ?? null,
+    pickedDay,
     { by: view.sort.columnId as ChargeSortColumn, direction: view.sort.desc ? 'desc' : 'asc' },
   );
   const { data } = sessionsQuery;
@@ -150,12 +154,10 @@ export function ChargingTableWidget({ instance, ctx }: { instance: WidgetInstanc
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 1;
   const totalSessions = data?.total ?? 0;
 
-  React.useEffect(() => {
-    setPage(1);
-  }, [ctx.from, ctx.to, ctx.vehicleId, normalizedSearch, pageSize, ctx.chargeSessionDayLocal]);
+  useFirstPageForFilter(ctx.chargeBarFilter, setPage);
 
   function handleRowClick(row: Row<ChargeSessionRow>) {
-    navigate({ to: '/charging/$sessionId', params: { sessionId: row.original.id } });
+    openChargeSession(navigate, ctx, row.original.id);
   }
 
   const pagination = totalSessions > 0 ? (
@@ -166,14 +168,14 @@ export function ChargingTableWidget({ instance, ctx }: { instance: WidgetInstanc
       <div className="flex gap-2">
         <button
           disabled={page <= 1}
-          onClick={() => setPage((p) => p - 1)}
+          onClick={() => setPage(page - 1)}
           className="rounded-lg border border-border px-3 py-1.5 text-xs transition-colors hover:bg-bg-elevated disabled:opacity-40"
         >
           Prev
         </button>
         <button
           disabled={page >= totalPages || totalPages <= 1}
-          onClick={() => setPage((p) => p + 1)}
+          onClick={() => setPage(page + 1)}
           className="rounded-lg border border-border px-3 py-1.5 text-xs transition-colors hover:bg-bg-elevated disabled:opacity-40"
         >
           Next
@@ -197,7 +199,7 @@ export function ChargingTableWidget({ instance, ctx }: { instance: WidgetInstanc
           />
         </label>
         <div className="flex flex-wrap items-center gap-3">
-          <ChargeDayChip ctx={ctx} />
+          <ChargeFilterChip ctx={ctx} />
           {!phone && (
             <label className="flex items-center gap-2 text-xs text-fg-tertiary shrink-0">
               Rows
@@ -227,7 +229,7 @@ export function ChargingTableWidget({ instance, ctx }: { instance: WidgetInstanc
                 <ChargeSessionCard
                   key={session.id}
                   session={session}
-                  onClick={() => navigate({ to: '/charging/$sessionId', params: { sessionId: session.id } })}
+                  onClick={() => openChargeSession(navigate, ctx, session.id)}
                 />
               ))
           }

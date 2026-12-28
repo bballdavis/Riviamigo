@@ -1,5 +1,6 @@
 import React from 'react';
-import { useNavigate, useParams } from '@tanstack/react-router';
+import { useParams } from '@tanstack/react-router';
+import { useBackToList } from '../../components/dashboard/useBackToList';
 import {
   useAuth, useBasemapConfig, useResolvedVehicleSelection, useTripDetailData, useUpdateTripTagAssignments, useUserPreferences,
 } from '@riviamigo/hooks';
@@ -43,7 +44,7 @@ export function TripDetailContent() {
     vehicles,
     vehicleSelectionReady,
   } = useResolvedVehicleSelection();
-  const navigate = useNavigate();
+  const goBack = useBackToList('trips');
   const { tripId } = useParams({ from: '/trips/$tripId' });
   const [activeIndex, setActiveIndex] = React.useState<number | null>(null);
   const pendingActiveIndexRef = React.useRef<number | null>(null);
@@ -241,7 +242,7 @@ export function TripDetailContent() {
       type="button"
       aria-label="Back to trips"
       className="inline-flex h-[2.125rem] w-[2.125rem] shrink-0 items-center justify-center rounded-lg border border-accent bg-bg-surface text-accent transition-colors hover:bg-accent/10 focus:outline-none focus:ring-1 focus:ring-accent"
-      onClick={() => navigate({ to: '/trips' })}
+      onClick={goBack}
     >
       <ArrowLeft className="h-6 w-6" />
     </button>

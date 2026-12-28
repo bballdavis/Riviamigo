@@ -1,12 +1,12 @@
 import { X } from 'lucide-react';
 import type { WidgetCtx } from '../../registry';
-import { tripPeriodLabel } from './tripPeriodFilter';
+import { chartBarFilterLabel } from './chartBarFilter';
 
-/** Names the chart bar that narrows a table, and clears it. */
-export function BarFilterChip({ text, title, onClear }: { text: string; title: string; onClear: () => void }) {
+/** Names the chart bars that narrow a list, and clears them. */
+function BarFilterChip({ text, title, onClear }: { text: string; title: string; onClear: () => void }) {
   return (
     <div className="inline-flex h-9 items-center gap-1 rounded-lg border border-accent/30 bg-accent/10 pl-3 text-xs text-fg-secondary">
-      <span>{text}</span>
+      <span className="whitespace-nowrap">{text}</span>
       <button
         type="button"
         onClick={onClear}
@@ -20,14 +20,26 @@ export function BarFilterChip({ text, title, onClear }: { text: string; title: s
   );
 }
 
-/** The picked Daily Charge Sessions day; nothing while no day is picked. */
-export function ChargeDayChip({ ctx }: { ctx: WidgetCtx }) {
-  if (!ctx.chargeSessionDayLocal) return null;
+/** The Daily Charge Sessions days shown; nothing while every day is. */
+export function ChargeFilterChip({ ctx }: { ctx: WidgetCtx }) {
+  if (!ctx.chargeBarFilter) return null;
   return (
     <BarFilterChip
-      text={tripPeriodLabel({ period: 'day', start: ctx.chargeSessionDayLocal })}
+      text={chartBarFilterLabel(ctx.chargeBarFilter)}
       title="Show all sessions in the date range"
-      onClear={() => ctx.setChargeSessionDayLocal?.(null)}
+      onClear={() => ctx.setChargeBarFilter?.(null)}
+    />
+  );
+}
+
+/** The Daily Driving bars shown; nothing while every bar is. */
+export function TripFilterChip({ ctx }: { ctx: WidgetCtx }) {
+  if (!ctx.tripBarFilter) return null;
+  return (
+    <BarFilterChip
+      text={chartBarFilterLabel(ctx.tripBarFilter)}
+      title="Show all trips in the date range"
+      onClear={() => ctx.setTripBarFilter?.(null)}
     />
   );
 }

@@ -6,6 +6,12 @@
 export const CHART_PERIODS = ['day', 'week', 'month'] as const;
 export type ChartPeriod = (typeof CHART_PERIODS)[number];
 
+/** The first days of the first and last bar a chart is zoomed to. */
+export interface ChartZoom {
+  from: string;
+  to: string;
+}
+
 const DAY_MS = 86_400_000;
 
 function toDate(day: string): Date | null {

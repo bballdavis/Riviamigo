@@ -4,6 +4,7 @@ import { ChartSkeleton } from '../primitives/Skeleton';
 import { CHART_BAR_STYLE, CHART_COLORS, CHART_FONT } from './ChartProvider';
 import { formatCurrency, formatSmartNumber } from '../lib/utils';
 import { formatAppCalendarDate } from '../lib/dateTime';
+import type { ChartZoom } from '../lib/chartPeriods';
 import {
   measureChartText,
   selectAdaptiveAxisLabelIndices,
@@ -50,7 +51,12 @@ export interface DailyChargeSessionsChartProps {
   loading?: boolean;
   emptyTitle?: string | undefined;
   selectedDayLocal?: string | null;
-  onDayClick?: (dayLocal: string | null) => void;
+  /** Called with the day clicked, picked already or not. */
+  onDayClick?: (dayLocal: string) => void;
+  /** The days zoomed to, when the page keeps them. Without `onZoomChange` the chart does. */
+  zoom?: ChartZoom | null;
+  /** Called with the days dragged across, or null to show all again and let go of a picked one. */
+  onZoomChange?: (zoom: ChartZoom | null) => void;
   /** Enables touch-safe range selection in the expanded chart viewer. */
   interactionMode?: 'standard' | 'touch-explore' | undefined;
   /** Optional definition-driven color. Omitted preserves the established palette. */
@@ -162,6 +168,8 @@ export function DailyChargingBarChart({
   emptyTitle = 'No charging sessions for this period',
   selectedDayLocal,
   onDayClick,
+  zoom: pageZoom = null,
+  onZoomChange,
   variant,
   yRange,
   interactionMode = 'standard',
@@ -173,7 +181,9 @@ export function DailyChargingBarChart({
   );
   const suppressDayClickRef = React.useRef(false);
   const [hoverState, setHoverState] = React.useState<HoverState | null>(null);
-  const [zoomRange, setZoomRange] = React.useState<[number, number] | null>(null);
+  const [ownZoom, setOwnZoom] = React.useState<ChartZoom | null>(null);
+  const zoom = onZoomChange ? pageZoom : ownZoom;
+  const setZoom = onZoomChange ?? setOwnZoom;
   const [selection, setSelection] = React.useState<[number, number] | null>(null);
   const clipPathPrefix = React.useId().replace(/:/g, '');
 
@@ -234,22 +244,12 @@ export function DailyChargingBarChart({
       .filter((day) => day.totalEnergyKwh > 0 || day.groups.length > 0);
   }, [daily, dailySessions]);
 
-  React.useEffect(() => {
-    setZoomRange((current) => {
-      if (!current) return current;
-      const lastIndex = days.length - 1;
-      if (lastIndex < 1) return null;
-      const next: [number, number] = [
-        Math.min(current[0], lastIndex),
-        Math.min(current[1], lastIndex),
-      ];
-      return next[0] < next[1] ? next : null;
-    });
-  }, [days.length]);
-
-  const visibleStartIndex = zoomRange?.[0] ?? 0;
-  const visibleDays = zoomRange ? days.slice(zoomRange[0], zoomRange[1] + 1) : days;
-  const isZoomed = zoomRange != null;
+  const zoomedDays = zoom
+    ? days.filter((day) => day.day_local >= zoom.from && day.day_local <= zoom.to)
+    : days;
+  // Another date range may have none of them.
+  const visibleDays = zoomedDays.length > 0 ? zoomedDays : days;
+  const isZoomed = zoom != null;
 
   const legendItems = React.useMemo(() => {
     const presentKeys = new Set<ChargerGroupKey>();
@@ -302,9 +302,9 @@ export function DailyChargingBarChart({
         return;
       }
       if (!onDayClick) return;
-      onDayClick(isDaySelected(dayLocal) ? null : dayLocal);
+      onDayClick(dayLocal);
     },
-    [isDaySelected, onDayClick]
+    [onDayClick]
   );
 
   if (loading) {
@@ -432,11 +432,13 @@ export function DailyChargingBarChart({
     const end = getDayIndexFromEvent(event) ?? active.current;
     if (Math.abs(end - active.start) < 1) return;
     suppressDayClickRef.current = true;
-    setZoomRange([
-      visibleStartIndex + Math.min(active.start, end),
-      visibleStartIndex + Math.max(active.start, end),
-    ]);
+    setZoom({
+      from: visibleDays[Math.min(active.start, end)]!.day_local,
+      to: visibleDays[Math.max(active.start, end)]!.day_local,
+    });
   };
+
+  const clearPick = selectedDayLocal && onDayClick ? () => onDayClick(selectedDayLocal) : undefined;
 
   return (
     <div
@@ -444,13 +446,13 @@ export function DailyChargingBarChart({
       data-chart-renderer={variant === 'total' ? 'daily-energy-bars' : 'daily-charge-sessions'}
       className="relative rounded-lg border border-border bg-bg-surface p-3 shadow-[inset_0_-1px_0_var(--rm-border)]"
     >
-      {isZoomed ? (
+      {isZoomed || clearPick ? (
         <button
           type="button"
-          onClick={() => setZoomRange(null)}
+          onClick={isZoomed ? () => setZoom(null) : clearPick}
           className="absolute right-3 top-3 z-30 flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg-surface/95 text-fg-secondary shadow-sm transition-colors hover:border-border-strong hover:text-fg focus:outline-none focus:ring-1 focus:ring-accent"
-          aria-label="Return to full chart view"
-          title="Return to full chart view"
+          aria-label={isZoomed ? 'Reset zoom' : 'Clear selection'}
+          title={isZoomed ? 'Reset zoom' : 'Clear selection'}
         >
           <RotateCcw className="h-4 w-4" aria-hidden="true" />
         </button>
