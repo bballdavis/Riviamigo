@@ -432,6 +432,9 @@ export function DailyChargingBarChart({
     const end = getDayIndexFromEvent(event) ?? active.current;
     if (Math.abs(end - active.start) < 1) return;
     suppressDayClickRef.current = true;
+    // The press focused the first bar, whose outline would look like a pick.
+    const focused = document.activeElement;
+    if (focused instanceof SVGElement && event.currentTarget.contains(focused)) focused.blur();
     setZoom({
       from: visibleDays[Math.min(active.start, end)]!.day_local,
       to: visibleDays[Math.max(active.start, end)]!.day_local,

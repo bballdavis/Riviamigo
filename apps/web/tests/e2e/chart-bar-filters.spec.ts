@@ -55,6 +55,8 @@ test('a mouse click on a charging bar filters the sessions, and a drag filters t
   await expect(table).toHaveText('Page 1 of 1 · 2 sessions');
   const clear = page.getByRole('button', { name: /^Clear .+ to .+ filter$/ });
   await expect(clear).toBeVisible();
+  // No outline is left on the bar the drag began at.
+  await expect(page.getByTestId('daily-charge-sessions-chart').locator(':focus')).toHaveCount(0);
   // A bar narrows it further, and letting go of the bar goes back to the days dragged across.
   await bars.first().click();
   await expect(table).toHaveText('Page 1 of 1 · 1 session');
@@ -750,11 +752,11 @@ async function installMocks(page: Page, options: {
     if (path === '/v1/trips') {
       requests.trips.push(url.searchParams);
       const items = options.tripRows
-        ? DAYS.map((day, index) => ({
+        ? DAYS.flatMap((day, index) => (`${day}T18:00:00Z` < url.searchParams.get('from')! || `${day}T18:00:00Z` > url.searchParams.get('to')! ? [] : [{
             id: `trip-${index}`, vehicle_id: 'vehicle-1', started_at: `${day}T18:00:00Z`, ended_at: `${day}T19:00:00Z`,
             distance_mi: 20 + index * 10, duration_min: 60, energy_used_kwh: 10, efficiency_wh_mi: 450, max_speed_mph: 60,
             soc_start: 80, soc_end: 70, start_place: 'Sample Home', end_place: `Sample Stop ${index}`, tags: [],
-          }))
+          }]))
         : [];
       return json(route, { items, total: options.pages ? options.pages * 15 : items.length, page: 1, per_page: 15 });
     }
