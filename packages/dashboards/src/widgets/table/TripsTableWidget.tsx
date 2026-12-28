@@ -228,7 +228,7 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
 export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; ctx: WidgetCtx }) {
   const navigate = useNavigate();
   const { page: storedPage, setPage, pageSize, setPageSize, search, setSearch } = useTableVisitState(ctx, 'trips');
-  const view = useTableView('trips', instance.id);
+  const view = useTableView('trips', instance.id, ctx.visitId);
   const page = usePageForSort(storedPage, setPage, view.sortId);
   // Cells and the efficiency sort follow the unit choice.
   useUnitPreferencesVersion();

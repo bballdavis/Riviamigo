@@ -19,9 +19,11 @@ export const PeriodControl = React.forwardRef<HTMLDivElement, {
   /** Set while the chart is zoomed or a bar is picked. */
   onReset?: (() => void) | undefined;
   resetLabel?: string | undefined;
-}>(function PeriodControl({ period, onPeriodChange, onReset, resetLabel }, ref) {
+  /** Leaves the corner to the expanded viewer's Close button. */
+  besideClose?: boolean | undefined;
+}>(function PeriodControl({ period, onPeriodChange, onReset, resetLabel, besideClose = false }, ref) {
   return (
-    <div ref={ref} className="absolute right-0 top-0 z-[1] flex items-center gap-2">
+    <div ref={ref} className={cn('absolute top-0 z-[1] flex items-center gap-2', besideClose ? 'right-[calc(max(0.75rem,env(safe-area-inset-right))+3.25rem)]' : 'right-0')}>
       {onReset ? (
         <button
           type="button"

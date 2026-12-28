@@ -16,6 +16,14 @@ const MAX_ENTRIES = 200;
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
 
+// The next account to sign in starts with nothing.
+if (typeof window !== 'undefined') {
+  window.addEventListener('riviamigo:session-cleared', () => {
+    entries.clear();
+    for (const listener of [...listeners]) listener();
+  });
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => {

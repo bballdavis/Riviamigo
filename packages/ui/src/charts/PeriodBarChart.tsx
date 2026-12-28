@@ -78,10 +78,11 @@ export function PeriodBarChart({
   yRange,
   interactionMode = 'standard',
 }: PeriodBarChartProps) {
-  const showPlot = !loading && data.some(hasContent);
-  const { plotRef, controlRef, size } = usePlotSize(height, showPlot);
   const zoom = usePeriodZoom(data, period, onZoomChange && { zoom: pageZoom, onZoomChange });
   const { visible } = zoom;
+  // Another filter can leave the bars zoomed to with nothing in them.
+  const showPlot = !loading && visible.some(hasContent);
+  const { plotRef, controlRef, size } = usePlotSize(height, showPlot);
   const layout = usePeriodBarLayout({ visible, period, size, yMax: yRange?.[1], formatAxis });
   const columnsLeft = PLOT_MARGIN.left + layout.axisWidth;
 
@@ -94,6 +95,7 @@ export function PeriodBarChart({
       period={period}
       onPeriodChange={onPeriodChange}
       onReset={zoom.zoomed ? zoom.resetZoom : clearPick}
+      besideClose={interactionMode === 'touch-explore'}
       resetLabel={zoom.zoomed ? 'Reset zoom' : 'Clear selection'}
     />
   );

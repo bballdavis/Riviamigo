@@ -2,7 +2,7 @@ import * as React from 'react';
 import { RotateCcw } from 'lucide-react';
 import { ChartSkeleton } from '../primitives/Skeleton';
 import { CHART_BAR_STYLE, CHART_COLORS, CHART_FONT } from './ChartProvider';
-import { formatCurrency, formatSmartNumber } from '../lib/utils';
+import { cn, formatCurrency, formatSmartNumber } from '../lib/utils';
 import { formatAppCalendarDate } from '../lib/dateTime';
 import type { ChartZoom } from '../lib/chartPeriods';
 import {
@@ -453,7 +453,11 @@ export function DailyChargingBarChart({
         <button
           type="button"
           onClick={isZoomed ? () => setZoom(null) : clearPick}
-          className="absolute right-3 top-3 z-30 flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg-surface/95 text-fg-secondary shadow-sm transition-colors hover:border-border-strong hover:text-fg focus:outline-none focus:ring-1 focus:ring-accent"
+          className={cn(
+            // Beside the expanded viewer's Close button, not over it.
+            interactionMode === 'touch-explore' ? 'right-[calc(max(0.75rem,env(safe-area-inset-right))+3.25rem)]' : 'right-3',
+            'absolute top-3 z-30 flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg-surface/95 text-fg-secondary shadow-sm transition-colors hover:border-border-strong hover:text-fg focus:outline-none focus:ring-1 focus:ring-accent',
+          )}
           aria-label={isZoomed ? 'Reset zoom' : 'Clear selection'}
           title={isZoomed ? 'Reset zoom' : 'Clear selection'}
         >
@@ -461,7 +465,12 @@ export function DailyChargingBarChart({
         </button>
       ) : null}
       {legendItems.length > 0 ? (
-        <div className="pointer-events-none absolute right-14 top-3 z-20 flex flex-wrap justify-end gap-2 rounded-full border border-border bg-bg-surface/95 px-2 py-1 text-[11px] text-fg-secondary shadow-sm backdrop-blur">
+        <div
+          className={cn(
+            interactionMode === 'touch-explore' ? 'right-[calc(max(0.75rem,env(safe-area-inset-right))+6rem)]' : 'right-14',
+            'pointer-events-none absolute top-3 z-20 flex flex-wrap justify-end gap-2 rounded-full border border-border bg-bg-surface/95 px-2 py-1 text-[11px] text-fg-secondary shadow-sm backdrop-blur',
+          )}
+        >
           {legendItems.map((item) => (
             <span key={item.key} className="inline-flex items-center gap-1.5 whitespace-nowrap">
               <span

@@ -38,7 +38,7 @@ describe('what a page keeps for a visit', () => {
 
 describe('usePageVisit', () => {
   afterEach(() => window.history.replaceState(null, ''));
-  const at = (key: string) => window.history.replaceState({ __TSR_key: key }, '');
+  const at = (key: string, index = 0) => window.history.replaceState({ __TSR_key: key, __TSR_index: index }, '');
   const visit = () => renderHook(() => usePageVisit('trips'));
 
   it('is the same visit after going back, and a new one when opened again', () => {
@@ -52,6 +52,30 @@ describe('usePageVisit', () => {
     second.unmount();
     at('one');
     expect(visit().result.current).toBe(id);
+  });
+
+  it('is another visit when the page is opened again on top of itself, and the first after jumping back', () => {
+    at('five', 1);
+    const page = visit();
+    const id = page.result.current;
+    at('six', 2);
+    page.rerender();
+    expect(page.result.current).not.toBe(id);
+    at('five', 1);
+    page.rerender();
+    expect(page.result.current).toBe(id);
+  });
+
+  it('forgets everything when the account signs out', () => {
+    at('seven');
+    const page = visit();
+    const id = page.result.current;
+    const pick = show(id, 'range-1');
+    act(() => pick.result.current[1]('monday'));
+    page.unmount();
+    act(() => void window.dispatchEvent(new Event('riviamigo:session-cleared')));
+    expect(pick.result.current[0]).toBe('none');
+    expect(visit().result.current).not.toBe(id);
   });
 
   it('follows a page whose history entry is replaced under it', () => {

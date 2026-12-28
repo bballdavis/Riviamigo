@@ -275,6 +275,14 @@ for (const viewport of [
         await page.getByRole('button', { name: 'Next' }).click();
         await expect(page.getByText(/^Page 2 of 3/)).toBeVisible();
         await expect.poll(() => requests.trips.at(-1)?.get('page')).toBe('2');
+        const sort = page.getByRole('columnheader', { name: /distance/i });
+        if (viewport.width >= 1024) {
+          await sort.click();
+          await expect(page.getByText(/^Page 1 of 3/)).toBeVisible();
+          await page.getByRole('button', { name: 'Next' }).click();
+          await expect.poll(() => requests.trips.at(-1)?.get('sort_by') ?? requests.trips.at(-1)?.get('sort')).toMatch(/distance/);
+          await expect.poll(() => requests.trips.at(-1)?.get('page')).toBe('2');
+        }
         const asked = String(requests.trips.at(-1));
         const open = page.getByRole('button', { name: 'Open trip details' }).first();
         await open.scrollIntoViewIfNeeded();
@@ -310,6 +318,26 @@ for (const viewport of [
         expect(await page.evaluate(() => window.scrollY)).toBeLessThan(scrolled);
       });
     }
+
+    test('finds a session far down a long Charging list, after one or two clicks on back', async ({ page }) => {
+      await installMocks(page, { sessionRows: 15 });
+      await page.goto('/charging');
+      const last = page.getByText('Sample Charger').last();
+      // The list loads only once it is near the screen.
+      await expect(async () => {
+        await page.mouse.wheel(0, 600);
+        await expect(page.getByText('Sample Charger')).toHaveCount(15, { timeout: 300 });
+      }).toPass();
+      await last.scrollIntoViewIfNeeded();
+      const scrolled = await page.evaluate(() => window.scrollY);
+      expect(scrolled).toBeGreaterThan(1000);
+      await last.click();
+      await page.waitForURL(/\/charging\/.+/);
+      await page.getByRole('button', { name: 'Back to charging' }).dblclick();
+      await page.waitForURL(/\/charging$/);
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(scrolled, -1);
+      await expect(last).toBeInViewport();
+    });
 
     test('finds Charging as it was left', async ({ page }) => {
       await installMocks(page, { sessionRows: true });
@@ -587,6 +615,32 @@ test('Trips holds the place empty until the saved view is known', async ({ page 
   expect(requests.daily).toHaveLength(0);
 });
 
+for (const chart of [
+  { path: '/charging', bars: (page: Page) => page.getByTestId('daily-charge-sessions-chart').getByRole('button'), titles: /Charge Sessions/ },
+  { path: '/trips', bars: (page: Page) => page.getByRole('group', { name: / by day\./ }).getByRole('button'), titles: /Driving/ },
+]) {
+  test(`the expanded chart on ${chart.path} keeps its reset clear of Close`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    // Full screen, the window could not be turned below. An iPhone has none anyway.
+    await page.addInitScript(() => { Reflect.deleteProperty(Element.prototype, 'requestFullscreen'); });
+    await installMocks(page, { sessionRows: true });
+    await page.goto(chart.path);
+    await chart.bars(page).nth(1).press('Enter');
+    await page.getByRole('button', { name: 'Expand chart' }).click();
+    await page.setViewportSize({ width: 844, height: 390 });
+    const viewer = page.locator('[data-mobile-chart-viewer="true"]');
+    await expect(viewer.getByRole('button', { name: 'Clear selection' })).toBeVisible();
+    if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/viewer${chart.path.replace('/', '-')}.png` });
+    // Every one of the chart's own controls can be pressed.
+    if (chart.path === '/trips') await viewer.getByRole('button', { name: 'Month', exact: true }).click({ trial: true });
+    const boxes = await Promise.all(['Close expanded chart', 'Clear selection'].map((name) => viewer.getByRole('button', { name }).boundingBox()));
+    const [close, reset] = boxes as [NonNullable<(typeof boxes)[0]>, NonNullable<(typeof boxes)[0]>];
+    expect(reset.x + reset.width <= close.x || reset.y >= close.y + close.height).toBe(true);
+    await viewer.getByRole('button', { name: 'Close expanded chart' }).click();
+    await expect(viewer).toHaveCount(0);
+  });
+}
+
 async function installMocks(page: Page, options: {
   /** Null leaves the field out, as an older API does. */
   tripsView?: string | null;
@@ -600,8 +654,8 @@ async function installMocks(page: Page, options: {
   tripRows?: boolean;
   /** How many pages of trips to claim. */
   pages?: number;
-  /** List one charging session. */
-  sessionRows?: boolean;
+  /** List the charging sessions, one a day or this many. */
+  sessionRows?: boolean | number;
   /** The Trips page to serve, in place of the default. */
   tripsPage?: object;
 } = {}) {
@@ -775,8 +829,8 @@ async function installMocks(page: Page, options: {
       const picked = url.searchParams.get('session_day_local');
       const days = DAYS.filter((day) => (picked ? day === picked : `${day}T12:00:00Z` >= from && `${day}T12:00:00Z` <= to));
       const items = options.sessionRows
-        ? days.map((day) => ({
-            id: day, vehicle_id: 'vehicle-1', started_at: `${day}T12:00:00Z`, ended_at: `${day}T13:00:00Z`, session_day_local: day,
+        ? (typeof options.sessionRows === 'number' ? Array.from({ length: options.sessionRows }, (_, row) => ({ day: DAYS[0]!, id: `session-${row}` })) : days.map((day) => ({ day, id: day }))).map(({ day, id }) => ({
+            id, vehicle_id: 'vehicle-1', started_at: `${day}T12:00:00Z`, ended_at: `${day}T13:00:00Z`, session_day_local: day,
             duration_minutes: 60, kwh_added: 30, soc_start: 40, soc_end: 60, charger_type: 'ac', location_name: 'Sample Charger',
           }))
         : [];

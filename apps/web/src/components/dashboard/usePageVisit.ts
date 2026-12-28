@@ -5,6 +5,14 @@ const visits = new Map<string, string>();
 const scrollPositions = new Map<string, number>();
 let lastVisit = 0;
 
+// The next account to sign in starts with nothing.
+if (typeof window !== 'undefined') {
+  window.addEventListener('riviamigo:session-cleared', () => {
+    visits.clear();
+    scrollPositions.clear();
+  });
+}
+
 function remember<T>(map: Map<string, T>, key: string, value: T) {
   map.delete(key);
   map.set(key, value);
@@ -12,9 +20,13 @@ function remember<T>(map: Map<string, T>, key: string, value: T) {
 }
 
 /** The browser history entry on screen, which going back returns to. */
-function historyEntry(slug: string): string | null {
-  const key = (window.history.state as { __TSR_key?: string } | null)?.__TSR_key;
-  return key ? `${slug}:${key}` : null;
+function historyEntry(slug: string) {
+  const state = window.history.state as { __TSR_key?: string; __TSR_index?: number } | null;
+  return {
+    name: state?.__TSR_key ? `${slug}:${state.__TSR_key}` : null,
+    index: state?.__TSR_index,
+    path: window.location.pathname,
+  };
 }
 
 /**
@@ -23,32 +35,46 @@ function historyEntry(slug: string): string | null {
  * comes back only when the user does.
  */
 export function usePageVisit(slug: string): string {
-  const current = React.useRef<{ slug: string; id: string } | null>(null);
-  if (current.current?.slug !== slug) {
-    const entry = historyEntry(slug);
-    current.current = { slug, id: (entry && visits.get(entry)) || `visit-${(lastVisit += 1)}` };
+  const current = React.useRef<{ slug: string; id: string; entry: ReturnType<typeof historyEntry> } | null>(null);
+  const entry = historyEntry(slug);
+  const shown = current.current;
+  if (shown?.slug !== slug) {
+    current.current = { slug, id: (entry.name && visits.get(entry.name)) || newVisit(), entry };
+  } else if (entry.name !== shown.entry.name && entry.path === shown.entry.path) {
+    // Another entry for this same page. Filtering by tag replaces the entry, and
+    // is still the same visit. (Another path is a page about to take over.)
+    const replaced = entry.index === shown.entry.index;
+    current.current = { slug, id: (entry.name && visits.get(entry.name)) || (replaced ? shown.id : newVisit()), entry };
   }
-  const { id } = current.current;
-  // Every render: filtering by tag replaces the history entry under a page that stays.
+  const { id, entry: { name } } = current.current!;
   React.useEffect(() => {
-    const entry = historyEntry(slug);
-    if (entry) remember(visits, entry, id);
-  });
+    if (name) remember(visits, name, id);
+  }, [name, id]);
   return id;
+}
+
+function newVisit() {
+  return `visit-${(lastVisit += 1)}`;
 }
 
 /** How long a page may take to grow back to its old height. */
 const RESTORE_LIMIT_MS = 4000;
 
-/** Puts a page back where it was scrolled to, once enough of it has loaded. */
+/** Where the page is scrolled to, also while a full-screen chart holds the page still. */
+function scrolledTo() {
+  const { position, top } = document.body.style;
+  return position === 'fixed' ? -Number.parseFloat(top) || 0 : window.scrollY;
+}
+
+/** Puts a page back where it was scrolled to, going further down as it loads. */
 export function usePageScroll(visitId: string) {
   React.useEffect(() => {
     const target = scrollPositions.get(visitId) ?? 0;
     let stopRestoring = () => {};
     if (target > 0) {
       const restore = () => {
-        if (document.documentElement.scrollHeight - window.innerHeight < target) return;
-        window.scrollTo(0, target);
+        // As far as there is for now: a table loads only once it is near the screen.
+        window.scrollTo(0, Math.min(target, document.documentElement.scrollHeight - window.innerHeight));
       };
       // The router goes to the top of every page it shows, which can be after this.
       const undoRouterReset = () => {
@@ -73,7 +99,7 @@ export function usePageScroll(visitId: string) {
       observer?.observe(document.body);
       restore();
     }
-    const save = () => remember(scrollPositions, visitId, window.scrollY);
+    const save = () => remember(scrollPositions, visitId, scrolledTo());
     // Not on scroll: a page that is still loading, or already leaving, scrolls by itself.
     const inputs = ['click', 'keydown'] as const;
     for (const input of inputs) window.addEventListener(input, save, { capture: true });

@@ -9,6 +9,7 @@ import {
   type TableId,
   type TableSort,
 } from '@riviamigo/ui/tables';
+import { useVisitState } from '../pageVisit';
 import { setTableSort, useTableSort } from './tableSortStore';
 
 function applyUpdate<T>(update: Updater<T>, current: T): T {
@@ -18,9 +19,10 @@ function applyUpdate<T>(update: Updater<T>, current: T): T {
 /**
  * Everything a table page needs from the user's saved layout: columns, order
  * and sort. Spread `tableProps` onto `DataTable`. Column changes from the
- * right-click menu and sort changes from the headers stay on the page.
+ * right-click menu and sort changes from the headers stay on the page. With a
+ * `visitId`, going back to the page finds the sort again.
  */
-export function useTableView(tableId: TableId, instanceId?: string) {
+export function useTableView(tableId: TableId, instanceId?: string, visitId?: string) {
   const preferences = useUserPreferences();
   const saved = preferences.data?.table_layouts?.[tableId];
   const layout = React.useMemo(() => resolveTableLayout(tableId, saved), [saved, tableId]);
@@ -34,7 +36,12 @@ export function useTableView(tableId: TableId, instanceId?: string) {
   const columnVisibility = menuChoice?.basis === savedVisibility ? menuChoice.visibility : savedVisibility;
 
   const sortKey = instanceId ?? tableId;
-  const requested = useTableSort(sortKey);
+  const current = useTableSort(sortKey);
+  const [remembered, setRemembered] = useVisitState<TableSort | null>(visitId, `sort:${sortKey}`, '', null);
+  React.useEffect(() => {
+    if (current) setRemembered(current);
+  }, [current, setRemembered]);
+  const requested = current ?? remembered;
   const known = requested !== null
     && getTableInfo(tableId).columns.some((column) => column.id === requested.columnId && column.sort);
   const sort: TableSort = known ? requested : layout.sort;

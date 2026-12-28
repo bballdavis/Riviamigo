@@ -130,7 +130,7 @@ function ChargeSessionCard({ session, onClick }: { session: ChargeSessionRow; on
 export function ChargingTableWidget({ instance, ctx }: { instance: WidgetInstance; ctx: WidgetCtx }) {
   const navigate = useNavigate();
   const { page: chosenPage, setPage, pageSize, setPageSize, search, setSearch } = useTableVisitState(ctx, 'charging');
-  const view = useTableView('charging-sessions', instance.id);
+  const view = useTableView('charging-sessions', instance.id, ctx.visitId);
   const page = usePageForSort(chosenPage, setPage, view.sortId);
   const deferredSearch = React.useDeferredValue(search);
   const normalizedSearch = deferredSearch.trim();

@@ -1,3 +1,4 @@
+import * as React from 'react';
 import { useNavigate } from '@tanstack/react-router';
 
 /**
@@ -6,9 +7,14 @@ import { useNavigate } from '@tanstack/react-router';
  */
 export function useBackToList(list: 'trips' | 'charging') {
   const navigate = useNavigate();
+  const leaving = React.useRef<unknown>(null);
   return () => {
-    const { openedFrom } = (window.history.state ?? {}) as { openedFrom?: string };
-    if (openedFrom === list) window.history.back();
-    else void navigate({ to: `/${list}` });
+    const { openedFrom, __TSR_key: entry } = (window.history.state ?? {}) as { openedFrom?: string; __TSR_key?: string };
+    if (openedFrom === list) {
+      // A double click would go back twice.
+      if (entry && leaving.current === entry) return;
+      leaving.current = entry;
+      window.history.back();
+    } else void navigate({ to: `/${list}` });
   };
 }
