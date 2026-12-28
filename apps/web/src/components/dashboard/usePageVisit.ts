@@ -19,12 +19,21 @@ function remember<T>(map: Map<string, T>, key: string, value: T) {
   if (map.size > MAX_VISITS) map.delete(map.keys().next().value!);
 }
 
+function isEditing() {
+  return new URLSearchParams(window.location.search).has('edit');
+}
+
 /** The browser history entry on screen, which going back returns to. */
 function historyEntry(slug: string) {
   const state = window.history.state as { __TSR_key?: string; __TSR_index?: number } | null;
+  const search = new URLSearchParams(window.location.search);
+  search.delete('edit');
   return {
+    /** The page without edit mode, which has an entry of its own on a custom dashboard. */
+    page: `${window.location.pathname}?${search}`,
     name: state?.__TSR_key ? `${slug}:${state.__TSR_key}` : null,
     index: state?.__TSR_index,
+    editing: isEditing(),
     path: window.location.pathname,
   };
 }
@@ -42,9 +51,10 @@ export function usePageVisit(slug: string): string {
     current.current = { slug, id: (entry.name && visits.get(entry.name)) || newVisit(), entry };
   } else if (entry.name !== shown.entry.name && entry.path === shown.entry.path) {
     // Another entry for this same page. Filtering by tag replaces the entry, and
-    // is still the same visit. (Another path is a page about to take over.)
-    const replaced = entry.index === shown.entry.index;
-    current.current = { slug, id: (entry.name && visits.get(entry.name)) || (replaced ? shown.id : newVisit()), entry };
+    // edit mode adds one; both are still the same visit. (Another path is a page
+    // about to take over.)
+    const same = entry.index === shown.entry.index || (entry.page === shown.entry.page && entry.editing !== shown.entry.editing);
+    current.current = { slug, id: (entry.name && visits.get(entry.name)) || (same ? shown.id : newVisit()), entry };
   }
   const { id, entry: { name } } = current.current!;
   React.useEffect(() => {

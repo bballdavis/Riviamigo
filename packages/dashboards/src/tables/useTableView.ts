@@ -38,10 +38,16 @@ export function useTableView(tableId: TableId, instanceId?: string, visitId?: st
   const sortKey = instanceId ?? tableId;
   const current = useTableSort(sortKey);
   const [remembered, setRemembered] = useVisitState<TableSort | null>(visitId, `sort:${sortKey}`, '', null);
+  // The live sort belongs to the table, which can stay while the visit under it changes.
+  const [sortedVisit, setSortedVisit] = React.useState(visitId);
+  const fromOtherVisit = sortedVisit !== visitId;
   React.useEffect(() => {
-    if (current) setRemembered(current);
-  }, [current, setRemembered]);
-  const requested = current ?? remembered;
+    if (fromOtherVisit) {
+      setTableSort(sortKey, null);
+      setSortedVisit(visitId);
+    } else if (current) setRemembered(current);
+  }, [current, fromOtherVisit, setRemembered, sortKey, visitId]);
+  const requested = (fromOtherVisit ? null : current) ?? remembered;
   const known = requested !== null
     && getTableInfo(tableId).columns.some((column) => column.id === requested.columnId && column.sort);
   const sort: TableSort = known ? requested : layout.sort;
@@ -73,14 +79,17 @@ export function useTableView(tableId: TableId, instanceId?: string, visitId?: st
   };
 }
 
-/** The page to show: back to the first as soon as the sort changes, without first asking for the old page in the new order. */
-export function usePageForSort(page: number, setPage: (page: number) => void, sortId: string): number {
-  const [pagedSortId, setPagedSortId] = React.useState(sortId);
-  const stale = pagedSortId !== sortId;
+/**
+ * The page to show: back to the first as soon as the sort changes, without first
+ * asking for the old page in the new order. Another visit has its own page and sort.
+ */
+export function usePageForSort(page: number, setPage: (page: number) => void, sortId: string, visitId?: string): number {
+  const [paged, setPaged] = React.useState({ sortId, visitId });
+  const otherVisit = paged.visitId !== visitId;
+  const stale = !otherVisit && paged.sortId !== sortId;
   React.useEffect(() => {
-    if (!stale) return;
-    setPage(1);
-    setPagedSortId(sortId);
-  }, [setPage, sortId, stale]);
+    if (stale) setPage(1);
+    if (stale || otherVisit) setPaged({ sortId, visitId });
+  }, [otherVisit, setPage, sortId, stale, visitId]);
   return stale ? 1 : page;
 }

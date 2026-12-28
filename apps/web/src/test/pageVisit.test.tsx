@@ -66,6 +66,19 @@ describe('usePageVisit', () => {
     expect(page.result.current).toBe(id);
   });
 
+  it('is the same visit while a custom dashboard is being edited, which has an entry of its own', () => {
+    window.history.replaceState({ __TSR_key: 'view', __TSR_index: 1 }, '', '/d/mine');
+    const page = visit();
+    const id = page.result.current;
+    window.history.replaceState({ __TSR_key: 'edit', __TSR_index: 2 }, '', '/d/mine?edit=1');
+    page.rerender();
+    expect(page.result.current).toBe(id);
+    window.history.replaceState({ __TSR_key: 'done', __TSR_index: 3 }, '', '/d/mine');
+    page.rerender();
+    expect(page.result.current).toBe(id);
+    window.history.replaceState(null, '', '/');
+  });
+
   it('forgets everything when the account signs out', () => {
     at('seven');
     const page = visit();

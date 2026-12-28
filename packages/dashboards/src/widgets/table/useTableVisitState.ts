@@ -29,12 +29,17 @@ export function useTableVisitState(ctx: WidgetCtx, table: 'trips' | 'charging') 
 }
 
 /** Picking, changing or clearing a bar starts at the first page; opening the page does not. */
-export function useFirstPageForFilter(filter: ChartBarFilter | null | undefined, setPage: (page: number) => void) {
+export function useFirstPageForFilter(
+  filter: ChartBarFilter | null | undefined,
+  setPage: (page: number) => void,
+  visitId: string | undefined,
+) {
   const key = chartBarFilterKey(filter);
-  const previous = React.useRef(key);
+  const previous = React.useRef({ key, visitId });
   React.useEffect(() => {
-    if (previous.current === key) return;
-    previous.current = key;
-    setPage(1);
-  }, [key, setPage]);
+    const before = previous.current;
+    previous.current = { key, visitId };
+    // Another visit has its own page.
+    if (before.visitId === visitId && before.key !== key) setPage(1);
+  }, [key, setPage, visitId]);
 }

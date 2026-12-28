@@ -109,9 +109,9 @@ show only the trips behind those bars, and the label names the days, such as
 **Dec 14 to Dec 17**. Select a bar while zoomed to narrow it to that one, and
 select it again to go back to the bars you dragged across.
 
-To see the whole date range again, select the label's **×** or the circle arrow
-beside **Day**, **Week**, and **Month**. Either one clears both the zoom and the
-picked bar. Selecting another bar switches to it. The filter also clears when you change the
+To see the whole date range again, select the circle arrow beside **Day**,
+**Week**, and **Month**. It clears both the zoom and the picked bar. On **Map**,
+or with another chart open, the circle arrow is on the label instead. Selecting another bar switches to it. The filter also clears when you change the
 date range, the vehicle, or **Day**, **Week**, or **Month**. Search, sorting,
 and tag filters still apply while it is on. The date range, the summary chips,
 and the chart do not change. Trips you have selected stay selected.

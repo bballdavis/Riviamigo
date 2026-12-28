@@ -276,7 +276,9 @@ describe('Trips view toggle', () => {
         ctx={{ ...ctx, tripBarFilter: { period: 'day', picked: '2026-12-19', zoom: null } }}
       />,
     );
-    await userEvent.click(screen.getByRole('button', { name: /^Clear .+ filter$/ }));
+    expect(screen.getByTestId('bar-filter-label')).toHaveTextContent('Dec 19');
+    // One reset: the chart's, or the label's while the map is in its place.
+    await userEvent.click(screen.getByRole('button', { name: /^Clear / }));
     expect(ctx.setTripBarFilter).toHaveBeenCalledWith(null);
   });
 

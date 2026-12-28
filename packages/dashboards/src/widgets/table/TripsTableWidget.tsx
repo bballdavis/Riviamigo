@@ -229,7 +229,7 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
   const navigate = useNavigate();
   const { page: storedPage, setPage, pageSize, setPageSize, search, setSearch } = useTableVisitState(ctx, 'trips');
   const view = useTableView('trips', instance.id, ctx.visitId);
-  const page = usePageForSort(storedPage, setPage, view.sortId);
+  const page = usePageForSort(storedPage, setPage, view.sortId, ctx.visitId);
   // Cells and the efficiency sort follow the unit choice.
   useUnitPreferencesVersion();
   const deferredSearch = React.useDeferredValue(search);
@@ -266,7 +266,7 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
   );
 
   // Search and checked trips stay.
-  useFirstPageForFilter(ctx.tripBarFilter, setPage);
+  useFirstPageForFilter(ctx.tripBarFilter, setPage, ctx.visitId);
 
   const selectedTrips = React.useMemo(
     () => selectedIds

@@ -131,7 +131,7 @@ export function ChargingTableWidget({ instance, ctx }: { instance: WidgetInstanc
   const navigate = useNavigate();
   const { page: chosenPage, setPage, pageSize, setPageSize, search, setSearch } = useTableVisitState(ctx, 'charging');
   const view = useTableView('charging-sessions', instance.id, ctx.visitId);
-  const page = usePageForSort(chosenPage, setPage, view.sortId);
+  const page = usePageForSort(chosenPage, setPage, view.sortId, ctx.visitId);
   const deferredSearch = React.useDeferredValue(search);
   const normalizedSearch = deferredSearch.trim();
   const { ref: layoutRef, showCards, phone } = useTableFit(view.cardsBelowRem);
@@ -154,7 +154,7 @@ export function ChargingTableWidget({ instance, ctx }: { instance: WidgetInstanc
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 1;
   const totalSessions = data?.total ?? 0;
 
-  useFirstPageForFilter(ctx.chargeBarFilter, setPage);
+  useFirstPageForFilter(ctx.chargeBarFilter, setPage, ctx.visitId);
 
   function handleRowClick(row: Row<ChargeSessionRow>) {
     openChargeSession(navigate, ctx, row.original.id);

@@ -73,6 +73,7 @@ import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
 import { openTrip } from '../openDetail';
 import { togglePickedBar } from '../table/chartBarFilter';
+import { useShowsChartReset } from '../table/chartResetStore';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
 import { PhantomDrainChart, configuredPhantomDrainParkColors } from './PhantomDrainChart';
 import { convertFromDisplay, resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
@@ -1232,6 +1233,8 @@ function ChargingSeriesSource({
   const daily = data?.daily ?? [];
   const select = ctx.setChargeBarFilter;
   const filter = ctx.chargeBarFilter;
+  // Without days there is no chart, only a message.
+  useShowsChartReset('charging', Boolean(select && filter && daily.length));
   const seriesColor = editedSeriesColor(chartDefinition, 'accent', isDark);
   const configuredYRange =
     sourceAxisRanges(settings).yRange ?? fixedDefinitionRange(chartDefinition.axes.y);

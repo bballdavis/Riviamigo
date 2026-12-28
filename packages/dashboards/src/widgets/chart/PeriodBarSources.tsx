@@ -20,6 +20,7 @@ import type { DashboardChartDefinition } from '../../charts/catalog';
 import { periodGroupingOf } from '../../charts/periodGrouping';
 import type { WidgetCtx } from '../../registry';
 import { togglePickedBar, tripPeriodStarts } from '../table/chartBarFilter';
+import { useShowsChartReset } from '../table/chartResetStore';
 import { useTripSelection } from '../table/tripSelectionStore';
 import { useViewerPick } from './viewerPick';
 
@@ -390,6 +391,7 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
   const select = ctx.setTripBarFilter;
   // Another grouping has other bars, so a pick made in one means nothing in the next.
   const filter = ctx.tripBarFilter?.period === period ? ctx.tripBarFilter : null;
+  useShowsChartReset('trips', Boolean(select && filter));
   const { selectedIds, tripStarts } = useTripSelection();
   // Only a dashboard with Trip History or Trip Map has trips to select.
   const markedStarts = select ? tripPeriodStarts(selectedIds.map((id) => tripStarts[id]), period) : [];
