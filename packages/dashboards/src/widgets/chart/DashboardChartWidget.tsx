@@ -45,6 +45,7 @@ import { ChartPicker, Switch } from '@riviamigo/ui/primitives';
 import { useDocumentTheme } from '@riviamigo/ui/hooks';
 import { cn } from '@riviamigo/ui/lib/utils';
 import { formatDriveMode } from '@riviamigo/ui/lib/driveMode';
+import type { ChartZoom } from '@riviamigo/ui/lib/chartPeriods';
 import { formatMiles } from '@riviamigo/ui/lib/utils';
 import { DEFAULT_TARGET_TIRE_PRESSURE_PSI } from '@riviamigo/ui/lib/vehicleTires';
 import type { ChargeCurveAnalysisPoint } from '@riviamigo/types';
@@ -70,6 +71,9 @@ import {
 import { chartViewOf, supportsChartView } from '../../charts/chartView';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
+import { openTrip } from '../openDetail';
+import { togglePickedBar } from '../table/chartBarFilter';
+import { useShowsChartReset } from '../table/chartResetStore';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
 import { PhantomDrainChart, configuredPhantomDrainParkColors } from './PhantomDrainChart';
 import { convertFromDisplay, resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
@@ -1227,6 +1231,10 @@ function ChargingSeriesSource({
   const isDark = useDocumentTheme();
   const { data, isLoading } = useChargingChartSeries(ctx.vehicleId, ctx.from, ctx.to);
   const daily = data?.daily ?? [];
+  const select = ctx.setChargeBarFilter;
+  const filter = ctx.chargeBarFilter;
+  // Without days there is no chart, only a message.
+  useShowsChartReset('charging', Boolean(select && filter && daily.length));
   const seriesColor = editedSeriesColor(chartDefinition, 'accent', isDark);
   const configuredYRange =
     sourceAxisRanges(settings).yRange ?? fixedDefinitionRange(chartDefinition.axes.y);
@@ -1238,8 +1246,12 @@ function ChargingSeriesSource({
       loading={isLoading}
       height={height}
       interactionMode={chartInteractionMode(presentation)}
-      selectedDayLocal={ctx.chargeSessionDayLocal ?? null}
-      {...(ctx.setChargeSessionDayLocal ? { onDayClick: ctx.setChargeSessionDayLocal } : {})}
+      {...(select ? {
+        selectedDayLocal: filter?.picked ?? null,
+        onDayClick: (day: string) => select(togglePickedBar(filter, 'day', day)),
+        zoom: filter?.zoom ?? null,
+        onZoomChange: (zoom: ChartZoom | null) => select(zoom && { period: 'day', picked: null, zoom }),
+      } : {})}
       {...(seriesColor ? { seriesColor } : {})}
       {...(configuredYRange ? { yRange: configuredYRange } : {})}
     />
@@ -1639,7 +1651,7 @@ function TirePressureTripsSource({
       showTooltip={chartDefinition.display.tooltip}
       showPoints={chartDefinition.display.showPoints ?? false}
       {...(chartDefinition.axes.y.label ? { yAxisLabel: chartDefinition.axes.y.label } : {})}
-      onTripClick={(tripId) => void navigate({ to: '/trips/$tripId', params: { tripId } })}
+      onTripClick={(tripId) => openTrip(navigate, ctx, tripId)}
     />
   );
 }
@@ -1768,6 +1780,8 @@ function ChargingSessionsChart({
   height,
   selectedDayLocal,
   onDayClick,
+  zoom,
+  onZoomChange,
   interactionMode,
   seriesColor,
   yRange,
@@ -1792,7 +1806,9 @@ function ChargingSessionsChart({
   loading: boolean;
   height: number;
   selectedDayLocal?: string | null;
-  onDayClick?: (dayLocal: string | null) => void;
+  onDayClick?: (dayLocal: string) => void;
+  zoom?: ChartZoom | null;
+  onZoomChange?: (zoom: ChartZoom | null) => void;
   interactionMode: 'standard' | 'touch-explore';
   seriesColor?: string;
   yRange?: [number, number];
@@ -1807,6 +1823,8 @@ function ChargingSessionsChart({
       interactionMode={interactionMode}
       {...(selectedDayLocal !== undefined ? { selectedDayLocal } : {})}
       {...(onDayClick ? { onDayClick } : {})}
+      {...(zoom !== undefined ? { zoom } : {})}
+      {...(onZoomChange ? { onZoomChange } : {})}
       {...(seriesColor ? { seriesColor } : {})}
       {...(yRange ? { yRange } : {})}
     />

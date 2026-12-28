@@ -67,18 +67,21 @@ is the `grouping` parameter of its source, allowed only for sources and
 renderers with the `periodGrouping` capability and validated by the API. A
 viewer's pick is kept in memory (`useViewerPick`) and never saved.
 
-A source can make bars selectable with `selectedStart` and `onSelectPeriod`, as
-Daily Driving does on a dashboard with Trip History or Trip Map. The pick lives
-in `DashboardPageShell` as `WidgetCtx.tripPeriodSelection`; the two widgets
-narrow their own `from`/`to` with `tripPeriodRange`, so the cards and chart keep
-the page's range. `markedStarts` lights up periods without picking them. Daily
+A source can make bars selectable with `selectedStart` and `onSelectPeriod`, and
+hand its zoom to the page with `zoom` and `onZoomChange`, as Daily Driving does
+on a dashboard with Trip History or Trip Map. Both live in one `ChartBarFilter`
+(`WidgetCtx.tripBarFilter`, and `chargeBarFilter` for Daily Charge Sessions): a
+bar picked, the bars dragged across, or a bar picked among those. The tables and
+the map narrow their own `from`/`to` with `chartBarFilterRange`, so the cards and
+chart keep the page's range. A chart without `onZoomChange` keeps its own zoom,
+which filters nothing. `markedStarts` lights up periods without picking them. Daily
 Driving fills it from the trips selected in `tripSelectionStore`.
 
 `PeriodBarChart` only puts its parts together. In `packages/ui/src/charts`:
 
 - `periodBarLayout.ts`: the measurements, as plain functions.
 - `usePeriodBarLayout.ts`: measures the plot and places everything in it.
-- `usePeriodZoom.ts`: dragging to zoom, and telling a drag from a click.
+- `usePeriodZoom.ts`: dragging to zoom, kept here or by the page, and telling a drag from a click.
 - `PeriodBarControls.tsx`: the Day, Week, Month control and the legend.
 - `PeriodBarPlot.tsx`: the Recharts drawing.
 - `periodBarShape.tsx`: one bar, its data type, and how it is picked or marked.

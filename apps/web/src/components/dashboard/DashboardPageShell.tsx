@@ -19,6 +19,7 @@ import {
 } from '@riviamigo/dashboards';
 import type { DashboardConfig, WidgetCtx } from '@riviamigo/dashboards';
 import { useChartBarFilters } from './useChartBarFilters';
+import { usePageScroll, usePageVisit } from './usePageVisit';
 import { useTripsViewVisit } from './useTripsViewVisit';
 import { Edit2, Save, Trash2 } from 'lucide-react';
 import { AppLayout } from '../layout/AppLayout';
@@ -51,8 +52,6 @@ export interface DashboardPageShellRenderState {
   ctx: WidgetCtx;
   timeframe: DashboardTimeframe;
   range: DateRange | null;
-  chargeSessionDayLocal?: string | null;
-  setChargeSessionDayLocal?: (dayLocal: string | null) => void;
   setTimeframe: React.Dispatch<React.SetStateAction<DashboardTimeframe>>;
   enterEdit: () => void;
   exitEdit: () => void;
@@ -311,13 +310,15 @@ function DashboardPageShellContent({
   }, []);
 
   const dashboardConfigId = activeConfig?.id ?? savedConfig?.id;
-  const barFilters = useChartBarFilters(effectiveVehicleId, timeframe, slug, activeConfig?.widgets);
-  const tripsViewVisit = useTripsViewVisit(userId, slug);
-  const { chargeSessionDayLocal, setChargeSessionDayLocal } = barFilters;
+  const visitId = usePageVisit(slug);
+  usePageScroll(visitId);
+  const barFilters = useChartBarFilters(visitId, effectiveVehicleId, timeframe, activeConfig?.widgets);
+  const tripsViewVisit = useTripsViewVisit(visitId, userId);
   const ctx = useMemo<WidgetCtx>(
     () => ({
       vehicleId: effectiveVehicleId,
       dashboardSlug: slug,
+      visitId,
       ...(dashboardConfigId === undefined ? {} : { dashboardConfigId }),
       timeframe,
       from,
@@ -330,6 +331,7 @@ function DashboardPageShellContent({
     [
       effectiveVehicleId,
       slug,
+      visitId,
       dashboardConfigId,
       timeframe,
       activeConfig?.id,
@@ -361,8 +363,6 @@ function DashboardPageShellContent({
     ctx,
     timeframe,
     range,
-    chargeSessionDayLocal,
-    setChargeSessionDayLocal,
     setTimeframe,
     enterEdit,
     exitEdit,

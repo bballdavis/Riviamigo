@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from '@tanstack/react-router';
+import { useParams } from '@tanstack/react-router';
+import { useBackToList } from '../../components/dashboard/useBackToList';
 import { useChargeSession, useResolvedVehicleSelection, useSavedPlaces, useUpdateChargeSession, useVehicles } from '@riviamigo/hooks';
 import type { ChargeSessionUpdate, Place } from '@riviamigo/types';
 import {
@@ -26,7 +27,7 @@ function ChargeSessionContentInner() {
   // Formatters read unit preferences at render time; re-render on any change.
   useUnitPreferencesVersion();
   const { effectiveVehicleId, authReady, vehicleSelectionReady } = useResolvedVehicleSelection();
-  const navigate = useNavigate();
+  const goBack = useBackToList('charging');
   const { sessionId } = useParams({ from: '/charging/$sessionId' });
 
   const { data: session } = useChargeSession(sessionId, effectiveVehicleId);
@@ -82,7 +83,7 @@ function ChargeSessionContentInner() {
       type="button"
       aria-label="Back to charging"
       className="inline-flex h-[2.125rem] w-[2.125rem] shrink-0 items-center justify-center rounded-lg border border-accent bg-bg-surface text-accent transition-colors hover:bg-accent/10 focus:outline-none focus:ring-1 focus:ring-accent"
-      onClick={() => navigate({ to: '/charging' })}
+      onClick={goBack}
     >
       <ArrowLeft className="h-6 w-6" />
     </button>

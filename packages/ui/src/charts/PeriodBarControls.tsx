@@ -16,21 +16,24 @@ const TOUCH_TARGET = "relative after:absolute after:-inset-y-2 after:inset-x-0 a
 export const PeriodControl = React.forwardRef<HTMLDivElement, {
   period: ChartPeriod;
   onPeriodChange: (period: ChartPeriod) => void;
-  /** Set while the chart is zoomed. */
-  onResetZoom?: (() => void) | undefined;
-}>(function PeriodControl({ period, onPeriodChange, onResetZoom }, ref) {
+  /** Set while the chart is zoomed or a bar is picked. */
+  onReset?: (() => void) | undefined;
+  resetLabel?: string | undefined;
+  /** Leaves the corner to the expanded viewer's Close button. */
+  besideClose?: boolean | undefined;
+}>(function PeriodControl({ period, onPeriodChange, onReset, resetLabel, besideClose = false }, ref) {
   return (
-    <div ref={ref} className="absolute right-0 top-0 z-[1] flex items-center gap-2">
-      {onResetZoom ? (
+    <div ref={ref} className={cn('absolute top-0 z-[1] flex items-center gap-2', besideClose ? 'right-[calc(max(0.75rem,env(safe-area-inset-right))+3.25rem)]' : 'right-0')}>
+      {onReset ? (
         <button
           type="button"
-          onClick={onResetZoom}
+          onClick={onReset}
           className={cn(
             'flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-border bg-bg-surface text-fg-secondary transition-colors hover:border-border-strong hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
             TOUCH_TARGET,
           )}
-          aria-label="Return to full chart view"
-          title="Return to full chart view"
+          aria-label={resetLabel}
+          title={resetLabel}
         >
           <RotateCcw className="h-4 w-4" aria-hidden="true" />
         </button>

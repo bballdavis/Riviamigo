@@ -104,7 +104,7 @@ const ctx = {
   dashboardSlug: 'trips',
   from: '2026-12-01T00:00:00Z',
   to: '2026-12-25T00:00:00Z',
-  setTripPeriodSelection: vi.fn(),
+  setTripBarFilter: vi.fn(),
 };
 
 function render(ui: React.ReactElement) {
@@ -258,8 +258,8 @@ describe('Trips view toggle', () => {
 
   it('gives the map the picked bar and still drops the selected trips on a new date range', () => {
     mocks.preferences = { data: { trips_view: 'map' } };
-    const tripPeriodSelection = { period: 'day' as const, start: '2026-12-19' };
-    const { rerender } = render(<DashboardRenderer config={trips} ctx={{ ...ctx, tripPeriodSelection }} />);
+    const tripBarFilter = { period: 'day' as const, picked: '2026-12-19', zoom: null };
+    const { rerender } = render(<DashboardRenderer config={trips} ctx={{ ...ctx, tripBarFilter }} />);
     expect(mocks.mapRoutes.mock.lastCall?.[1]).toMatch(/^2026-12-19T/);
     // Once: Trip History already names it.
     expect(screen.getAllByRole('button', { name: /^Clear .+ filter$/ })).toHaveLength(1);
@@ -273,11 +273,13 @@ describe('Trips view toggle', () => {
     render(
       <DashboardRenderer
         config={without(TABLE_ID)}
-        ctx={{ ...ctx, tripPeriodSelection: { period: 'day', start: '2026-12-19' } }}
+        ctx={{ ...ctx, tripBarFilter: { period: 'day', picked: '2026-12-19', zoom: null } }}
       />,
     );
-    await userEvent.click(screen.getByRole('button', { name: /^Clear .+ filter$/ }));
-    expect(ctx.setTripPeriodSelection).toHaveBeenCalledWith(null);
+    expect(screen.getByTestId('bar-filter-label')).toHaveTextContent('Dec 19');
+    // One reset: the chart's, or the label's while the map is in its place.
+    await userEvent.click(screen.getByRole('button', { name: /^Clear / }));
+    expect(ctx.setTripBarFilter).toHaveBeenCalledWith(null);
   });
 
   it('switches to a linked chart for the visit only, and scrolls to it', async () => {

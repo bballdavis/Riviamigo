@@ -7,7 +7,7 @@ import { findTripsViewPair, foldTripsViewPair, TripsViewToggle, useTripsView, ty
 import { DashboardChartLinkProvider } from './widgets/chart/chartLinks';
 import { ChartSectionHeaderSlotContext } from './widgets/chart/chartSectionHeaderSlot';
 import { ChartPickMemoryContext } from './widgets/chart/useFavoriteChartSelection';
-import { TripPeriodChip } from './widgets/table/TripPeriodChip';
+import { TripFilterChip } from './widgets/table/BarFilterChip';
 
 /*
  * The view grid has three tiers, chosen by the grid's own width (a container
@@ -221,7 +221,7 @@ function TripsDashboardGrid({ widgets, ctx, pair }: DashboardGridProps & { pair:
           widgetId: shown.id,
           memberIds: [pair.charts.id, pair.map.id],
           toggle: view === null ? null : <TripsViewToggle view={view} onChange={choose} focusHandoff={focusHandoff} />,
-          filterChip: hasTripTable || !ctx.tripPeriodSelection ? null : <TripPeriodChip ctx={ctx} />,
+          filterChip: hasTripTable || !ctx.tripBarFilter ? null : <TripFilterChip ctx={ctx} />,
         }}
       />
     </ChartPickMemoryContext.Provider>

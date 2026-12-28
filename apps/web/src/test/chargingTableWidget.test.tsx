@@ -42,20 +42,29 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 import { ChargingTableWidget } from '../../../../packages/dashboards/src/widgets/table/ChargingTableWidget';
+import type { ChartBarFilter } from '../../../../packages/dashboards/src/widgets/table/chartBarFilter';
 import { getWidget } from '../../../../packages/dashboards/src/registry';
 
 describe('ChargingTableWidget', () => {
   it('names the day picked in Daily Charge Sessions and clears it', () => {
-    const setChargeSessionDayLocal = vi.fn();
-    const show = (chargeSessionDayLocal: string | null) => (
+    const setChargeBarFilter = vi.fn();
+    const show = (chargeBarFilter: ChartBarFilter | null) => (
       <ChargingTableWidget
         instance={{} as never}
-        ctx={{ vehicleId: 'vehicle-1', from: '2024-01-01', to: '2024-01-31', chargeSessionDayLocal, setChargeSessionDayLocal }}
+        ctx={{ vehicleId: 'vehicle-1', from: '2024-01-01', to: '2024-01-31', chargeBarFilter, setChargeBarFilter }}
       />
     );
-    const { rerender } = render(show('2024-01-09'));
+    const { rerender } = render(show({ period: 'day', picked: '2024-01-09', zoom: null }));
+    expect(hooks.request.mock.lastCall?.slice(1, 3)).toEqual(['2024-01-01', '2024-01-31']);
+    expect(hooks.request.mock.lastCall?.[6]).toBe('2024-01-09');
     fireEvent.click(screen.getByRole('button', { name: 'Clear Jan 9, 2024 filter' }));
-    expect(setChargeSessionDayLocal).toHaveBeenCalledWith(null);
+    expect(setChargeBarFilter).toHaveBeenCalledWith(null);
+
+    rerender(show({ period: 'day', picked: null, zoom: { from: '2024-01-09', to: '2024-01-11' } }));
+    expect(screen.getByRole('button', { name: 'Clear Jan 9, 2024 to Jan 11, 2024 filter' })).toBeInTheDocument();
+    expect(hooks.request.mock.lastCall?.[1]).toMatch(/^2024-01-09T/);
+    expect(hooks.request.mock.lastCall?.[2]).toMatch(/^2024-01-1[12]T.*999999Z$/);
+    expect(hooks.request.mock.lastCall?.[6]).toBeNull();
     rerender(show(null));
     expect(screen.queryByRole('button', { name: /^Clear .* filter$/ })).toBeNull();
   });

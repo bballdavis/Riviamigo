@@ -1,25 +1,23 @@
 import * as React from 'react';
-import type { TripPeriodSelection, WidgetCtx } from '@riviamigo/dashboards';
+import type { ChartBarFilter, WidgetCtx } from '@riviamigo/dashboards';
+import { useVisitState, visitContext } from '@riviamigo/dashboards/pageVisit';
 import type { DashboardTimeframe } from '@riviamigo/types';
 import type { WidgetInstance } from '@riviamigo/dashboards/schema';
 
 /**
- * The chart bars picked to filter a list on the page. They are page state, not
- * saved: a new vehicle, date range or dashboard clears them.
+ * The chart bars picked, or dragged across, to filter a list on the page. They
+ * belong to the visit and are not saved: a new vehicle, date range or dashboard
+ * clears them, and going back to the page brings them back.
  */
 export function useChartBarFilters(
+  visitId: string,
   vehicleId: string | null,
   timeframe: DashboardTimeframe,
-  slug: string,
   widgets: readonly WidgetInstance[] | undefined,
 ) {
-  const [chargeSessionDayLocal, setChargeSessionDayLocal] = React.useState<string | null>(null);
-  const [tripPeriodSelection, setTripPeriodSelection] = React.useState<TripPeriodSelection | null>(null);
-
-  React.useEffect(() => {
-    setChargeSessionDayLocal(null);
-    setTripPeriodSelection(null);
-  }, [vehicleId, timeframe, slug]);
+  const context = visitContext({ vehicleId, timeframe, from: null, to: null });
+  const [chargeBarFilter, setChargeBarFilter] = useVisitState<ChartBarFilter | null>(visitId, 'charge-bars', context, null);
+  const [tripBarFilter, setTripBarFilter] = useVisitState<ChartBarFilter | null>(visitId, 'trip-bars', context, null);
 
   // Only a dashboard with Trip History or Trip Map has anything for a bar to filter.
   const filtersTrips = widgets?.some(
@@ -29,11 +27,11 @@ export function useChartBarFilters(
   return React.useMemo(
     () =>
       ({
-        chargeSessionDayLocal,
-        setChargeSessionDayLocal,
-        tripPeriodSelection,
-        ...(filtersTrips ? { setTripPeriodSelection } : {}),
+        chargeBarFilter,
+        setChargeBarFilter,
+        tripBarFilter,
+        ...(filtersTrips ? { setTripBarFilter } : {}),
       }) satisfies Partial<WidgetCtx>,
-    [chargeSessionDayLocal, tripPeriodSelection, filtersTrips],
+    [chargeBarFilter, setChargeBarFilter, tripBarFilter, setTripBarFilter, filtersTrips],
   );
 }

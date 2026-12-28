@@ -11,7 +11,7 @@ import {
 } from '@riviamigo/ui/charts';
 import { useDocumentPalette, useDocumentTheme } from '@riviamigo/ui/hooks';
 import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
-import { groupByPeriod, type ChartPeriod } from '@riviamigo/ui/lib/chartPeriods';
+import { groupByPeriod, type ChartPeriod, type ChartZoom } from '@riviamigo/ui/lib/chartPeriods';
 import { formatAppTime } from '@riviamigo/ui/lib/dateTime';
 import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
@@ -19,7 +19,8 @@ import { formatCurrency, formatDuration, formatKwh, formatMph, formatNumber, for
 import type { DashboardChartDefinition } from '../../charts/catalog';
 import { periodGroupingOf } from '../../charts/periodGrouping';
 import type { WidgetCtx } from '../../registry';
-import { tripPeriodStarts } from '../table/tripPeriodFilter';
+import { togglePickedBar, tripPeriodStarts } from '../table/chartBarFilter';
+import { useShowsChartReset } from '../table/chartResetStore';
 import { useTripSelection } from '../table/tripSelectionStore';
 import { useViewerPick } from './viewerPick';
 
@@ -387,18 +388,17 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
   const unitsVersion = useUnitPreferencesVersion();
   const isDark = useDocumentTheme();
   const [period, setPeriod] = usePeriod(definition.id, chartDefinition);
-  const select = ctx.setTripPeriodSelection;
-  const selectedStart = ctx.tripPeriodSelection?.period === period ? ctx.tripPeriodSelection.start : null;
+  const select = ctx.setTripBarFilter;
+  // Another grouping has other bars, so a pick made in one means nothing in the next.
+  const filter = ctx.tripBarFilter?.period === period ? ctx.tripBarFilter : null;
+  useShowsChartReset('trips', Boolean(select && filter));
   const { selectedIds, tripStarts } = useTripSelection();
   // Only a dashboard with Trip History or Trip Map has trips to select.
   const markedStarts = select ? tripPeriodStarts(selectedIds.map((id) => tripStarts[id]), period) : [];
-  // Another grouping has other bars, so the picked one no longer applies.
-  const previousPeriod = React.useRef(period);
-  React.useEffect(() => {
-    if (previousPeriod.current === period) return;
-    previousPeriod.current = period;
-    select?.(null);
-  }, [period, select]);
+  const changePeriod = (next: ChartPeriod) => {
+    if (next !== period) select?.(null);
+    setPeriod(next);
+  };
   const { data, isLoading } = useDrivingDays(ctx.vehicleId, ctx.from, ctx.to, ctx.tripTagFilter);
   const color = seriesColor(chartDefinition, 'distance_miles', isDark);
   const palette = useDocumentPalette();
@@ -414,11 +414,15 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
       label="Distance driven"
       {...bars}
       period={period}
-      onPeriodChange={setPeriod}
-      selectedStart={selectedStart}
+      onPeriodChange={changePeriod}
+      selectedStart={filter?.picked ?? null}
       markedStarts={markedStarts}
       markedLabel={selectedIds.length === 1 ? 'includes the selected trip' : 'includes a selected trip'}
-      onSelectPeriod={select ? (start) => select(start === selectedStart ? null : { period, start }) : undefined}
+      onSelectPeriod={select ? (start) => select(togglePickedBar(filter, period, start)) : undefined}
+      {...(select ? {
+        zoom: filter?.zoom ?? null,
+        onZoomChange: (zoom: ChartZoom | null) => select(zoom && { period, picked: null, zoom }),
+      } : {})}
       axisLabel={distance.unit ?? 'mi'}
       height={height}
       loading={isLoading}

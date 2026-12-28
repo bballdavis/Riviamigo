@@ -23,12 +23,14 @@ const chartSeeds = readJson<Array<{
 const LIGHT_TILE = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAWElEQVR42u3PMQ0AIAwAwfoXVQeshLkjKooJhiaX/Au4yHVGF+9dd24AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/2tRUgM2ICQ+xAAAAABJRU5ErkJggg==';
 const DARK_TILE = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAWUlEQVR42u3PMQ0AIAwAwcroxMjEWAH4V1VMMDS55F/Axak7unjn2nMDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+F8DI13iCP5dXeMAAAAASUVORK5CYII=';
 
+/** A custom dashboard with the widgets and charts of Trips. */
+const CUSTOM = 'my-trips';
 const TIMEZONE = 'America/Chicago';
 /** `YYYY-MM-DD`, this many days before today. */
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
 const DAYS = [6, 5, 4, 3].map(daysAgo);
 
-test('a mouse click on a charging bar filters the sessions, and a drag zooms instead', async ({ page }) => {
+test('a mouse click on a charging bar filters the sessions, and a drag filters them to its days', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await installMocks(page);
   await page.goto('/charging');
@@ -50,11 +52,34 @@ test('a mouse click on a charging bar filters the sessions, and a drag zooms ins
   await page.mouse.down();
   await page.mouse.move(to.x + to.width / 2, to.y + to.height - 4, { steps: 8 });
   await page.mouse.up();
-  // Zoomed to the two days, with neither of them picked.
+  // Zoomed to the two days, and the table with them.
   await expect(bars).toHaveCount(2);
-  await expect(table).toHaveText('Page 1 of 1 · 4 sessions');
+  await expect(table).toHaveText('Page 1 of 1 · 2 sessions');
+  const label = page.getByTestId('bar-filter-label');
+  await expect(label).toHaveText(/ to /);
+  // The chart has the one reset button.
+  await expect(label.getByRole('button')).toHaveCount(0);
+  // No outline is left on the bar the drag began at.
+  await expect(page.getByTestId('daily-charge-sessions-chart').locator(':focus')).toHaveCount(0);
+  // A bar narrows it further, and letting go of the bar goes back to the days dragged across.
   await bars.first().click();
   await expect(table).toHaveText('Page 1 of 1 · 1 session');
+  await bars.first().click();
+  await expect(table).toHaveText('Page 1 of 1 · 2 sessions');
+  // The reset clears both.
+  await bars.first().click();
+  await page.getByRole('button', { name: 'Reset zoom' }).click();
+  await expect(bars).toHaveCount(4);
+  await expect(table).toHaveText('Page 1 of 1 · 4 sessions');
+  await bars.first().click();
+  // With another chart in its place, the label has the button instead.
+  await page.getByRole('button', { name: 'Chart', exact: true }).click();
+  await page.getByRole('option', { name: /Energy Charged/ }).first().click();
+  await expect(bars).toHaveCount(0);
+  await label.getByRole('button', { name: /^Clear .+ filter$/ }).click();
+  await expect(label).toHaveCount(0);
+  await expect(table).toHaveText('Page 1 of 1 · 4 sessions');
+  await expect(page.getByRole('button', { name: /^Clear / })).toHaveCount(0);
 });
 
 test('the DC Fast Charging card opens the DC charging curve chart', async ({ page }) => {
@@ -103,7 +128,9 @@ for (const viewport of [
       await press(1);
       await expect.poll(() => range(requests.trips)).toEqual(dayRange(1));
       expect(await pressed()).toEqual([false, true, false, false]);
-      const clear = page.getByRole('button', { name: /^Clear .+ filter$/ });
+      const label = page.getByTestId('bar-filter-label');
+      const clear = page.getByRole('button', { name: 'Clear selection' });
+      await expect(label).toBeVisible();
       await expect(clear).toBeVisible();
 
       // Another bar switches; the same bar again clears.
@@ -122,6 +149,7 @@ for (const viewport of [
       await expect.poll(() => range(requests.trips)).toEqual(dayRange(0));
       await clear.click();
       await expect(clear).toHaveCount(0);
+      await expect(label).toHaveCount(0);
 
       // Keyboard.
       await bars.nth(3).focus();
@@ -189,7 +217,7 @@ for (const viewport of [
     await expect(bars.nth(1)).toHaveAttribute('aria-label', /, includes the selected trip$/);
     // Marking is not picking: Trip History keeps every trip.
     await expect(bars.nth(1)).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByRole('button', { name: /^Clear .+ filter$/ })).toHaveCount(0);
+    await expect(page.getByTestId('bar-filter-label')).toHaveCount(0);
     const [column, bar] = [(await marker.boundingBox())!, (await bars.nth(1).boundingBox())!];
     expect(Math.abs(column.x + column.width / 2 - bar.x - bar.width / 2)).toBeLessThan(2);
     expect(Math.abs(column.y + column.height - bar.y - bar.height)).toBeLessThan(2);
@@ -199,9 +227,9 @@ for (const viewport of [
   });
 }
 
-test('dragging across Daily Driving bars zooms without picking one', async ({ page }) => {
+test('dragging across Daily Driving bars filters the trips to them', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await installMocks(page);
+  const requests = await installMocks(page);
   await page.goto('/trips');
   const bars = page.getByRole('group', { name: / by day\./ }).getByRole('button');
   await expect(bars).toHaveCount(4);
@@ -216,10 +244,153 @@ test('dragging across Daily Driving bars zooms without picking one', async ({ pa
   await page.waitForTimeout(100);
   await page.mouse.up();
   await expect(bars).toHaveCount(2);
-  await expect(page.getByRole('button', { name: /^Clear .+ filter$/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Return to full chart view' }).click();
+  const label = page.getByTestId('bar-filter-label');
+  await expect(label).toHaveText(/ to /);
+  await label.scrollIntoViewIfNeeded();
+  // The table and the map both ask for the two days alone.
+  const asked = (list: URLSearchParams[]) => [list.at(-1)?.get('from')?.slice(0, 10), list.at(-1)?.get('to')?.slice(0, 10)];
+  const days = [DAYS[1], daysAfter(DAYS[2]!, 1)];
+  await expect.poll(() => asked(requests.trips)).toEqual(days);
+  await page.getByRole('button', { name: 'Map', exact: true }).press('Enter');
+  await expect.poll(() => asked(requests.map)).toEqual(days);
+  // No chart to reset, so the label has the button.
+  await expect(label.getByRole('button', { name: /^Clear .+ filter$/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Charts', exact: true }).press('Enter');
+  await expect(bars).toHaveCount(2);
+  await expect(label.getByRole('button')).toHaveCount(0);
+
+  await bars.first().press('Enter');
+  await expect.poll(() => asked(requests.trips)).toEqual([DAYS[1], DAYS[2]]);
+  await page.getByRole('button', { name: 'Reset zoom' }).click();
+  await expect(label).toHaveCount(0);
   await expect(bars).toHaveCount(4);
+  await expect(page.getByRole('button', { name: /^(Clear|Reset)/ })).toHaveCount(0);
 });
+
+test('a custom dashboard keeps its filter through edit mode', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  // The edit button is a choice in Settings.
+  await page.addInitScript(() => localStorage.setItem('rm-show-dashboard-edit-button:e2e-user', 'true'));
+  await installMocks(page);
+  await page.goto(`/d/${CUSTOM}`);
+  const bars = page.getByRole('group', { name: / by day\./ }).getByRole('button');
+  await expect(bars).toHaveCount(4);
+  await bars.nth(1).press('Enter');
+  const label = page.getByTestId('bar-filter-label');
+  await expect(label).toBeVisible();
+  await page.getByRole('button', { name: 'Edit dashboard' }).click();
+  await page.waitForURL(/edit=1/);
+  await page.getByRole('button', { name: 'Discard dashboard changes' }).click();
+  await page.waitForURL(/my-trips$/);
+  await expect(bars.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(label).toBeVisible();
+});
+
+/** `YYYY-MM-DD`, this many days later. */
+function daysAfter(day: string, days: number) {
+  return new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+for (const viewport of [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844 },
+]) {
+  test.describe(`going back from a trip or session (${viewport.name})`, () => {
+    test.use({ viewport: { width: viewport.width, height: viewport.height } });
+
+    for (const way of ['page', 'browser'] as const) {
+      test(`finds Trips as it was left, with the ${way}'s back button`, async ({ page }) => {
+        const requests = await installMocks(page, { tripRows: true, pages: 3 });
+        await page.goto('/trips');
+        await page.getByRole('button', { name: 'Week', exact: true }).click();
+        const weeks = page.getByRole('group', { name: / by week\./ }).getByRole('button');
+        await weeks.last().press('Enter');
+        const search = page.getByPlaceholder('Search start, destination, or tag');
+        await search.fill('Sample');
+        await page.getByRole('button', { name: 'Next' }).click();
+        await expect(page.getByText(/^Page 2 of 3/)).toBeVisible();
+        await expect.poll(() => requests.trips.at(-1)?.get('page')).toBe('2');
+        const sort = page.getByRole('columnheader', { name: /distance/i });
+        if (viewport.width >= 1024) {
+          await sort.click();
+          await expect(page.getByText(/^Page 1 of 3/)).toBeVisible();
+          await page.getByRole('button', { name: 'Next' }).click();
+          await expect.poll(() => requests.trips.at(-1)?.get('sort_by') ?? requests.trips.at(-1)?.get('sort')).toMatch(/distance/);
+          await expect.poll(() => requests.trips.at(-1)?.get('page')).toBe('2');
+        }
+        const asked = String(requests.trips.at(-1));
+        const open = page.getByRole('button', { name: 'Open trip details' }).first();
+        await open.scrollIntoViewIfNeeded();
+        const scrolled = await page.evaluate(() => window.scrollY);
+        expect(scrolled).toBeGreaterThan(100);
+        await open.click();
+        await page.waitForURL(/\/trips\/.+/);
+        const back = page.getByRole('button', { name: 'Back to trips' });
+        await expect(back).toBeVisible();
+        requests.trips.length = 0;
+
+        if (way === 'page') await back.click();
+        else await page.goBack();
+        await page.waitForURL(/\/trips$/);
+        await expect(weeks.last()).toHaveAttribute('aria-pressed', 'true');
+        await expect(page.getByTestId('bar-filter-label')).toHaveText(/^Week of /);
+        await expect(search).toHaveValue('Sample');
+        await expect(page.getByText(/^Page 2 of 3/)).toBeVisible();
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(scrolled, -1);
+        // Straight to that page, never by way of the first.
+        expect(new Set(requests.trips.map(String))).toEqual(new Set([asked]));
+
+        // Opened anew, it starts with nothing picked.
+        await page.evaluate(() => window.scrollTo(0, 0));
+        for (const name of ['Charging', 'Trips']) {
+          if (viewport.width < 1024) await page.getByRole('button', { name: 'Toggle navigation' }).click();
+          await page.getByRole('navigation').getByText(name, { exact: true }).first().click();
+          await page.waitForURL(new RegExp(`/${name.toLowerCase()}$`));
+        }
+        await expect(weeks.last()).toHaveAttribute('aria-pressed', 'false');
+        await expect(page.getByTestId('bar-filter-label')).toHaveCount(0);
+        await expect(search).toHaveValue('');
+        expect(await page.evaluate(() => window.scrollY)).toBeLessThan(scrolled);
+      });
+    }
+
+    test('finds a session far down a long Charging list, after one or two clicks on back', async ({ page }) => {
+      await installMocks(page, { sessionRows: 15 });
+      await page.goto('/charging');
+      const last = page.getByText('Sample Charger').last();
+      // The list loads only once it is near the screen.
+      await expect(async () => {
+        await page.mouse.wheel(0, 600);
+        await expect(page.getByText('Sample Charger')).toHaveCount(15, { timeout: 300 });
+      }).toPass();
+      await last.scrollIntoViewIfNeeded();
+      const scrolled = await page.evaluate(() => window.scrollY);
+      expect(scrolled).toBeGreaterThan(1000);
+      await last.click();
+      await page.waitForURL(/\/charging\/.+/);
+      await page.getByRole('button', { name: 'Back to charging' }).dblclick();
+      await page.waitForURL(/\/charging$/);
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeCloseTo(scrolled, -1);
+      await expect(last).toBeInViewport();
+    });
+
+    test('finds Charging as it was left', async ({ page }) => {
+      await installMocks(page, { sessionRows: true });
+      await page.goto('/charging');
+      const bars = page.getByTestId('daily-charge-sessions-chart').getByRole('button');
+      await bars.nth(1).press('Enter');
+      await page.getByText('Sample Charger').first().click();
+      await page.waitForURL(/\/charging\/.+/);
+      await page.getByRole('button', { name: 'Back to charging' }).click();
+      await page.waitForURL(/\/charging$/);
+      await expect(page.getByTestId('bar-filter-label')).toBeVisible();
+      await expect(page.getByText('Page 1 of 1 · 1 session')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Clear selection' })).toBeVisible();
+      await page.getByRole('button', { name: 'Clear selection' }).click();
+      await expect(page.getByText('Page 1 of 1 · 4 sessions')).toBeVisible();
+    });
+  });
+}
 
 const CARD = { charts: 'd5000005-0000-0000-0000-000000000008', map: 'd5000005-0000-0000-0000-000000000005', table: 'd5000005-0000-0000-0000-000000000006' };
 
@@ -267,7 +438,8 @@ for (const viewport of [
 
       await bars.nth(1).press('Enter');
       const clear = page.getByRole('button', { name: /^Clear .+ filter$/ });
-      await expect(clear).toBeVisible();
+      await expect(page.getByTestId('bar-filter-label')).toBeVisible();
+      await expect(clear).toHaveCount(0);
 
       const scroll = await page.evaluate(() => window.scrollY);
       const toggleScrolled = await toggle.boundingBox();
@@ -337,7 +509,7 @@ for (const width of [390, 834, 1280]) {
     const charts = (await page.locator('[data-widget-slot]').boundingBox())!;
     expect([charts.width, charts.height]).toEqual([place.width, place.height]);
     await bars.nth(1).press('Enter');
-    await expect(page.getByRole('button', { name: /^Clear .+ filter$/ })).toBeVisible();
+    await expect(page.getByTestId('bar-filter-label')).toBeVisible();
     await page.reload();
     await expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
     expect(requests.saved).toEqual(['charts']);
@@ -479,6 +651,32 @@ test('Trips holds the place empty until the saved view is known', async ({ page 
   expect(requests.daily).toHaveLength(0);
 });
 
+for (const chart of [
+  { path: '/charging', bars: (page: Page) => page.getByTestId('daily-charge-sessions-chart').getByRole('button'), titles: /Charge Sessions/ },
+  { path: '/trips', bars: (page: Page) => page.getByRole('group', { name: / by day\./ }).getByRole('button'), titles: /Driving/ },
+]) {
+  test(`the expanded chart on ${chart.path} keeps its reset clear of Close`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    // Full screen, the window could not be turned below. An iPhone has none anyway.
+    await page.addInitScript(() => { Reflect.deleteProperty(Element.prototype, 'requestFullscreen'); });
+    await installMocks(page, { sessionRows: true });
+    await page.goto(chart.path);
+    await chart.bars(page).nth(1).press('Enter');
+    await page.getByRole('button', { name: 'Expand chart' }).click();
+    await page.setViewportSize({ width: 844, height: 390 });
+    const viewer = page.locator('[data-mobile-chart-viewer="true"]');
+    await expect(viewer.getByRole('button', { name: 'Clear selection' })).toBeVisible();
+    if (process.env.PICS) await page.screenshot({ path: `${process.env.PICS}/viewer${chart.path.replace('/', '-')}.png` });
+    // Every one of the chart's own controls can be pressed.
+    if (chart.path === '/trips') await viewer.getByRole('button', { name: 'Month', exact: true }).click({ trial: true });
+    const boxes = await Promise.all(['Close expanded chart', 'Clear selection'].map((name) => viewer.getByRole('button', { name }).boundingBox()));
+    const [close, reset] = boxes as [NonNullable<(typeof boxes)[0]>, NonNullable<(typeof boxes)[0]>];
+    expect(reset.x + reset.width <= close.x || reset.y >= close.y + close.height).toBe(true);
+    await viewer.getByRole('button', { name: 'Close expanded chart' }).click();
+    await expect(viewer).toHaveCount(0);
+  });
+}
+
 async function installMocks(page: Page, options: {
   /** Null leaves the field out, as an older API does. */
   tripsView?: string | null;
@@ -490,6 +688,10 @@ async function installMocks(page: Page, options: {
   tripsCharts?: string[];
   /** List one trip for each day of the chart. */
   tripRows?: boolean;
+  /** How many pages of trips to claim. */
+  pages?: number;
+  /** List the charging sessions, one a day or this many. */
+  sessionRows?: boolean | number;
   /** The Trips page to serve, in place of the default. */
   tripsPage?: object;
 } = {}) {
@@ -593,9 +795,10 @@ async function installMocks(page: Page, options: {
     if (/^\/v1\/vehicles\/[^/]+\/images$/.test(path)) return json(route, { all: [] });
     if (path === '/v1/settings/timezone') return json(route, { timezone: TIMEZONE });
     if (path === '/v1/dashboards' && method === 'GET') return json(route, [tripsPage, charging]);
-    if (path.startsWith('/v1/dashboards')) return json(route, url.pathname.includes('charging') ? charging : tripsPage);
+    if (path.startsWith('/v1/dashboards')) return json(route, url.pathname.includes('charging') ? charging : url.pathname.endsWith(CUSTOM) ? { ...tripsPage, slug: CUSTOM, isOwned: true } : tripsPage);
     if (path === '/v1/charts/effective') {
-      const dashboardSlug = url.searchParams.get('dashboard_slug');
+      const slug = url.searchParams.get('dashboard_slug');
+      const dashboardSlug = slug === CUSTOM ? 'trips' : slug;
       return json(route, chartSeeds
         .filter((chart) => (options.tripsCharts && dashboardSlug === 'trips'
           ? options.tripsCharts.includes(chart.slug)
@@ -640,13 +843,13 @@ async function installMocks(page: Page, options: {
     if (path === '/v1/trips') {
       requests.trips.push(url.searchParams);
       const items = options.tripRows
-        ? DAYS.map((day, index) => ({
+        ? DAYS.flatMap((day, index) => (`${day}T18:00:00Z` < url.searchParams.get('from')! || `${day}T18:00:00Z` > url.searchParams.get('to')! ? [] : [{
             id: `trip-${index}`, vehicle_id: 'vehicle-1', started_at: `${day}T18:00:00Z`, ended_at: `${day}T19:00:00Z`,
             distance_mi: 20 + index * 10, duration_min: 60, energy_used_kwh: 10, efficiency_wh_mi: 450, max_speed_mph: 60,
             soc_start: 80, soc_end: 70, start_place: 'Sample Home', end_place: `Sample Stop ${index}`, tags: [],
-          }))
+          }]))
         : [];
-      return json(route, { items, total: items.length, page: 1, per_page: 15 });
+      return json(route, { items, total: options.pages ? options.pages * 15 : items.length, page: 1, per_page: 15 });
     }
     if (path === '/v1/charging/chart-series') {
       return json(route, {
@@ -659,8 +862,16 @@ async function installMocks(page: Page, options: {
       });
     }
     if (path === '/v1/charging') {
-      const total = url.searchParams.has('session_day_local') ? 1 : DAYS.length;
-      return json(route, { items: [], total, page: 1, per_page: 15 });
+      const [from, to] = ['from', 'to'].map((end) => url.searchParams.get(end)!);
+      const picked = url.searchParams.get('session_day_local');
+      const days = DAYS.filter((day) => (picked ? day === picked : `${day}T12:00:00Z` >= from && `${day}T12:00:00Z` <= to));
+      const items = options.sessionRows
+        ? (typeof options.sessionRows === 'number' ? Array.from({ length: options.sessionRows }, (_, row) => ({ day: DAYS[0]!, id: `session-${row}` })) : days.map((day) => ({ day, id: day }))).map(({ day, id }) => ({
+            id, vehicle_id: 'vehicle-1', started_at: `${day}T12:00:00Z`, ended_at: `${day}T13:00:00Z`, session_day_local: day,
+            duration_minutes: 60, kwh_added: 30, soc_start: 40, soc_end: 60, charger_type: 'ac', location_name: 'Sample Charger',
+          }))
+        : [];
+      return json(route, { items, total: days.length, page: 1, per_page: 15 });
     }
     if (path === '/v1/places') return json(route, []);
     if (path.endsWith('/trip-tags')) return json(route, []);

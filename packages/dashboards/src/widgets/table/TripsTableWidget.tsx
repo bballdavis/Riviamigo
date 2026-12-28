@@ -19,8 +19,8 @@ import type { WidgetInstance, WidgetCtx } from '../../registry';
 import { usePageForSort, useTableView } from '../../tables/useTableView';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
 import { deriveCommonTagIds, TripTagBadges, TripTagPicker } from './TripTagPicker';
-import { TripPeriodChip } from './TripPeriodChip';
-import { tripPeriodRange } from './tripPeriodFilter';
+import { TripFilterChip } from './BarFilterChip';
+import { chartBarFilterRange } from './chartBarFilter';
 
 // One array: a new one each render would restage the tags, and so render again, for as long as trips load.
 const NO_TRIPS: TripRow[] = [];
@@ -118,27 +118,22 @@ import {
   registerTripsInStore,
   registerTripStarts,
 } from './tripSelectionStore';
-import {
-  resetTripTableState,
-  setTripTablePage,
-  setTripTablePageSize,
-  setTripTableSearch,
-  useTripTableState,
-} from './tripTableStateStore';
+import { useFirstPageForFilter, useTableVisitState } from './useTableVisitState';
+import { openTrip } from '../openDetail';
 
 const ROWS_PER_PAGE_OPTIONS = [15, 25, 50, 100] as const;
 
 export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetCtx }) {
   const navigate = useNavigate();
   const { selectedIds, colorSlots } = useTripSelection();
-  const { search } = useTripTableState();
+  const { search } = useTableVisitState(ctx, 'trips');
   const isDark = useDocumentTheme();
   const accessToken = useAuth((state) => state.accessToken);
   const mapStyle: MapStyleMode = isDark ? 'dark' : 'light';
   const [mapStyleOverride, setMapStyleOverride] = React.useState<MapStyleMode | null>(null);
   const effectiveMapStyle: MapStyleMode = mapStyleOverride ?? mapStyle;
   const deferredSearch = React.useDeferredValue(search);
-  const shown = tripPeriodRange(ctx.tripPeriodSelection, ctx.from, ctx.to);
+  const shown = chartBarFilterRange(ctx.tripBarFilter, ctx.from, ctx.to);
   const mapQuery = useTripMapRoutes(ctx.vehicleId, shown.from, shown.to, deferredSearch, ctx.tripTagFilter);
   const routes = React.useMemo(
     () => (mapQuery.data?.routes ?? []).map((route) => ({
@@ -199,7 +194,7 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
             <button
               type="button"
               className="group flex w-full items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-accent transition-colors hover:bg-accent/15"
-              onClick={() => navigate({ to: '/trips/$tripId', params: { tripId: selectedTripId! } })}
+              onClick={() => openTrip(navigate, ctx, selectedTripId!)}
             >
               Open trip
               <PiArrowFatLinesRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
@@ -232,17 +227,16 @@ export function TripsMapWidget({ ctx }: { instance: WidgetInstance; ctx: WidgetC
 
 export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; ctx: WidgetCtx }) {
   const navigate = useNavigate();
-  const { page: storedPage, pageSize, search } = useTripTableState();
-  const view = useTableView('trips', instance.id);
-  const page = usePageForSort(storedPage, setTripTablePage, view.sortId);
+  const { page: storedPage, setPage, pageSize, setPageSize, search, setSearch } = useTableVisitState(ctx, 'trips');
+  const view = useTableView('trips', instance.id, ctx.visitId);
+  const page = usePageForSort(storedPage, setPage, view.sortId, ctx.visitId);
   // Cells and the efficiency sort follow the unit choice.
   useUnitPreferencesVersion();
   const deferredSearch = React.useDeferredValue(search);
   const { selectedIds, tripRegistry } = useTripSelection();
   const [batchTagIds, setBatchTagIds] = React.useState<string[]>([]);
   const [pendingBatchAction, setPendingBatchAction] = React.useState<'clear' | 'add' | 'save' | null>(null);
-  const periodSelection = ctx.tripPeriodSelection ?? null;
-  const shown = tripPeriodRange(periodSelection, ctx.from, ctx.to);
+  const shown = chartBarFilterRange(ctx.tripBarFilter, ctx.from, ctx.to);
   const tripsQuery = useTrips(view.ready ? ctx.vehicleId : null, shown.from, shown.to, page, pageSize, deferredSearch.trim(), ctx.tripTagFilter, tripListSort(view.sort));
   const { data } = tripsQuery;
   const isLoading = tripsQuery.isLoading || !view.ready;
@@ -264,20 +258,15 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
     () => createTripColumns(placesQuery.data ?? [], {
       includeTags,
       onInfoClick: (tripId) => {
-        navigate({ to: '/trips/$tripId', params: { tripId } });
+        openTrip(navigate, ctx, tripId);
       },
     }),
-    [includeTags, navigate, placesQuery.data],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- of the context, only the dashboard matters here
+    [ctx.dashboardSlug, includeTags, navigate, placesQuery.data],
   );
 
-  React.useEffect(() => {
-    resetTripTableState(`${ctx.vehicleId}::${ctx.from}::${ctx.to}`, { force: true });
-  }, [ctx.from, ctx.to, ctx.vehicleId]);
-
-  // Picking or clearing a bar starts at the first page, keeping search and checked trips.
-  React.useEffect(() => {
-    setTripTablePage(1);
-  }, [periodSelection?.period, periodSelection?.start]);
+  // Search and checked trips stay.
+  useFirstPageForFilter(ctx.tripBarFilter, setPage, ctx.visitId);
 
   const selectedTrips = React.useMemo(
     () => selectedIds
@@ -325,14 +314,14 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
       <div className="flex gap-2">
         <button
           disabled={page <= 1}
-          onClick={() => setTripTablePage(page - 1)}
+          onClick={() => setPage(page - 1)}
           className="rounded-lg border border-border px-3 py-1.5 text-xs transition-colors hover:bg-bg-elevated disabled:opacity-40"
         >
           Prev
         </button>
         <button
           disabled={page >= totalPages || totalPages <= 1}
-          onClick={() => setTripTablePage(page + 1)}
+          onClick={() => setPage(page + 1)}
           className="rounded-lg border border-border px-3 py-1.5 text-xs transition-colors hover:bg-bg-elevated disabled:opacity-40"
         >
           Next
@@ -349,13 +338,13 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
           <input
             type="search"
             value={search}
-            onChange={(event) => setTripTableSearch(event.target.value)}
+            onChange={(event) => setSearch(event.target.value)}
             placeholder="Search start, destination, or tag"
             className="h-9 w-full rounded-lg border border-border bg-bg-surface px-3 text-sm text-fg outline-none placeholder:text-fg-tertiary focus:border-accent focus:ring-0"
           />
         </label>
         <div className="flex min-h-9 flex-wrap items-center gap-3">
-          <TripPeriodChip ctx={ctx} />
+          <TripFilterChip ctx={ctx} />
           {selectedIds.length > 0 ? (
             <div className="inline-flex h-9 items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 text-xs text-fg-secondary">
               <span>{selectedIds.length} selected</span>
@@ -373,7 +362,7 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
                 onChange={(value) => {
                   const next = Number(value);
                   if (ROWS_PER_PAGE_OPTIONS.includes(next as (typeof ROWS_PER_PAGE_OPTIONS)[number])) {
-                    setTripTablePageSize(next);
+                    setPageSize(next);
                   }
                 }}
                 aria-label="Trips per page"
@@ -439,7 +428,7 @@ export function TripsTableWidget({ instance, ctx }: { instance: WidgetInstance; 
                   trip={trip}
                   isSelected={selectedIds.includes(trip.id)}
                   onClick={() => toggleTripSelection(trip.id)}
-                  onInfoClick={() => navigate({ to: '/trips/$tripId', params: { tripId: trip.id } })}
+                  onInfoClick={() => openTrip(navigate, ctx, trip.id)}
                 />
               ))
           }

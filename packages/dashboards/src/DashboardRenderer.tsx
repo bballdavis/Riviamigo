@@ -30,11 +30,14 @@ export interface DashboardRendererProps {
 
 export function DashboardRenderer({
   config,
-  ctx,
+  ctx: pageCtx,
   mode = 'view',
   onConfigChange,
   editActions,
 }: DashboardRendererProps) {
+  const ownVisitId = React.useId();
+  // Widgets that share a table's state need one name for it, with or without a page around them.
+  const ctx = React.useMemo(() => (pageCtx.visitId ? pageCtx : { ...pageCtx, visitId: ownVisitId }), [ownVisitId, pageCtx]);
   const widgets = Array.isArray(config.widgets) ? config.widgets : [];
   const {
     liveWidgets,

@@ -1,10 +1,9 @@
 import React from 'react';
 import type { WidgetCtx } from '../../registry';
 import { resetTripSelection } from './tripSelectionStore';
-import { resetTripTableState } from './tripTableStateStore';
 
 /**
- * Drops the selected trips, search and table page when the dashboard, vehicle
+ * Drops the selected trips when the dashboard, vehicle
  * or date range changes and when the dashboard closes. It belongs to the dashboard, not
  * to Trip Map or Trip History, because the map comes and goes while they stay.
  *
@@ -21,7 +20,6 @@ export function useTripPageState(
     const contextKey = `${dashboardSlug}::${vehicleId}::${from}::${to}`;
     return () => {
       resetTripSelection(contextKey, { force: true });
-      resetTripTableState(contextKey, { force: true });
     };
   }, [dashboardSlug, vehicleId, from, to]);
 }

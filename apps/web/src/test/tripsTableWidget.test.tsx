@@ -119,11 +119,11 @@ describe('TripsTableWidget filtered to a Daily Driving bar', () => {
     hooks.preferences = { data: { table_layouts: {} }, fetchStatus: 'idle' };
     act(() => setTableSort('trip-table', null));
   });
-  const picked = { period: 'day' as const, start: '2026-01-05' };
+  const picked = { period: 'day' as const, picked: '2026-01-05', zoom: null };
   const filtered = (selection: typeof picked | null, clear = vi.fn()) => (
     <TripsTableWidget
       instance={{ id: 'trip-table' } as never}
-      ctx={{ ...ctx, from: null, to: null, tripPeriodSelection: selection, setTripPeriodSelection: clear }}
+      ctx={{ ...ctx, from: null, to: null, tripBarFilter: selection, setTripBarFilter: clear }}
     />
   );
   const request = () => {

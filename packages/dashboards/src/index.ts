@@ -40,7 +40,7 @@ export {
   getWidgetEditorMeta,
 } from './registry';
 export type { WidgetDef, WidgetCtx, WidgetEditorMeta } from './registry';
-export type { TripPeriodSelection } from './widgets/table/tripPeriodFilter';
+export type { ChartBarFilter } from './widgets/table/chartBarFilter';
 export * from './schema';
 export * from './api';
 export * from './dashboardModel';

@@ -37,8 +37,20 @@ From top to bottom:
 - **Charging Sessions**, the table of sessions in the period.
 
 Select a day in **Daily Charge Sessions** to limit the table to that day. The
-other bars dim, and a label above the table names the day; select its **×**, or
-the same bar again, to show every session.
+other bars dim, and a label above the table names the day.
+
+Drag across several days to zoom in on them. The table then lists only those
+days, and the label names them, such as **Dec 14 to Dec 17**. Select a bar while
+zoomed to limit the table to that day, and select it again to go back to the
+days you dragged across.
+
+To show every session again, select the circle arrow in the chart's top right
+corner. It clears both the zoom and the day. With another chart open, the circle
+arrow is on the label instead.
+
+Open a session and go back, with the orange arrow or your browser's back button,
+and the page is as you left it: the days, the search, and the table's page.
+Opening **Charging** from the menu starts with every session.
 
 **Total Energy** adds up the energy Rivian reports the charger delivered. Its
 second line gives the part of it that went into the battery, for example
