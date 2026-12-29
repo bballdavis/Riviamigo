@@ -317,7 +317,7 @@ export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string;
           secondary={
             horizon === 'projected'
               ? `At ${formatWholeDistance(ledger.projectedMonthlyMiles)} a month`
-              : `${formatWholeDistance(ledger.milesToDate)} since purchase`
+              : `${formatWholeDistance(ledger.milesToDate)} since delivery`
           }
           dataAccent="series-05"
           valueColor="data"

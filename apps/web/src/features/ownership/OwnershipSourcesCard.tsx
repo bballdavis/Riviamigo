@@ -55,7 +55,7 @@ export function SourcesCard({
             {ledger.mileageAssumed
               ? `Every month assumes a typical ${formatWholeDistance(ledger.avgMonthlyMiles)}.`
               : ledger.mileageFromOdometer
-                ? `${formatWholeDistance(ledger.milesToDate)} since purchase, ${formatWholeDistance(ledger.avgMonthlyMiles)} a month on average.`
+                ? `${formatWholeDistance(ledger.milesToDate)} since delivery, ${formatWholeDistance(ledger.avgMonthlyMiles)} a month on average.`
                 : `Recorded drives since ${usage.tracked_from ? date(usage.tracked_from) : 'tracking began'}.`}
             {ledger.startAssumed ? ' Add a delivery date to count from the odometer.' : ''}
           </Source>
