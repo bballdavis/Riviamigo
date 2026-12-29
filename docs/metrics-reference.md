@@ -43,7 +43,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Duration | min | Per session | |
 | Charge cost | $ | Per session | Calculated from rate × kWh, plus the place's session fee on the first session of each plug-in |
 | Charge curve | kW @ SoC% | Time-series | For charge speed visualization |
-| Time to full | min | Live | |
+| Charged In | min | Live | Time left until the charge limit |
 | Charge rate (avg) | kW | Per session | energy_added / duration |
 | Location (home / away) | bool + name | Per session | Geo-reverse or home radius |
 | Sessions per week | count | Aggregate | |
@@ -120,7 +120,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Metric | Unit | Source | Notes |
 |--------|------|--------|-------|
 | Avg efficiency (period) | Wh/mi | Aggregate | Configurable window; leaves out trips with a trailer unless a tag filter is on |
-| Avg gross efficiency (period) | Wh/mi | Aggregate | The same trips, with regenerated energy added back; empty when none of them has a regen reading |
+| Efficiency without regen (period) | Wh/mi | Aggregate | The same trips, with regenerated energy added back; empty when none of them has a regen reading |
 | Avg trip speed (period) | mph | Aggregate | Distance ÷ trip time, stops included, over every trip; the average in Overview's Speed popup |
 | Overall efficiency (incl. parked) | Wh/mi | Aggregate | (Usable energy at the start − at the end + energy charged into the battery) ÷ trip miles; empty under 48 h, 1 mi, or 5% of the pack, and with a tag filter |
 | P10 / P90 efficiency | Wh/mi | Aggregate | Distribution percentiles |
@@ -128,7 +128,7 @@ Used to ensure full parity with the best-in-class EV trackers.
 | Efficiency vs temperature | Wh/mi | Aggregate | Cold/warm correction insight |
 | Avg outside temperature | °C | Trip weather timeline | Time-weighted merged vehicle/Open-Meteo samples; estimated provenance is shown in the UI |
 | Efficiency trend (rolling) | Wh/mi | Per trip time-series | Distance-weighted rolling average over the chart's window: 24 hours, 7 days (default), or 30 days |
-| Cost per mile | $/mi | Derived | Energy used driving × average price paid ÷ miles, from trips with an energy reading. The price is session cost ÷ energy added over sessions with a cost, or the last such session before the period. Parked energy is a separate part |
+| Energy cost per mile | $/mi | Derived | Energy used driving × average price paid ÷ miles, from trips with an energy reading. The price is session cost ÷ energy added over sessions with a cost, or the last such session before the period. Parked energy is a separate part |
 | Energy cost total (period) | $ | Aggregate | By day, week, or month in Charging Cost, split home / away AC / DC fast / unknown |
 | Regen recovered (period) | kWh | Aggregate | |
 | Regen as % of consumption | % | Derived | |

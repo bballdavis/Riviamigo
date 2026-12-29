@@ -129,7 +129,7 @@ describe('cost per mile figures', () => {
   });
 });
 
-describe('Cost per Mile bars', () => {
+describe('Energy Cost per Mile bars', () => {
   it('stacks parked on driving, with the total above and driving below', () => {
     const { data, segments } = buildCostPerMileBars(THREE_WEEKS, 'week', COLORS);
     expect(segments.map((segment) => segment.key)).toEqual(['driving', 'parked']);
@@ -197,12 +197,12 @@ describe('the custom chart source', () => {
   });
 });
 
-describe('Cost per Mile card', () => {
+describe('Energy Cost per Mile card', () => {
   const instance = {
     id: 'card',
     componentType: 'sensor',
     definitionId: 'cost_per_mile',
-    title: 'Cost per Mile',
+    title: 'Energy Cost per Mile',
     layout: { x: 0, y: 0, w: 6, h: 2 },
     options: { tripSelectionAware: true },
   } as WidgetInstance;
@@ -230,7 +230,7 @@ describe('Cost per Mile card', () => {
     query.current = { data: THREE_WEEKS, isFetching: false };
     show();
     const chip = screen.getByTestId('sensor-chip');
-    expect(chip).toHaveTextContent('Cost per km');
+    expect(chip).toHaveTextContent('Energy Cost per km');
     expect(chip).toHaveTextContent('$0.08 per km');
     const card = await popup();
     expect(card).toHaveTextContent('÷ kilometers driven');
@@ -263,7 +263,7 @@ describe('Cost per Mile card', () => {
   ])('shows the dash with %s, and why', async (_name, data, reason) => {
     query.current = { data, isFetching: false };
     show();
-    expect(screen.getByTestId('sensor-chip')).toHaveTextContent(/Cost per Mile-$/);
+    expect(screen.getByTestId('sensor-chip')).toHaveTextContent(/Energy Cost per Mile-$/);
     expect(await popup()).toHaveTextContent(reason);
   });
 });

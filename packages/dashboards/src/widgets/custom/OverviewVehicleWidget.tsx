@@ -378,7 +378,7 @@ export function CurrentVehicleStatePanel({
               <SocDatum label="Limit" value={formatPercent(status?.battery_limit, decimals)} reason={statusReason('Charge limit', status, [], status?.battery_limit != null)} />
               <ChargingStatus status={status} />
               {isCharging(status) ? (
-                <SocDatum label="To Limit" value={formatTimeToFull(status?.time_to_end_of_charge_min)} reason={statusReason('Time to limit', status, [], Boolean(status?.time_to_end_of_charge_min))} />
+                <SocDatum label="Charged In" value={formatTimeToFull(status?.time_to_end_of_charge_min)} reason={statusReason('Charged In', status, [], Boolean(status?.time_to_end_of_charge_min))} />
               ) : null}
             </div>
           </div>
@@ -569,10 +569,12 @@ function OverviewViewToggle({ view, onChange }: { view: OverviewView; onChange: 
   );
 }
 
+// In the wide row, a value too long for the line wraps below its label
+// rather than cutting the label short.
 function SocDatum({ label, value, reason }: { label: string; value: React.ReactNode; reason: string | null }) {
   return (
-    <StatInfo title={label} icon={<Battery />} value={value} reason={reason} className={`flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 leading-none @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:gap-1 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:items-center @min-[58rem]/overview:gap-2 @min-[58rem]/overview:px-3 @min-[58rem]/overview:py-2 ${SPLIT_SOC_DATUM}`}>
-      <span className={`inline-flex min-w-0 max-w-full items-center gap-1.5 text-sm text-fg-tertiary ${SPLIT_SOC_DATUM_LABEL}`}>
+    <StatInfo title={label} icon={<Battery />} value={value} reason={reason} className={`flex min-h-10 min-w-0 items-center justify-between gap-2 rounded-lg border border-accent/15 bg-bg-surface/55 px-3 py-2 leading-none @min-[34rem]/overview:min-h-0 @min-[34rem]/overview:flex-col @min-[34rem]/overview:items-start @min-[34rem]/overview:gap-1 @min-[34rem]/overview:px-2.5 @min-[34rem]/overview:py-1.5 @min-[58rem]/overview:min-h-10 @min-[58rem]/overview:flex-row @min-[58rem]/overview:flex-wrap @min-[58rem]/overview:items-center @min-[58rem]/overview:gap-1 @min-[58rem]/overview:px-2 @min-[58rem]/overview:py-2 ${SPLIT_SOC_DATUM}`}>
+      <span className={`inline-flex min-w-0 max-w-full items-center gap-1.5 text-sm text-fg-tertiary @min-[58rem]/overview:shrink-0 ${SPLIT_SOC_DATUM_LABEL}`}>
         <span className="min-w-0 truncate">{label}</span>
         <InfoMark />
       </span>

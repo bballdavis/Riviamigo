@@ -4,6 +4,7 @@ import { DashboardConfigSchema } from './schema';
 import { sanitizeDashboardConfig } from './layout';
 import type { DashboardConfig } from './schema';
 import { migrateLegacyWidgetVisibility } from './dashboardVisibility';
+import { upgradeStockTitles } from './stockTitles';
 
 const BASE = '/v1/dashboards';
 const DASHBOARD_QUERY_STALE_TIME_MS = 60 * 60 * 1000;
@@ -51,7 +52,7 @@ export function normalizeDashboardConfig(raw: unknown): DashboardConfig {
 }
 
 function normalizeLegacyDashboardConfig(config: DashboardConfig): DashboardConfig {
-  const tripsNormalized = normalizeLegacyTripStatWidgets(config);
+  const tripsNormalized = upgradeStockTitles(normalizeLegacyTripStatWidgets(config));
   return {
     ...tripsNormalized,
     widgets: tripsNormalized.widgets.map(migrateLegacyWidgetVisibility),

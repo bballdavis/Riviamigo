@@ -32,7 +32,14 @@ import {
   useDashboardMetric,
   type DashboardDataRequirements,
 } from '../../dashboardData';
-import { seriesToDailyDeltas, seriesToDailyTotals } from '../../editor/dailyDelta';
+import {
+  DEFAULT_WINDOW_DAYS,
+  followsDateRange,
+  isEventTotalMetric,
+  seriesToDailyDeltas,
+  seriesToDailyTotals,
+  seriesToRangeTotals,
+} from '../../editor/dailyDelta';
 import type { TripRow } from '@riviamigo/ui/tables';
 import { useTripSelection } from '../table/tripSelectionStore';
 import {
@@ -103,7 +110,6 @@ interface SensorChipOptions {
   tripSelectionAware?: boolean;
 }
 
-const DEFAULT_WINDOW_DAYS = 30;
 
 /** The longest title that fits a narrow chip beside both its "i" and a Lifetime badge. */
 const SHORT_TITLE_CHARS = 12;
@@ -362,9 +368,11 @@ function SensorChip({ instance, ctx, costOf }: { instance: WidgetInstance; ctx: 
     ? 'bar'
     : (options.chartType as MiniSparklineType);
   const spriteData = isDailyDelta
-    ? isEventTotalMetric(metric ?? '')
-      ? seriesToDailyTotals(series, options.windowDays)
-      : seriesToDailyDeltas(series, options.windowDays)
+    ? followsDateRange(metric ?? '', timeframeScope, options.windowDays)
+      ? seriesToRangeTotals(series, ctx.from, ctx.to)
+      : isEventTotalMetric(metric ?? '')
+        ? seriesToDailyTotals(series, options.windowDays)
+        : seriesToDailyDeltas(series, options.windowDays)
     : deriveSpriteData(
         series,
         allowLatestFallback ? resolvedValue : null,
@@ -562,13 +570,6 @@ function deriveSpriteData(
     return [{ ts: currentTs, value: currentValue }];
   }
   return [];
-}
-
-function isEventTotalMetric(metric: string) {
-  return metric === 'total_miles'
-    || metric === 'total_trips'
-    || metric === 'energy_charged'
-    || metric === 'total_cost';
 }
 
 function renderStatusValue({

@@ -2140,7 +2140,7 @@ describe('DashboardChartWidget — charging_cost and daily_driving', () => {
     expectChartEmpty('No charging costs for this period');
   });
 
-  it('opens Cost per Mile by week and asks for costs with the page tag filter', () => {
+  it('opens Energy Cost per Mile by week and asks for costs with the page tag filter', () => {
     render(<DashboardChartRenderer chartId="cost-per-mile" ctx={{ ...CTX, tripTagFilter: { tagIds: ['tag-1'], tagMatch: 'all', untagged: false } }} height={320} />);
     expect(mockDrivingCost).toHaveBeenLastCalledWith(CTX.vehicleId, CTX.from, CTX.to, expect.objectContaining({ tagIds: ['tag-1'] }));
     expect(screen.getByTestId('period-bar-chart')).toHaveAttribute('data-period', 'week');

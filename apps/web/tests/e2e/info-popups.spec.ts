@@ -117,7 +117,7 @@ for (const { width, height, theme } of [
       await page.keyboard.press('Escape');
       await expect(page.getByRole('tooltip')).toHaveCount(0);
       await page.keyboard.press('Tab');
-      await expect(average.getByRole('button', { name: 'About Avg Consumption (net)' })).toBeFocused();
+      await expect(average.getByRole('button', { name: 'About Avg Efficiency' })).toBeFocused();
       await expect(page.getByRole('tooltip')).toBeVisible();
     });
 

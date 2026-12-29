@@ -143,11 +143,11 @@ function ChargingConnectionWidget({
       reason: statusReason('Max Charge Limit', status, [], false),
     },
     {
-      label: 'Full In',
+      label: 'Charged In',
       value: formatTimeToFull(timeToFull),
       reason: status && !charging
         ? 'The vehicle is not charging right now.'
-        : statusReason('Time to full', status, [], false),
+        : statusReason('Charged In', status, [], false),
     },
   ];
 

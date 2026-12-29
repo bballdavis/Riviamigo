@@ -1,8 +1,8 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, useCloneChart, useSetChartEnabled } from '@riviamigo/hooks';
+import { api, useCloneChart, useEffectiveCharts, useSetChartEnabled } from '@riviamigo/hooks';
 
 function wrapper() {
   const queryClient = new QueryClient({
@@ -16,6 +16,24 @@ function wrapper() {
     return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
   };
 }
+
+vi.mock('../../../../packages/hooks/src/useAuthState', () => ({ useAuthReady: () => true }));
+
+describe('saved copies of a renamed chart', () => {
+  it('shows the current name, and keeps a name someone wrote', async () => {
+    vi.spyOn(api, 'apiFetch').mockResolvedValue([
+      { id: '1', slug: 'cost-per-mile', name: 'Cost per Mile', config: {} },
+      { id: '2', slug: 'cost-per-mile', name: 'Fuel money', config: {} },
+      { id: '3', slug: 'my-copy', name: 'Cost per Mile', config: {} },
+    ]);
+    const { result } = renderHook(() => useEffectiveCharts('trips'), { wrapper: wrapper() });
+
+    await waitFor(() => expect(result.current.data).toBeDefined());
+
+    expect(result.current.data!.map((chart) => chart.name))
+      .toEqual(['Energy Cost per Mile', 'Fuel money', 'Cost per Mile']);
+  });
+});
 
 describe('chart mutation API wiring', () => {
   beforeEach(() => {

@@ -28,7 +28,7 @@ From top to bottom:
 - **Summary chips** for the period: **Miles Driven**, **Trips**, **Avg
   Efficiency**, and **Avg Duration**. Select trips on the map or in the history
   and the chips cover just those trips. You can add
-  [Cost per Mile](#cost-per-mile) as well.
+  [Energy Cost per Mile](#energy-cost-per-mile) as well.
 - **Map** or **Charts**, one at a time. Trips opens on the map. The **Charts**
   and **Map** buttons in the top left corner switch between them (on a phone they
   are icons), and your account remembers the last one you chose, on every
@@ -44,7 +44,8 @@ From top to bottom:
   recorded GPS route are counted below the map instead of drawn. On a phone or
   tablet, use two fingers to move or zoom the map; one finger scrolls the page.
 - **Charts** opens on [Daily Driving](#daily-driving). Its dropdown has the
-  other charts assigned to **Trips**, such as [Cost per Mile](#cost-per-mile).
+  other charts assigned to **Trips**, such as
+  [Energy Cost per Mile](#energy-cost-per-mile).
 - **Trip History**, the table of trips in the period.
 
 Selecting **Miles Driven** shows **Daily Driving**, switching from the map to
@@ -128,19 +129,19 @@ behind it, and the rest fade. Select more trips to mark each of their days. This
 only marks the chart. It does not filter **Trip History**. Clear the selection to
 bring every bar back.
 
-## Cost per Mile
+## Energy Cost per Mile
 
-**Cost per Mile** is in the **Charts** dropdown on Trips. There is a card too,
-which is not on the page unless you add it: edit the page and pick **Cost per
-Mile** from the sensor chips. To have it open the chart, set **Cost per Mile** as
-the card's **Linked chart**.
+**Energy Cost per Mile** is in the **Charts** dropdown on Trips. There is a card
+too, which is not on the page unless you add it: edit the page and pick **Energy
+Cost per Mile** from the sensor chips. To have it open the chart, set **Energy
+Cost per Mile** as the card's **Linked chart**.
 
 The card shows what the energy for your driving cost:
 
 > energy used driving × average price paid ÷ miles driven
 
-With kilometers chosen in **Settings > Units**, the card and chart say **Cost
-per km** and count in kilometers.
+With kilometers chosen in **Settings > Units**, the card and chart say **Energy
+Cost per km** and count in kilometers.
 
 - **Average price paid** is the cost of your charging sessions divided by the
   energy they added, the same as in the **Charging Cost** chart. Free charging

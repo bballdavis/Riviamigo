@@ -150,7 +150,7 @@ pub fn validate_settings(
     if let Some(date) = settings.purchase_date {
         if date.year() < 2000 || date > today {
             return Err(AppError::Validation(
-                "purchase_date must be between 2000 and today".into(),
+                "delivery date (purchase_date) must be between 2000 and today".into(),
             ));
         }
     }
