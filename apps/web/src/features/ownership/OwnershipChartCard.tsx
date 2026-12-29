@@ -1,6 +1,6 @@
 /** The cost-over-time card: the chart, the month slider, the inspected-month readout, and the value toggle. */
 import { CalendarClock, ChartLine, Fuel, MousePointerClick, Scale, Wrench } from 'lucide-react';
-import { CHART_COLORS } from '@riviamigo/ui/charts';
+import { CHART_COLORS, COST_TIMELINE_PLOT_INSET } from '@riviamigo/ui/charts';
 import { Card, CardContent, CardHeader } from '@riviamigo/ui/primitives';
 import { formatMonth, OwnershipChart, type ValueMode } from './OwnershipChart';
 import { CursorReadout } from './OwnershipCursorReadout';
@@ -104,13 +104,22 @@ export function OwnershipChartCard({
               />
             </div>
             <div className="mt-3 grid gap-1 text-sm text-fg-secondary">
-              <div className="flex items-center justify-between gap-3">
-                <label htmlFor="ownership-month-slider">Drag to inspect a month</label>
+              {/* One spot centered over the slider's track, the same height either way, so nothing moves. */}
+              <div
+                className="flex h-11 items-center justify-center text-center leading-5 sm:h-9"
+                style={{ marginLeft: COST_TIMELINE_PLOT_INSET.left, marginRight: COST_TIMELINE_PLOT_INSET.right }}
+                data-testid="ownership-month-prompt"
+              >
+                {/* Away from today the hint is only for screen readers: it stays the slider's name. */}
+                <label htmlFor="ownership-month-slider" className={cursorIndex === todayIndex ? undefined : 'sr-only'}>
+                  Drag to see costs for any month
+                </label>
                 {cursorIndex !== todayIndex ? (
+                  // Drawn like the selected option of the Net of resale / Money spent switch.
                   <button
                     type="button"
                     onClick={() => onCursorChange(null)}
-                    className="min-h-11 rounded-md px-2 font-medium text-fg-secondary hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:min-h-6"
+                    className="h-full rounded-lg border border-accent bg-accent/10 px-4 text-base font-semibold text-fg shadow-sm transition-colors hover:bg-accent/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     Back to today
                   </button>

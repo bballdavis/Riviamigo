@@ -53,6 +53,7 @@ import {
   type SensorValueColor,
 } from './sensorDefinitions';
 import { SensorChipCard, SensorChipValue, type SensorChipInfo } from './SensorChipCard';
+import { ChargingAveragePrice } from './ChargingAveragePrice';
 import { CostPerMileData, costPerMileInfo, type CostPerMileCardOf } from './CostPerMileData';
 import { loadStateOf } from './missingValueReasons';
 import { buildSensorInfo } from './sensorInfo';
@@ -383,6 +384,7 @@ function SensorChip({ instance, ctx, costOf }: { instance: WidgetInstance; ctx: 
     chartLink: ResolvedChartLink | null,
     details?: ChargingCardDetails,
     onInfoOpenChange?: (open: boolean) => void,
+    extraLine?: string | null,
   ) => (
     <SensorChipCard
       title={title}
@@ -439,11 +441,22 @@ function SensorChip({ instance, ctx, costOf }: { instance: WidgetInstance; ctx: 
           </p>
         ) : null
       }
-      secondary={lastUpdatedLabel ? null : secondary || null}
+      secondary={lastUpdatedLabel ? null : secondary || extraLine || null}
       {...(chartLink ? { link: { target: chartLink.target, label: chartLink.label, openLabel: chartLink.openLabel, onActivate: chartLink.activate } } : {})}
     />
   );
 
+  if (instance.definitionId === 'charging_total_cost') {
+    return (
+      <ChargingAveragePrice ctx={ctx}>
+        {(line) => (
+          <ChartLinkResolver instance={instance}>
+            {(chartLink) => renderCard(chartLink, undefined, undefined, line)}
+          </ChartLinkResolver>
+        )}
+      </ChargingAveragePrice>
+    );
+  }
   if (!chargingKind) return <ChartLinkResolver instance={instance}>{renderCard}</ChartLinkResolver>;
   return (
     <ChargingDetails kind={chargingKind} ctx={ctx} hasReason={Boolean(info?.reasons?.length)}>

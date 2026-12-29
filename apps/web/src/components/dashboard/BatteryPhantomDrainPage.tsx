@@ -111,7 +111,7 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
   return (
     <div className="grid gap-4 min-w-0">
       {parallaxCollectorRunning ? (
-        <ParkedEnergyPanel vehicleId={vehicleId} from={ctx.from} to={ctx.to} />
+        <ParkedEnergyPanel key={vehicleId} vehicleId={vehicleId} from={ctx.from} to={ctx.to} />
       ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -123,7 +123,7 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
         </div>
       </div>
 
-      <ChipRow>
+      <ChipRow twoOnPhones>
         {summaryCards.map((card) => (
           <SensorChipSummary
             key={card.key}

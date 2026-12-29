@@ -167,7 +167,7 @@ export function Sidebar({
             'w-full flex items-center gap-3 rounded-lg font-medium',
             'transition-all duration-150',
             mobile
-              ? 'min-h-14 px-4 text-base'
+              ? 'min-h-12 px-4 text-base'
               : collapsed
               ? 'justify-center w-10 mx-auto px-3 py-2 text-sm'
               : 'w-[calc(100%-16px)] mx-2 px-3 py-2 text-sm',
@@ -295,19 +295,19 @@ export function Sidebar({
             {mobileHeaderSlot && <div className="ml-auto flex items-center gap-2">{mobileHeaderSlot}</div>}
           </div>
 
-          <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-4" aria-label="Primary navigation">
+          <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3" aria-label="Primary navigation">
             <div className={cn('w-full space-y-1', itemsPending && 'invisible')}>
               {regularItems.map((item) => renderItem(item, true))}
             </div>
             {pinnedItems.length > 0 && (
-              <div className="mt-auto w-full space-y-1 pt-4">
+              <div className="mt-auto w-full space-y-1 pt-2">
                 {pinnedItems.map((item) => renderItem(item, true))}
               </div>
             )}
           </nav>
 
           {bottomSlot && (
-            <div className="shrink-0 border-t border-border px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">
+            <div className="shrink-0 border-t border-border px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
               {typeof bottomSlot === 'function'
                 ? bottomSlot({ collapsed: false, mobile: true, closeMobileNavigation })
                 : bottomSlot}

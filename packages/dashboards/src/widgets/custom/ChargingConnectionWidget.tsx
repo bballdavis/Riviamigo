@@ -114,6 +114,12 @@ function ChargingConnectionWidget({
       accent: charging,
     },
     {
+      // The sidebar's figure, from the same live status.
+      label: 'State of Charge',
+      value: formatMaybePercent(status?.battery_level ?? null, 0),
+      reason: statusReason('State of Charge', status, [], false),
+    },
+    {
       label: 'Charge Efficiency',
       value: snapshot ? formatMaybePercent(snapshot.charging_efficiency_pct, decimals ?? 1) : '-',
       reason: summaryReason,
@@ -168,7 +174,7 @@ function ChargingConnectionWidget({
 
       {/* In flow, not absolute, so the card grows to hold every row where its
           cell grows to fit (the narrow tiers) instead of clipping the last. */}
-      <div className="relative z-10 ml-3 grid w-[40%] min-w-[180px] max-w-[260px] gap-2 pb-[max(12%,1.75rem)] pt-4">
+      <div className="relative z-10 ml-3 grid w-[40%] min-w-[194px] max-w-[260px] gap-1.5 pb-[max(12%,1.75rem)] pt-4">
         {rows.map((row) => (
           <ChargingSummaryRow key={row.label} label={row.label} value={row.value} accent={row.accent === true} reason={row.value === '-' ? row.reason ?? null : null} />
         ))}
@@ -195,7 +201,7 @@ function ChargingSummaryRow({
       title={label}
       value={value}
       reason={reason}
-      className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-border bg-bg-elevated/90 px-3 py-2 text-xs backdrop-blur-sm"
+      className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-border bg-bg-elevated/90 px-3 py-1.5 text-xs backdrop-blur-sm"
     >
       <span className="inline-flex min-w-0 items-center gap-2 text-fg-tertiary">
         {accent ? <Zap className="h-3.5 w-3.5 shrink-0" /> : null}

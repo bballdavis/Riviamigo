@@ -22,6 +22,7 @@ import type { WidgetCtx } from '../../registry';
 import { togglePickedBar, tripPeriodStarts } from '../table/chartBarFilter';
 import { useShowsChartReset } from '../table/chartResetStore';
 import { useTripSelection } from '../table/tripSelectionStore';
+import { pricePerKwh } from './pricePerKwh';
 import { useViewerPick } from './viewerPick';
 
 export interface PeriodBarSourceProps {
@@ -178,16 +179,6 @@ const COST_GROUPS = [
   { key: 'unknown', field: 'unknown_cost_usd', label: 'Unknown' },
 ] as const;
 type CostGroupKey = (typeof COST_GROUPS)[number]['key'];
-
-/**
- * Only sessions with both a cost and an energy reading count: one without a cost
- * would make the rest look cheap, and one without energy would make it look dear.
- */
-function pricePerKwh(sessions: readonly ChargingChartSessionPoint[]) {
-  const priced = sessions.filter((session) => session.cost_usd != null && (session.energy_added_kwh ?? 0) > 0);
-  const energy = sum(priced, (session) => session.energy_added_kwh);
-  return energy > 0 ? sum(priced, (session) => session.cost_usd) / energy : null;
-}
 
 /**
  * The session fees inside a period's total. A fee is charged once per plug-in,

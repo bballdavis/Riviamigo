@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const mockParkedTotals = vi.hoisted(() => ({ kwh: 2.4, rangeKm: 8 }));
+const mockParkedExtra = vi.hoisted(() => ({ windows: [] as Array<{ window: '8h' | '24h'; source_at?: string; total_kwh?: number }> }));
 
 const mockLayouts = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 const mockPeriods = vi.hoisted(() => ({ extra: [] as Array<Record<string, unknown>> }));
@@ -47,11 +48,10 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
 
   return {
     ...actual,
-    useAuth: () => ({
-      defaultVehicleId: 'vehicle-1',
-      activeVehicleId: 'vehicle-1',
-      setActiveVehicleId: vi.fn(),
-    }),
+    useAuth: (selector?: (state: object) => unknown) => {
+      const state = { userId: 'user-1', defaultVehicleId: 'vehicle-1', activeVehicleId: 'vehicle-1', setActiveVehicleId: vi.fn() };
+      return selector ? selector(state) : state;
+    },
     useResolvedVehicleSelection: () => ({
       authReady: true,
       effectiveVehicleId: 'vehicle-1',
@@ -70,12 +70,8 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
       },
     }),
     usePhantomDrainPeriods: () => ({ data: { vehicle_id: 'vehicle-1', periods: [period, ...mockPeriods.extra.map((extra) => ({ ...period, ...extra }))] }, isLoading: false }),
-    useParkedEnergy: () => ({
-      data: {
-        vehicle_id: 'vehicle-1',
-        generated_at: '2026-05-01T20:00:00Z',
-        source: 'rivian_reported',
-        samples: [{
+    useParkedEnergy: () => {
+      const sinceParked = {
           window: 'since_parked',
           source_at: '2026-05-01T20:00:00Z',
           received_at: new Date().toISOString(),
@@ -91,10 +87,21 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
           outlets_range_impact_km: 0,
           climate_range_impact_km: 3,
           gear_guard_range_impact_km: 1,
-        }],
-      },
-      isLoading: false,
-    }),
+      };
+      return {
+        data: {
+          vehicle_id: 'vehicle-1',
+          generated_at: '2026-05-01T20:00:00Z',
+          source: 'rivian_reported',
+          samples: [
+            sinceParked,
+            // The server saves the start of the window as the parked time of these two.
+            ...mockParkedExtra.windows.map((extra) => ({ ...sinceParked, parked_started_at: '2026-04-30T23:00:00Z', ...extra })),
+          ],
+        },
+        isLoading: false,
+      };
+    },
   };
 });
 
@@ -198,6 +205,8 @@ afterEach(() => {
   mockCollector.running = true;
   mockParkedTotals.kwh = 2.4;
   mockParkedTotals.rangeKm = 8;
+  mockParkedExtra.windows = [];
+  localStorage.clear();
 });
 
 describe('BatteryPhantomDrainPage', () => {
@@ -285,30 +294,57 @@ describe('BatteryPhantomDrainPage', () => {
     expect(headers[0]).toHaveAttribute('aria-sort', 'ascending');
   });
 
-  it('rests as a thin strip when nothing was used, and opens and closes on click', () => {
+  const titleRow = () => screen.getByRole('button', { name: /Parked Energy/ });
+  const openPage = () => render(<BatteryPhantomDrainPage navKey="battery.phantom-drain" slug="battery" title="Phantom Drain" />);
+
+  it('starts closed when nothing was used, and the title row opens and closes it', () => {
     mockParkedTotals.kwh = 0;
     mockParkedTotals.rangeKm = 0;
 
-    render(<BatteryPhantomDrainPage navKey="battery.phantom-drain" slug="battery" title="Phantom Drain" />);
+    openPage();
 
-    const strip = screen.getByTestId('parked-energy-collapsed');
-    expect(strip).toHaveAttribute('aria-expanded', 'false');
-    expect(strip).toHaveTextContent('Nothing used since parked');
+    expect(titleRow()).toHaveAttribute('aria-expanded', 'false');
+    expect(titleRow()).toHaveTextContent('Nothing used since parked');
     expect(screen.queryByTestId('parked-energy-metrics')).not.toBeInTheDocument();
 
-    fireEvent.click(strip);
+    fireEvent.click(titleRow());
+    expect(titleRow()).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByTestId('parked-energy-metrics')).toBeInTheDocument();
-    expect(screen.queryByTestId('parked-energy-collapsed')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse Parked Energy' }));
-    expect(screen.getByTestId('parked-energy-collapsed')).toBeInTheDocument();
+    fireEvent.click(titleRow());
+    expect(screen.queryByTestId('parked-energy-metrics')).not.toBeInTheDocument();
   });
 
-  it('stays open, with no collapse control, when energy was used', () => {
-    render(<BatteryPhantomDrainPage navKey="battery.phantom-drain" slug="battery" title="Phantom Drain" />);
+  it('starts open when energy was used, can be closed, and remembers that', () => {
+    const first = openPage();
 
-    expect(screen.queryByTestId('parked-energy-collapsed')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Collapse Parked Energy' })).not.toBeInTheDocument();
+    expect(titleRow()).toHaveAttribute('aria-expanded', 'true');
+    expect(titleRow().querySelector('button')).toBeNull();
+    fireEvent.click(titleRow());
+    expect(titleRow()).toHaveAttribute('aria-expanded', 'false');
+    expect(titleRow()).toHaveTextContent('2.40 kWh used since parked');
+    expect(localStorage.getItem('rm-parked-energy-open:user-1')).toBe('false');
+
+    first.unmount();
+    openPage();
+    expect(titleRow()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps the panel open and the parked time the same when the window changes', () => {
+    mockParkedExtra.windows = [{ window: '8h', total_kwh: 0 }, { window: '24h', source_at: '2026-05-01T21:00:00Z' }];
+    openPage();
+    const parkedSince = () => screen.getByText(/^Updated /).textContent?.split('Parked since ')[1];
+    const sinceParked = parkedSince();
+    expect(sinceParked).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '8 hours' }));
+    expect(titleRow()).toHaveAttribute('aria-expanded', 'true');
+    expect(parkedSince()).toBe(sinceParked);
+    expect(localStorage.getItem('rm-parked-energy-open:user-1')).toBeNull();
+
+    // This reading arrived without a matching since-parked one, so the time is unknown.
+    fireEvent.click(screen.getByRole('button', { name: '24 hours' }));
+    expect(parkedSince()).toBeUndefined();
   });
 
   it('hides the Parked Energy panel when the Parallax collector is not running', () => {
