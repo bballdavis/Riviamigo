@@ -171,7 +171,7 @@ describe('overview vehicle anchors', () => {
       expect(tire(wheel)).toHaveTextContent(`${psi}psi`);
       expect(tire(wheel)).toHaveAttribute('data-tone', 'danger');
     }
-    expect(screen.queryByText('To Limit')).not.toBeInTheDocument();
+    expect(screen.queryByText('Charged In')).not.toBeInTheDocument();
 
     // The two end badges read their position from the frame, which also centers the unit by them.
     const frame = screen.getByTestId('overview-vehicle-art-frame');
@@ -230,12 +230,12 @@ describe('overview vehicle anchors', () => {
     expect(within(chip).getByRole('button', { name: 'About Charger' })).toBeInTheDocument();
   });
 
-  it('shows time to limit only while charging', () => {
+  it('shows Charged In only while charging', () => {
     overviewMocks.chargerState = 'Charging';
 
     renderOverviewForModel('R1T');
 
-    expect(screen.getByText('To Limit')).toBeInTheDocument();
+    expect(screen.getByText('Charged In')).toBeInTheDocument();
     expect(screen.getByText('1h 35m')).toBeInTheDocument();
   });
 

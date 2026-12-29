@@ -151,9 +151,8 @@ function overallHelp({ efficiency, tagFiltered }: SensorInfoInput): Help {
 }
 
 function coverageHelp({ efficiency }: SensorInfoInput): Help {
-  const average = getEfficiencyDisplay() === 'distance_per_energy' ? 'average efficiency' : 'average consumption';
   return {
-    meaning: `Share of ${distanceWord()} in this range with enough battery data to calculate ${average}.`,
+    meaning: `Share of ${distanceWord()} in this range with enough battery data to calculate average efficiency.`,
     numbers: efficiency && efficiency.total_miles > 0 ? (
       <>
         <InfoNumber>{formatMiles(efficiency.efficiency_miles)}</InfoNumber> of{' '}

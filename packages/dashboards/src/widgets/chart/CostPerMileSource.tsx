@@ -102,11 +102,11 @@ export function CostPerMileSource({ definition, chartDefinition, ctx, height, yR
   return (
     <PeriodBarChart
       renderer="cost-per-mile-bars"
-      label={`Cost per ${distanceUnitWord()}`}
+      label={`Energy cost per ${distanceUnitWord()}`}
       {...bars}
       period={period}
       onPeriodChange={setPeriod}
-      axisLabel={`Cost per ${distanceUnitWord()}`}
+      axisLabel={`Energy cost per ${distanceUnitWord()}`}
       formatAxis={(value) => `$${formatSmartNumber(value, 3)}`}
       height={height}
       loading={isLoading}

@@ -39,7 +39,7 @@ export function OwnershipCompareCard({
             <>
               <span className="block font-semibold text-fg">How the comparison works</span>
               <span className="mt-1 block text-fg-secondary">
-                Every vehicle is driven your miles, month by month, from your purchase date, and pays the same gas
+                Every vehicle is driven your miles, month by month, from your delivery date, and pays the same gas
                 and electricity prices. Turn a vehicle on or off to add or remove its line.
               </span>
               {insight ? <span className="mt-2 block border-t border-border pt-2 text-fg">{insight}</span> : null}

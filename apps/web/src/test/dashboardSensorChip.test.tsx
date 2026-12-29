@@ -299,6 +299,30 @@ describe('dashboard sensor chips', () => {
     expect(sparkline).toHaveAttribute('data-sparkline-point-count', '2');
   });
 
+  // Last 7 days reaches from the same day last week to the end of today: eight days.
+  const lastWeek = { ...defaultCtx, from: '2026-05-01T00:00:00.000Z', to: '2026-05-08T23:59:59.999Z' };
+
+  it.each([
+    ['a built-in card covers the selected range', 'total_miles', { windowDays: 30 }, '8'],
+    ['a card with its own number of days keeps it', 'total_miles', { windowDays: 14 }, '14'],
+    ['a reading such as the odometer keeps its days', 'odometer_miles', { windowDays: 30 }, '30'],
+  ])('daily graph: %s', (_name, definitionId, extra, bars) => {
+    metricMocks.value = { ...metricMocks.value, metric: definitionId };
+    metricMocks.series = [
+      { ts: '2026-05-07T12:00:00Z', value: 40 },
+      { ts: '2026-05-08T12:00:00Z', value: 55 },
+    ];
+    render(
+      <DashboardRenderer
+        config={config(true, false, { chartType: 'daily_delta', metric: definitionId, ...extra }, definitionId, 'Card')}
+        ctx={lastWeek}
+      />
+    );
+
+    expect(screen.getByTestId('sensor-sprite-layer').querySelector('[data-sparkline-point-count]'))
+      .toHaveAttribute('data-sparkline-point-count', bars);
+  });
+
   it('applies the configured curve color', () => {
     render(
       <DashboardRenderer config={config(true, false, { curveColor: 'sky' })} ctx={defaultCtx} />
@@ -544,7 +568,7 @@ describe('dashboard sensor chips', () => {
       metric: 'avg_gross_efficiency',
       value: 333,
       unit: 'Wh/mi',
-      label: 'Avg Gross Efficiency',
+      label: 'Efficiency Without Regen',
       ts: '2026-05-07T00:00:00Z',
     };
     metricMocks.series = [
@@ -557,7 +581,7 @@ describe('dashboard sensor chips', () => {
 
     render(
       <DashboardRenderer
-        config={config(true, false, {}, 'avg_gross_efficiency', 'Avg Gross Efficiency')}
+        config={config(true, false, {}, 'avg_gross_efficiency', 'Efficiency Without Regen')}
         ctx={defaultCtx}
       />
     );
@@ -680,9 +704,9 @@ describe('dashboard sensor chips', () => {
       coverage_percent: 99,
     };
 
-    render(<DashboardRenderer config={config(false, false, {}, 'avg_efficiency', 'Avg Consumption')} ctx={defaultCtx} />);
+    render(<DashboardRenderer config={config(false, false, {}, 'avg_efficiency', 'Avg Efficiency')} ctx={defaultCtx} />);
 
-    act(() => screen.getByRole('button', { name: 'About Avg Consumption' }).focus());
+    act(() => screen.getByRole('button', { name: 'About Avg Efficiency' }).focus());
     expect(screen.getByRole('tooltip')).toHaveTextContent('Miles driven ÷ estimated battery energy used, across all trips in this range.');
     expect(screen.getByRole('tooltip')).toHaveTextContent('Based on 1,200 mi of 1,211 mi driven');
   });

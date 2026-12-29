@@ -52,8 +52,8 @@ import { IconPicker } from './IconPicker';
 import { LinkedChartField } from './LinkedChartField';
 import { LinkedTableField, offersLinkedTable } from './LinkedTableField';
 import { resolveIconId } from './iconMigration';
+import { DEFAULT_WINDOW_DAYS, followsDateRange } from './dailyDelta';
 
-const DEFAULT_WINDOW_DAYS = 30;
 
 /** Drawer background color — matches EditorDrawer's --rm-bg. Fields stack on top. */
 const FIELD_BG = 'bg-bg-elevated';
@@ -104,6 +104,7 @@ export function WidgetEditForm({
   const palette = useDocumentPalette();
   const automaticCurveColor = getChartColor(resolveSensorColorToken(metric, sensorDefinition, palette));
   const chartType = typeof options.chartType === 'string' ? options.chartType : sensorDefinition?.chartType ?? 'line';
+  const timeframeScope = typeof options.timeframeScope === 'string' ? options.timeframeScope : sensorDefinition?.timeframeScope ?? 'range';
   const curveColor = normalizeChartColor(options.curveColor);
   const timeFilterSupported = supportsSpriteTimeFilter(chartType);
   const timeFilter = normalizeTimeFilter(
@@ -532,7 +533,11 @@ export function WidgetEditForm({
                   />
                 </Field>
                 {chartType === 'daily_delta' ? (
-                  <Field label={`Show last ${windowDays} day${windowDays === 1 ? '' : 's'}`}>
+                  <Field
+                    label={dataSource === 'metric' && followsDateRange(metric, timeframeScope, windowDays)
+                      ? `Show last N days (${DEFAULT_WINDOW_DAYS} = the selected date range)`
+                      : `Show last ${windowDays} day${windowDays === 1 ? '' : 's'}`}
+                  >
                     <input
                       type="number"
                       min={1}

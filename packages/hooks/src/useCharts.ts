@@ -56,6 +56,11 @@ function readNullableString(record: JsonRecord, camel: string, snake: string): s
   return value == null ? null : typeof value === 'string' ? value : null;
 }
 
+/** A saved copy of the bundled chart keeps the name it had; a name someone wrote stays. */
+function currentChartName(slug: string, name: string): string {
+  return slug === 'cost-per-mile' && name === 'Cost per Mile' ? 'Energy Cost per Mile' : name;
+}
+
 function normalizeChartRecord(raw: unknown): ChartRecord {
   const record = isRecord(raw) ? raw : {};
   const config = isRecord(record.config) ? record.config : {};
@@ -64,7 +69,7 @@ function normalizeChartRecord(raw: unknown): ChartRecord {
     id: readString(record, 'id', 'id') || '',
     ownerId: readNullableString(record, 'ownerId', 'owner_id'),
     slug: readString(record, 'slug', 'slug') ?? '',
-    name: readString(record, 'name', 'name') ?? '',
+    name: currentChartName(readString(record, 'slug', 'slug') ?? '', readString(record, 'name', 'name') ?? ''),
     isDefault: readBoolean(record, 'isDefault', 'is_default', false),
     isLocked: readBoolean(record, 'isLocked', 'is_locked', false),
     isEnabled: readBoolean(record, 'isEnabled', 'is_enabled', true),
