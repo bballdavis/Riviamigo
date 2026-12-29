@@ -70,7 +70,7 @@ pub fn start_reconciliation_worker(pool: PgPool) -> tokio::task::JoinHandle<()> 
 /// Run now both use this.
 pub async fn run_catch_up_pass(pool: &PgPool) -> Result<JobOutcome> {
     let client = Client::builder().timeout(Duration::from_secs(20)).build()?;
-    let sessions = reconcile_locations(pool, &client).await;
+    let places = reconcile_locations(pool, &client).await;
     let addresses = backfill_trip_addresses(pool, &client, None).await;
     let weather = enqueue_trip_weather_enrichment(pool, None).await;
     let (trips, weather) = match (addresses, weather) {
@@ -84,17 +84,42 @@ pub async fn run_catch_up_pass(pool: &PgPool) -> Result<JobOutcome> {
             anyhow::bail!(errors.join("; "));
         }
     };
-    Ok(catch_up_outcome(trips, sessions, weather))
+    Ok(catch_up_outcome(places, trips, weather))
+}
+
+/// What the coordinate and saved-place steps of a pass did.
+#[derive(Debug, Default)]
+struct LocationSteps {
+    trip_places: BackfillStats,
+    sessions: BackfillStats,
+    /// Steps that stopped on an error, in the words the job result uses.
+    failed_steps: Vec<&'static str>,
+}
+
+impl LocationSteps {
+    fn finished(&mut self, step: &'static str, result: Result<BackfillStats>) -> BackfillStats {
+        result.unwrap_or_else(|error| {
+            warn!(step, error = ?error, "location catch-up step failed");
+            self.failed_steps.push(step);
+            BackfillStats::default()
+        })
+    }
 }
 
 fn catch_up_outcome(
+    places: LocationSteps,
     trips: BackfillStats,
-    sessions: BackfillStats,
     weather: BackfillStats,
 ) -> JobOutcome {
-    let addresses_filled = trips.filled + sessions.filled;
-    let failed = trips.failed + sessions.failed + weather.failed;
+    let LocationSteps {
+        trip_places,
+        sessions,
+        failed_steps,
+    } = places;
+    let addresses_filled = trips.filled + sessions.filled - sessions.saved_places;
+    let failed_rows = trip_places.failed + trips.failed + sessions.failed + weather.failed;
     let mut parts = vec![
+        saved_place_matches(trip_places.saved_places, sessions.saved_places),
         format!(
             "{} filled",
             maintenance_jobs::count(addresses_filled, "address", "addresses")
@@ -104,38 +129,55 @@ fn catch_up_outcome(
             maintenance_jobs::count(weather.filled, "weather lookup", "weather lookups")
         ),
     ];
-    if failed > 0 {
-        parts.push(format!("{failed} failed"));
+    if failed_rows > 0 {
+        parts.push(format!("{failed_rows} failed"));
+    }
+    if !failed_steps.is_empty() {
+        parts.push(format!("couldn't finish {}", failed_steps.join(", ")));
     }
     JobOutcome {
-        processed: trips.scanned + sessions.scanned + weather.scanned,
-        changed: addresses_filled + weather.filled,
-        failed,
+        processed: trip_places.scanned + trips.scanned + sessions.scanned + weather.scanned,
+        changed: trip_places.saved_places + trips.filled + sessions.filled + weather.filled,
+        failed: failed_rows + failed_steps.len(),
         summary: parts.join(" · "),
     }
 }
 
+fn saved_place_matches(trips: usize, sessions: usize) -> String {
+    let mut matched = Vec::new();
+    if trips > 0 || sessions == 0 {
+        matched.push(maintenance_jobs::count(trips, "trip", "trips"));
+    }
+    if sessions > 0 {
+        matched.push(maintenance_jobs::count(
+            sessions,
+            "charging session",
+            "charging sessions",
+        ));
+    }
+    let places = if trips + sessions == 1 {
+        "a saved place"
+    } else {
+        "saved places"
+    };
+    format!("{} matched to {places}", matched.join(" and "))
+}
+
 /// Fill missing coordinates, then saved-place matches, for trips and charge
-/// sessions. Each step logs its own failure so one bad step cannot starve the
-/// others; the address pass that follows picks up any trips still unresolved.
-/// Returns what the charging-session address step did.
-async fn reconcile_locations(pool: &PgPool, client: &Client) -> BackfillStats {
-    if let Err(error) = backfill_trip_coordinates(pool, None).await {
-        warn!(error = ?error, "trip coordinate catch-up failed");
-    }
-    if let Err(error) = backfill_trip_geofence_matches(pool, None).await {
-        warn!(error = ?error, "trip geofence catch-up failed");
-    }
-    if let Err(error) = backfill_charge_session_coordinates(pool, None).await {
-        warn!(error = ?error, "charge session coordinate catch-up failed");
-    }
-    match backfill_charge_session_locations(pool, client, None).await {
-        Ok(stats) => stats,
-        Err(error) => {
-            warn!(error = ?error, "charge session location catch-up failed");
-            BackfillStats::default()
-        }
-    }
+/// sessions. A step that fails is logged and named in the result, so one bad
+/// step cannot starve the others; the address pass that follows picks up any
+/// trips still unresolved.
+async fn reconcile_locations(pool: &PgPool, client: &Client) -> LocationSteps {
+    let mut steps = LocationSteps::default();
+    let result = backfill_trip_coordinates(pool, None).await;
+    steps.finished("trip coordinates", result);
+    let result = backfill_trip_geofence_matches(pool, None).await;
+    steps.trip_places = steps.finished("trip saved places", result);
+    let result = backfill_charge_session_coordinates(pool, None).await;
+    steps.finished("charging session coordinates", result);
+    let result = backfill_charge_session_locations(pool, client, None).await;
+    steps.sessions = steps.finished("charging session places", result);
+    steps
 }
 
 /// Step-boundary counts for one backfill pass. Per-row outcomes are logged
@@ -146,6 +188,7 @@ fn log_backfill_step(step: &'static str, vehicle_id: Option<Uuid>, stats: Backfi
         vehicle_id = vehicle_id.map(|id| id.to_string()),
         scanned = stats.scanned,
         filled = stats.filled,
+        saved_places = stats.saved_places,
         failed = stats.failed,
         skipped = stats.skipped,
         "catch-up step complete"
@@ -158,6 +201,8 @@ pub struct BackfillStats {
     pub filled: usize,
     pub failed: usize,
     pub skipped: usize,
+    /// Of `filled`, the rows matched to a saved place.
+    pub saved_places: usize,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -206,6 +251,8 @@ pub struct TripEnrichmentDiagnosticsRow {
 struct TripLocationRow {
     id: Uuid,
     vehicle_id: Uuid,
+    start_geofence_id: Option<Uuid>,
+    end_geofence_id: Option<Uuid>,
     start_lat: Option<f64>,
     start_lng: Option<f64>,
     end_lat: Option<f64>,
@@ -424,7 +471,8 @@ pub async fn backfill_trip_geofence_matches(
     vehicle_id: Option<Uuid>,
 ) -> Result<BackfillStats> {
     let trips = sqlx::query_as::<_, TripLocationRow>(
-        r#"SELECT id, vehicle_id, start_lat, start_lng, end_lat, end_lng
+        r#"SELECT id, vehicle_id, start_geofence_id, end_geofence_id,
+                  start_lat, start_lng, end_lat, end_lng
            FROM riviamigo.trips
            WHERE ($1::uuid IS NULL OR vehicle_id = $1)
              AND (
@@ -481,6 +529,11 @@ pub async fn backfill_trip_geofence_matches(
             MatchedLocation::none()
         };
 
+        // An end that already has a place is looked up again but is not news,
+        // or every pass would report the same trip as matched.
+        let newly_matched = (trip.start_geofence_id.is_none() && start_match.geofence_id.is_some())
+            || (trip.end_geofence_id.is_none() && end_match.geofence_id.is_some());
+
         if start_match.geofence_id.is_none() && end_match.geofence_id.is_none() {
             stats.skipped += 1;
             continue;
@@ -518,7 +571,12 @@ pub async fn backfill_trip_geofence_matches(
         )
         .await?;
 
-        stats.filled += 1;
+        if newly_matched {
+            stats.filled += 1;
+            stats.saved_places += 1;
+        } else {
+            stats.skipped += 1;
+        }
     }
 
     log_backfill_step("trip geofences", vehicle_id, stats);
@@ -605,6 +663,7 @@ pub async fn backfill_charge_session_geofence_matches(
         .await?;
 
         stats.filled += 1;
+        stats.saved_places += 1;
     }
 
     log_backfill_step("charge session geofences", vehicle_id, stats);
@@ -989,6 +1048,7 @@ pub async fn backfill_charge_session_locations(
             if let Err(err) = recompute_charge_session_cost(pool, session.id).await {
                 warn!(session_id = %session.id, error = ?err, "charge session cost recompute failed");
             }
+            stats.saved_places += 1;
         }
 
         stats.filled += 1;
@@ -1351,4 +1411,67 @@ async fn upsert_charge_session_user_annotation(
 
 fn has_usable_coordinate_pair(lat: Option<f64>, lng: Option<f64>) -> bool {
     matches!((lat, lng), (Some(lat), Some(lng)) if !(lat == 0.0 && lng == 0.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stats(filled: usize, saved_places: usize) -> BackfillStats {
+        BackfillStats {
+            scanned: filled,
+            filled,
+            saved_places,
+            ..BackfillStats::default()
+        }
+    }
+
+    fn summary(trip_places: usize, sessions: BackfillStats) -> String {
+        let places = LocationSteps {
+            trip_places: stats(trip_places, trip_places),
+            sessions,
+            ..LocationSteps::default()
+        };
+        catch_up_outcome(places, stats(0, 0), stats(0, 0)).summary
+    }
+
+    #[test]
+    fn result_reports_saved_place_matches_apart_from_addresses() {
+        assert_eq!(
+            summary(2, stats(0, 0)),
+            "2 trips matched to saved places · 0 addresses filled · 0 weather lookups queued"
+        );
+        assert_eq!(
+            summary(1, stats(0, 0)),
+            "1 trip matched to a saved place · 0 addresses filled · 0 weather lookups queued"
+        );
+        assert_eq!(
+            summary(0, stats(3, 1)),
+            "1 charging session matched to a saved place · 2 addresses filled · 0 weather lookups queued"
+        );
+        assert_eq!(
+            summary(2, stats(2, 2)),
+            "2 trips and 2 charging sessions matched to saved places · 0 addresses filled · 0 weather lookups queued"
+        );
+        assert_eq!(
+            summary(0, stats(0, 0)),
+            "0 trips matched to saved places · 0 addresses filled · 0 weather lookups queued"
+        );
+    }
+
+    #[test]
+    fn result_names_the_steps_that_failed() {
+        let mut places = LocationSteps::default();
+        places.finished(
+            "trip saved places",
+            Err(anyhow::anyhow!("database went away")),
+        );
+        places.finished("charging session places", Ok(stats(0, 0)));
+        let outcome = catch_up_outcome(places, stats(0, 0), stats(0, 0));
+        assert_eq!(outcome.failed, 1);
+        assert_eq!(
+            outcome.summary,
+            "0 trips matched to saved places · 0 addresses filled · 0 weather lookups queued · couldn't finish trip saved places"
+        );
+    }
 }
