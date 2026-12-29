@@ -13,7 +13,7 @@ use crate::{
     errors::AppError,
     services::{
         external_connections as connections,
-        outbound::{outbound_client_for_url, read_response_limited},
+        outbound::{outbound_client_for_url, read_response_limited, riviamigo_user_agent},
     },
 };
 
@@ -191,6 +191,15 @@ fn decrypt_api_key(age_key: &str, encrypted: Option<&[u8]>) -> Option<String> {
     }
 }
 
+/// A request to the price provider, used by the download and by the
+/// connection test in Settings. EIA answers 403 without a User-Agent that
+/// carries a link.
+pub fn fuel_price_get(client: &reqwest::Client, endpoint: Url) -> reqwest::RequestBuilder {
+    client
+        .get(endpoint)
+        .header(reqwest::header::USER_AGENT, riviamigo_user_agent())
+}
+
 /// The download request. Its own timeout replaces the outbound client's 20 s
 /// limit, which would otherwise end a slow EIA answer long before
 /// [`FUEL_PRICE_FETCH_TIMEOUT`].
@@ -198,7 +207,7 @@ pub(super) fn fuel_price_request(
     client: &reqwest::Client,
     endpoint: Url,
 ) -> reqwest::RequestBuilder {
-    client.get(endpoint).timeout(FUEL_PRICE_FETCH_TIMEOUT)
+    fuel_price_get(client, endpoint).timeout(FUEL_PRICE_FETCH_TIMEOUT)
 }
 
 async fn fetch_fuel_prices(

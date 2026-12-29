@@ -13,7 +13,7 @@ mod settings;
 mod usage;
 
 pub use fuel_prices::{
-    fuel_price_endpoint, fuel_prices, parse_fuel_prices, FuelPriceMonth, FuelPrices,
+    fuel_price_endpoint, fuel_price_get, fuel_prices, parse_fuel_prices, FuelPriceMonth, FuelPrices,
 };
 pub use labels::clean_label;
 pub use lookup::{

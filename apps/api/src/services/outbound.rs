@@ -257,6 +257,26 @@ pub async fn resolve_outbound(
     })
 }
 
+/// Riviamigo's own User-Agent: the running build and a link to the project.
+/// Some providers refuse a request that has none, or one without a link. The
+/// outbound client does not set it, so a request that needs it adds it.
+pub fn riviamigo_user_agent() -> String {
+    user_agent_for(std::env::var("RIVIAMIGO_BUILD_VERSION").ok())
+}
+
+fn user_agent_for(build_version: Option<String>) -> String {
+    let version = build_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|version| {
+            !version.is_empty()
+                && *version != "unknown"
+                && version.chars().all(|c| c.is_ascii_graphic())
+        })
+        .unwrap_or(env!("CARGO_PKG_VERSION"));
+    format!("Riviamigo/{version} (+https://github.com/bballdavis/Riviamigo)")
+}
+
 pub async fn outbound_client_for_url(
     url: &Url,
     allowlist: &[IpNet],
@@ -317,6 +337,21 @@ pub fn validate_addresses(addresses: &[SocketAddr], allowlist: &[IpNet]) -> Resu
 mod tests {
     use super::*;
     use std::future::IntoFuture;
+    #[test]
+    fn user_agent_names_the_running_build_and_links_to_the_project() {
+        assert_eq!(
+            user_agent_for(Some(" 2026.12.13 ".into())),
+            "Riviamigo/2026.12.13 (+https://github.com/bballdavis/Riviamigo)"
+        );
+        let fallback = format!(
+            "Riviamigo/{} (+https://github.com/bballdavis/Riviamigo)",
+            env!("CARGO_PKG_VERSION")
+        );
+        for unusable in [None, Some(""), Some("unknown"), Some("2026\n1")] {
+            assert_eq!(user_agent_for(unusable.map(String::from)), fallback);
+        }
+    }
+
     #[test]
     fn classifies_every_resolved_address_and_mapped_ipv4() {
         let allowlist = vec!["192.168.1.0/24".parse().unwrap()];

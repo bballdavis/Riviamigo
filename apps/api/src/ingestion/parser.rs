@@ -206,13 +206,13 @@ pub fn parse_ws_message(raw: &str, vehicle_id: Uuid) -> Result<Option<TelemetryE
             .map(|s| matches!(s.to_lowercase().as_str(), "ok" | "safe")),
         defrost_active: extract_str(state, "/defrostDefogStatus/value")
             .map(|s| matches!(s.to_lowercase().as_str(), "on" | "active")),
-        steering_wheel_heat: extract_i32(state, "/steeringWheelHeat/value"),
-        seat_fl_heat: extract_i32(state, "/seatFrontLeftHeat/value"),
-        seat_fr_heat: extract_i32(state, "/seatFrontRightHeat/value"),
-        seat_rl_heat: extract_i32(state, "/seatRearLeftHeat/value"),
-        seat_rr_heat: extract_i32(state, "/seatRearRightHeat/value"),
-        seat_fl_vent: extract_i32(state, "/seatFrontLeftVent/value"),
-        seat_fr_vent: extract_i32(state, "/seatFrontRightVent/value"),
+        steering_wheel_heat: extract_level(state, "/steeringWheelHeat/value"),
+        seat_fl_heat: extract_level(state, "/seatFrontLeftHeat/value"),
+        seat_fr_heat: extract_level(state, "/seatFrontRightHeat/value"),
+        seat_rl_heat: extract_level(state, "/seatRearLeftHeat/value"),
+        seat_rr_heat: extract_level(state, "/seatRearRightHeat/value"),
+        seat_fl_vent: extract_level(state, "/seatFrontLeftVent/value"),
+        seat_fr_vent: extract_level(state, "/seatFrontRightVent/value"),
         tonneau_locked: extract_locked(state, "/closureTonneauLocked/value"),
         tonneau_closed: extract_closed(state, "/closureTonneauClosed/value"),
         side_bin_left_locked: extract_locked(state, "/closureSideBinLeftLocked/value"),
@@ -391,6 +391,21 @@ fn extract_f64(v: &Value, ptr: &str) -> Option<f64> {
 
 fn extract_i32(v: &Value, ptr: &str) -> Option<i32> {
     v.pointer(ptr)?.as_i64().and_then(|n| i32::try_from(n).ok())
+}
+
+/// A seat or steering wheel heat or vent level. Rivian sends it as text,
+/// "Off" or "Level_1" to "Level_3"; a plain number is taken as it is.
+fn extract_level(v: &Value, ptr: &str) -> Option<i32> {
+    match v.pointer(ptr)? {
+        Value::String(value) => match value.to_ascii_lowercase().as_str() {
+            "off" => Some(0),
+            "level_1" => Some(1),
+            "level_2" => Some(2),
+            "level_3" => Some(3),
+            _ => None,
+        },
+        _ => extract_i32(v, ptr),
+    }
 }
 
 fn extract_bool(v: &Value, ptr: &str) -> Option<bool> {
@@ -845,6 +860,55 @@ mod tests {
         assert_eq!(ev.closure_frunk_closed, Some(false));
         assert_eq!(ev.ota_status.as_deref(), Some("up_to_date"));
         assert_eq!(ev.ota_current_version.as_deref(), Some("2024.11.02"));
+    }
+
+    #[test]
+    fn parses_heat_and_vent_levels_sent_as_text_or_numbers() {
+        let parse = |value: serde_json::Value| {
+            let fields: serde_json::Map<_, _> = [
+                "steeringWheelHeat",
+                "seatFrontLeftHeat",
+                "seatFrontRightHeat",
+                "seatRearLeftHeat",
+                "seatRearRightHeat",
+                "seatFrontLeftVent",
+                "seatFrontRightVent",
+            ]
+            .into_iter()
+            .map(|field| (field.to_string(), serde_json::json!({ "value": value })))
+            .collect();
+            let msg = serde_json::json!({
+                "type": "next",
+                "payload": { "data": { "vehicleState": fields } }
+            })
+            .to_string();
+            let ev = parse_ws_message(&msg, vid()).unwrap().unwrap();
+            let levels = [
+                ev.steering_wheel_heat,
+                ev.seat_fl_heat,
+                ev.seat_fr_heat,
+                ev.seat_rl_heat,
+                ev.seat_rr_heat,
+                ev.seat_fl_vent,
+                ev.seat_fr_vent,
+            ];
+            assert!(levels.iter().all(|level| *level == levels[0]), "{levels:?}");
+            levels[0]
+        };
+        for (value, expected) in [
+            (serde_json::json!("Off"), Some(0)),
+            (serde_json::json!("OFF"), Some(0)),
+            (serde_json::json!("Level_1"), Some(1)),
+            (serde_json::json!("level_2"), Some(2)),
+            (serde_json::json!("LEVEL_3"), Some(3)),
+            (serde_json::json!(0), Some(0)),
+            (serde_json::json!(2), Some(2)),
+            (serde_json::json!("Level_4"), None),
+            (serde_json::json!("unavailable"), None),
+            (serde_json::json!(null), None),
+        ] {
+            assert_eq!(parse(value.clone()), expected, "{value}");
+        }
     }
 
     #[test]
