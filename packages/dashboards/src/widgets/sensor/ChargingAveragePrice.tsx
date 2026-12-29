@@ -16,7 +16,8 @@ export function ChargingAveragePrice({
   ctx: WidgetCtx;
   children: (line: string | null) => React.ReactNode;
 }) {
-  const { data } = useChargingChartSeries(ctx.vehicleId, ctx.from, ctx.to);
-  const price = pricePerKwh(data?.daily_sessions ?? []);
+  const { data, isPlaceholderData } = useChargingChartSeries(ctx.vehicleId, ctx.from, ctx.to);
+  // While a new range or vehicle loads, the data is still the last one's.
+  const price = isPlaceholderData ? null : pricePerKwh(data?.daily_sessions ?? []);
   return <>{children(price == null ? null : `${formatCurrency(price)}/kWh avg`)}</>;
 }

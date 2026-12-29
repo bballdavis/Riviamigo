@@ -8,8 +8,12 @@ function storageKey(userId: string | null | undefined) {
 
 function readPreference(userId: string | null | undefined): boolean | null {
   if (typeof window === 'undefined') return null;
-  const saved = window.localStorage.getItem(storageKey(userId));
-  return saved === null ? null : saved === 'true';
+  try {
+    const saved = window.localStorage.getItem(storageKey(userId));
+    return saved === null ? null : saved === 'true';
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -27,7 +31,11 @@ export function useParkedEnergyOpenPreference(userId: string | null | undefined)
   const updateOpen = React.useCallback((next: boolean) => {
     setOpen(next);
     if (typeof window === 'undefined') return;
-    window.localStorage.setItem(storageKey(userId), String(next));
+    try {
+      window.localStorage.setItem(storageKey(userId), String(next));
+    } catch {
+      // Without storage the panel still opens and closes; it is just not remembered.
+    }
   }, [userId]);
 
   return [open, updateOpen] as const;

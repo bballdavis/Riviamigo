@@ -454,7 +454,12 @@ function SensorChip({ instance, ctx, costOf }: { instance: WidgetInstance; ctx: 
     />
   );
 
-  if (instance.definitionId === 'charging_total_cost') {
+  // A card pointed at another figure keeps its id, and the average is not about that figure.
+  const showsTotalCost = instance.definitionId === 'charging_total_cost'
+    && options.dataSource === 'chargingSummary'
+    && options.valuePath === 'total_cost_usd'
+    && !options.valueFormula;
+  if (showsTotalCost) {
     return (
       <ChargingAveragePrice ctx={ctx}>
         {(line) => (

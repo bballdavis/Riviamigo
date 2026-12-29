@@ -89,20 +89,34 @@ export interface AppDateParts {
   second: number;
 }
 
+let appPartsFormat: { timezone: string; format: Intl.DateTimeFormat } | null = null;
+
+/** Kept between calls: a graph reads the parts of every trip, and a formatter is slow to make. */
+function appPartsFormatter(): Intl.DateTimeFormat {
+  const timezone = getAppTimezone();
+  if (appPartsFormat?.timezone !== timezone) {
+    appPartsFormat = {
+      timezone,
+      format: new Intl.DateTimeFormat('en-US', {
+        timeZone: timezone,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      }),
+    };
+  }
+  return appPartsFormat.format;
+}
+
 export function getAppDateParts(value: Date | string | number): AppDateParts | null {
   const date = asDate(value);
   if (Number.isNaN(date.getTime())) return null;
 
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: getAppTimezone(),
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(date);
+  const parts = appPartsFormatter().formatToParts(date);
   const values = Object.fromEntries(parts.map((part) => [part.type, Number(part.value)]));
   if (!values.year || !values.month || !values.day || values.hour === undefined) return null;
   return {

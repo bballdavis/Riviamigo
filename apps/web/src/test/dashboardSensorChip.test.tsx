@@ -107,6 +107,10 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
     useChargingSummaryDetails: () => ({ data: undefined, isError: false }),
     useCurrentVehicleStatus: () => ({ data: metricMocks.vehicleStatus, isLoading: false }),
     useMetricCatalog: () => ({ data: [] }),
+    useChargingChartSeries: () => ({
+      data: { daily: [], daily_sessions: [{ cost_usd: 12.6, energy_added_kwh: 30 }] },
+      isPlaceholderData: false,
+    }),
   };
 });
 
@@ -482,6 +486,37 @@ describe('dashboard sensor chips', () => {
       expect(chip.querySelector('.font-mono')).toHaveAttribute('style', expect.stringContaining(`var(--rm-${token}-text)`));
       view.unmount();
     }
+  });
+
+  it('adds the average price to Total Cost, and not to a card pointed at another figure', () => {
+    metricMocks.chargingSummary = {
+      session_count: 6,
+      total_energy_kwh: 240,
+      total_cost_usd: 48,
+      home_kwh: 180,
+      away_kwh: 60,
+      unknown_location_kwh: 20,
+      ac_kwh: 120,
+      dc_kwh: 120,
+      charging_cycles: 4,
+      charging_efficiency_pct: 92.5,
+      max_charge_rate_kw: 164.2,
+      max_charge_limit_pct: 85,
+    };
+    const totalCost = (options: Record<string, unknown>) => render(
+      <DashboardRenderer config={config(false, false, { metric: '', ...options }, 'charging_total_cost', 'Total Cost')} ctx={defaultCtx} />
+    );
+
+    const view = totalCost({});
+    expect(screen.getByText('$0.42/kWh avg')).toBeInTheDocument();
+    view.unmount();
+
+    const other = totalCost({ valuePath: 'total_energy_kwh' });
+    expect(screen.queryByText('$0.42/kWh avg')).not.toBeInTheDocument();
+    other.unmount();
+
+    totalCost({ valueFormula: '[total_cost_usd] / [session_count]' });
+    expect(screen.queryByText('$0.42/kWh avg')).not.toBeInTheDocument();
   });
 
   it('shows an empty sprite state for sparse bounded range data instead of falling back to latest', () => {

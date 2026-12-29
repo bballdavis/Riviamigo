@@ -230,7 +230,7 @@ export function OwnershipDashboard({ vehicleId, ownLabel }: { vehicleId: string;
           title="Add what you paid"
           description={
             data.can_edit
-              ? 'Enter the purchase price and date to see what the vehicle has cost and how other cars compare.'
+              ? 'Enter the purchase price and delivery date to see what the vehicle has cost and how other cars compare.'
               : 'The vehicle owner has not entered a purchase price yet.'
           }
           {...(data.can_edit ? { action: { label: 'Open Ownership settings', onClick: openSettings } } : {})}

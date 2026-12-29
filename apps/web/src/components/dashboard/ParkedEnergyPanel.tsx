@@ -60,7 +60,7 @@ export function ParkedEnergyPanel({
   const userId = useAuth((state) => state.userId);
   const [savedOpen, setSavedOpen] = useParkedEnergyOpenPreference(userId);
   const [startsOpen, setStartsOpen] = React.useState<boolean | null>(null);
-  if (startsOpen === null && data) {
+  if (startsOpen === null && samples.length > 0) {
     setStartsOpen(!isIdleSample(sample ?? samples.find((candidate) => candidate.window === preferred) ?? null));
   }
   const open = savedOpen ?? startsOpen ?? false;
