@@ -162,7 +162,18 @@ switch between related charts. In its settings:
   group of its own. Its chart uses the Battery group.
 - **Default chart** is the chart the widget opens on.
 - **Show chart dropdown inside widget** turns the dropdown on or off.
-- **Available charts** picks exactly which charts the dropdown lists.
+- **Available charts** picks exactly which charts the dropdown lists. With a
+  **Group**, you choose from the charts assigned to it, including your own from
+  **Settings > Charts**. Every chart starts ticked.
+
+While every chart is ticked, charts added to the group later show up in the
+dropdown by themselves. Once you untick one, later additions appear in
+**Available charts** unticked, for you to add. Tick them all to follow the
+group again. At least one chart always stays ticked, and with only one the
+dropdown is hidden. Changing the **Group** ticks every chart in the new one.
+If you untick the **Default chart**, the first ticked chart takes its place.
+Someone who can't see any of the ticked charts, because they are disabled or
+are your personal charts, gets the whole group.
 
 Outside edit mode, you can also hover a chart in the dropdown and click its
 star to make it your default for that widget. The choice is saved to your
@@ -205,9 +216,9 @@ ones, or add links yourself:
    none, the setting is unavailable and says "Add a Charts widget to this
    dashboard to link a chart."
 3. Pick the **Chart**. The list holds only the charts that section's dropdown
-   offers for its **Group**, including your own charts from **Settings >
-   Charts** assigned to that group. Choose another section and the list
-   changes with it.
+   lists: the ones ticked in its **Available charts**, including your own charts
+   from **Settings > Charts** assigned to its **Group**. Choose another section
+   and the list changes with it.
 4. Press **Save** in the drawer's top bar.
 
 Outside edit mode, a linked chip shows a small chart icon after its title and a
@@ -238,8 +249,8 @@ or to a table, so choosing one removes the other.
 
 ### When a link stops working
 
-If the chart widget is later removed or hidden, or the chart is disabled or
-no longer assigned to the widget's group, the chip goes back to a plain chip
+If the chart widget is later removed or hidden, or the chart is disabled,
+unticked in **Available charts**, or no longer assigned to the widget's group, the chip goes back to a plain chip
 with no link and no error. Your own charts are only on your account, so a
 chip linked to one acts as a plain chip for everyone else. The chip's settings
 show a link like this as **Missing section** or **Missing chart**, with
