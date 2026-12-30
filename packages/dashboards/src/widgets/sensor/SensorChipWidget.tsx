@@ -145,8 +145,10 @@ function readOptions(instance: WidgetInstance, automaticColor: ChartColorToken =
     inlineSecondaryUnit: options.inlineSecondaryUnit ?? definition.inlineSecondaryUnit ?? null,
     inlineSecondaryPrefix: options.inlineSecondaryPrefix ?? definition.inlineSecondaryPrefix ?? '',
     secondaryTemplate: options.secondaryTemplate ?? definition.secondaryTemplate ?? '',
-    // Cards added before their definition had help text stored it empty.
-    helpText: options.helpText || definition.helpText || '',
+    // Cards added before their definition had help text stored it empty, and
+    // ones added since may store an earlier wording of it.
+    helpText: (definition.pastHelpText?.includes(options.helpText ?? '') ? '' : options.helpText)
+      || definition.helpText || '',
     labelSuffix: options.labelSuffix ?? definition.labelSuffix ?? '',
     showSprite: options.showSprite ?? true,
     showSubtitle: options.showSubtitle ?? false,

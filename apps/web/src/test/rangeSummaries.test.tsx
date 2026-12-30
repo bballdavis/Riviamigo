@@ -38,6 +38,7 @@ const chargingBody = {
   sessions: {
     session_count: 4,
     energy_session_count: 3,
+    empty_session_count: 1,
     total_energy_kwh: 60,
     average_kwh: 15,
     smallest: { energy_kwh: 0, session },
@@ -142,13 +143,13 @@ describe('range summary hooks', () => {
 
     respondWith({
       max_charge_limit: null, current_charge_limit: null, charge_efficiency: null, max_charge_rate: null,
-      sessions: { session_count: 0, energy_session_count: 0, total_energy_kwh: 0, average_kwh: null, smallest: null, largest: null },
+      sessions: { session_count: 0, energy_session_count: 0, empty_session_count: 0, total_energy_kwh: 0, average_kwh: null, smallest: null, largest: null },
     });
     const charging = renderHook(() => useChargingSummaryDetails('vehicle-1', FROM, TO, true), { wrapper: wrapper() });
     await waitFor(() => expect(charging.result.current.isSuccess).toBe(true));
     expect(charging.result.current.data).toEqual({
       max_charge_limit: null, current_charge_limit: null, charge_efficiency: null, max_charge_rate: null,
-      sessions: { session_count: 0, energy_session_count: 0, total_energy_kwh: 0, average_kwh: null, smallest: null, largest: null },
+      sessions: { session_count: 0, energy_session_count: 0, empty_session_count: 0, total_energy_kwh: 0, average_kwh: null, smallest: null, largest: null },
     });
   });
 

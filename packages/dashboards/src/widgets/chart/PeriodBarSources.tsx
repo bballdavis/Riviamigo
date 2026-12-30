@@ -86,6 +86,11 @@ const ENERGY_LABELS: Record<keyof EnergyParts, string> = {
   unsplit: 'Not split',
 };
 
+/** The sessions that count: those that added energy. Sums keep them all. */
+function charges(sessions: readonly ChargingChartSessionPoint[]) {
+  return sessions.filter((session) => session.counts_as_charge !== false);
+}
+
 export function buildEnergyBars(
   sessions: readonly ChargingChartSessionPoint[],
   period: ChartPeriod,
@@ -123,7 +128,7 @@ export function buildEnergyBars(
         summary: items.length > 0
           ? [
               { label: 'Delivered', value: formatKwh(total), cells: [total > 0 ? '100%' : '—'] },
-              { label: 'Sessions', value: String(items.length) },
+              { label: 'Sessions', value: String(charges(items).length) },
               ...(efficiency != null ? [{ label: 'Charge efficiency', value: formatPercent(efficiency, 0) }] : []),
             ]
           : [],
@@ -196,7 +201,7 @@ function costCells(sessions: readonly ChargingChartSessionPoint[]) {
   return [
     formatNumber(sum(sessions, (session) => session.energy_added_kwh), 1),
     perKwh != null ? formatCurrency(perKwh) : '—',
-    String(sessions.length),
+    String(charges(sessions).length),
   ];
 }
 
@@ -210,7 +215,7 @@ export function buildCostBars(
     const priced = items.filter((item) => item.cost_usd != null);
     const total = sum(priced, (item) => item.cost_usd);
     const perKwh = pricePerKwh(items);
-    const missing = items.length - priced.length;
+    const missing = charges(items).filter((item) => item.cost_usd == null).length;
     const rows: PeriodBarTooltipRow[] = [];
     const values: Record<string, number> = {};
     for (const group of COST_GROUPS) {

@@ -124,6 +124,7 @@ export function normalizeChargingSummaryDetails(raw: unknown): ChargingSummaryDe
     sessions: {
       session_count: number(sessions.session_count) ?? 0,
       energy_session_count: number(sessions.energy_session_count) ?? 0,
+      empty_session_count: number(sessions.empty_session_count) ?? 0,
       total_energy_kwh: number(sessions.total_energy_kwh) ?? 0,
       average_kwh: number(sessions.average_kwh),
       smallest: sessionEnergy(sessions.smallest),

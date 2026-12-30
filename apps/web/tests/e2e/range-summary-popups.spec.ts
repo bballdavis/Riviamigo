@@ -36,7 +36,8 @@ const charging = {
   max_charge_rate: { rate_kw: 187.4, current_type: 'dc', session },
   sessions: {
     session_count: 40,
-    energy_session_count: 38,
+    energy_session_count: 40,
+    empty_session_count: 2,
     total_energy_kwh: 1300,
     average_kwh: 32.5,
     smallest: { energy_kwh: 2.1, session },
@@ -61,7 +62,7 @@ const CARDS = [
   { id: 'd4000004-0000-0000-0000-000000000008', title: 'Max Charge Limit', text: 'Your current limit is 70%.' },
   { id: 'd4000004-0000-0000-0000-000000000006', title: 'Charge Efficiency', text: 'Into the battery1,125.0 kWh' },
   { id: 'd4000004-0000-0000-0000-000000000007', title: 'Max Charge Rate', text: 'AC or DCDC' },
-  { id: 'd4000004-0000-0000-0000-000000000004', title: 'Avg / Session', text: '2 of 40 sessions had no energy recorded' },
+  { id: 'd4000004-0000-0000-0000-000000000004', title: 'Avg / Session', text: '2 sessions added no energy and are left out of the average.' },
 ];
 
 /** Returns the list of summary requests made so far. */

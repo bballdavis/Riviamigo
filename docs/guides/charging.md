@@ -70,13 +70,24 @@ estimate from the battery level for the other sessions. When any of that is
 estimated, the line adds how much in kWh, for example **Into battery 105.1
 kWh · 24.1 est.** When Rivian reported no delivered energy in the period,
 **Total Energy** shows the estimate from the battery level instead.
-**Charges** counts the sessions, with the battery cycles they add up to (the
-energy into the battery divided by the pack's capacity). The cycles are whole
+**Charges** counts the sessions that added energy (see
+[What counts as a charge](#what-counts-as-a-charge)), with the battery cycles the
+period's energy adds up to (the energy into the battery divided by the pack's
+capacity). The cycles are whole
 numbers unless you set [Decimals](./sensor-chips.md#decimals) on the chip.
 **Charge Efficiency**
 is the energy that went into the battery divided by the energy delivered, over
 the sessions where Rivian reported both. When no session in the period has
 both, it shows a dash rather than a guess.
+
+### What counts as a charge
+
+A session counts when it added more than 0.01 kWh to the battery. A plug-in that
+added nothing is left out of **Sessions**, **Charges**, **Avg / Session**, the
+session counts in **Network Breakdown** and in the charts, and **Free
+Sessions**. It still appears in the **Charging Sessions** table, and its cost and
+energy stay in the totals. **Battery** counts charges the same way. A session
+that has only just started is counted once it has added energy.
 
 The cards **Energy Delivered** and **Into Battery** are also in a dashboard's
 card picker when you edit it, if you want the two figures as their own cards.
@@ -101,8 +112,8 @@ where the number came from:
 
 **Max Charge Limit** is not the limit set on the vehicle now: lowering the limit
 does not change the card until the range holds no session that used a higher
-one. If some sessions had no energy recorded, **Avg / Session** counts them as
-0 kWh, and its popup says how many.
+one. **Avg / Session** leaves out sessions that added no energy, and its popup
+says how many.
 
 ## Charging charts
 
