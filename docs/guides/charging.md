@@ -80,15 +80,6 @@ is the energy that went into the battery divided by the energy delivered, over
 the sessions where Rivian reported both. When no session in the period has
 both, it shows a dash rather than a guess.
 
-### What counts as a charge
-
-A session counts when it added more than 0.01 kWh to the battery. A plug-in that
-added nothing is left out of **Sessions**, **Charges**, **Avg / Session**, the
-session counts in **Network Breakdown** and in the charts, and **Free
-Sessions**. It still appears in the **Charging Sessions** table, and its cost and
-energy stay in the totals. **Battery** counts charges the same way. A session
-that has only just started is counted once it has added energy.
-
 The cards **Energy Delivered** and **Into Battery** are also in a dashboard's
 card picker when you edit it, if you want the two figures as their own cards.
 
@@ -96,6 +87,15 @@ card picker when you edit it, if you want the two figures as their own cards.
 a matching chart in **Charging Charts** when you select them. **DC Fast
 Charging** opens **DC Charging Curve Trend**. You can change or remove those links:
 see [Link a card to a chart](./dashboard-editing.md#link-a-card-to-a-chart).
+
+### What counts as a charge
+
+A session counts when it added more than 0.01 kWh. A plug-in that
+added nothing is left out of **Sessions**, **Charges**, **Avg / Session**, the
+session counts in **Network Breakdown** and in the charts, and **Free
+Sessions**. It still appears in the **Charging Sessions** table, and its cost and
+energy stay in the totals. **Battery** counts charges the same way. A session
+that has only just started is counted once it has added energy.
 
 ### What the four cards mean
 

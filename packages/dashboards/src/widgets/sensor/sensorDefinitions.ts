@@ -43,7 +43,7 @@ export interface SensorDefinition {
 
 const CYCLE_MEANING = "One cycle is one full battery's worth of energy. For example, four charges of 25% each make one cycle.";
 /** The API's rule: a session that added more than 0.01 kWh (`charging_sql`). */
-export const COUNT_MEANING = 'Counts charging sessions that added energy to the battery. Sessions that added none are left out, but still appear in the Charging Sessions table.';
+export const COUNT_MEANING = 'Counts charging sessions that added energy. Sessions that added none are left out, but still appear in the Charging Sessions table.';
 const RANGE_CYCLES_MEANING = `${CYCLE_MEANING} The total includes every charge Riviamigo has recorded in the date range shown on the page.`;
 
 export const SENSOR_DEFINITIONS: SensorDefinition[] = [

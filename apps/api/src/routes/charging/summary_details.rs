@@ -146,7 +146,7 @@ pub async fn load_summary_details(
             COUNT(energy_kwh) FILTER (WHERE counts) AS energy_session_count,
             COUNT(*) FILTER (WHERE NOT counts) AS empty_session_count,
             COALESCE(SUM(energy_kwh), 0)::float8 AS total_kwh,
-            COUNT(*) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_session_count,
+            COUNT(*) FILTER (WHERE counts AND energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_session_count,
             SUM(delivered_energy_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_delivered_kwh,
             SUM(energy_into_battery_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_into_battery_kwh
         FROM typed",

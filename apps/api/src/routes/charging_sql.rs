@@ -1,6 +1,7 @@
 /// What counts as a charge: a session that added more than 0.01 kWh. Battery
-/// and Charging count and average these only. Money and energy totals, and the
-/// sessions table, keep every session.
+/// and Charging count and average these only. Charging's money and energy
+/// totals and the sessions table keep every session; Battery's lifetime
+/// energy comes from the counted ones.
 macro_rules! counts_as_charge {
     () => {
         "COALESCE(kwh_added, energy_added_wh / 1000.0, 0) > 0.01"

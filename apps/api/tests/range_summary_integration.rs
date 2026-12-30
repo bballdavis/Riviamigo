@@ -1216,7 +1216,8 @@ async fn a_session_that_added_nothing_is_not_counted() {
         )
         .await;
     sqlx::query(
-        "UPDATE riviamigo.charge_sessions SET cost_usd = 3.5, is_free_session = TRUE WHERE id = $1",
+        "UPDATE riviamigo.charge_sessions SET cost_usd = 3.5, is_free_session = TRUE,
+             delivered_energy_kwh = 0, energy_into_battery_kwh = 0 WHERE id = $1",
     )
     .bind(empty)
     .execute(&app.pool)
@@ -1235,6 +1236,8 @@ async fn a_session_that_added_nothing_is_not_counted() {
     assert_eq!(body["known_cost_session_count"], 0, "{body}");
     assert_eq!(body["unknown_cost_session_count"], 10, "{body}");
     assert_eq!(body["free_session_count"], 0, "{body}");
+    assert_eq!(body["delivered_session_count"], 0, "{body}");
+    assert_eq!(body["into_battery_session_count"], 0, "{body}");
     close(&body["total_cost_usd"], 3.5);
     close(&body["total_energy_kwh"], 200.0);
     assert_eq!(body["network_breakdown"][0]["session_count"], 10, "{body}");

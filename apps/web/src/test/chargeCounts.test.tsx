@@ -21,7 +21,7 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
   };
 });
 
-const COUNTS = 'Counts charging sessions that added energy to the battery. Sessions that added none are left out, but still appear in the Charging Sessions table.';
+const COUNTS = 'Counts charging sessions that added energy. Sessions that added none are left out, but still appear in the Charging Sessions table.';
 const CTX: WidgetCtx = {
   vehicleId: 'vehicle-1',
   timeframe: { kind: 'preset', preset: '30d' },
