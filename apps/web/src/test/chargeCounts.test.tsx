@@ -64,10 +64,10 @@ describe('what counts as a charge', () => {
     expect(popup()).toHaveTextContent(COUNTS);
   });
 
-  it('is added to the cycles explanation a card stored when it was added', () => {
+  it('comes before the cycles explanation a card stored when it was added', () => {
     const stored = "One cycle is one full battery's worth of energy. For example, four charges of 25% each make one cycle. The total includes every charge Riviamigo has recorded in the date range shown on the page.";
     show('sensor', 'charging_cycles_summary', { helpText: stored });
-    expect(popup()).toHaveTextContent(`${stored} ${COUNTS}`);
+    expect(popup()).toHaveTextContent(`${COUNTS} ${stored}`);
   });
 
   it.each(['sensor', 'charging'] as const)('gives the %s Avg / Session card no average when nothing counts', (componentType) => {

@@ -33,7 +33,6 @@ const PERSISTED_QUERY_ROOTS = new Set([
 ]);
 const DASHBOARD_CHANNEL = 'riviamigo-dashboards';
 
-
 interface PersistedQueryCache {
   timestamp: number;
   userId: string;
