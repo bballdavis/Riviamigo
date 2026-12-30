@@ -46,6 +46,12 @@ function UserDashboardPage() {
             : search.dashboardId ? { dashboardId: search.dashboardId } : {},
         });
       }}
+      onSavedAsNew={(created) => {
+        // The old id would only show that the dashboard is gone.
+        if (search.dashboardId) {
+          navigate({ to: '/d/$slug', params: { slug: created.slug }, search: { dashboardId: created.id }, replace: true });
+        }
+      }}
       renderActions={(state) => {
         const { activeConfig, savedConfig, isLoading, importLayout } = state;
         const canImport = Boolean(savedConfig) && !isLoading;

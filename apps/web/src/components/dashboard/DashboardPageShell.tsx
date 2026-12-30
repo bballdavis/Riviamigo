@@ -7,11 +7,7 @@ import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesV
 import { useAppTimezone } from '@riviamigo/ui/lib/useAppTimezone';
 import {
   DashboardRenderer,
-  findOwnedDashboardBySlug,
   getDefaultBySlug,
-  isSystemDefaultDashboard,
-  materializeSystemDashboardDraft,
-  materializeUserDashboardDraft,
   useCreateDashboard,
   useDashboardById,
   useDashboardBySlug,
@@ -36,8 +32,12 @@ import {
 } from '../../lib/dates';
 import { useDashboardEditDraft } from './useDashboardEditDraft';
 import { useDashboardEditButtonPreference } from './useDashboardEditButtonPreference';
+import { DashboardDraftNotice } from './DashboardDraftNotice';
 import { DashboardLeaveGuard } from './DashboardLeaveGuard';
+import { httpStatusOf, saveDashboardDraft, type DashboardEditMutations } from './saveDashboardDraft';
 import type { HelpPageId } from '../../lib/helpLinks';
+
+export type { DashboardEditMutations } from './saveDashboardDraft';
 
 export interface DashboardPageShellRenderState {
   activeConfig: DashboardConfig | undefined;
@@ -69,6 +69,8 @@ export interface DashboardPageShellProps {
   title?: string | undefined;
   isEditMode?: boolean;
   onEditModeChange?: (isEditMode: boolean) => void;
+  /** Edits to a dashboard opened by id were saved as a new one, because it no longer exists. */
+  onSavedAsNew?: (created: DashboardConfig) => void;
   renderTitleAction?: (state: DashboardPageShellRenderState) => React.ReactNode;
   /** Optional compact action rendered before the vehicle selector. */
   renderLeadingActions?: (state: DashboardPageShellRenderState) => React.ReactNode;
@@ -81,66 +83,8 @@ export interface DashboardPageShellProps {
   widgetCtx?: Pick<WidgetCtx, 'tripTagFilter' | 'canManageTripTags'>;
 }
 
-export interface DashboardEditMutations {
-  updateDashboard: ReturnType<typeof useUpdateDashboard>;
-  updateAdminDashboard: ReturnType<typeof useUpdateAdminDashboard>;
-  createDashboard: ReturnType<typeof useCreateDashboard>;
-  qc: ReturnType<typeof useQueryClient>;
-  isAdmin: boolean;
-}
-
 export function canManageSystemDashboards(role: string | null | undefined) {
   return role === 'admin' || role === 'super_user';
-}
-
-/**
- * Saves the open draft through the same routing the Save button uses: update an
- * owned copy, create one on first save, or update the system default for an
- * admin. Resolves true when the draft was saved (and edit mode closed); on a
- * failure it records the page's save error, keeps the edits open, and resolves
- * false. The leave prompt awaits this so a failed save keeps the user on the page.
- */
-export async function saveDashboardDraft(
-  { localConfig, savedConfig, exitEdit, setSaveError }: Pick<
-    DashboardPageShellRenderState,
-    'localConfig' | 'savedConfig' | 'exitEdit' | 'setSaveError'
-  >,
-  { updateDashboard, updateAdminDashboard, createDashboard, qc, isAdmin }: DashboardEditMutations,
-): Promise<boolean> {
-  setSaveError(null);
-  if (!localConfig || !savedConfig) { exitEdit(); return true; }
-  try {
-    const isSystemDefault = isSystemDefaultDashboard(savedConfig);
-
-    if (isSystemDefault && isAdmin) {
-      await updateAdminDashboard.mutateAsync(materializeSystemDashboardDraft(localConfig, savedConfig));
-    } else {
-      const ownedCopy = savedConfig?.ownerId != null
-        ? savedConfig
-        : findOwnedDashboardBySlug(qc.getQueryData<DashboardConfig[]>(['dashboards']), localConfig.slug) ?? null;
-      if (ownedCopy) {
-        await updateDashboard.mutateAsync(materializeUserDashboardDraft(localConfig, ownedCopy));
-      } else {
-        try {
-          await createDashboard.mutateAsync(materializeUserDashboardDraft(localConfig));
-        } catch {
-          await qc.refetchQueries({ queryKey: ['dashboards', 'slug', localConfig.slug] });
-          const refreshedBySlug = qc.getQueryData<DashboardConfig>(['dashboards', 'slug', localConfig.slug]);
-          const refreshedOwned =
-            refreshedBySlug?.ownerId != null
-              ? refreshedBySlug
-              : findOwnedDashboardBySlug(qc.getQueryData<DashboardConfig[]>(['dashboards']), localConfig.slug);
-          if (!refreshedOwned) throw new Error('Could not find owned dashboard after refetch');
-          await updateDashboard.mutateAsync(materializeUserDashboardDraft(localConfig, refreshedOwned));
-        }
-      }
-    }
-    exitEdit();
-    return true;
-  } catch (error) {
-    setSaveError(dashboardSaveErrorMessage(error));
-    return false;
-  }
 }
 
 export function createDefaultDashboardEditActions(mutations: DashboardEditMutations) {
@@ -181,13 +125,6 @@ export function createDefaultDashboardEditActions(mutations: DashboardEditMutati
   };
 }
 
-function dashboardSaveErrorMessage(error: unknown) {
-  if (error instanceof Error && error.message) {
-    return `Dashboard save failed: ${error.message}`;
-  }
-  return 'Dashboard save failed. Your unsaved edits are still open.';
-}
-
 export function DashboardPageShell(props: DashboardPageShellProps) {
   return <DashboardPageShellContent {...props} />;
 }
@@ -200,6 +137,7 @@ function DashboardPageShellContent({
   title,
   isEditMode: controlledEditMode,
   onEditModeChange,
+  onSavedAsNew,
   renderTitleAction,
   renderLeadingActions,
   renderActions,
@@ -247,19 +185,20 @@ function DashboardPageShellContent({
   const savedConfig: DashboardConfig | undefined = dashboardId
     ? apiConfigForSlug
     : apiConfigForSlug ?? localDefault;
-  const dashboardIsLoading = dashboardId ? byId.isLoading || Boolean(byId.isPlaceholderData) : bySlug.isLoading;
   // A failed check on a dashboard we hold a copy of keeps showing the copy,
   // unless the server said it is gone or off limits.
-  const exactErrorStatus = Number((byId.error as { status?: unknown } | null | undefined)?.status);
-  const exactDashboardRefused = byId.isError && (exactErrorStatus === 403 || exactErrorStatus === 404);
-  const exactDashboardUnavailable = Boolean(
-    dashboardId && !dashboardIsLoading && (exactDashboardRefused || !apiConfigForSlug),
-  );
+  const check = dashboardId ? byId : bySlug;
+  const dashboardIsLoading = check.isLoading || Boolean(check.isPlaceholderData);
+  // Until the server answers, the bundled default only stands in for the page:
+  // edits made on it could be saved over the default instead of a personal copy.
+  const editableConfig = dashboardIsLoading && !apiConfigForSlug ? undefined : savedConfig;
+  const checkStatus = check.isError ? httpStatusOf(check.error) : null;
+  const refused = checkStatus === 404 ? 'deleted' : checkStatus === 403 ? 'forbidden' : null;
 
   const {
-    activeConfig,
     localConfig,
     setLocalConfig,
+    changeConfig,
     updateWidgetLayout,
     importLayout,
     savedLayoutChanged,
@@ -270,12 +209,17 @@ function DashboardPageShellContent({
     enterEdit,
     exitEdit,
   } = useDashboardEditDraft({
-    savedConfig,
+    savedConfig: editableConfig,
     slug,
     dashboardId,
     controlledEditMode,
     onEditModeChange,
   });
+  const activeConfig = localConfig ?? savedConfig;
+  // Unsaved edits stay in the editor even when their dashboard is gone.
+  const exactDashboardUnavailable = Boolean(
+    dashboardId && !dashboardIsLoading && !isDirty && (refused || !apiConfigForSlug),
+  );
 
   useEffect(() => {
     const handleUnits = () => {
@@ -377,7 +321,7 @@ function DashboardPageShellContent({
   const efficiencyDisplayAction = showEfficiencyDisplayToggle && !currentEditMode && unitMode !== 'custom' ? (
     <EfficiencyDisplayToggle />
   ) : null;
-  const editMutations: DashboardEditMutations = { updateDashboard, updateAdminDashboard, createDashboard, qc, isAdmin };
+  const editMutations: DashboardEditMutations = { updateDashboard, updateAdminDashboard, createDashboard, qc, isAdmin, onSavedAsNew };
   const dashboardEditActions = currentEditMode && canEditDashboard
     ? createDefaultDashboardEditActions(editMutations)(shellState)
     : undefined;
@@ -442,18 +386,16 @@ function DashboardPageShellContent({
                 {saveError}
               </div>
             ) : null}
-            {savedLayoutChanged ? (
-              <p role="status" className="mb-3 rounded-lg border border-border bg-bg-elevated px-3 py-2 text-xs text-fg-secondary">
-                The saved layout changed while you were editing. Save replaces it with yours. Discard shows it.
-              </p>
+            {localConfig && (savedLayoutChanged || (isDirty && refused)) ? (
+              <DashboardDraftNotice draft={localConfig} saved={savedConfig} refused={refused} isAdmin={isAdmin} />
             ) : null}
             {shouldRenderDashboard ? (
               <DashboardRenderer
                 key={unitsVersion}
                 config={activeConfig}
                 ctx={ctx}
-                mode={currentEditMode ? 'edit' : 'view'}
-                onConfigChange={setLocalConfig}
+                mode={currentEditMode && localConfig ? 'edit' : 'view'}
+                onConfigChange={changeConfig}
                 editActions={dashboardEditActions}
               />
             ) : null}

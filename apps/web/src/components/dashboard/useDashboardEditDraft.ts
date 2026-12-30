@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { applyImportedDashboard, type DashboardConfig } from '@riviamigo/dashboards';
+import { applyImportedDashboard, type DashboardConfig, type DashboardConfigChange } from '@riviamigo/dashboards';
 
 export interface UseDashboardEditDraftArgs {
   savedConfig: DashboardConfig | undefined;
@@ -64,7 +64,6 @@ export function useDashboardEditDraft({
   }, [savedConfig]);
 
   const localConfig = draft?.config ?? null;
-  const activeConfig = localConfig ?? savedConfig;
 
   const setLocalConfig = useCallback<React.Dispatch<React.SetStateAction<DashboardConfig | null>>>(
     (next) => {
@@ -78,6 +77,21 @@ export function useDashboardEditDraft({
     },
     [savedConfig],
   );
+
+  /** A change from the editor. The grid closing gaps by itself is not an edit, so it does not start one. */
+  const changeConfig = useCallback((next: DashboardConfig, change?: DashboardConfigChange) => {
+    if (!change?.automatic) {
+      setLocalConfig(next);
+      return;
+    }
+    setDraft((current) => {
+      const base = current ?? draftOf(savedConfig);
+      if (!base) return current;
+      // Once there are edits the grid's positions include them, so they stay out of the untouched copy.
+      const edited = !sameJson(base.config, base.untouched);
+      return { ...base, config: next, untouched: edited ? base.untouched : next };
+    });
+  }, [savedConfig, setLocalConfig]);
 
   /** A card fitting its height to its content. It happens by itself, so it does not count as an edit. */
   const updateWidgetLayout = useCallback((widgetId: string, nextHeight: number) => {
@@ -140,23 +154,23 @@ export function useDashboardEditDraft({
   }, [draft, hasEdits, isEditMode, pageKey, savedConfig]);
 
   const isDirty = useMemo(() => {
-    if (!isEditMode || !localConfig || !savedConfig) return false;
+    if (!isEditMode || !hasEdits) return false;
     return !sameJson(localConfig, savedConfig);
-  }, [isEditMode, localConfig, savedConfig]);
+  }, [hasEdits, isEditMode, localConfig, savedConfig]);
 
-  /** There are edits, and the saved layout is no longer the one they were made on. */
+  /** There are edits, and the page's saved dashboard or its layout is no longer the one they were made on. */
   const savedLayoutChanged = useMemo(() => {
     if (!isDirty || !hasEdits || !draft || !savedConfig) return false;
     return !sameJson(
-      [draft.source.controls, draft.source.widgets],
-      [savedConfig.controls, savedConfig.widgets],
+      [draft.source.id, draft.source.ownerId, draft.source.controls, draft.source.widgets],
+      [savedConfig.id, savedConfig.ownerId, savedConfig.controls, savedConfig.widgets],
     );
   }, [draft, hasEdits, isDirty, savedConfig]);
 
   return {
-    activeConfig,
     localConfig,
     setLocalConfig,
+    changeConfig,
     updateWidgetLayout,
     importLayout,
     savedLayoutChanged,

@@ -86,9 +86,10 @@ function setup(
     adminUpdateMock?: ReturnType<typeof vi.fn>;
     qcMock: QcMock;
     isAdmin?: boolean;
+    onSavedAsNew?: ReturnType<typeof vi.fn>;
   },
 ) {
-  const { updateMock, createMock, adminUpdateMock, qcMock, isAdmin = false } = mutations;
+  const { updateMock, createMock, adminUpdateMock, qcMock, isAdmin = false, onSavedAsNew } = mutations;
 
   const renderFn = createDefaultDashboardEditActions({
     updateDashboard: { mutateAsync: updateMock, isPending: false } as never,
@@ -96,9 +97,10 @@ function setup(
     createDashboard: { mutateAsync: createMock, isPending: false } as never,
     qc: qcMock as never,
     isAdmin,
+    onSavedAsNew: onSavedAsNew as never,
   });
 
-  render(<>{renderFn(shellState)}</>);
+  return render(<>{renderFn(shellState)}</>);
 }
 
 // ─── Tests ───────────────────────────────────────────────────────────────────
@@ -299,6 +301,93 @@ describe('createDefaultDashboardEditActions — save routing', () => {
     expect(adminUpdateMock).not.toHaveBeenCalled();
     expect(createMock).not.toHaveBeenCalled();
     expect(exitEdit).toHaveBeenCalledOnce();
+  });
+
+  describe('when the page shows another dashboard than the one being edited', () => {
+    const NEW_COPY_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const gone = () => Object.assign(new Error('404 NOT_FOUND'), { status: 404 });
+    const save = () => userEvent.click(screen.getByTitle('Save changes'));
+
+    it.each([true, false])('never puts a personal draft into the system default (admin: %s)', async (isAdmin) => {
+      const adminUpdateMock = vi.fn();
+      setup(
+        makeShellState({ savedConfig: systemDefault, localConfig: { ...userCopy, widgets: [] } }),
+        { updateMock, createMock, adminUpdateMock, qcMock, isAdmin },
+      );
+      await save();
+      expect(updateMock).toHaveBeenCalledWith(expect.objectContaining({ id: USER_COPY_ID, ownerId: USER_ID, isDefault: false }));
+      expect(adminUpdateMock).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])('saves a draft of a deleted copy as a new copy, once (admin: %s)', async (isAdmin) => {
+      updateMock.mockRejectedValue(gone());
+      createMock.mockResolvedValue({ ...userCopy, id: NEW_COPY_ID });
+      // The list still holds the deleted copy.
+      qcMock.getQueryData.mockReturnValue([userCopy]);
+      const adminUpdateMock = vi.fn();
+      const exitEdit = vi.fn();
+      const setSaveError = vi.fn();
+      const onSavedAsNew = vi.fn();
+      setup(
+        makeShellState({ savedConfig: systemDefault, localConfig: userCopy, exitEdit, setSaveError }),
+        { updateMock, createMock, adminUpdateMock, qcMock, isAdmin, onSavedAsNew },
+      );
+      await save();
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      expect(createMock).toHaveBeenCalledTimes(1);
+      expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ slug: 'battery', isDefault: false, isLocked: false }));
+      expect(adminUpdateMock).not.toHaveBeenCalled();
+      expect(exitEdit).toHaveBeenCalledOnce();
+      expect(setSaveError).toHaveBeenLastCalledWith(null);
+      expect(onSavedAsNew).toHaveBeenCalledWith(expect.objectContaining({ id: NEW_COPY_ID }));
+    });
+
+    it('creates a copy when only an outdated list still has one', async () => {
+      updateMock.mockRejectedValue(gone());
+      qcMock.getQueryData.mockReturnValue([userCopy]);
+      const exitEdit = vi.fn();
+      setup(
+        makeShellState({ savedConfig: systemDefault, localConfig: systemDefault, exitEdit }),
+        { updateMock, createMock, qcMock },
+      );
+      await save();
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      expect(createMock).toHaveBeenCalledTimes(1);
+      expect(exitEdit).toHaveBeenCalledOnce();
+    });
+
+    it('does not create a copy when the update fails for another reason', async () => {
+      updateMock.mockRejectedValue(Object.assign(new Error('500'), { status: 500 }));
+      const exitEdit = vi.fn();
+      setup(makeShellState({ savedConfig: userCopy, localConfig: userCopy, exitEdit }), { updateMock, createMock, qcMock });
+      await save();
+      expect(createMock).not.toHaveBeenCalled();
+      expect(exitEdit).not.toHaveBeenCalled();
+    });
+
+    it('saves an admin draft of the default to that default after the page got a personal copy', async () => {
+      const adminUpdateMock = vi.fn().mockResolvedValue(systemDefault);
+      setup(
+        makeShellState({ savedConfig: userCopy, localConfig: systemDefault }),
+        { updateMock, createMock, adminUpdateMock, qcMock, isAdmin: true },
+      );
+      await save();
+      expect(adminUpdateMock).toHaveBeenCalledWith(expect.objectContaining({ id: SYSTEM_DEFAULT_ID, ownerId: null, isDefault: true, isLocked: true }));
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(createMock).not.toHaveBeenCalled();
+    });
+
+    it('never takes the admin path for anyone else', async () => {
+      const adminUpdateMock = vi.fn();
+      for (const savedConfig of [systemDefault, userCopy]) {
+        for (const localConfig of [systemDefault, userCopy]) {
+          const { unmount } = setup(makeShellState({ savedConfig, localConfig }), { updateMock, createMock, adminUpdateMock, qcMock });
+          await save();
+          unmount();
+        }
+      }
+      expect(adminUpdateMock).not.toHaveBeenCalled();
+    });
   });
 
   it('treats super users as system-dashboard managers', () => {

@@ -47,6 +47,31 @@ describe('a draft opened straight from an edit link', () => {
     expect(result.current.savedLayoutChanged).toBe(true);
   });
 
+  it('keeps a personal draft personal when the page falls back to the default, and says so', () => {
+    const personal = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', ownerId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', isDefault: false };
+    const { result, rerender } = renderDraft({ savedConfig: layout('same layout', personal) });
+    act(() => result.current.setLocalConfig(layout('my edit', personal)));
+    // Even with the same cards, it is another dashboard.
+    rerender({ savedConfig: layout('same layout') });
+    expect(result.current.localConfig).toMatchObject(personal);
+    expect(titleOf(result.current.localConfig)).toBe('my edit');
+    expect(result.current.savedLayoutChanged).toBe(true);
+  });
+
+  it('does not count gaps the grid closed by itself as an edit, and never hides one', () => {
+    const { result, rerender } = renderDraft({ savedConfig: layout('stored copy') });
+    act(() => result.current.changeConfig(layout('stored copy', { controls: { dateRange: false } }), { automatic: true }));
+    expect(result.current.isDirty).toBe(false);
+    rerender({ savedConfig: layout('from the server') });
+    expect(titleOf(result.current.localConfig)).toBe('from the server');
+
+    act(() => result.current.changeConfig(layout('my edit')));
+    act(() => result.current.changeConfig(layout('my edit', { controls: { dateRange: false } }), { automatic: true }));
+    expect(result.current.isDirty).toBe(true);
+    rerender({ savedConfig: layout('newest') });
+    expect(titleOf(result.current.localConfig)).toBe('my edit');
+  });
+
   it('does not count a card the page resized by itself as an edit', () => {
     const { result, rerender } = renderDraft({ savedConfig: layout('stored copy') });
     act(() => result.current.updateWidgetLayout(base.widgets[0]!.id, 7));

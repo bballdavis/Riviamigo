@@ -2,6 +2,7 @@
 import './widgets/index';
 
 export { DashboardRenderer } from './DashboardRenderer';
+export type { DashboardConfigChange } from './DashboardRenderer';
 export { DashboardGrid } from './DashboardGrid';
 export { WidgetHost } from './WidgetHost';
 export { WidgetChrome } from './WidgetChrome';

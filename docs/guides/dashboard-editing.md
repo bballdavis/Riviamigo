@@ -262,6 +262,10 @@ same dashboard in one of them, your unsaved edits stay and a note above the
 cards says that the saved layout changed. **Save** then replaces the newer
 layout with yours, and **Discard** shows the newer one.
 
+Your edits are always saved to the dashboard you started from. If your personal
+copy was reset or deleted in another tab, **Save** makes a new personal copy and
+the default stays as it is.
+
 ### Leaving with unsaved changes
 
 If you try to leave a dashboard that has unsaved changes, Riviamigo asks first

@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '../../../../packages/dashboards/src/widgets/sensor/SensorChipWidget';
 import '../../../../packages/dashboards/src/widgets/table/TripStatWidget';
@@ -203,6 +203,26 @@ describe('GridEditor overlays', () => {
         options: expect.objectContaining({ timeFilter: '24h' }),
       })
     );
+  });
+
+  it('reports a gap the grid closes on opening as automatic, and a resize as an edit', async () => {
+    const onConfigChange = vi.fn();
+    const gapped = { ...BASE_CONFIG.widgets[0]!, layout: { x: 0, y: 5, w: 3, h: 2 } };
+    render(<GridEditor config={{ ...BASE_CONFIG, widgets: [gapped] }} ctx={BASE_CTX} onConfigChange={onConfigChange} />);
+    expect(onConfigChange).toHaveBeenCalledTimes(1);
+    expect(onConfigChange).toHaveBeenCalledWith(
+      expect.objectContaining({ widgets: [expect.objectContaining({ layout: { x: 0, y: 0, w: 3, h: 2 } })] }),
+      { automatic: true },
+    );
+
+    onConfigChange.mockClear();
+    const grip = document.querySelector('.react-resizable-handle')!;
+    fireEvent.mouseDown(grip, { clientX: 10, clientY: 10, button: 0 });
+    fireEvent.mouseMove(document, { clientX: 200, clientY: 200 });
+    fireEvent.mouseMove(document, { clientX: 700, clientY: 300 });
+    fireEvent.mouseUp(document, { clientX: 700, clientY: 300 });
+    await waitFor(() => expect(onConfigChange).toHaveBeenCalled());
+    expect(onConfigChange.mock.calls.every(([, change]) => change === undefined)).toBe(true);
   });
 
   it('keeps edit-only overlays out of the view grid chrome', () => {

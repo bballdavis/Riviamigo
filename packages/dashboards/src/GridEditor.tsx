@@ -12,6 +12,7 @@ import {
   dashboardKey,
 } from './dashboardModel';
 import { WidgetChrome } from './WidgetChrome';
+import type { DashboardConfigChange } from './DashboardRenderer';
 import type { DashboardConfig, WidgetInstance } from './schema';
 import type { WidgetCtx, WidgetDef } from './registry';
 import type { DashboardVisibilityState } from './dashboardVisibility';
@@ -26,7 +27,7 @@ import { WidgetEditForm } from './editor/WidgetEditForm';
 interface GridEditorProps {
   config: DashboardConfig;
   ctx: WidgetCtx;
-  onConfigChange: ((next: DashboardConfig) => void) | undefined;
+  onConfigChange: ((next: DashboardConfig, change?: DashboardConfigChange) => void) | undefined;
   editActions?: React.ReactNode;
   previewControls?: React.ReactNode;
   visibleWidgetIds?: string[];
@@ -93,9 +94,20 @@ export default function GridEditor({
     [config, onConfigChange],
   );
 
+  // The grid reports a layout both when the user drops a card and when it closes
+  // gaps by itself, on opening or after other changes. For a drop it does so
+  // right after its stop callback, in the same task.
+  const droppedByUserRef = useRef(false);
+  function handleUserDrop() {
+    droppedByUserRef.current = true;
+    queueMicrotask(() => { droppedByUserRef.current = false; });
+  }
+
   function handleLayoutChange(layout: readonly LayoutItem[]) {
     const next = applyWidgetLayout(widgets, layout);
-    if (next !== widgets) commit(next);
+    if (next === widgets) return;
+    if (droppedByUserRef.current) commit(next);
+    else onConfigChange?.({ ...config, widgets: next.map(sanitizeWidgetInstance) }, { automatic: true });
   }
 
   function removeWidget(id: string) {
@@ -265,6 +277,8 @@ export default function GridEditor({
               dragConfig={{ enabled: true, bounded: false, handle: '.drag-handle', threshold: 3 }}
               resizeConfig={{ enabled: true, handles: ['se'] }}
               onLayoutChange={handleLayoutChange}
+              onDragStop={handleUserDrop}
+              onResizeStop={handleUserDrop}
               className="rounded-xl border border-dashed border-border bg-bg-elevated/30"
             >
               {visibleWidgets.map((widget) => {

@@ -3,6 +3,7 @@ import type { DashboardConfig } from '../../../../packages/dashboards/src/schema
 import { installApiMocks } from './infoPopupHelpers';
 
 const PAGE_ID = '11111111-1111-4111-8111-111111111111';
+const COPY_ID = '55555555-5555-4555-8555-555555555555';
 const OWNER_ID = '22222222-2222-4222-8222-222222222222';
 const PATH = '/d/my-page';
 
@@ -29,7 +30,9 @@ function myPage(title: string): DashboardConfig {
 
 /** One saved dashboard that every tab of the test reads and writes. */
 function dashboardServer() {
-  const state = { saved: myPage('First layout'), reads: 0, puts: [] as string[], hold: null as Promise<void> | null };
+  const state = {
+    saved: myPage('First layout'), reads: 0, puts: [] as string[], posts: 0, deleted: false, hold: null as Promise<void> | null,
+  };
   async function open(context: BrowserContext, options: { withoutMessages?: boolean } = {}) {
     const page = await context.newPage();
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -40,15 +43,25 @@ function dashboardServer() {
     await page.route(/\/v1\/dashboards(\/|$|\?)/, async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      if (request.method() === 'PUT') {
-        state.puts.push(path);
+      if (request.method() === 'PUT') state.puts.push(path);
+      if (state.deleted && request.method() !== 'POST' && path.includes(PAGE_ID)) {
+        await route.fulfill({
+          status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found' } }),
+        });
+        return;
+      }
+      if (request.method() === 'POST') {
+        state.posts += 1;
+        const body = request.postDataJSON() as { name: string; config: DashboardConfig };
+        state.saved = { ...body.config, id: COPY_ID, name: body.name, ownerId: OWNER_ID };
+      } else if (request.method() === 'PUT') {
         const body = request.postDataJSON() as { name: string; config: DashboardConfig };
         state.saved = { ...state.saved, name: body.name, widgets: body.config.widgets };
       } else {
         state.reads += 1;
         if (state.hold) await state.hold;
       }
-      const list = path === '/v1/dashboards';
+      const list = path === '/v1/dashboards' && request.method() === 'GET';
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(list ? [state.saved] : state.saved) });
     });
     return page;
@@ -171,4 +184,76 @@ test('Import from YAML opens the file as a draft and saves it to this page', asy
   await expect(card(page, 'Imported layout')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'My page' })).toBeVisible();
   expect(state.puts).toEqual([`/v1/dashboards/${PAGE_ID}`]);
+});
+
+test('a layout with a gap follows the newer one until the user moves a card', async ({ context }) => {
+  const { state, open } = dashboardServer();
+  const withGap = (title: string) => {
+    const page = myPage(title);
+    const [top] = page.widgets;
+    // The editor closes the empty rows between the two cards as it opens.
+    page.widgets.push({ ...top!, id: '66666666-6666-4666-8666-666666666666', title: 'Lower card', layout: { x: 0, y: 6, w: 4, h: 2 } });
+    return page;
+  };
+  state.saved = withGap('First layout');
+  const page = await open(context, { withoutMessages: true });
+  await page.goto(PATH);
+  await expect(card(page, 'First layout')).toBeVisible();
+
+  state.saved = withGap('Second layout');
+  let release = () => {};
+  state.hold = new Promise((resolve) => { release = resolve; });
+  await page.goto(`${PATH}?edit=1`);
+  const lower = page.locator('[data-widget-id="66666666-6666-4666-8666-666666666666"]');
+  await expect(lower).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByText('Unsaved', { exact: true })).toHaveCount(0);
+  release();
+  await expect(card(page, 'Second layout')).toBeVisible();
+  await expect(page.getByText('The saved layout changed while you were editing.')).toHaveCount(0);
+  await expect(page.getByText('Unsaved', { exact: true })).toHaveCount(0);
+
+  const grip = await lower.getByRole('button', { name: 'Drag to move' }).boundingBox();
+  await page.mouse.move(grip!.x + grip!.width / 2, grip!.y + grip!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip!.x + 260, grip!.y + grip!.height / 2, { steps: 10 });
+  await page.mouse.up();
+  await expect(page.getByText('Unsaved', { exact: true })).toBeVisible();
+});
+
+test('edits to a dashboard deleted elsewhere stay open and save as a new copy', async ({ context }) => {
+  const { state, open } = dashboardServer();
+  const page = await open(context);
+  await page.goto(`${PATH}?dashboardId=${PAGE_ID}`);
+  await expect(card(page, 'First layout')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit dashboard' }).click();
+  await retitle(page, 'My edit');
+
+  state.deleted = true;
+  const other = await open(context);
+  await other.goto('/');
+  await other.evaluate(() => new BroadcastChannel('riviamigo-dashboards').postMessage({ userId: 'e2e-user' }));
+  await expect(page.getByText('This dashboard was deleted while you were editing.')).toBeVisible({ timeout: 15_000 });
+  await expect(card(page, 'My edit')).toBeVisible();
+  await page.getByRole('button', { name: 'Save dashboard changes' }).click();
+  await expect(page).toHaveURL(new RegExp(`dashboardId=${COPY_ID}`));
+  await expect(card(page, 'My edit')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit dashboard' })).toBeVisible();
+  expect(state.posts).toBe(1);
+  expect(state.puts).toEqual([`/v1/dashboards/${PAGE_ID}`]);
+});
+
+test('an edit link waits for the page\'s own dashboard instead of editing the bundled default', async ({ context }) => {
+  const { state, open } = dashboardServer();
+  state.saved = { ...myPage('My battery card'), slug: 'battery', name: 'Battery' };
+  let release = () => {};
+  state.hold = new Promise((resolve) => { release = resolve; });
+  const page = await open(context);
+  await page.goto('/d/battery?edit=1');
+  await expect(page.locator('[data-widget-id]').first()).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('button', { name: 'Edit widget settings' })).toHaveCount(0);
+  release();
+  await expect(card(page, 'My battery card')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit widget settings' })).toHaveCount(1);
 });
