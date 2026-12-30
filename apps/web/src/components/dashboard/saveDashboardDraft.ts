@@ -87,7 +87,7 @@ async function updatePersonalCopy(
     if (httpStatusOf(error) !== 404) throw error;
     const newer = await personalCopyOnServer(qc, draft.slug);
     if (newer && newer.id !== shown?.id) {
-      throw new Error('You have a newer copy of this dashboard. Your edits are still open here.');
+      throw new Error('You have a newer copy of this dashboard. Your edits are still open here.', { cause: error });
     }
     if (newer) {
       await updateDashboard.mutateAsync(materializeUserDashboardDraft(draft, newer));
