@@ -5,6 +5,7 @@ import type {
   ChartRecord,
   ChartSourceManifest,
 } from '@riviamigo/types';
+import { normalizeChartPlacements, storedPlacementSlugs } from '@riviamigo/ui/lib/chartPlacement';
 import { api } from './api';
 import { useAuthReady } from './useAuthState';
 import { useAuth } from './useAuth';
@@ -132,8 +133,25 @@ function chartPayload(input: ChartRecordInput) {
     name: input.name,
     description: input.description ?? null,
     isEnabled: input.isEnabled ?? true,
-    config: input.config,
+    config: Array.isArray(input.config.placements)
+      ? { ...input.config, placements: normalizeChartPlacements(input.config.placements) }
+      : input.config,
   };
+}
+
+/** One dashboard's effective charts, including any saved with an older spelling of its placement. */
+async function fetchEffectiveCharts(dashboardSlug: string): Promise<ChartRecord[]> {
+  const fetchList = async (slug: string) => normalizeList(
+    await api.apiFetch('GET', `${CHARTS_BASE}/effective?dashboard_slug=${encodeURIComponent(slug)}`),
+    normalizeEffectiveRecord,
+  );
+  const [currentSlug = dashboardSlug, ...olderSlugs] = storedPlacementSlugs(dashboardSlug);
+  // The page still works without the charts saved the older way.
+  const [current, ...older] = await Promise.all([fetchList(currentSlug), ...olderSlugs.map((slug) => fetchList(slug).catch(() => []))]);
+  const listed = new Set(current.map((chart) => chart.id));
+  const extra = older.flat().filter((chart) => !listed.has(chart.id));
+  // The API orders charts by slug; keep that order when adding the older ones.
+  return extra.length ? [...current, ...extra].sort((left, right) => (left.slug < right.slug ? -1 : left.slug > right.slug ? 1 : 0)) : current;
 }
 
 function invalidateChartCatalogs(queryClient: ReturnType<typeof useQueryClient>) {
@@ -162,10 +180,7 @@ export function useEffectiveCharts(dashboardSlug: string | null) {
 
   return useQuery<ChartRecord[]>({
     queryKey: ['charts', 'effective', dashboardSlug, userId],
-    queryFn: async () => normalizeList(
-      await api.apiFetch('GET', `${CHARTS_BASE}/effective?dashboard_slug=${encodeURIComponent(dashboardSlug ?? '')}`),
-      normalizeEffectiveRecord,
-    ),
+    queryFn: () => fetchEffectiveCharts(dashboardSlug ?? ''),
     enabled: authReady && !!dashboardSlug,
     staleTime: CHART_QUERY_STALE_TIME_MS,
     refetchOnWindowFocus: false,
@@ -238,7 +253,7 @@ export function useSetChartPlacements() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, placements }: ChartPlacementUpdate) =>
-      api.apiFetch('PATCH', `${CHARTS_BASE}/${id}/placements`, { placements }),
+      api.apiFetch('PATCH', `${CHARTS_BASE}/${id}/placements`, { placements: normalizeChartPlacements(placements) }),
     onSuccess: () => invalidateChartCatalogs(queryClient),
   });
 }

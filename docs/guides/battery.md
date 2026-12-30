@@ -35,8 +35,9 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
   charges of 25% each make one cycle. **Charging Cycles** adds up those
   charges and shows whole cycles. To see part cycles, set
   [Decimals](./sensor-chips.md#decimals) on the chip.
-- **Battery Charts**, with a dropdown to switch between **Daily Phantom Drain**,
-  **Battery Capacity by Mileage**, and **Projected Range by Mileage**.
+- **Battery Charts**, with a dropdown to switch between **Battery Capacity by
+  Mileage**, **Battery Health**, **Daily Phantom Drain**, **Projected Range by
+  Mileage**, and **State of Charge**.
 
 **Battery Health**, **Estimated Degradation**, **Usable Capacity**, and **Max
 Range** are linked to their charts: click or tap one to show its trend in
