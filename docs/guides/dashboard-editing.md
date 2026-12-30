@@ -166,14 +166,15 @@ switch between related charts. In its settings:
   **Group**, you choose from the charts assigned to it, including your own from
   **Settings > Charts**. Every chart starts ticked.
 
-While every chart is ticked, charts added to the group later show up in the
-dropdown by themselves. Once you untick one, later additions appear in
-**Available charts** unticked, for you to add. Tick them all to follow the
-group again. At least one chart always stays ticked, and with only one the
-dropdown is hidden. Changing the **Group** ticks every chart in the new one.
-If you untick the **Default chart**, the first ticked chart takes its place.
-Someone who can't see any of the ticked charts, because they are disabled or
-are your personal charts, gets the whole group.
+With a **Group**, unticking a chart hides just that one. Charts added to the
+group later show up in the dropdown by themselves. At least one chart always
+stays ticked, and with only one the dropdown is hidden. Changing the **Group**
+ticks every chart in the new one. If you untick the **Default chart**, the first
+ticked chart takes its place.
+
+When an administrator changes a default page, the change applies to everyone who
+hasn't customized that page. It can't hide other people's personal charts, even
+one that shares a name with the administrator's own.
 
 Outside edit mode, you can also hover a chart in the dropdown and click its
 star to make it your default for that widget. The choice is saved to your
