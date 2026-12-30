@@ -102,6 +102,11 @@ default, so each park is easy to tell apart. To pick your own pair, open
 [Phantom drain park colors](./chart-customization.md#phantom-drain-park-colors).
 The hover tooltip's color swatches follow your choice.
 
+With a mouse, drag across several days to zoom in on them. The parked-periods
+table below then lists only the parks that touch those days, and a label beside
+the row count names them. The circle arrow on the chart shows every day again.
+The four tiles keep covering the whole date range.
+
 Days split at midnight in the Riviamigo time zone (an administrator sets it
 under **Settings > Units > Time zone**), not your browser's. A park that runs past midnight is divided
 between the two days in proportion to the time on each. Only validated parks

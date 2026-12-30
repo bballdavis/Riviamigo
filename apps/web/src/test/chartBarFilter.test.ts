@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppTimezone } from '@riviamigo/ui/lib/dateTime';
 import type { ChartPeriod } from '@riviamigo/ui/lib/chartPeriods';
-import { chartBarFilterKey, chartBarFilterLabel, chartBarFilterRange, togglePickedBar } from '../../../../packages/dashboards/src/widgets/table/chartBarFilter';
+import { chartBarFilterKey, chartBarFilterLabel, chartBarFilterRange, overlapsBarFilter, togglePickedBar } from '../../../../packages/dashboards/src/widgets/table/chartBarFilter';
 
 const picked = (period: ChartPeriod, start: string) => ({ period, picked: start, zoom: null });
 const zoomed = (period: ChartPeriod, from: string, to: string) => ({ period, picked: null, zoom: { from, to } });
@@ -20,6 +20,19 @@ describe('the bars that filter a list', () => {
   ])('covers the whole local day %s across a clock change', (start, from, to) => {
     setAppTimezone('America/Chicago');
     expect(chartBarFilterRange(picked('day', start), null, null)).toEqual({ from, to });
+  });
+
+  it('keeps a park that touches any part of the days, and no other', () => {
+    setAppTimezone('America/Chicago');
+    const days = zoomed('day', '2026-12-14', '2026-12-15');
+    const keeps = (start: string | null, end: string | null) => overlapsBarFilter(days, start, end);
+    expect(keeps('2026-12-14T03:00:00Z', '2026-12-14T12:00:00Z')).toBe(true);
+    expect(keeps('2026-12-10T00:00:00Z', '2026-12-20T00:00:00Z')).toBe(true);
+    // The days run from 6:00 UTC to 6:00 UTC; touching an end is not being in it.
+    expect(keeps('2026-12-13T20:00:00Z', '2026-12-14T06:00:00Z')).toBe(false);
+    expect(keeps('2026-12-16T06:00:00Z', '2026-12-16T09:00:00Z')).toBe(false);
+    expect(keeps(null, null)).toBe(false);
+    expect(overlapsBarFilter(null, null, null)).toBe(true);
   });
 
   it('starts at the first instant of a day whose midnight does not exist', () => {

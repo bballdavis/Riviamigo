@@ -1469,8 +1469,16 @@ function PhantomDrainSource({
     chartDefinition.series[0],
     isDark
   );
+  const { drainBarFilter, setDrainBarFilter } = ctx;
+  const onDayZoom = React.useMemo(
+    () => setDrainBarFilter && ((zoom: ChartZoom | null) => setDrainBarFilter(zoom && { period: 'day', picked: null, zoom })),
+    [setDrainBarFilter]
+  );
+  useShowsChartReset('drain', drainBarFilter != null && !isLoading && presentation !== 'mobile-viewer');
   return (
     <PhantomDrainChart
+      dayZoom={drainBarFilter?.zoom}
+      onDayZoom={onDayZoom}
       periods={data?.periods ?? []}
       loading={isLoading}
       height={height}

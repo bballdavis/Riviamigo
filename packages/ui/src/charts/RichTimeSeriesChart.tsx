@@ -17,6 +17,7 @@ import {
 } from './calendarAxis';
 import { filterTimeSeriesValues, type TimeFilterWindow } from './timeFilter';
 import { getStackedBarExtent, hasStackedBars, sharesBarStack } from './stackedBars';
+import { barZoomOptions, type BarZoom } from './barZoom';
 import { DEFAULT_CURVE_SMOOTHNESS, normalizeCurveSmoothness, type CurveSmoothness } from './curveSmoothness';
 import { useDocumentPalette } from '../hooks/useDocumentPalette';
 import { useDocumentTheme } from '../hooks/useDocumentTheme';
@@ -222,6 +223,10 @@ export interface RichTimeSeriesChartProps {
   onIntervalClick?: ((interval: PackedRichTimeInterval) => void) | undefined;
   /** Fraction of the plot reserved for interval lanes at the bottom. */
   intervalBandRatio?: number | undefined;
+  /** The bars a bar chart is zoomed to, by x value in seconds. Its owner keeps this; pass `onBarZoom` with it. */
+  barZoom?: BarZoom | null | undefined;
+  /** A drag then zooms to whole bars and reports them; null when the zoom is reset. */
+  onBarZoom?: ((bars: BarZoom | null) => void) | undefined;
   /** Optional horizontal reference lines on the primary Y axis. */
   referenceLines?: RichReferenceLine[] | undefined;
 }
@@ -860,6 +865,8 @@ export function RichTimeSeriesChart({
   intervals = [],
   onIntervalClick,
   intervalBandRatio = 0.3,
+  barZoom = null,
+  onBarZoom,
   referenceLines = [],
   emptyDescription,
   xAxisLabel,
@@ -898,6 +905,7 @@ export function RichTimeSeriesChart({
   const onCursorIndexChangeRef = React.useRef(onCursorIndexChange);
   const onResolvedAxisRangesRef = React.useRef(onResolvedAxisRanges);
   const onIntervalClickRef = React.useRef(onIntervalClick);
+  const onBarZoomRef = React.useRef(onBarZoom);
   const tooltipValuesRef = React.useRef<Array<Array<number | null>>>([]);
   const tooltipDetailsRef = React.useRef<Array<Array<string | null | undefined>>>([]);
   const yPrecisionRef = React.useRef(0);
@@ -917,6 +925,8 @@ export function RichTimeSeriesChart({
   onCursorIndexChangeRef.current = onCursorIndexChange;
   onResolvedAxisRangesRef.current = onResolvedAxisRanges;
   onIntervalClickRef.current = onIntervalClick;
+  onBarZoomRef.current = onBarZoom;
+  const zoomsToBars = onBarZoom != null && interactionMode !== 'touch-explore';
 
   const packedIntervals = React.useMemo(() => packRichTimeIntervals(intervals), [intervals]);
   const laneCount = packedIntervals.reduce((max, interval) => Math.max(max, interval.lane + 1), 0);
@@ -964,12 +974,12 @@ export function RichTimeSeriesChart({
       `${xRange ? xRange.join(',') : ''}|${yRange ? yRange.join(',') : ''}|${yRightRange ? yRightRange.join(',') : ''}|${xSplits ? xSplits.join(',') : ''}|` +
       `${xSecondaryFormatter ? '1' : '0'}|${yRightUnit ?? ''}|${xAxisLabel ?? ''}|${yAxisLabel ?? ''}|${yRightAxisLabel ?? ''}|${showLegend ? '1' : '0'}|${showGrid ? '1' : '0'}|${showTooltip ? '1' : '0'}|${showPoints ? '1' : '0'}|` +
       `${cursorSyncKey ?? ''}|${connectGaps ? 'connect-gaps' : ''}|` +
-      `${interactionMode}|${intervalBandRatio}|` +
+      `${interactionMode}|${zoomsToBars ? 'bar-zoom' : ''}|${intervalBandRatio}|` +
       `${packedIntervals.map((item) => `${item.id}:${item.start}:${item.end}:${item.lane}`).join('|')}|` +
       `${referenceLines.map((line) => `${line.value}:${line.color ?? ''}`).join('|')}|` +
       series.map((s) => `${s.key}:${s.label}:${s.mode ?? ''}:${s.color ?? ''}:${s.strokeWidth ?? ''}:${s.yScale ?? ''}:${s.stackId ?? ''}:${s.tooltipOnly ? 'tooltip' : ''}`).join('|') +
       `|${hiddenKeySignature}|${xLayoutKey}|${isDark ? 'dark' : 'light'}|${palette}|${themeRevision}`,
-    [chartHeight, xTime, xCalendarDays, xUnit, mode, timeFilter, smoothness, stepInterpolation, xRange, yRange, yRightRange, xSplits, xSecondaryFormatter, yRightUnit, xAxisLabel, yAxisLabel, yRightAxisLabel, showLegend, showGrid, showTooltip, showPoints, cursorSyncKey, connectGaps, interactionMode, intervalBandRatio, series, hiddenKeySignature, xLayoutKey, packedIntervals, referenceLines, isDark, palette, themeRevision],
+    [chartHeight, xTime, xCalendarDays, xUnit, mode, timeFilter, smoothness, stepInterpolation, xRange, yRange, yRightRange, xSplits, xSecondaryFormatter, yRightUnit, xAxisLabel, yAxisLabel, yRightAxisLabel, showLegend, showGrid, showTooltip, showPoints, cursorSyncKey, connectGaps, interactionMode, zoomsToBars, intervalBandRatio, series, hiddenKeySignature, xLayoutKey, packedIntervals, referenceLines, isDark, palette, themeRevision],
   );
 
   React.useEffect(() => {
@@ -1273,6 +1283,7 @@ export function RichTimeSeriesChart({
       });
     };
 
+    const barZooming = zoomsToBars ? barZoomOptions(() => currentLayout().barSlot, () => onBarZoomRef.current) : null;
     const opts: Options = {
       width,
       height: chartHeight,
@@ -1280,7 +1291,8 @@ export function RichTimeSeriesChart({
       // Matching gutters on both sides, so a right axis mirrors the left one.
       padding: [topPadding, rightPadding, 0, 10],
       cursor: {
-        drag: { x: interactionMode !== 'touch-explore', y: false },
+        drag: barZooming?.drag ?? { x: interactionMode !== 'touch-explore', y: false },
+        ...(barZooming ? { bind: barZooming.bind } : {}),
         points: { size: 6 },
         ...(cursorSyncKey ? { sync: { key: cursorSyncKey, scales: ['x', null] } } : {}),
       },
@@ -1305,6 +1317,7 @@ export function RichTimeSeriesChart({
         resolveColor,
       }),
       hooks: {
+        ...(barZooming ? { destroy: [barZooming.destroy] } : {}),
         setScale: [
           (u, key) => {
             if (key !== 'x') return;
@@ -1428,6 +1441,17 @@ export function RichTimeSeriesChart({
     }
   }, [alignedData, loading, hasData]);
 
+  // After the effects above: both a rebuild and new data show every bar again.
+  const [zoomFirst, zoomLast] = (zoomsToBars && barZoom) || [null, null];
+  React.useEffect(() => {
+    const chart = chartRef.current;
+    const layout = xLayoutRef.current;
+    if (!chart || !layout || !zoomsToBars) return;
+    const half = layout.barSlot / 2;
+    const [min, max] = zoomFirst == null || zoomLast == null ? layout.fullXRange : [zoomFirst - half, zoomLast + half];
+    chart.setScale('x', { min, max });
+  }, [zoomFirst, zoomLast, zoomsToBars, alignedData, structureKey, loading, hasData]);
+
   if (loading) return <ChartSkeleton height={height} />;
 
   if (!hasData) {
@@ -1480,7 +1504,11 @@ export function RichTimeSeriesChart({
         })}
         <div
           ref={rootRef}
-          className="relative z-10 rich-uplot-chart h-full w-full"
+          className={cn(
+            'relative z-10 rich-uplot-chart h-full w-full',
+            // The tint of the other charts whose bars are dragged across.
+            zoomsToBars && '[&_.u-select]:!bg-accent/15 [&_.u-select]:shadow-[inset_0_0_0_1px_var(--rm-accent)]',
+          )}
           data-chart-smoothness={smoothness}
         />
         {overlay.lines.map((line) => (
@@ -1558,10 +1586,14 @@ export function RichTimeSeriesChart({
           );
         })() : null}
       </div>
-      {isZoomed ? (
+      {isZoomed || zoomFirst != null ? (
         <button
           type="button"
           onClick={() => {
+            if (zoomsToBars) {
+              onBarZoomRef.current?.(null);
+              return;
+            }
             const chart = chartRef.current;
             const values = alignedDataRef.current[0] as number[];
             if (!chart || values.length === 0) return;

@@ -60,13 +60,30 @@ export function chartBarFilterRange(
   };
 }
 
+/** The `YYYY-MM-DD` day a moment falls on in the app timezone. */
+export function appDayOf(value: string | number): string | null {
+  const parts = getAppDateParts(value);
+  if (!parts) return null;
+  return [String(parts.year).padStart(4, '0'), ...[parts.month, parts.day].map((part) => String(part).padStart(2, '0'))].join('-');
+}
+
+/**
+ * Whether a span of time touches the days a list is narrowed to. A park that
+ * runs past midnight has a piece in each day's bar, so it belongs to both.
+ */
+export function overlapsBarFilter(filter: ChartBarFilter | null | undefined, start: string | null | undefined, end: string | null | undefined): boolean {
+  const span = filter && filterSpan(filter);
+  if (!span) return true;
+  const from = appDayStart(span[0]).getTime();
+  const to = appDayStart(nextPeriodStart(span[1], filter.period)).getTime();
+  return start != null && end != null && Date.parse(start) < to && Date.parse(end) > from;
+}
+
 /** The first day of each period the trips started in, in the app timezone. */
 export function tripPeriodStarts(startedAt: ReadonlyArray<string | undefined>, period: ChartPeriod): string[] {
   const starts = startedAt.flatMap((value) => {
-    const parts = value ? getAppDateParts(value) : null;
-    if (!parts) return [];
-    const day = [String(parts.year).padStart(4, '0'), ...[parts.month, parts.day].map((part) => String(part).padStart(2, '0'))].join('-');
-    return [periodStart(day, period)];
+    const day = value ? appDayOf(value) : null;
+    return day ? [periodStart(day, period)] : [];
   });
   return [...new Set(starts)];
 }

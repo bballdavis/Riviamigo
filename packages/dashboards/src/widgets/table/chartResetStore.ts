@@ -5,9 +5,9 @@ import * as React from 'react';
  * button. There is one reset for a filter: the chart's, or while the chart is
  * not shown (Map, or another chart picked) the one on the list's label.
  */
-type FilteredList = 'trips' | 'charging';
+type FilteredList = 'trips' | 'charging' | 'drain';
 
-const shown: Record<FilteredList, number> = { trips: 0, charging: 0 };
+const shown: Record<FilteredList, number> = { trips: 0, charging: 0, drain: 0 };
 const listeners = new Set<() => void>();
 
 function change(list: FilteredList, by: number) {

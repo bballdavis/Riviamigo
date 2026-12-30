@@ -41,7 +41,8 @@ export {
   getWidgetEditorMeta,
 } from './registry';
 export type { WidgetDef, WidgetCtx, WidgetEditorMeta } from './registry';
-export type { ChartBarFilter } from './widgets/table/chartBarFilter';
+export { chartBarFilterKey, overlapsBarFilter, type ChartBarFilter } from './widgets/table/chartBarFilter';
+export { DrainFilterChip } from './widgets/table/BarFilterChip';
 export * from './schema';
 export * from './api';
 export * from './dashboardModel';
