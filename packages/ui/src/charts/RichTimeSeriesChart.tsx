@@ -8,7 +8,13 @@ import { ChartSkeleton } from '../primitives/Skeleton';
 import { CHART_BAR_STYLE, CHART_COLORS, CHART_FONT, resolveChartColor } from './ChartProvider';
 import { measureChartText } from './chartLabelLayout';
 import { formatNumber, formatSmartNumber } from '../lib/utils';
-import { formatAppDate, formatAppDateTime, formatAppTime } from '../lib/dateTime';
+import {
+  formatAxisDateForSpan,
+  formatAxisDateValuesForScale,
+  formatDateForSpan,
+  getCalendarDateSplits,
+  keepCalendarSplitsInside,
+} from './calendarAxis';
 import { filterTimeSeriesValues, type TimeFilterWindow } from './timeFilter';
 import { getStackedBarExtent, hasStackedBars, sharesBarStack } from './stackedBars';
 import { DEFAULT_CURVE_SMOOTHNESS, normalizeCurveSmoothness, type CurveSmoothness } from './curveSmoothness';
@@ -183,6 +189,8 @@ export interface RichTimeSeriesChartProps {
   className?: string | undefined;
   mode?: 'line' | 'area' | 'bar' | 'scatter' | undefined;
   xTime?: boolean;
+  /** The x values are calendar days at UTC midnight, not moments: name them in UTC. */
+  xCalendarDays?: boolean | undefined;
   xUnit?: string | undefined;
   xValueFormatter?: ((value: number) => string) | undefined;
   /** Secondary X axis shown at the top of the chart (same scale as primary X, different label format). */
@@ -430,22 +438,6 @@ function toSeconds(value: string | number | Date) {
   return Math.floor(new Date(value).getTime() / 1000);
 }
 
-function formatDateForSpan(seconds: number, spanSeconds: number) {
-  const d = new Date(seconds * 1000);
-  if (spanSeconds <= 24 * 3600) {
-    // Sub-24h: time only with minutes — e.g. "9:30 PM"
-    return formatAppTime(d);
-  }
-  if (spanSeconds <= 3 * 86400) {
-    // Sub-3d: date + time with minutes — e.g. "May 9, 9:30 PM"
-    return formatAppDateTime(d, { month: 'short', day: 'numeric' });
-  }
-  if (spanSeconds <= 90 * 86400) {
-    return formatAppDate(d, { month: 'short', day: 'numeric' });
-  }
-  return formatAppDate(d, { month: 'short', year: '2-digit' });
-}
-
 export function getAdaptiveDecimalPrecision(values: number[], maxPrecision = 4) {
   const finiteValues = values
     .filter((value) => Number.isFinite(value))
@@ -472,17 +464,6 @@ export function getAdaptiveDecimalPrecision(values: number[], maxPrecision = 4) 
   }
 
   return precision;
-}
-
-/** Axis labels intentionally become calendar dates for multi-day views. */
-export function formatAxisDateForSpan(seconds: number, spanSeconds: number) {
-  if (spanSeconds <= 24 * 3600) return formatDateForSpan(seconds, spanSeconds);
-  const d = new Date(seconds * 1000);
-  // `formatAppDate` adds the year and the day unless told otherwise. That made
-  // every multi-day tick ("Dec 15, 2026", "Feb 1, 27") wide enough to clip at
-  // the plot's edge, and the long-range one read as a day of the month.
-  if (spanSeconds <= 90 * 86400) return formatAppDate(d, { month: 'short', day: 'numeric', year: undefined });
-  return formatAppDate(d, { month: 'short', year: 'numeric', day: undefined });
 }
 
 /** A bar slot this wide or wider is a calendar day (or more), not a point in time. */
@@ -602,82 +583,7 @@ export function getBarDateSplits(xs: ArrayLike<number>, scaleMin: number, scaleM
   return picked.reverse();
 }
 
-/** Avoid repeated date labels from uPlot's hourly automatic splits. */
-export function getCalendarDateSplits(startSeconds: number, endSeconds: number, maximum = 7) {
-  if (endSeconds - startSeconds <= 24 * 3600) return undefined;
-  const spanDays = Math.ceil((endSeconds - startSeconds) / 86400);
-  const safeMaximum = Math.max(2, Math.floor(maximum));
-  const stepDays = Math.max(1, Math.ceil(spanDays / (safeMaximum - 1)));
-  const cursor = new Date(startSeconds * 1000);
-  cursor.setHours(0, 0, 0, 0);
-  if (cursor.getTime() / 1000 < startSeconds) cursor.setDate(cursor.getDate() + 1);
-  const splits: number[] = [];
-  while (cursor.getTime() / 1000 <= endSeconds) {
-    splits.push(cursor.getTime() / 1000);
-    cursor.setDate(cursor.getDate() + stepDays);
-  }
-  if (splits.length === 1 && safeMaximum >= 2 && endSeconds > splits[0]!) {
-    splits.push(endSeconds);
-  }
-  return splits.length ? splits : undefined;
-}
-
-/**
- * Keep the last date label inside the chart. A tick label is centered on its
- * tick, so one within half a label of the right edge is cut off; that is
- * common on a phone, where only two ticks fit and the second sits at the end
- * of the range. Such a trailing tick is dropped, and when that leaves fewer
- * than two, the latest midnight whose label fits (and clears the first label)
- * takes its place. `edgeRoom` is the CSS width right of the plot.
- */
-export function keepCalendarSplitsInside(
-  splits: number[],
-  scaleMin: number,
-  scaleMax: number,
-  plotWidth: number,
-  edgeRoom: number,
-  labelWidth: (seconds: number) => number,
-): number[] {
-  const span = scaleMax - scaleMin;
-  if (!(span > 0) || !(plotWidth > 0) || splits.length === 0) return splits;
-  const pxPerSecond = plotWidth / span;
-  // A few pixels of margin so a label never sits flush against the card's edge.
-  const fits = (seconds: number) => (scaleMax - seconds) * pxPerSecond + edgeRoom >= labelWidth(seconds) / 2 + 4;
-  const kept = [...splits];
-  while (kept.length > 0 && !fits(kept[kept.length - 1]!)) kept.pop();
-  if (kept.length >= 2 || kept.length === 0) return kept;
-  const first = kept[0]!;
-  const cursor = new Date(scaleMax * 1000);
-  cursor.setHours(0, 0, 0, 0);
-  while (cursor.getTime() / 1000 > first) {
-    const candidate = cursor.getTime() / 1000;
-    const gap = (candidate - first) * pxPerSecond;
-    if (gap < (labelWidth(first) + labelWidth(candidate)) / 2 + 8) break;
-    if (fits(candidate)) return [first, candidate];
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  return kept;
-}
-
-export function formatAxisDateValuesForScale(
-  values: number[],
-  scaleMin: number | undefined,
-  scaleMax: number | undefined,
-  fallbackSpan: number,
-  /** Label every tick as a calendar date, even when one day or less is in view (a chart of daily bars). */
-  dateOnly = false
-) {
-  const visibleSpan =
-    scaleMin != null &&
-    scaleMax != null &&
-    Number.isFinite(scaleMin) &&
-    Number.isFinite(scaleMax) &&
-    scaleMax > scaleMin
-      ? scaleMax - scaleMin
-      : fallbackSpan;
-  const labelSpan = dateOnly ? Math.max(visibleSpan, 24 * 3600 + 1) : visibleSpan;
-  return values.map((value) => formatAxisDateForSpan(value, labelSpan));
-}
+export { formatAxisDateForSpan, formatAxisDateValuesForScale, getCalendarDateSplits, keepCalendarSplitsInside };
 
 /** Keep calendar labels readable as the plot narrows or gains a second Y axis. */
 export function getResponsiveCalendarTickMaximum(plotWidth: number) {
@@ -932,6 +838,7 @@ export function RichTimeSeriesChart({
   className,
   mode = 'line',
   xTime = true,
+  xCalendarDays = false,
   xUnit,
   xValueFormatter,
   xSecondaryFormatter,
@@ -1053,7 +960,7 @@ export function RichTimeSeriesChart({
 
   const structureKey = React.useMemo(
     () =>
-      `${chartHeight}|${xTime}|${xUnit ?? ''}|${mode}|${timeFilter}|${smoothness}|${stepInterpolation}|` +
+      `${chartHeight}|${xTime}|${xCalendarDays}|${xUnit ?? ''}|${mode}|${timeFilter}|${smoothness}|${stepInterpolation}|` +
       `${xRange ? xRange.join(',') : ''}|${yRange ? yRange.join(',') : ''}|${yRightRange ? yRightRange.join(',') : ''}|${xSplits ? xSplits.join(',') : ''}|` +
       `${xSecondaryFormatter ? '1' : '0'}|${yRightUnit ?? ''}|${xAxisLabel ?? ''}|${yAxisLabel ?? ''}|${yRightAxisLabel ?? ''}|${showLegend ? '1' : '0'}|${showGrid ? '1' : '0'}|${showTooltip ? '1' : '0'}|${showPoints ? '1' : '0'}|` +
       `${cursorSyncKey ?? ''}|${connectGaps ? 'connect-gaps' : ''}|` +
@@ -1062,7 +969,7 @@ export function RichTimeSeriesChart({
       `${referenceLines.map((line) => `${line.value}:${line.color ?? ''}`).join('|')}|` +
       series.map((s) => `${s.key}:${s.label}:${s.mode ?? ''}:${s.color ?? ''}:${s.strokeWidth ?? ''}:${s.yScale ?? ''}:${s.stackId ?? ''}:${s.tooltipOnly ? 'tooltip' : ''}`).join('|') +
       `|${hiddenKeySignature}|${xLayoutKey}|${isDark ? 'dark' : 'light'}|${palette}|${themeRevision}`,
-    [chartHeight, xTime, xUnit, mode, timeFilter, smoothness, stepInterpolation, xRange, yRange, yRightRange, xSplits, xSecondaryFormatter, yRightUnit, xAxisLabel, yAxisLabel, yRightAxisLabel, showLegend, showGrid, showTooltip, showPoints, cursorSyncKey, connectGaps, interactionMode, intervalBandRatio, series, hiddenKeySignature, xLayoutKey, packedIntervals, referenceLines, isDark, palette, themeRevision],
+    [chartHeight, xTime, xCalendarDays, xUnit, mode, timeFilter, smoothness, stepInterpolation, xRange, yRange, yRightRange, xSplits, xSecondaryFormatter, yRightUnit, xAxisLabel, yAxisLabel, yRightAxisLabel, showLegend, showGrid, showTooltip, showPoints, cursorSyncKey, connectGaps, interactionMode, intervalBandRatio, series, hiddenKeySignature, xLayoutKey, packedIntervals, referenceLines, isDark, palette, themeRevision],
   );
 
   React.useEffect(() => {
@@ -1087,7 +994,9 @@ export function RichTimeSeriesChart({
     const builtLayout = xLayoutRef.current!;
     const { isBarChart, calendarBars, usesCalendarDateSplits, lonePoint } = builtLayout;
     // A lone bar or point is labeled with its day, not with hours of the day around it.
-    const dayTicks = calendarBars || (lonePoint && xTime && !xRange);
+    const calendarDays = xTime && xCalendarDays;
+    // Days a day or less apart are ticked one by one; uPlot would tick their hours.
+    const dayTicks = calendarBars || (lonePoint && xTime && !xRange) || (calendarDays && builtLayout.xSpan <= 24 * 3600);
     const currentLayout = () => xLayoutRef.current ?? builtLayout;
     const hasRightDataAxis = seriesRef.current.some((s) => !s.tooltipOnly && s.yScale === 'y2');
 
@@ -1175,14 +1084,15 @@ export function RichTimeSeriesChart({
                   scaleMin,
                   scaleMax,
                   // The plot's width in CSS pixels; `bbox` is in device pixels.
-                  getResponsiveCalendarTickMaximum(u.bbox.width / (window.devicePixelRatio || 1))
+                  getResponsiveCalendarTickMaximum(u.bbox.width / (window.devicePixelRatio || 1)),
+                  calendarDays
                 ) ?? [];
                 // `bbox` is in device pixels; label widths are CSS pixels.
                 const ratio = window.devicePixelRatio || 1;
                 const plotRight = (u.bbox.left + u.bbox.width) / ratio;
                 const label = (seconds: number) => xValueFormatterRef.current
                   ? xValueFormatterRef.current(seconds)
-                  : formatAxisDateValuesForScale([seconds], scaleMin, scaleMax, currentLayout().xSpan)[0]!;
+                  : formatAxisDateValuesForScale([seconds], scaleMin, scaleMax, currentLayout().xSpan, false, calendarDays)[0]!;
                 return keepCalendarSplitsInside(
                   splits,
                   scaleMin,
@@ -1190,6 +1100,7 @@ export function RichTimeSeriesChart({
                   u.bbox.width / ratio,
                   Math.max(0, u.width - plotRight),
                   (seconds) => measureChartText(label(seconds)),
+                  calendarDays,
                 );
               },
             }
@@ -1204,7 +1115,8 @@ export function RichTimeSeriesChart({
             u.scales.x?.min,
             u.scales.x?.max,
             currentLayout().xSpan,
-            dayTicks
+            dayTicks,
+            calendarDays
           );
         }
         return vals.map((v) => formatChartNumber(v, xUnitRef.current, 0));
@@ -1301,7 +1213,7 @@ export function RichTimeSeriesChart({
       const lastBarLabel = calendarBars && barXRange && last != null
         ? (xValueFormatterRef.current
             ? xValueFormatterRef.current(last)
-            : formatAxisDateValuesForScale([last], barXRange[0], barXRange[1], xSpan, true)[0])
+            : formatAxisDateValuesForScale([last], barXRange[0], barXRange[1], xSpan, true, calendarDays)[0])
         : undefined;
       return Math.max(
         hasRightDataAxis ? 10 : 14,
@@ -1449,7 +1361,7 @@ export function RichTimeSeriesChart({
                 // Use actual data span so tooltip granularity matches axis labels.
                 const xs = u.data[0] as number[]; 
                 const span = xs.length > 1 ? xs[xs.length - 1]! - xs[0]! : 86400;
-                tooltipHeader = formatDateForSpan(timestamp as number, span);
+                tooltipHeader = formatDateForSpan(timestamp as number, span, calendarDays);
               } else {
                 tooltipHeader = formatChartNumber(timestamp as number, xUnitRef.current, 0);
               }

@@ -241,6 +241,8 @@ export interface ChartSourceFieldManifest {
   label: string;
   kind: ChartSourceFieldKind;
   unit?: string;
+  /** A day without a time of day, sent as UTC midnight; charts name it in UTC. */
+  calendarDay?: boolean;
   roles: Array<'x' | 'y' | 'group' | 'detail'>;
 }
 
