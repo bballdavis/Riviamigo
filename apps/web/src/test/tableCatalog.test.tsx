@@ -101,6 +101,38 @@ describe('sorting by the value shown', () => {
   });
 });
 
+describe('pressing a header', () => {
+  const sortable = TABLE_CATALOG.flatMap((table) => table.columns.flatMap((column) => (
+    column.sort ? [[table.id, column.id, column.sort] as const] : []
+  )));
+
+  function SortedTable({ tableId, columnId }: { tableId: (typeof sortable)[number][0]; columnId: string }) {
+    // Sorted by another column, as after pressing a different header.
+    const [sorting, setSorting] = React.useState([{ id: 'another', desc: true }]);
+    const columns = getTablePreview(tableId).columns.filter((column) => columnIdOf(column) === columnId);
+    return <DataTable columns={columns} data={[]} sorting={sorting} onSortingChange={setSorting} manualSorting />;
+  }
+
+  it.each(sortable)('%s: %s (%s) starts with the newest or highest, and text with A', (tableId, columnId, kind) => {
+    render(<SortedTable tableId={tableId} columnId={columnId} />);
+    const header = screen.getByRole('columnheader');
+    const [first, second] = kind === 'text' ? ['ascending', 'descending'] : ['descending', 'ascending'];
+    fireEvent.click(header);
+    expect(header).toHaveAttribute('aria-sort', first);
+    fireEvent.click(header);
+    expect(header).toHaveAttribute('aria-sort', second);
+  });
+
+  it('covers the date columns of every table', () => {
+    expect(sortable.filter(([, , kind]) => kind === 'date').map(([tableId, columnId]) => `${tableId}.${columnId}`)).toEqual([
+      'trips.started_at',
+      'charging-sessions.started_at',
+      'phantom-drain-periods.period_start',
+      'phantom-drain-periods.period_end',
+    ]);
+  });
+});
+
 describe('trip speed columns', () => {
   it('shows average and top speed in the chosen unit, and a dash without a reading', () => {
     mergeUnitPreferences({ speed_unit: 'kmh' });

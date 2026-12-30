@@ -60,7 +60,8 @@ confirm, then takes effect at once.
 ## Changing a table on its page
 
 Press a column header on the page to sort by it, and press it again to reverse
-the order. Right-click the header row to show or hide columns. Both last until
+the order. The first press puts the newest date or the highest number on top.
+Text starts at A. Right-click the header row to show or hide columns. Both last until
 you leave the page and do not change what you saved in Settings.
 
 On a narrow screen a table becomes a list of cards. The cards follow your default
