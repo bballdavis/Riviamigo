@@ -4,6 +4,7 @@ import { useAuth, useMe, useResolvedVehicleSelection } from '@riviamigo/hooks';
 import { DateRangePicker, EfficiencyDisplayToggle, PageLayout, SelectPicker } from '@riviamigo/ui/primitives';
 import { getUnitPreferences } from '@riviamigo/ui/lib/utils';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
+import { useAppTimezone } from '@riviamigo/ui/lib/useAppTimezone';
 import {
   DashboardRenderer,
   findOwnedDashboardBySlug,
@@ -230,8 +231,10 @@ function DashboardPageShellContent({
   const [unitMode, setUnitMode] = useState(() => getUnitPreferences().mode);
   // Widgets format numbers at render time; re-render on any unit change.
   const unitsVersion = useUnitPreferencesVersion();
-  const range = useMemo(() => getTimeframeRange(timeframe), [timeframe]);
-  const { from, to } = useMemo(() => timeframeToQuery(timeframe), [timeframe]);
+  // "Today" is a day in this timezone, so the range follows it.
+  const appTimezone = useAppTimezone();
+  const range = useMemo(() => getTimeframeRange(timeframe), [timeframe, appTimezone]);
+  const { from, to } = useMemo(() => timeframeToQuery(timeframe), [timeframe, appTimezone]);
 
   const hasVehicleChoices = availableVehicles.length > 1;
   const bySlug = useDashboardBySlug(dashboardId ? null : slug);
