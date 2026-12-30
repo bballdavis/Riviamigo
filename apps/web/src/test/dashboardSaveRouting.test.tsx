@@ -73,6 +73,7 @@ function makeShellState(overrides: Partial<DashboardPageShellRenderState>): Dash
 }
 
 type QcMock = {
+  fetchQuery: ReturnType<typeof vi.fn>;
   refetchQueries: ReturnType<typeof vi.fn>;
   getQueryData: ReturnType<typeof vi.fn>;
   invalidateQueries: ReturnType<typeof vi.fn>;
@@ -114,6 +115,7 @@ describe('createDefaultDashboardEditActions — save routing', () => {
     updateMock = vi.fn().mockResolvedValue(userCopy);
     createMock = vi.fn().mockResolvedValue(userCopy);
     qcMock = {
+      fetchQuery: vi.fn().mockResolvedValue(systemDefault),
       refetchQueries: vi.fn().mockResolvedValue(undefined),
       getQueryData: vi.fn().mockReturnValue(undefined),
       invalidateQueries: vi.fn().mockResolvedValue(undefined),
@@ -354,6 +356,42 @@ describe('createDefaultDashboardEditActions — save routing', () => {
       expect(updateMock).toHaveBeenCalledTimes(1);
       expect(createMock).toHaveBeenCalledTimes(1);
       expect(exitEdit).toHaveBeenCalledOnce();
+    });
+
+    it('never overwrites a newer copy the page is not showing', async () => {
+      updateMock.mockRejectedValue(gone());
+      qcMock.fetchQuery.mockResolvedValue({ ...userCopy, id: NEW_COPY_ID });
+      const exitEdit = vi.fn();
+      const setSaveError = vi.fn();
+      setup(makeShellState({ savedConfig: undefined, localConfig: userCopy, exitEdit, setSaveError }), { updateMock, createMock, qcMock });
+      await save();
+      // The create endpoint replaces a copy of the same page.
+      expect(createMock).not.toHaveBeenCalled();
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      expect(exitEdit).not.toHaveBeenCalled();
+      expect(setSaveError).toHaveBeenLastCalledWith(expect.stringContaining('newer copy'));
+    });
+
+    it('replaces the newer copy the page shows, as its note says', async () => {
+      const newer = { ...userCopy, id: NEW_COPY_ID };
+      updateMock.mockRejectedValueOnce(gone());
+      qcMock.fetchQuery.mockResolvedValue(newer);
+      const exitEdit = vi.fn();
+      setup(makeShellState({ savedConfig: newer, localConfig: userCopy, exitEdit }), { updateMock, createMock, qcMock });
+      await save();
+      expect(updateMock).toHaveBeenLastCalledWith(expect.objectContaining({ id: NEW_COPY_ID }));
+      expect(createMock).not.toHaveBeenCalled();
+      expect(exitEdit).toHaveBeenCalledOnce();
+    });
+
+    it('creates nothing when the server cannot say whether there is a newer copy', async () => {
+      updateMock.mockRejectedValue(gone());
+      qcMock.fetchQuery.mockRejectedValue(Object.assign(new Error('500'), { status: 500 }));
+      const exitEdit = vi.fn();
+      setup(makeShellState({ savedConfig: systemDefault, localConfig: userCopy, exitEdit }), { updateMock, createMock, qcMock });
+      await save();
+      expect(createMock).not.toHaveBeenCalled();
+      expect(exitEdit).not.toHaveBeenCalled();
     });
 
     it('does not create a copy when the update fails for another reason', async () => {

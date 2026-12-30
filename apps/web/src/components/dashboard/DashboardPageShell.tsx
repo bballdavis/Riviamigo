@@ -193,6 +193,8 @@ function DashboardPageShellContent({
   // edits made on it could be saved over the default instead of a personal copy.
   const editableConfig = dashboardIsLoading && !apiConfigForSlug ? undefined : savedConfig;
   const checkStatus = check.isError ? httpStatusOf(check.error) : null;
+  // The bundled default is being shown because the person's own page could not load.
+  const notLoaded = check.isError && !apiConfigForSlug && Boolean(localDefault) && !dashboardId;
   const refused = checkStatus === 404 ? 'deleted' : checkStatus === 403 ? 'forbidden' : null;
 
   const {
@@ -295,7 +297,7 @@ function DashboardPageShellContent({
   const shouldRenderDashboard = renderDashboard?.(shellState) ?? true;
   const canEditDashboard = enableDashboardEditing
     && shouldRenderDashboard
-    && Boolean(activeConfig)
+    && Boolean(localConfig ?? editableConfig)
     && Boolean(effectiveVehicleId);
 
   const dateRangeAction = activeConfig?.controls?.dateRange && !currentEditMode ? (
@@ -386,8 +388,8 @@ function DashboardPageShellContent({
                 {saveError}
               </div>
             ) : null}
-            {localConfig && (savedLayoutChanged || (isDirty && refused)) ? (
-              <DashboardDraftNotice draft={localConfig} saved={savedConfig} refused={refused} isAdmin={isAdmin} />
+            {localConfig && (savedLayoutChanged || notLoaded || (isDirty && refused)) ? (
+              <DashboardDraftNotice draft={localConfig} saved={savedConfig} refused={refused} notLoaded={notLoaded} isAdmin={isAdmin} />
             ) : null}
             {shouldRenderDashboard ? (
               <DashboardRenderer

@@ -259,6 +259,8 @@ test('dragging across Daily Driving bars filters the trips to them', async ({ pa
   await expect(bars).toHaveCount(2);
   await expect(label.getByRole('button')).toHaveCount(0);
 
+  // The chart was just drawn again, and its buttons are replaced once it has measured itself.
+  await page.waitForTimeout(400);
   await bars.first().press('Enter');
   await expect.poll(() => asked(requests.trips)).toEqual([DAYS[1], DAYS[2]]);
   await page.getByRole('button', { name: 'Reset zoom' }).click();

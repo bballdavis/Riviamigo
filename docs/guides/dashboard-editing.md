@@ -262,9 +262,11 @@ same dashboard in one of them, your unsaved edits stay and a note above the
 cards says that the saved layout changed. **Save** then replaces the newer
 layout with yours, and **Discard** shows the newer one.
 
-Your edits are always saved to the dashboard you started from. If your personal
-copy was reset or deleted in another tab, **Save** makes a new personal copy and
-the default stays as it is.
+**Save** goes to the dashboard you started from. If you edit a default and are
+not an administrator, it goes to your personal copy of that page instead. If your
+personal copy was reset or deleted in another tab, **Save** makes a new one and
+the default stays as it is. If you have made a newer copy since, it is not
+replaced without telling you first.
 
 ### Leaving with unsaved changes
 

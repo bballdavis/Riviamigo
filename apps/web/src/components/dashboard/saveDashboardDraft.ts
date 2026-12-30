@@ -1,6 +1,7 @@
 import type { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@riviamigo/hooks';
 import {
+  fetchDashboardBySlug,
   findOwnedDashboardBySlug,
   isSystemDefaultDashboard,
   materializeSystemDashboardDraft,
@@ -52,7 +53,7 @@ export async function saveDashboardDraft(
   try {
     let replacement: DashboardConfig | null = null;
     if (localConfig.ownerId != null) {
-      replacement = await updatePersonalCopy(localConfig, localConfig, mutations);
+      replacement = await updatePersonalCopy(localConfig, localConfig, savedConfig, mutations);
     } else if (isSystemDefaultDashboard(localConfig) && mutations.isAdmin) {
       const current = savedConfig?.id === localConfig.id ? savedConfig : localConfig;
       await mutations.updateAdminDashboard.mutateAsync(materializeSystemDashboardDraft(localConfig, current));
@@ -68,18 +69,42 @@ export async function saveDashboardDraft(
   }
 }
 
-/** Updates a personal copy. When it no longer exists, creates one and returns it. */
+/**
+ * Updates a personal copy. When it no longer exists, creates one and returns
+ * it. The API's create overwrites a copy of the same page, so a newer one is
+ * only replaced when the page shows it, with the note that Save replaces it.
+ */
 async function updatePersonalCopy(
   draft: DashboardConfig,
   copy: DashboardConfig,
-  { updateDashboard, createDashboard }: DashboardEditMutations,
+  shown: DashboardConfig | undefined,
+  { updateDashboard, createDashboard, qc }: DashboardEditMutations,
 ): Promise<DashboardConfig | null> {
   try {
     await updateDashboard.mutateAsync(materializeUserDashboardDraft(draft, copy));
     return null;
   } catch (error) {
     if (httpStatusOf(error) !== 404) throw error;
+    const newer = await personalCopyOnServer(qc, draft.slug);
+    if (newer && newer.id !== shown?.id) {
+      throw new Error('You have a newer copy of this dashboard. Your edits are still open here.');
+    }
+    if (newer) {
+      await updateDashboard.mutateAsync(materializeUserDashboardDraft(draft, newer));
+      return newer.id === copy.id ? null : newer;
+    }
     return createDashboard.mutateAsync(materializeUserDashboardDraft(draft));
+  }
+}
+
+/** Null when the server has no personal copy of the page. Any other failure is thrown. */
+async function personalCopyOnServer(qc: DashboardEditMutations['qc'], slug: string): Promise<DashboardConfig | null> {
+  try {
+    const current = await fetchDashboardBySlug(qc, slug);
+    return current.ownerId != null ? current : null;
+  } catch (error) {
+    if (httpStatusOf(error) === 404) return null;
+    throw error;
   }
 }
 
@@ -94,7 +119,7 @@ async function savePersonalCopyOfDefault(
   const ownedCopy = savedConfig?.ownerId != null ? savedConfig : ownedInList();
   if (ownedCopy) {
     // The list can still hold a copy that was deleted in another tab.
-    await updatePersonalCopy(draft, ownedCopy, mutations);
+    await updatePersonalCopy(draft, ownedCopy, savedConfig, mutations);
     return;
   }
   try {

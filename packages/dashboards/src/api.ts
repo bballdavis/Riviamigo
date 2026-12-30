@@ -216,6 +216,15 @@ export function useDashboards() {
   });
 }
 
+/** The dashboard the server has for this page right now: the person's own copy, or else the default. */
+export function fetchDashboardBySlug(qc: QueryClient, slug: string): Promise<DashboardConfig> {
+  return qc.fetchQuery<DashboardConfig>({
+    queryKey: ['dashboards', 'slug', slug],
+    queryFn: async () => normalizeDashboardConfig(await api.apiFetch(`GET`, `${BASE}/by-slug/${slug}`)),
+    staleTime: 0,
+  });
+}
+
 export function useDashboardBySlug(slug: string | null) {
   const authReady = useAuthReady();
   return useQuery<DashboardConfig>({

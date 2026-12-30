@@ -6,11 +6,18 @@ export interface DashboardDraftNoticeProps {
   saved: DashboardConfig | undefined;
   /** The server said the dashboard being edited is gone or off limits. */
   refused: 'deleted' | 'forbidden' | null;
+  /** The person's own page could not load, so the draft began as the bundled default. */
+  notLoaded: boolean;
   isAdmin: boolean;
 }
 
 /** Says what Save and Discard do now that the saved dashboard is not the one the edits were made on. */
-function noticeText({ draft, saved, refused, isAdmin }: DashboardDraftNoticeProps) {
+function noticeText({ draft, saved, refused, notLoaded, isAdmin }: DashboardDraftNoticeProps) {
+  if (notLoaded && !draft.ownerId) {
+    return isAdmin
+      ? 'Your saved dashboard could not be loaded. Save changes the default for everyone.'
+      : 'Your saved dashboard could not be loaded. Save replaces your copy if you have one.';
+  }
   if (refused === 'forbidden') return 'You no longer have access to this dashboard. Your edits are still here, but they may not save.';
   if (refused === 'deleted') return 'This dashboard was deleted while you were editing. Save makes a new copy with your edits. Discard drops them.';
   if (draft.ownerId && !saved?.ownerId) {
