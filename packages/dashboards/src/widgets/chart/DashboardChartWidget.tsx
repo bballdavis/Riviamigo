@@ -83,10 +83,11 @@ import { MobileChartViewer } from './MobileChartViewer';
 import { ChargeSessionTraceChart } from './ChargeSessionTraceChart';
 import { useFavoriteChartSelection } from './useFavoriteChartSelection';
 import {
-  availableAssignedCharts,
+  assignedDefaultChartId,
   chartSectionPlacement,
   fixedChartSectionOptions,
   normalizeChartId,
+  listedAssignedCharts,
   readChartSectionCatalog,
 } from './chartSectionCatalog';
 import { useLinkedChartRequest } from './chartLinks';
@@ -105,6 +106,8 @@ export { buildPhantomDrainDailySeries } from './PhantomDrainChart';
 interface DashboardChartOptions {
   chartId?: string;
   chartIds?: string[];
+  /** Charts unticked in Available charts while a Group is set. */
+  hiddenChartIds?: string[];
   page?: DashboardChartPage;
   showPicker?: boolean;
   /** The widget keeps its layout, but its available charts come from the page catalog. */
@@ -141,7 +144,9 @@ interface DashboardChartDisplaySettings {
 
 interface ResolvedDashboardChartOptions {
   chartId: string;
+  configuredChartId?: string;
   chartIds: string[];
+  hiddenChartIds: string[];
   page?: DashboardChartPage;
   showPicker: boolean;
   legacyTimeFilter: TimeFilterWindow;
@@ -164,7 +169,9 @@ function readOptions(instance: WidgetInstance): ResolvedDashboardChartOptions {
 
   return {
     chartId: catalog.chartId,
+    ...(catalog.configuredChartId ? { configuredChartId: catalog.configuredChartId } : {}),
     chartIds: catalog.chartIds,
+    hiddenChartIds: catalog.hiddenChartIds,
     showPicker: options.showPicker ?? catalog.chartIds.length > 1,
     legacyTimeFilter: normalizeTimeFilter(
       options.timeFilter,
@@ -602,13 +609,10 @@ function AssignedChartRuntime({
   options: ResolvedDashboardChartOptions;
   charts: ChartRecord[];
 }) {
-  const available = availableAssignedCharts(charts, options.requiredChartSlugs);
+  const available = listedAssignedCharts(charts, options);
   const availableIds = available.map((chart) => chart.slug);
   const chartOptions = available.map((chart) => ({ value: chart.slug, label: unitAwareTitle(chart.name) }));
-  const fallbackChartId =
-    options.chartId && availableIds.includes(options.chartId)
-      ? options.chartId
-      : (availableIds[0] ?? '');
+  const fallbackChartId = assignedDefaultChartId(options, availableIds);
   const [search, setSearch] = React.useState('');
   const [draftChartSettings, setDraftChartSettings] = React.useState(options.chartSettings);
   const [activeAxisRanges, setActiveAxisRanges] = React.useState<DashboardChartResolvedAxisRanges>(

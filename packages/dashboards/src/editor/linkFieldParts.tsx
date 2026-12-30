@@ -1,7 +1,7 @@
 import type * as React from 'react';
 import type { WidgetInstance } from '../schema';
 
-/** Pieces shared by a card's Linked chart and Linked table settings. */
+/** Pieces shared by the Linked chart, Linked table, and Charts section settings. */
 export function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid gap-1 text-xs font-medium text-fg-secondary">
