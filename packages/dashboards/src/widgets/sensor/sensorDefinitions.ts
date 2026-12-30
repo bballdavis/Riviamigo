@@ -29,6 +29,8 @@ export interface SensorDefinition {
   inlineSecondaryPrefix?: string;
   secondaryTemplate?: string;
   helpText?: string;
+  /** Earlier wordings of `helpText`, which added cards still store. */
+  pastHelpText?: string[];
   labelSuffix?: string;
   valueColor?: SensorValueColor;
   /** Default data-category color. RAD resolves this through the active series slot. */
@@ -40,6 +42,9 @@ export interface SensorDefinition {
 }
 
 const CYCLE_MEANING = "One cycle is one full battery's worth of energy. For example, four charges of 25% each make one cycle.";
+/** The API's rule: a session that added more than 0.01 kWh (`charging_sql`). */
+export const COUNT_MEANING = 'Counts charging sessions that added energy to the battery. Sessions that added none are left out, but still appear in the Charging Sessions table.';
+const RANGE_CYCLES_MEANING = `${CYCLE_MEANING} The total includes every charge Riviamigo has recorded in the date range shown on the page.`;
 
 export const SENSOR_DEFINITIONS: SensorDefinition[] = [
   { id: 'total_miles', title: 'Total Distance', metric: 'total_miles', icon: 'lucide:route', chartType: 'daily_delta', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-03', accent: true, cumulative: true },
@@ -60,7 +65,7 @@ export const SENSOR_DEFINITIONS: SensorDefinition[] = [
   { id: 'outside_temp_c', title: 'Outside Temp', metric: 'outside_temp_c', icon: 'lucide:thermometer', chartType: 'line', valueMode: 'latest' },
   { id: 'speed_mph', title: 'Speed', metric: 'speed_mph', icon: 'lucide:gauge', chartType: 'line', valueMode: 'latest' },
   { id: 'power_kw', title: 'Power', metric: 'power_kw', icon: 'lucide:zap', chartType: 'line', valueMode: 'latest' },
-  { id: 'charging_sessions', title: 'Charging Sessions', metric: 'charging_sessions', icon: 'lucide:calendar-days', chartType: 'bar', valueMode: 'latest' },
+  { id: 'charging_sessions', title: 'Charging Sessions', metric: 'charging_sessions', icon: 'lucide:calendar-days', chartType: 'bar', valueMode: 'latest', helpText: COUNT_MEANING },
   { id: 'total_cost', title: 'Total Cost', metric: 'total_cost', icon: 'lucide:activity', chartType: 'daily_delta', valueMode: 'latest', cumulative: true },
   { id: 'avg_session_energy', title: 'Avg Session', metric: 'avg_session_energy', icon: 'lucide:bolt', chartType: 'bar', valueMode: 'latest' },
   { id: 'battery_health_pct', title: 'Battery Health', dataSource: 'batteryHealth', valuePath: 'battery_health_pct', unit: '%', icon: 'lucide:shield-check', chartType: 'none', valueMode: 'latest', accent: true, valueColor: 'data', dataAccent: 'series-05', timeframeScope: 'current' },
@@ -99,17 +104,17 @@ export const SENSOR_DEFINITIONS: SensorDefinition[] = [
     dataAccent: 'series-03',
     timeframeScope: 'current',
   },
-  { id: 'charge_count', title: 'Charges', dataSource: 'batteryHealth', valuePath: 'charge_count', inlineSecondaryTemplate: '([charging_cycles:plural:cycle:cycles])', icon: 'lucide:refresh-cw', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-02', timeframeScope: 'lifetime' },
+  { id: 'charge_count', title: 'Charges', dataSource: 'batteryHealth', valuePath: 'charge_count', inlineSecondaryTemplate: '([charging_cycles:plural:cycle:cycles])', icon: 'lucide:refresh-cw', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-02', timeframeScope: 'lifetime', helpText: COUNT_MEANING },
   { id: 'charging_cycles_health', title: 'Charging Cycles', dataSource: 'batteryHealth', valuePath: 'charging_cycles', fallbackValuePath: 'charge_count', icon: 'lucide:refresh-ccw', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-13', timeframeScope: 'lifetime', helpText: `${CYCLE_MEANING} The total includes every charge Riviamigo has recorded, regardless of date range.` },
   { id: 'battery_energy_added', title: 'Energy Added', dataSource: 'batteryHealth', valuePath: 'total_energy_added_kwh', unit: 'kWh', icon: 'lucide:bolt', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-01', timeframeScope: 'lifetime' },
   { id: 'battery_charge_efficiency', title: 'Charge Efficiency', dataSource: 'batteryHealth', valuePath: 'charging_efficiency_pct', unit: '%', icon: 'lucide:zap', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-04', timeframeScope: 'lifetime' },
-  { id: 'charging_sessions_summary', title: 'Sessions', dataSource: 'chargingSummary', valuePath: 'session_count', icon: 'lucide:calendar-days', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-02' },
+  { id: 'charging_sessions_summary', title: 'Sessions', dataSource: 'chargingSummary', valuePath: 'session_count', icon: 'lucide:calendar-days', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-02', helpText: COUNT_MEANING },
   { id: 'charging_total_energy', title: 'Total Energy', dataSource: 'chargingSummary', valuePath: 'total_delivered_kwh', fallbackValuePath: 'total_energy_kwh', secondaryTemplate: 'Into battery [total_into_battery_kwh:kWh]{ · [estimated_into_battery_kwh:number] est.}', unit: 'kWh', icon: 'lucide:bolt', chartType: 'none', valueMode: 'latest', accent: true, valueColor: 'data', dataAccent: 'series-01' },
   { id: 'charging_total_delivered', title: 'Energy Delivered', dataSource: 'chargingSummary', valuePath: 'total_delivered_kwh', unit: 'kWh', secondaryTemplate: '[delivered_session_count:plural:session:sessions] reported by Rivian', icon: 'lucide:plug-zap', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-01' },
   { id: 'charging_total_into_battery', title: 'Into Battery', dataSource: 'chargingSummary', valuePath: 'total_into_battery_kwh', unit: 'kWh', secondaryTemplate: 'incl. [estimated_into_battery_kwh:kWh] estimated', icon: 'lucide:battery-charging', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-01' },
   { id: 'charging_total_cost', title: 'Total Cost', dataSource: 'chargingSummary', valuePath: 'total_cost_usd', unit: 'USD', icon: 'lucide:dollar-sign', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-08' },
   { id: 'charging_avg_session', title: 'Avg / Session', dataSource: 'chargingSummary', valueFormula: '[total_energy_kwh] / [session_count]', unit: 'kWh', icon: 'lucide:zap', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-01' },
-  { id: 'charging_cycles_summary', title: 'Charges', dataSource: 'chargingSummary', valuePath: 'session_count', secondaryTemplate: '[charging_cycles:plural:cycle:cycles]', icon: 'lucide:refresh-cw', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-13', helpText: `${CYCLE_MEANING} The total includes every charge Riviamigo has recorded in the date range shown on the page.` },
+  { id: 'charging_cycles_summary', title: 'Charges', dataSource: 'chargingSummary', valuePath: 'session_count', secondaryTemplate: '[charging_cycles:plural:cycle:cycles]', icon: 'lucide:refresh-cw', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-13', helpText: `${RANGE_CYCLES_MEANING} ${COUNT_MEANING}`, pastHelpText: [RANGE_CYCLES_MEANING] },
   { id: 'charging_efficiency_summary', title: 'Charge Efficiency', dataSource: 'chargingSummary', valuePath: 'charging_efficiency_pct', unit: '%', icon: 'lucide:activity', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-04' },
   { id: 'charging_max_rate', title: 'Max Charge Rate', dataSource: 'chargingSummary', valuePath: 'max_charge_rate_kw', unit: 'kW', icon: 'lucide:gauge', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-11' },
   { id: 'charging_max_limit', title: 'Max Charge Limit', dataSource: 'chargingSummary', valuePath: 'max_charge_limit_pct', unit: '%', icon: 'lucide:battery', chartType: 'none', valueMode: 'latest', valueColor: 'data', dataAccent: 'series-10' },

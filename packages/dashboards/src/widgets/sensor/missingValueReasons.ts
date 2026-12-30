@@ -78,7 +78,7 @@ export function overallEfficiencyReason(summary: EfficiencySummary, tagFiltered:
 
 export function chargingReason(summary: Pick<ChargingSummary, 'session_count'>): string {
   const count = summary.session_count;
-  if (!count) return 'There are no charging sessions in the selected date range.';
+  if (!count) return 'There are no charging sessions that added energy in the selected date range.';
   return count === 1
     ? "The one charging session in this range doesn't have the data for this figure."
     : `The ${count} charging sessions in this range don't have the data for this figure.`;

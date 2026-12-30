@@ -74,10 +74,9 @@ function bodyOf(kind: ChargingCardKind, details: ChargingSummaryDetails): Body {
       ) : null,
     };
   }
-  const { session_count: count, energy_session_count: counted, smallest, largest } = details.sessions;
-  const missing = count - counted;
+  const { session_count: count, empty_session_count: empty, smallest, largest } = details.sessions;
   return {
-    empty: 'There are no charging sessions in this range.',
+    empty: 'There are no charging sessions that added energy in this range.',
     rows: count > 0 ? (
       <>
         <SummaryRow label="Sessions" value={formatNumber(count, 0)} />
@@ -85,8 +84,8 @@ function bodyOf(kind: ChargingCardKind, details: ChargingSummaryDetails): Body {
         {largest ? <SessionEnergyRow label="Largest" item={largest} /> : null}
       </>
     ) : null,
-    note: missing > 0
-      ? `${missing} of ${count} sessions had no energy recorded. The average counts ${missing === 1 ? 'it' : 'them'} as 0 kWh.`
+    note: count > 0 && empty > 0
+      ? `${empty} ${empty === 1 ? 'session' : 'sessions'} added no energy and ${empty === 1 ? 'is' : 'are'} left out of the average.`
       : undefined,
   };
 }

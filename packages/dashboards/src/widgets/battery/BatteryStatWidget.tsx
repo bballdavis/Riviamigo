@@ -7,6 +7,7 @@ import type { BatteryHealthSummary } from '@riviamigo/types';
 import type { VehicleStatus } from '@riviamigo/types';
 import { StatInfo, StatTitle } from '../sensor/StatInfo';
 import { batteryHealthReason, loadReason, loadStateOf } from '../sensor/missingValueReasons';
+import { COUNT_MEANING } from '../sensor/sensorDefinitions';
 import { registerWidget } from '../../registry';
 import { readDecimals, withExactCycles, type CardDecimals } from '../decimals';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
@@ -21,6 +22,8 @@ interface BatteryStatDefinition {
   labelSuffix?: string;
   /** The readings the value uses, so a missing one can be named. */
   needs?: string;
+  /** What the value counts, said in its popup. */
+  meaning?: string;
   getValue: (ctx: StatCtx, decimals?: CardDecimals) => string;
   getInlineSecondary?: (ctx: StatCtx, decimals?: CardDecimals) => string | undefined;
   getSecondary?: (ctx: StatCtx, decimals?: CardDecimals) => string | undefined;
@@ -82,6 +85,7 @@ const BATTERY_STAT_DEFINITIONS: BatteryStatDefinition[] = [
     id: 'charge_count',
     title: 'Charges',
     icon: 'lucide:refresh-cw',
+    meaning: COUNT_MEANING,
     getValue: ({ health }) => formatNumber(health.charge_count, 0),
     getSecondary: ({ health }, decimals) =>
       health.charging_cycles != null
@@ -143,7 +147,13 @@ export function BatteryStatWidget({ instance, ctx }: { instance: WidgetInstance;
     : null;
 
   return (
-    <StatInfo title={title} icon={definition.icon} value={value} reason={reason}>
+    <StatInfo
+      title={title}
+      icon={definition.icon}
+      value={value}
+      reason={reason}
+      details={definition.meaning ? { meaning: definition.meaning } : null}
+    >
       <Card
         padding="none"
         className={cn(

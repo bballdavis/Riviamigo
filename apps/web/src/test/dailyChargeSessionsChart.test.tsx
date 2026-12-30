@@ -163,6 +163,25 @@ describe('DailyChargeSessionsChart', () => {
     expect(tooltip.textContent ?? '').toContain('2 sessions');
   });
 
+  it('leaves a session that added nothing out of the count, and keeps its cost', () => {
+    const at = { day_local: '2024-01-01', day_start: '2024-01-01T00:00:00Z', location_name: null };
+    render(
+      <DailyChargeSessionsChart
+        daily={[{ ...at, total_energy_kwh: 24, session_count: 1 }]}
+        dailySessions={[
+          { ...at, session_id: 's1', started_at: '2024-01-01T10:00:00Z', energy_added_kwh: 24, cost_usd: null, charger_type: 'ac' },
+          { ...at, session_id: 's2', started_at: '2024-01-01T17:00:00Z', energy_added_kwh: 0, counts_as_charge: false, cost_usd: 5.6, charger_type: 'dc' },
+        ]}
+      />,
+    );
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: /24 kWh across 1 session$/i }));
+
+    const tooltip = screen.getByRole('tooltip');
+    expect(tooltip.textContent ?? '').toContain('0 sessions');
+    expect(tooltip.textContent ?? '').toContain('$5.60');
+  });
+
   it('renders total-energy bars with the shared filled treatment and hover copy', () => {
     const { container } = render(
       <DailyEnergyBarChart

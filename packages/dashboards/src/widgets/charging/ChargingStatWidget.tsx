@@ -5,6 +5,7 @@ import { Card } from '@riviamigo/ui/primitives';
 import { cn, formatCurrency, formatKwh, formatNumber, formatPercent } from '@riviamigo/ui/lib/utils';
 import { StatInfo, StatTitle } from '../sensor/StatInfo';
 import { chargingReason, loadReason, loadStateOf } from '../sensor/missingValueReasons';
+import { COUNT_MEANING } from '../sensor/sensorDefinitions';
 import { registerWidget } from '../../registry';
 import { readDecimals, withExactCycles, type CardDecimals } from '../decimals';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
@@ -34,6 +35,8 @@ interface ChargingStatDefinition {
   accentBorder?: boolean;
   /** Its popup also shows the sessions behind the value. */
   details?: ChargingCardKind;
+  /** What the value counts, said in its popup. */
+  meaning?: string;
   getValue: (summary: ChargingSummarySnapshot, decimals?: CardDecimals) => string;
   getSecondary?: (summary: ChargingSummarySnapshot, decimals?: CardDecimals) => string | undefined;
 }
@@ -51,6 +54,7 @@ const CHARGING_STAT_DEFINITIONS: ChargingStatDefinition[] = [
     id: 'sessions',
     title: 'Sessions',
     icon: 'lucide:calendar-days',
+    meaning: COUNT_MEANING,
     getValue: (s) => formatNumber(s.session_count, 0),
   },
   {
@@ -172,7 +176,14 @@ export function ChargingStatWidget({ instance, ctx }: { instance: WidgetInstance
   const reason = value === '—' || isLoading ? (snap ? chargingReason(snap) : loadReason(load)) : null;
 
   const renderCard = (details?: ChargingCardDetails, onOpenChange?: (open: boolean) => void) => (
-    <StatInfo title={title} icon={definition.icon} value={value} reason={reason} details={details} onOpenChange={onOpenChange}>
+    <StatInfo
+      title={title}
+      icon={definition.icon}
+      value={value}
+      reason={reason}
+      details={details ?? (definition.meaning ? { meaning: definition.meaning } : null)}
+      onOpenChange={onOpenChange}
+    >
       <Card
         padding="none"
         className={cn(

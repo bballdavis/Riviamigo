@@ -83,9 +83,12 @@ export interface ChargingSummaryDetails {
   /** `current_type` is null when the session's charger type is unknown. */
   max_charge_rate: { rate_kw: number; current_type: 'ac' | 'dc' | null; session: SummarySession } | null;
   sessions: {
+    /** Sessions that added energy to the battery. */
     session_count: number;
-    /** Sessions with a known energy; the average counts the others as 0 kWh. */
+    /** The counted sessions with a known energy, which is all of them. */
     energy_session_count: number;
+    /** Sessions that added none, left out of the count and the average. */
+    empty_session_count: number;
     total_energy_kwh: number;
     average_kwh: number | null;
     smallest: SummarySessionEnergy | null;

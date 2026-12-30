@@ -93,6 +93,26 @@ describe('Energy Charged bars', () => {
   });
 });
 
+describe('sessions that added nothing', () => {
+  const empty = () => session({ energy_added_kwh: 0, counts_as_charge: false, cost_usd: null });
+
+  it('keeps them out of the Energy Charged session count', () => {
+    const { data } = buildEnergyBars([session({ energy_added_kwh: 20 }), empty()], 'day', ENERGY_COLORS);
+    expect(rows(data[0]!)).toMatchObject({ Delivered: '20.0 kWh', Sessions: '1' });
+  });
+
+  it('keeps their cost but not their count in Charging Cost', () => {
+    const { data } = buildCostBars(
+      [session({ cost_usd: 3, energy_added_kwh: 30 }), empty(), { ...empty(), cost_usd: 2 }],
+      'day',
+      { home: 'h', away_ac: 'a', dc: 'd', unknown: 'u' },
+    );
+    expect(data[0]!.total).toBe(5);
+    expect(data[0]!.tooltip?.summary?.[0]?.cells).toEqual(['30.0', '$0.10', '1']);
+    expect(data[0]!.tooltip?.note).toBeUndefined();
+  });
+});
+
 describe('Charging Cost bars', () => {
   it('splits by group, averages only priced energy, and counts sessions without a cost', () => {
     const { data, segments } = buildCostBars(
