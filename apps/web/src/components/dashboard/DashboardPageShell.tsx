@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth, useMe, useResolvedVehicleSelection } from '@riviamigo/hooks';
 import { DateRangePicker, EfficiencyDisplayToggle, PageLayout, SelectPicker } from '@riviamigo/ui/primitives';
@@ -43,6 +43,8 @@ export interface DashboardPageShellRenderState {
   savedConfig: DashboardConfig | undefined;
   localConfig: DashboardConfig | null;
   setLocalConfig: React.Dispatch<React.SetStateAction<DashboardConfig | null>>;
+  /** Opens edit mode with an imported layout as the unsaved draft. False when the dashboard has not loaded. */
+  importLayout: (imported: DashboardConfig) => boolean;
   isEditMode: boolean;
   isDirty: boolean;
   isLoading: boolean;
@@ -234,21 +236,30 @@ function DashboardPageShellContent({
   const hasVehicleChoices = availableVehicles.length > 1;
   const bySlug = useDashboardBySlug(dashboardId ? null : slug);
   const byId = useDashboardById(dashboardId ?? null);
-  const apiConfig = dashboardId ? byId.data : bySlug.data;
+  // While another id loads, the query still holds the previous dashboard.
+  const exactConfig = byId.isPlaceholderData ? undefined : byId.data;
+  const apiConfig = dashboardId ? exactConfig : bySlug.data;
   const apiConfigForSlug = apiConfig?.slug === slug ? apiConfig : undefined;
   const localDefault = getDefaultBySlug(slug);
   const savedConfig: DashboardConfig | undefined = dashboardId
     ? apiConfigForSlug
     : apiConfigForSlug ?? localDefault;
-  const dashboardIsLoading = dashboardId ? byId.isLoading : bySlug.isLoading;
+  const dashboardIsLoading = dashboardId ? byId.isLoading || Boolean(byId.isPlaceholderData) : bySlug.isLoading;
+  // A failed check on a dashboard we hold a copy of keeps showing the copy,
+  // unless the server said it is gone or off limits.
+  const exactErrorStatus = Number((byId.error as { status?: unknown } | null | undefined)?.status);
+  const exactDashboardRefused = byId.isError && (exactErrorStatus === 403 || exactErrorStatus === 404);
   const exactDashboardUnavailable = Boolean(
-    dashboardId && !dashboardIsLoading && (byId.isError || !apiConfigForSlug),
+    dashboardId && !dashboardIsLoading && (exactDashboardRefused || !apiConfigForSlug),
   );
 
   const {
     activeConfig,
     localConfig,
     setLocalConfig,
+    updateWidgetLayout,
+    importLayout,
+    savedLayoutChanged,
     isEditMode: currentEditMode,
     isDirty,
     saveError,
@@ -258,44 +269,10 @@ function DashboardPageShellContent({
   } = useDashboardEditDraft({
     savedConfig,
     slug,
+    dashboardId,
     controlledEditMode,
     onEditModeChange,
   });
-
-  const updateWidgetLayout = useCallback((widgetId: string, nextHeight: number) => {
-    const normalizedHeight = Number.isFinite(nextHeight)
-      ? Math.max(1, Math.min(20, Math.round(nextHeight)))
-      : null;
-
-    if (normalizedHeight == null) return;
-
-    setLocalConfig((current) => {
-      const currentConfig = current ?? savedConfig;
-      if (!currentConfig) return current;
-
-      const widgets = currentConfig.widgets;
-      const widgetIndex = widgets.findIndex((widget) => widget.id === widgetId);
-      if (widgetIndex === -1) return current;
-
-      const widget = widgets[widgetIndex];
-      if (!widget) return current;
-      if (widget.layout.h === normalizedHeight) return current;
-
-      const nextWidgets = [...widgets];
-      nextWidgets[widgetIndex] = {
-        ...widget,
-        layout: {
-          ...widget.layout,
-          h: normalizedHeight,
-        },
-      };
-
-      return {
-        ...currentConfig,
-        widgets: nextWidgets,
-      };
-    });
-  }, [setLocalConfig, savedConfig]);
 
   useEffect(() => {
     const handleUnits = () => {
@@ -354,6 +331,7 @@ function DashboardPageShellContent({
     savedConfig,
     localConfig,
     setLocalConfig,
+    importLayout,
     isEditMode: currentEditMode,
     isDirty,
     isLoading: dashboardIsLoading,
@@ -460,6 +438,11 @@ function DashboardPageShellContent({
               >
                 {saveError}
               </div>
+            ) : null}
+            {savedLayoutChanged ? (
+              <p role="status" className="mb-3 rounded-lg border border-border bg-bg-elevated px-3 py-2 text-xs text-fg-secondary">
+                The saved layout changed while you were editing. Save replaces it with yours. Discard shows it.
+              </p>
             ) : null}
             {shouldRenderDashboard ? (
               <DashboardRenderer

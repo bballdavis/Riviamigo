@@ -50,6 +50,7 @@ function makeShellState(overrides: Partial<DashboardPageShellRenderState>): Dash
     savedConfig: undefined,
     localConfig: null,
     setLocalConfig: vi.fn(),
+    importLayout: vi.fn(),
     isEditMode: true,
     isDirty: false,
     isLoading: false,

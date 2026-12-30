@@ -47,7 +47,8 @@ function UserDashboardPage() {
         });
       }}
       renderActions={(state) => {
-        const { activeConfig, setLocalConfig } = state;
+        const { activeConfig, savedConfig, isLoading, importLayout } = state;
+        const canImport = Boolean(savedConfig) && !isLoading;
 
         async function handleClone() {
           if (!activeConfig) return;
@@ -60,17 +61,18 @@ function UserDashboardPage() {
         }
 
         async function handleImport(event: React.ChangeEvent<HTMLInputElement>) {
-          const file = event.target.files?.[0];
+          const input = event.target;
+          const file = input.files?.[0];
           if (!file) return;
-          const text = await file.text();
           try {
-            const imported = importDashboardYaml(text);
-            setLocalConfig(imported);
-            navigate({ to: '/d/$slug', params: { slug }, search: { edit: 1 } });
+            const imported = importDashboardYaml(await file.text());
+            if (!importLayout(imported)) throw new Error('This dashboard has not loaded yet. Try again in a moment.');
           } catch (err) {
             alert(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
+          } finally {
+            // Picking the same file again only fires a change once this is empty.
+            input.value = '';
           }
-          event.target.value = '';
         }
 
         return (
@@ -100,10 +102,10 @@ function UserDashboardPage() {
             </button>
             <label
               title="Import from YAML"
-              className="cursor-pointer p-1.5 rounded-lg border border-border hover:bg-bg-elevated transition-colors text-fg-tertiary hover:text-fg"
+              className={`rounded-lg border border-border p-1.5 text-fg-tertiary transition-colors focus-within:ring-2 focus-within:ring-accent ${canImport ? 'cursor-pointer hover:bg-bg-elevated hover:text-fg' : 'opacity-40'}`}
             >
               <Upload className="h-3.5 w-3.5" />
-              <input type="file" accept=".yaml,.yml" className="sr-only" onChange={(event) => {
+              <input type="file" accept=".yaml,.yml" aria-label="Import from YAML" disabled={!canImport} className="sr-only" onChange={(event) => {
                 void handleImport(event);
               }} />
             </label>
