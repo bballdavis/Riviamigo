@@ -44,7 +44,9 @@ function dashboardServer() {
       const request = route.request();
       const path = new URL(request.url()).pathname;
       if (request.method() === 'PUT') state.puts.push(path);
-      if (state.deleted && request.method() !== 'POST' && path.includes(PAGE_ID)) {
+      // Gone by its id and by its page name, until a new copy is made.
+      const bySlug = path.includes('/by-slug/') && state.saved.id === PAGE_ID;
+      if (state.deleted && request.method() !== 'POST' && (path.includes(PAGE_ID) || bySlug)) {
         await route.fulfill({
           status: 404, contentType: 'application/json', body: JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found' } }),
         });

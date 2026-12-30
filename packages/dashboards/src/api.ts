@@ -222,6 +222,8 @@ export function fetchDashboardBySlug(qc: QueryClient, slug: string): Promise<Das
     queryKey: ['dashboards', 'slug', slug],
     queryFn: async () => normalizeDashboardConfig(await api.apiFetch(`GET`, `${BASE}/by-slug/${slug}`)),
     staleTime: 0,
+    // Someone is waiting on Save, and "not found" is an answer.
+    retry: false,
   });
 }
 
