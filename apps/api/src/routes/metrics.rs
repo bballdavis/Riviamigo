@@ -11,6 +11,7 @@ use crate::{
     db::vehicles::require_vehicle_read_access,
     errors::AppError,
     middleware::auth::{require_vehicle_access, AppState, AuthUser},
+    routes::charging_sql::COUNTS_AS_CHARGE,
     routes::efficiency_math::weighted_average_from_totals,
     routes::trip_tag_filter::{
         parse_tag_filter, require_known_vehicle_tags, sql_predicate, TripTagFilter, TripTagMatch,
@@ -1039,7 +1040,7 @@ async fn summary_value(
         .await?
         .flatten(),
         "charging_sessions" => sqlx::query_scalar(
-            "SELECT COUNT(*)::float8 FROM riviamigo.charge_sessions WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3",
+            sqlx::AssertSqlSafe(format!("SELECT COUNT(*)::float8 FROM riviamigo.charge_sessions WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3 AND {COUNTS_AS_CHARGE}")),
         )
         .bind(vid)
         .bind(from)
@@ -1057,7 +1058,7 @@ async fn summary_value(
         .await?
         .flatten(),
         "avg_session_energy" => sqlx::query_scalar(
-            "SELECT AVG(COALESCE(kwh_added, energy_added_wh / 1000.0))::float8 FROM riviamigo.charge_sessions WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3",
+            sqlx::AssertSqlSafe(format!("SELECT AVG(COALESCE(kwh_added, energy_added_wh / 1000.0))::float8 FROM riviamigo.charge_sessions WHERE vehicle_id=$1 AND started_at >= $2 AND started_at <= $3 AND {COUNTS_AS_CHARGE}")),
         )
         .bind(vid)
         .bind(from)
@@ -1152,6 +1153,25 @@ fn summary_series(
         return Ok(trip_ratio_series(metric, bucket));
     }
     if bucket == "raw" {
+        // Only sessions that count as a charge have a point.
+        if matches!(metric, "charging_sessions" | "avg_session_energy") {
+            let value = if metric == "charging_sessions" {
+                "1.0"
+            } else {
+                "COALESCE(kwh_added, energy_added_wh / 1000.0)"
+            };
+            return Ok(SeriesQuery {
+                sql: format!(
+                    "SELECT started_at AS ts, {value}::float8 AS value
+                     FROM riviamigo.charge_sessions
+                     WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
+                     AND {COUNTS_AS_CHARGE}
+                     ORDER BY started_at, id"
+                ),
+                weighted: false,
+                filtered: false,
+            });
+        }
         let sql = match metric {
             "total_miles" | "trip_miles" =>
                 "SELECT started_at AS ts, distance_miles::float8 AS value
@@ -1163,13 +1183,8 @@ fn summary_series(
                  FROM riviamigo.trips
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  ORDER BY started_at, id",
-            "energy_charged" | "avg_session_energy" =>
+            "energy_charged" =>
                 "SELECT started_at AS ts, COALESCE(kwh_added, energy_added_wh / 1000.0)::float8 AS value
-                 FROM riviamigo.charge_sessions
-                 WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
-                 ORDER BY started_at, id",
-            "charging_sessions" =>
-                "SELECT started_at AS ts, 1.0::float8 AS value
                  FROM riviamigo.charge_sessions
                  WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
                  ORDER BY started_at, id",
@@ -1253,6 +1268,7 @@ fn summary_series(
             "SELECT {summary_bucket_expr} AS ts, COUNT(*)::float8 AS value
              FROM riviamigo.charge_sessions
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
+             AND {COUNTS_AS_CHARGE}
              GROUP BY 1 ORDER BY 1"
         ),
         "total_cost" => format!(
@@ -1265,6 +1281,7 @@ fn summary_series(
             "SELECT {summary_bucket_expr} AS ts, AVG(COALESCE(kwh_added, energy_added_wh / 1000.0))::float8 AS value
              FROM riviamigo.charge_sessions
              WHERE vehicle_id = $1 AND started_at >= $2 AND started_at <= $3
+             AND {COUNTS_AS_CHARGE}
              GROUP BY 1 ORDER BY 1"
         ),
         "avg_efficiency" => format!(

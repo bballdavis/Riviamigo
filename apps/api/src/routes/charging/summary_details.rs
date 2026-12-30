@@ -73,11 +73,15 @@ pub struct SessionEnergy {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SessionSizes {
+    /// Sessions that count as a charge; see `charging_sql::COUNTS_AS_CHARGE`.
     pub session_count: i64,
-    /// Sessions with a known energy; the average counts the others as 0 kWh.
+    /// The counted sessions with a known energy, which is all of them.
     pub energy_session_count: i64,
+    /// Sessions left out of the count and the average.
+    pub empty_session_count: i64,
+    /// Every session's energy.
     pub total_energy_kwh: f64,
-    /// Total energy over every session; null without sessions.
+    /// Total energy over `session_count`; null without any.
     pub average_kwh: Option<f64>,
     pub smallest: Option<SessionEnergy>,
     pub largest: Option<SessionEnergy>,
@@ -97,6 +101,7 @@ pub struct ChargingSummaryDetails {
 struct TotalsRow {
     session_count: i64,
     energy_session_count: i64,
+    empty_session_count: i64,
     total_kwh: f64,
     efficiency_session_count: i64,
     efficiency_delivered_kwh: Option<f64>,
@@ -137,8 +142,9 @@ pub async fn load_summary_details(
 
     let totals_sql = format!(
         "{}
-        SELECT COUNT(*) AS session_count,
-            COUNT(energy_kwh) AS energy_session_count,
+        SELECT COUNT(*) FILTER (WHERE counts) AS session_count,
+            COUNT(energy_kwh) FILTER (WHERE counts) AS energy_session_count,
+            COUNT(*) FILTER (WHERE NOT counts) AS empty_session_count,
             COALESCE(SUM(energy_kwh), 0)::float8 AS total_kwh,
             COUNT(*) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_session_count,
             SUM(delivered_energy_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_delivered_kwh,
@@ -164,10 +170,10 @@ pub async fn load_summary_details(
              WHERE rate_kw IS NOT NULL ORDER BY rate_kw DESC, started_at DESC, id LIMIT 1)
             UNION ALL
             (SELECT 'smallest', energy_kwh, derived_type, id FROM typed
-             WHERE energy_kwh IS NOT NULL ORDER BY energy_kwh, started_at DESC, id LIMIT 1)
+             WHERE counts ORDER BY energy_kwh, started_at DESC, id LIMIT 1)
             UNION ALL
             (SELECT 'largest', energy_kwh, derived_type, id FROM typed
-             WHERE energy_kwh IS NOT NULL ORDER BY energy_kwh DESC, started_at DESC, id LIMIT 1)
+             WHERE counts ORDER BY energy_kwh DESC, started_at DESC, id LIMIT 1)
         )
         SELECT picks.pick, picks.value, picks.derived_type,
             cs.id AS session_id, cs.started_at, cs.ended_at, {location} AS location_name
@@ -253,6 +259,7 @@ pub async fn load_summary_details(
         sessions: SessionSizes {
             session_count: totals.session_count,
             energy_session_count: totals.energy_session_count,
+            empty_session_count: totals.empty_session_count,
             total_energy_kwh: totals.total_kwh,
             average_kwh: (totals.session_count > 0)
                 .then(|| totals.total_kwh / totals.session_count as f64),
