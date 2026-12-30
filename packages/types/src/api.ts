@@ -703,6 +703,8 @@ export interface ChargingChartSessionPoint {
   day_start: string;
   started_at: string;
   energy_added_kwh: number | null;
+  /** False for a session that added nothing, which counts and averages leave out. */
+  counts_as_charge?: boolean;
   cost_usd: number | null;
   /** The session fee inside `cost_usd`; zero without one, null when it is not known. */
   session_fee_usd?: number | null;

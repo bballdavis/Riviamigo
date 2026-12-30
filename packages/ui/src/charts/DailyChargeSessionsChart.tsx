@@ -39,6 +39,8 @@ export interface DailyChargeSessionsSession {
   day_start: string;
   started_at: string;
   energy_added_kwh: number | null;
+  /** False for a session left out of the session counts. */
+  counts_as_charge?: boolean;
   cost_usd: number | null;
   charger_type: string | null;
   location_name: string | null;
@@ -212,10 +214,11 @@ export function DailyChargingBarChart({
           const current = groupsByKey.get(groupKey);
           const energy = Math.max(0, session.energy_added_kwh ?? 0);
           const cost = Number.isFinite(session.cost_usd) ? session.cost_usd : null;
+          const counted = session.counts_as_charge === false ? 0 : 1;
           if (current) {
             current.energyKwh += energy;
             if (cost != null) current.costUsd = (current.costUsd ?? 0) + cost;
-            current.sessionCount += 1;
+            current.sessionCount += counted;
             current.sessions.push(session);
           } else {
             groupsByKey.set(groupKey, {
@@ -224,7 +227,7 @@ export function DailyChargingBarChart({
               color: seriesColor ?? meta.color,
               energyKwh: energy,
               costUsd: cost,
-              sessionCount: 1,
+              sessionCount: counted,
               sessions: [session],
             });
           }
@@ -232,7 +235,7 @@ export function DailyChargingBarChart({
 
         const groups = GROUP_ORDER.map((key) => groupsByKey.get(key)).filter(
           (group): group is ChargerGroup =>
-            group != null && (group.energyKwh > 0 || group.sessionCount > 0)
+            group != null && group.sessions.length > 0
         );
 
         return {

@@ -2,6 +2,7 @@
 import './widgets/index';
 
 export { DashboardRenderer } from './DashboardRenderer';
+export type { DashboardConfigChange } from './DashboardRenderer';
 export { DashboardGrid } from './DashboardGrid';
 export { WidgetHost } from './WidgetHost';
 export { WidgetChrome } from './WidgetChrome';
@@ -144,7 +145,7 @@ export type {
   DashboardChartXDomainSource,
 } from './charts/catalog';
 export { sanitizeDashboardConfig, sanitizeWidgetInstance, sanitizeWidgetLayout } from './layout';
-export { exportDashboardYaml, downloadDashboardYaml, importDashboardYaml } from './yaml';
+export { applyImportedDashboard, exportDashboardYaml, downloadDashboardYaml, importDashboardYaml } from './yaml';
 export { DEFAULT_DASHBOARDS, getDefaultBySlug } from './defaults/index';
 export {
   DashboardDataProvider,

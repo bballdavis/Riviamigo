@@ -12,6 +12,7 @@ use crate::{
     db::vehicles::require_vehicle_read_access,
     errors::AppError,
     middleware::auth::{require_vehicle_access, AppState, AuthUser},
+    routes::charging_sql::COUNTS_AS_CHARGE,
     routes::idle_drain::fetch_validated_idle_drain_periods_for_chart,
     routes::range_normalization::{
         normalize_remaining_range_miles_strict, projected_full_charge_range_miles,
@@ -297,6 +298,15 @@ async fn get_degradation(
     Ok(Json(rows))
 }
 
+#[derive(Debug, sqlx::FromRow)]
+struct BatteryChargeTotalsRow {
+    charge_count: i64,
+    total_added_kwh: Option<f64>,
+    total_used_kwh: Option<f64>,
+    efficiency_delivered_kwh: Option<f64>,
+    efficiency_into_battery_kwh: Option<f64>,
+}
+
 async fn get_health(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -326,18 +336,19 @@ async fn get_health(
     .await?
     .flatten();
 
-    let charges = sqlx::query!(
-        "SELECT COUNT(*) AS charge_count,
+    let charges =
+        sqlx::query_as::<_, BatteryChargeTotalsRow>(sqlx::AssertSqlSafe(format!(
+            "SELECT COUNT(*) AS charge_count,
                 SUM(COALESCE(energy_into_battery_kwh, energy_added_wh / 1000.0, kwh_added)) AS total_added_kwh,
                 SUM(COALESCE(delivered_energy_kwh, GREATEST(COALESCE(kwh_added, energy_added_wh / 1000.0), COALESCE(energy_used_wh / 1000.0, 0)))) AS total_used_kwh,
                 SUM(delivered_energy_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_delivered_kwh,
                 SUM(energy_into_battery_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_into_battery_kwh
          FROM riviamigo.charge_sessions
-         WHERE vehicle_id=$1 AND COALESCE(kwh_added, energy_added_wh / 1000.0) > 0.01",
-        vid
-    )
-    .fetch_one(&state.pool)
-    .await?;
+         WHERE vehicle_id=$1 AND {COUNTS_AS_CHARGE}"
+        )))
+        .bind(vid)
+        .fetch_one(&state.pool)
+        .await?;
 
     let usable_now_kwh = usable_now_wh.map(|w| w / 1000.0);
     let usable_new_kwh = usable_new_wh.map(|w| w / 1000.0);

@@ -118,9 +118,9 @@ export function getTableInfo(tableId: TableId): TableInfo {
   return info;
 }
 
-/** A first click on a header puts the oldest date and the first letter on top, and otherwise the highest value. */
+/** A first click on a header puts the newest date or the highest value on top. Text starts at A. */
 export function sortsDescendingFirst(kind: TableSortKind): boolean {
-  return kind !== 'date' && kind !== 'text';
+  return kind !== 'text';
 }
 
 const SORT_DIRECTION_LABELS: Record<TableSortKind, { desc: string; asc: string }> = {

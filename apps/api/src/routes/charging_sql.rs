@@ -1,3 +1,14 @@
+/// What counts as a charge: a session that added more than 0.01 kWh. Battery
+/// and Charging count and average these only. Charging's money and energy
+/// totals and the sessions table keep every session; Battery's lifetime
+/// energy comes from the counted ones.
+macro_rules! counts_as_charge {
+    () => {
+        "COALESCE(kwh_added, energy_added_wh / 1000.0, 0) > 0.01"
+    };
+}
+pub(crate) const COUNTS_AS_CHARGE: &str = counts_as_charge!();
+
 pub(super) const LIST: &str = r#"
                 cs.live_current_price, cs.live_current_currency, cs.live_total_charged_kwh,
                 cs.live_range_added_km, COALESCE(latest.power_kw, cs.live_power_kw) AS live_power_kw, cs.live_charge_rate_kph,
@@ -49,12 +60,17 @@ pub(super) const ENERGY: &str = r#"
 
 /// The sessions behind the charging summary, as `typed`: one row per session
 /// started in the range (`$1` vehicle, `$2` from, `$3` to) with its energy,
-/// peak rate and charger type. The summary's cards and the sessions named
-/// behind them read the same rows, so they cannot disagree.
-pub(super) const SUMMARY_SESSIONS: &str = r#"
+/// peak rate, charger type and whether it `counts` as a charge. The summary's
+/// cards and the sessions named behind them read the same rows, so they cannot
+/// disagree.
+pub(super) const SUMMARY_SESSIONS: &str = concat!(
+    r#"
         WITH normalized AS (
             SELECT
                 id,
+                "#,
+    counts_as_charge!(),
+    r#" AS counts,
                 started_at,
                 COALESCE(kwh_added, energy_added_wh / 1000.0) AS energy_kwh,
                 is_home,
@@ -84,7 +100,8 @@ pub(super) const SUMMARY_SESSIONS: &str = r#"
                     WHEN rate_kw IS NOT NULL THEN 'dc'
                 END) AS derived_type
             FROM normalized
-        )"#;
+        )"#
+);
 
 /// Where a session took place: its saved place (`g`), its address (`a`), or
 /// what Rivian recorded about the charger.

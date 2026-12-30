@@ -20,11 +20,16 @@ import { useTripPageState } from './widgets/table/useTripPageState';
 
 const GridEditor = lazy(() => import('./GridEditor'));
 
+export interface DashboardConfigChange {
+  /** The grid moved cards by itself, such as closing a gap. The user did not change anything. */
+  automatic?: boolean;
+}
+
 export interface DashboardRendererProps {
   config: DashboardConfig;
   ctx: WidgetCtx;
   mode?: 'view' | 'edit';
-  onConfigChange?: (next: DashboardConfig) => void;
+  onConfigChange?: (next: DashboardConfig, change?: DashboardConfigChange) => void;
   editActions?: React.ReactNode;
 }
 

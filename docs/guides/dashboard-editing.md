@@ -257,6 +257,17 @@ The drawer's top bar has two buttons:
 If a save fails, your edits stay open and an error explains why, so nothing is
 lost.
 
+A saved layout also shows up in your other open tabs. If you are editing the
+same dashboard in one of them, your unsaved edits stay and a note above the
+cards says that the saved layout changed. **Save** then replaces the newer
+layout with yours, and **Discard** shows the newer one.
+
+**Save** goes to the dashboard you started from. If you edit a default and are
+not an administrator, it goes to your personal copy of that page instead. If your
+personal copy was reset or deleted in another tab, **Save** makes a new one and
+the default stays as it is. If you have made a newer copy since, it is not
+replaced without telling you first.
+
 ### Leaving with unsaved changes
 
 If you try to leave a dashboard that has unsaved changes, Riviamigo asks first

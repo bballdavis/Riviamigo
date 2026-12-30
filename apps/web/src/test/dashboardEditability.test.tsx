@@ -193,6 +193,7 @@ vi.mock('@riviamigo/ui/primitives', async () => {
 });
 
 import { DashboardPageShell } from '../components/dashboard/DashboardPageShell';
+import { exportDashboardYaml, getDefaultBySlug } from '@riviamigo/dashboards';
 import { userDashboardRoute } from '../routes/d.$slug';
 
 const RouteComponent = userDashboardRoute.options.component as React.ComponentType;
@@ -312,6 +313,92 @@ describe('dashboard editability', () => {
     expect(screen.getByRole('button', { name: 'Edit dashboard' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Customize' })).toBeNull();
+  });
+
+  describe('Import from YAML', () => {
+    const PAGE_ID = 'c0000000-0000-4000-8000-000000000002';
+    const fileOf = (text: string) => new File([text], 'layout.yaml', { type: 'text/yaml' });
+    const input = () => screen.getByLabelText<HTMLInputElement>('Import from YAML');
+
+    function exportedLayout(title: string) {
+      return exportDashboardYaml({
+        ...getDefaultBySlug('battery')!,
+        id: 'd0000000-0000-4000-8000-000000000009',
+        name: 'Someone else\'s page',
+        widgets: [{
+          id: 'd0000000-0000-4000-8000-000000000001',
+          componentType: 'sensor',
+          definitionId: 'total_miles',
+          title,
+          layout: { x: 3, y: 0, w: 3, h: 2 },
+          options: {},
+        }],
+      });
+    }
+
+    function renderRoute() {
+      const view = render(<RouteComponent />);
+      dashboardMocks.navigate.mockImplementation(({ search }: { search: typeof dashboardMocks.routeSearch }) => {
+        dashboardMocks.routeSearch = search;
+        view.rerender(<RouteComponent />);
+      });
+      return view;
+    }
+
+    it('opens the file as an unsaved draft and saves it to this page', async () => {
+      dashboardMocks.routeSearch = { dashboardId: PAGE_ID };
+      renderRoute();
+      await userEvent.upload(input(), fileOf(exportedLayout('Imported miles')));
+
+      expect(await screen.findByText('Unsaved')).toBeInTheDocument();
+      expect(screen.getByText('Imported miles')).toBeInTheDocument();
+      expect(screen.queryByText('Custom miles')).toBeNull();
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Custom Dashboard');
+      expect(dashboardMocks.routeSearch).toEqual({ edit: 1, dashboardId: PAGE_ID });
+      expect(dashboardMocks.updateDashboard).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Save dashboard changes' }));
+      expect(dashboardMocks.updateDashboard).toHaveBeenCalledTimes(1);
+      expect(dashboardMocks.updateDashboard.mock.calls[0]?.[0]).toMatchObject({
+        id: PAGE_ID,
+        slug: 'custom-dashboard',
+        name: 'Custom Dashboard',
+        isDefault: false,
+        isLocked: false,
+        ownerId: 'c0000000-0000-4000-8000-000000000003',
+        widgets: [expect.objectContaining({ title: 'Imported miles' })],
+      });
+      expect(dashboardMocks.createDashboard).not.toHaveBeenCalled();
+    });
+
+    it('goes back to the saved layout on Discard', async () => {
+      renderRoute();
+      await userEvent.upload(input(), fileOf(exportedLayout('Imported miles')));
+      await screen.findByText('Unsaved');
+      await userEvent.click(screen.getByRole('button', { name: 'Discard dashboard changes' }));
+
+      expect(await screen.findByText('Custom miles')).toBeInTheDocument();
+      expect(screen.queryByText('Imported miles')).toBeNull();
+      expect(dashboardMocks.updateDashboard).not.toHaveBeenCalled();
+    });
+
+    it('reports a bad file, changes nothing, and takes the same file again', async () => {
+      const alert = vi.spyOn(window, 'alert').mockImplementation(() => undefined);
+      renderRoute();
+      await userEvent.upload(input(), fileOf('widgets: nope'));
+
+      await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining('Import failed')));
+      expect(input().value).toBe('');
+      expect(dashboardMocks.navigate).not.toHaveBeenCalled();
+      expect(screen.getByText('Custom miles')).toBeInTheDocument();
+      alert.mockRestore();
+    });
+
+    it('is off until the dashboard has loaded', () => {
+      dashboardMocks.routeSlug = 'not-loaded';
+      render(<RouteComponent />);
+      expect(input()).toBeDisabled();
+    });
   });
 
   describe('leaving with unsaved edits', () => {

@@ -71,6 +71,12 @@ Settings actions target the row they appear on:
 
 Administrators who edit a built-in dashboard from its page change the system default for everyone. Other users who edit a built-in dashboard save a personal copy. See [Who sees your changes](./dashboard-editing.md#turn-on-edit-mode).
 
+## Import a dashboard
+
+You can load an exported YAML file into a personal dashboard, to restore a backup or to copy a layout from another page. Choose **Open** on a row under **My dashboards**, then **Import from YAML**, the up arrow at the top right of the page.
+
+The file replaces the cards, their layout, and their settings. The dashboard keeps its own name. It opens in edit mode marked **Unsaved**, and nothing changes until you choose **Save**. **Discard** goes back to the saved layout.
+
 ## Reset, delete, and restore
 
 The recovery action depends on who owns the row:

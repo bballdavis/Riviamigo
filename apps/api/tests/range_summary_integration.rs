@@ -548,7 +548,8 @@ async fn an_empty_range_has_no_values() {
         empty,
         json!({"max_charge_limit": null, "current_charge_limit": null, "charge_efficiency": null,
                "max_charge_rate": null,
-               "sessions": {"session_count": 0, "energy_session_count": 0, "total_energy_kwh": 0.0,
+               "sessions": {"session_count": 0, "energy_session_count": 0, "empty_session_count": 0,
+                            "total_energy_kwh": 0.0,
                             "average_kwh": null, "smallest": null, "largest": null}})
     );
 
@@ -638,7 +639,7 @@ async fn charging_details_equal_the_summary_cards() {
             },
         )
         .await;
-    // No energy known: it counts in the average, but is not the smallest.
+    // No energy known: it is not counted, averaged or the smallest.
     app.charge(vehicle, 5 * DAY, base).await;
     app.charge(
         vehicle,
@@ -722,11 +723,12 @@ async fn charging_details_equal_the_summary_cards() {
     assert_eq!(
         (
             &sessions["session_count"],
-            &sessions["energy_session_count"]
+            &sessions["energy_session_count"],
+            &sessions["empty_session_count"]
         ),
-        (&json!(5), &json!(4))
+        (&json!(4), &json!(4), &json!(1))
     );
-    close(&sessions["average_kwh"], 115.7 / 5.0);
+    close(&sessions["average_kwh"], 115.7 / 4.0);
     assert_eq!(
         sessions["smallest"]["session"]["session_id"],
         json!(smallest)
@@ -1133,4 +1135,175 @@ async fn average_trip_speed_matches_the_overview_popup() {
         .find(|entry| entry["id"] == metric)
         .expect("catalog entry");
     assert_eq!(entry["unit"], "mph");
+}
+
+/// A range holding only sessions that added nothing has no charges, and still
+/// shows what they cost (issue #351).
+#[tokio::test]
+async fn sessions_that_added_nothing_keep_their_cost() {
+    let app = TestApp::new().await;
+    let (_, vehicle, token) = app.owner().await;
+    for start in [0, DAY] {
+        app.charge(vehicle, start, Charge::default()).await;
+    }
+    let query = format!("vehicle_id={vehicle}&{}", range(0, 30 * DAY));
+    let summary = format!("/v1/charging/summary?{query}");
+
+    let body = app.ok(&summary, &token).await;
+    assert_eq!(body["session_count"], 0, "{body}");
+    assert_eq!(body["total_cost_usd"], Value::Null, "{body}");
+
+    sqlx::query("UPDATE riviamigo.charge_sessions SET cost_usd = 1.25 WHERE vehicle_id = $1")
+        .bind(vehicle)
+        .execute(&app.pool)
+        .await
+        .expect("price the sessions");
+    let body = app.ok(&summary, &token).await;
+    assert_eq!(body["session_count"], 0, "{body}");
+    assert_eq!(body["known_cost_session_count"], 0, "{body}");
+    close(&body["total_cost_usd"], 2.5);
+
+    let body = app.ok(&details(vehicle, &range(0, 30 * DAY)), &token).await;
+    let sizes = &body["sessions"];
+    assert_eq!(sizes["session_count"], 0, "{body}");
+    assert_eq!(sizes["empty_session_count"], 2, "{body}");
+    assert_eq!(sizes["average_kwh"], Value::Null, "{body}");
+    assert_eq!(sizes["smallest"], Value::Null, "{body}");
+    assert_eq!(sizes["largest"], Value::Null, "{body}");
+}
+
+/// Battery and Charging count the same sessions: those that added more than
+/// 0.01 kWh. Money, energy and the sessions table keep all of them.
+#[tokio::test]
+async fn a_session_that_added_nothing_is_not_counted() {
+    let app = TestApp::new().await;
+    let (_, vehicle, token) = app.owner().await;
+    let base = Charge {
+        vendor: Some("Example Network"),
+        ..Charge::default()
+    };
+    for index in 0..10 {
+        let id = app
+            .charge(
+                vehicle,
+                index * DAY,
+                Charge {
+                    kwh: Some(20.0),
+                    ..base
+                },
+            )
+            .await;
+        // One real session is known only from the battery level.
+        if index == 0 {
+            sqlx::query(
+                "UPDATE riviamigo.charge_sessions SET kwh_added = NULL, energy_added_wh = 20000
+                 WHERE id = $1",
+            )
+            .bind(id)
+            .execute(&app.pool)
+            .await
+            .expect("estimate");
+        }
+    }
+    let empty = app
+        .charge(
+            vehicle,
+            10 * DAY,
+            Charge {
+                kwh: Some(0.0),
+                ..base
+            },
+        )
+        .await;
+    sqlx::query(
+        "UPDATE riviamigo.charge_sessions SET cost_usd = 3.5, is_free_session = TRUE,
+             delivered_energy_kwh = 0, energy_into_battery_kwh = 0 WHERE id = $1",
+    )
+    .bind(empty)
+    .execute(&app.pool)
+    .await
+    .expect("price the empty session");
+
+    let window = range(0, 30 * DAY);
+    let query = format!("vehicle_id={vehicle}&{window}");
+    let health = format!("/v1/battery/health?vehicle_id={vehicle}");
+    let summary = format!("/v1/charging/summary?{query}");
+
+    assert_eq!(app.ok(&health, &token).await["charge_count"], 10);
+    let body = app.ok(&summary, &token).await;
+    assert_eq!(body["session_count"], 10, "{body}");
+    assert_eq!(body["typed_session_count"], 0, "{body}");
+    assert_eq!(body["known_cost_session_count"], 0, "{body}");
+    assert_eq!(body["unknown_cost_session_count"], 10, "{body}");
+    assert_eq!(body["free_session_count"], 0, "{body}");
+    assert_eq!(body["delivered_session_count"], 0, "{body}");
+    assert_eq!(body["into_battery_session_count"], 0, "{body}");
+    close(&body["total_cost_usd"], 3.5);
+    close(&body["total_energy_kwh"], 200.0);
+    assert_eq!(body["network_breakdown"][0]["session_count"], 10, "{body}");
+    assert_eq!(body["network_breakdown"][0]["free_sessions"], 0, "{body}");
+    close(&body["network_breakdown"][0]["cost_usd"], 3.5);
+    let weekly = body["weekly"].as_array().expect("weekly");
+    let counted: i64 = weekly
+        .iter()
+        .map(|week| week["sessions"].as_i64().expect("count"))
+        .sum();
+    assert_eq!(counted, 10, "{body}");
+
+    let body = app.ok(&details(vehicle, &window), &token).await;
+    let sizes = &body["sessions"];
+    assert_eq!(sizes["session_count"], 10, "{body}");
+    assert_eq!(sizes["energy_session_count"], 10, "{body}");
+    assert_eq!(sizes["empty_session_count"], 1, "{body}");
+    close(&sizes["average_kwh"], 20.0);
+    close(&sizes["smallest"]["energy_kwh"], 20.0);
+
+    let series = app
+        .ok(&format!("/v1/charging/chart-series?{query}"), &token)
+        .await;
+    let days = series["daily"].as_array().expect("daily");
+    let counted: i64 = days
+        .iter()
+        .map(|day| day["session_count"].as_i64().expect("count"))
+        .sum();
+    assert_eq!((days.len(), counted), (11, 10), "{series}");
+    let sessions = series["daily_sessions"].as_array().expect("sessions");
+    assert_eq!(sessions.len(), 11);
+    assert_eq!(sessions[10]["counts_as_charge"], false, "{series}");
+
+    let (count, points) = app
+        .metric(&token, vehicle, "charging_sessions", json!({}), None)
+        .await;
+    assert_eq!((count, points.len()), (Some(10.0), 10));
+    let (average, points) = app
+        .metric(&token, vehicle, "avg_session_energy", json!({}), None)
+        .await;
+    assert_eq!((average, points.len()), (Some(20.0), 10));
+    for metric in ["charging_sessions", "avg_session_energy"] {
+        let (_, points) = app
+            .metric(&token, vehicle, metric, json!({ "bucket": "raw" }), None)
+            .await;
+        assert_eq!(points.len(), 10, "{metric}");
+    }
+
+    // The sessions table keeps the empty one.
+    let table = app
+        .ok(&format!("/v1/charging/sessions?{query}"), &token)
+        .await;
+    assert_eq!(table["total"], 11);
+
+    // Just over 0.01 kWh counts; exactly 0.01 does not.
+    for (start, kwh, expected) in [(11 * DAY, 0.01, 10), (12 * DAY, 0.011, 11)] {
+        app.charge(
+            vehicle,
+            start,
+            Charge {
+                kwh: Some(kwh),
+                ..base
+            },
+        )
+        .await;
+        assert_eq!(app.ok(&summary, &token).await["session_count"], expected);
+        assert_eq!(app.ok(&health, &token).await["charge_count"], expected);
+    }
 }
