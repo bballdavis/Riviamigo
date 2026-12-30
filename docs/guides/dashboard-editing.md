@@ -174,7 +174,8 @@ ticked chart takes its place.
 
 When an administrator changes a default page, the change applies to everyone who
 hasn't customized that page. It can't hide other people's personal charts, even
-one that shares a name with the administrator's own.
+one that shares a name with the administrator's own. A built-in chart is hidden
+for everyone, including people who made their own version of it.
 
 Outside edit mode, you can also hover a chart in the dropdown and click its
 star to make it your default for that widget. The choice is saved to your

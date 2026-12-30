@@ -54,6 +54,16 @@ describe('charts placed on Overview', () => {
     expect(apiFetch).toHaveBeenCalledWith('GET', '/v1/charts/effective?dashboard_slug=dashboard');
   });
 
+  it('still lists the overview charts when the older spelling cannot be loaded', async () => {
+    vi.spyOn(api, 'apiFetch').mockImplementation(async (_method, path) => {
+      if (path.endsWith('dashboard_slug=dashboard')) throw new Error('500');
+      return [{ id: '2', slug: 'b', name: 'B', config: {} }];
+    });
+    const { result } = renderHook(() => useEffectiveCharts('overview'), { wrapper: wrapper() });
+
+    await waitFor(() => expect(result.current.data?.map((chart) => chart.slug)).toEqual(['b']));
+  });
+
   it('writes the overview placement when a chart is saved with the dashboard slug', async () => {
     const apiFetch = vi.spyOn(api, 'apiFetch').mockResolvedValue({});
     const { result } = renderHook(() => ({ create: useCreateChart(), place: useSetChartPlacements() }), { wrapper: wrapper() });

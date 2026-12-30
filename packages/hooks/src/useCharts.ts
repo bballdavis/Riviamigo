@@ -141,15 +141,17 @@ function chartPayload(input: ChartRecordInput) {
 
 /** One dashboard's effective charts, including any saved with an older spelling of its placement. */
 async function fetchEffectiveCharts(dashboardSlug: string): Promise<ChartRecord[]> {
-  const lists = await Promise.all(storedPlacementSlugs(dashboardSlug).map(async (slug) => normalizeList(
+  const fetchList = async (slug: string) => normalizeList(
     await api.apiFetch('GET', `${CHARTS_BASE}/effective?dashboard_slug=${encodeURIComponent(slug)}`),
     normalizeEffectiveRecord,
-  )));
-  const [current = [], ...older] = lists;
+  );
+  const [currentSlug = dashboardSlug, ...olderSlugs] = storedPlacementSlugs(dashboardSlug);
+  // The page still works without the charts saved the older way.
+  const [current, ...older] = await Promise.all([fetchList(currentSlug), ...olderSlugs.map((slug) => fetchList(slug).catch(() => []))]);
   const listed = new Set(current.map((chart) => chart.id));
   const extra = older.flat().filter((chart) => !listed.has(chart.id));
   // The API orders charts by slug; keep that order when adding the older ones.
-  return extra.length ? [...current, ...extra].sort((left, right) => left.slug.localeCompare(right.slug)) : current;
+  return extra.length ? [...current, ...extra].sort((left, right) => (left.slug < right.slug ? -1 : left.slug > right.slug ? 1 : 0)) : current;
 }
 
 function invalidateChartCatalogs(queryClient: ReturnType<typeof useQueryClient>) {
