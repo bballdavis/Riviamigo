@@ -1,6 +1,7 @@
 /**
  * A Charts section's Available charts when it has a Group: the dropdown lists
- * only the ticked charts, and a list saved before that worked still lists all.
+ * only the ticked charts, only what was unticked is saved, and lists saved before that
+ * worked still show everything.
  */
 import React from 'react';
 import { fireEvent, render as baseRender, screen, within } from '@testing-library/react';
@@ -224,7 +225,7 @@ describe('Available charts with a Group', () => {
     expect(boxes(false)).toEqual(['State of Charge']);
     close();
 
-    expect(saved.options.chartIdsNarrowed).toBe(true);
+    expect(saved.options).toEqual({ ...OLD_LIST, hiddenChartIds: ['soc-history'] });
     expect(viewPage(saved.options).listed).toEqual(BATTERY.filter((name) => name !== 'State of Charge'));
   });
 
@@ -242,7 +243,7 @@ describe('Available charts with a Group', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Show chart dropdown inside widget' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Show chart dropdown inside widget' }));
     close();
-    expect(saved.options).not.toHaveProperty('chartIdsNarrowed');
+    expect(saved.options).not.toHaveProperty('hiddenChartIds');
     expect(viewPage(saved.options)).toEqual({ shown: 'State of Charge', listed: BATTERY, linked: true });
   });
 
@@ -268,33 +269,58 @@ describe('Available charts with a Group', () => {
     expect(viewPage(saved.options).shown).toContain('My Pack Temperatures');
   });
 
-  it('leaves a chart added after narrowing unticked, and follows the group again once all are ticked', () => {
+  it('lists a chart added to the group later, and drops the option once all are ticked', () => {
     const first = openSettings(OLD_LIST);
     fireEvent.click(checkbox('State of Charge'));
     first.close();
 
     mocks.charts = (placement) => [...groupCharts(placement), personal()];
-    expect(viewPage(first.saved.options).listed).not.toContain('My Pack Temperatures');
+    expect(viewPage(first.saved.options).listed).toContain('My Pack Temperatures');
     const second = openSettings(first.saved.options);
-    expect(boxes(false)).toEqual(['My Pack Temperatures', 'State of Charge']);
-    fireEvent.click(checkbox('My Pack Temperatures'));
-    expect(second.saved.options.chartIdsNarrowed).toBe(true);
+    expect(boxes(false)).toEqual(['State of Charge']);
     fireEvent.click(checkbox('State of Charge'));
     second.close();
-    expect(second.saved.options).not.toHaveProperty('chartIds');
-    expect(second.saved.options).not.toHaveProperty('chartIdsNarrowed');
+    expect(second.saved.options).toEqual(OLD_LIST);
   });
 
-  it('keeps a ticked chart that is disabled for now', () => {
-    const narrowed = { ...OLD_LIST, chartIds: ['soc-history', 'phantom-drain', 'battery-degradation'], chartIdsNarrowed: true };
-    mocks.charts = (placement) =>
-      groupCharts(placement).map((chart) => (chart.slug === 'soc-history' ? { ...chart, isEnabled: false } : chart));
-    const { saved, close } = openSettings(narrowed);
-    expect(checkbox('State of Charge')).toBeUndefined();
-    fireEvent.click(checkbox('Battery Health'));
+  it('never hides charts the administrator could not see on a shared page', () => {
+    const adminChart = record('new-chart', { id: 'admins', name: 'Admin Chart', ownerId: 'admin' });
+    const memberChart = record('new-chart', { id: 'members', name: 'Member Chart', ownerId: 'member' });
+    // The administrator has turned Battery Health off for themselves only.
+    const admin = (placement: string) => [
+      ...groupCharts(placement).filter((chart) => chart.slug !== 'battery-degradation'),
+      adminChart,
+    ];
+    const member = (placement: string) => [...groupCharts(placement), memberChart];
+
+    mocks.charts = admin;
+    const { saved, close } = openSettings(OLD_LIST);
+    fireEvent.click(checkbox('State of Charge'));
+    fireEvent.click(checkbox('Admin Chart'));
     close();
-    mocks.charts = groupCharts;
-    expect(viewPage(saved.options).listed).toEqual(['Daily Phantom Drain', 'State of Charge']);
+    expect(viewPage(saved.options).listed).toEqual(
+      BATTERY.filter((name) => name !== 'State of Charge' && name !== 'Battery Health')
+    );
+
+    mocks.charts = member;
+    expect(viewPage(saved.options).listed).toEqual(
+      [...BATTERY.filter((name) => name !== 'State of Charge'), 'Member Chart'].sort()
+    );
+  });
+
+  it('hides a bundled chart for someone who has their own version of it', () => {
+    mocks.charts = (placement) =>
+      groupCharts(placement).map((chart) => (chart.slug === 'soc-history' ? { ...chart, id: 'mine', ownerId: 'user-1' } : chart));
+    expect(viewPage({ ...OLD_LIST, hiddenChartIds: ['soc-history'] }).listed).not.toContain('State of Charge');
+  });
+
+  it('keeps unticked charts this viewer cannot see when other boxes change', () => {
+    const { saved } = openSettings({ ...OLD_LIST, hiddenChartIds: ['new-chart@someone', 'soc-history'] });
+    fireEvent.click(checkbox('Battery Health'));
+    expect(saved.options.hiddenChartIds).toEqual(['new-chart@someone', 'battery-degradation', 'soc-history']);
+    fireEvent.click(checkbox('Battery Health'));
+    fireEvent.click(checkbox('State of Charge'));
+    expect(saved.options.hiddenChartIds).toEqual(['new-chart@someone']);
   });
 
   it('moves the default when it is unticked, and always keeps one chart', () => {
@@ -306,16 +332,16 @@ describe('Available charts with a Group', () => {
     fireEvent.click(checkbox(shown!));
     expect(boxes(true)).toEqual([shown]);
     close();
-    expect(saved.options.chartIds).toEqual([saved.options.chartId]);
+    expect(saved.options.hiddenChartIds).toHaveLength(BATTERY.length - 1);
     expect(viewPage(saved.options).listed).toEqual([]);
   });
 
-  it('lists the whole group when none of the chosen charts are available to the viewer', () => {
-    expect(viewPage({ ...OLD_LIST, chartIds: ['someone-elses-chart'], chartIdsNarrowed: true }).listed).toEqual(BATTERY);
+  it('lists the whole group when every chart the viewer has is unticked', () => {
+    expect(viewPage({ ...OLD_LIST, hiddenChartIds: groupCharts('battery').map((chart) => chart.slug) }).listed).toEqual(BATTERY);
   });
 
   it('starts over with every chart when the Group changes or is cleared', () => {
-    const narrowed = { ...OLD_LIST, chartIds: ['soc-history'], chartIdsNarrowed: true };
+    const narrowed = { ...OLD_LIST, hiddenChartIds: ['soc-history'] };
     const { saved, close } = openSettings(narrowed);
     pick('Chart group', 'Battery');
     expect(saved.options).toEqual(narrowed);
@@ -344,8 +370,26 @@ describe('Available charts with a Group', () => {
     expect(viewPage(saved.options)).toMatchObject({ shown: 'Projected Range by Mileage', linked: false });
   });
 
-  it('keeps old and chosen lists apart through export and import', () => {
-    const narrowed = { ...OLD_LIST, chartIdsNarrowed: true };
+  it('leaves a section without a Group as it was', () => {
+    const fixed = { chartId: 'soc-history', chartIds: ['soc-history', 'phantom-drain'], showPicker: true };
+    // Hidden charts belong to a Group.
+    expect(viewPage({ ...fixed, hiddenChartIds: ['soc-history'] }).listed).toEqual(['Daily Phantom Drain', 'State of Charge']);
+    const { saved } = openSettings(fixed);
+    expect(boxes(true)).toEqual(['Daily Phantom Drain', 'State of Charge']);
+    fireEvent.click(screen.getByRole('button', { name: 'Default chart' }));
+    expect(screen.getAllByRole('option')).toHaveLength(chartSeeds.length);
+    fireEvent.click(screen.getByRole('option', { name: 'Daily Phantom Drain' }));
+    expect(saved.options).toEqual({ ...fixed, chartId: 'phantom-drain' });
+    fireEvent.click(checkbox('Battery Health'));
+    expect(saved.options).toEqual({
+      chartId: 'phantom-drain',
+      chartIds: ['soc-history', 'phantom-drain', 'battery-degradation'],
+      showPicker: true,
+    });
+  });
+
+  it('keeps what was unticked through export and import', () => {
+    const narrowed = { ...OLD_LIST, hiddenChartIds: ['battery-degradation', 'soc-history'] };
     for (const options of [OLD_LIST, narrowed]) {
       const imported = importDashboardYaml(exportDashboardYaml(dashboard(options)));
       expect(imported.widgets[1]!.options).toEqual(options);

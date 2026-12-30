@@ -106,8 +106,8 @@ export { buildPhantomDrainDailySeries } from './PhantomDrainChart';
 interface DashboardChartOptions {
   chartId?: string;
   chartIds?: string[];
-  /** `chartIds` was chosen in Available charts, so it narrows an assigned section. */
-  chartIdsNarrowed?: boolean;
+  /** Charts unticked in Available charts while a Group is set. */
+  hiddenChartIds?: string[];
   page?: DashboardChartPage;
   showPicker?: boolean;
   /** The widget keeps its layout, but its available charts come from the page catalog. */
@@ -146,7 +146,7 @@ interface ResolvedDashboardChartOptions {
   chartId: string;
   configuredChartId?: string;
   chartIds: string[];
-  narrowedTo: string[] | null;
+  hiddenChartIds: string[];
   page?: DashboardChartPage;
   showPicker: boolean;
   legacyTimeFilter: TimeFilterWindow;
@@ -171,8 +171,8 @@ function readOptions(instance: WidgetInstance): ResolvedDashboardChartOptions {
     chartId: catalog.chartId,
     ...(catalog.configuredChartId ? { configuredChartId: catalog.configuredChartId } : {}),
     chartIds: catalog.chartIds,
-    narrowedTo: catalog.narrowedTo,
-    showPicker: options.showPicker ?? (catalog.narrowedTo ?? catalog.chartIds).length > 1,
+    hiddenChartIds: catalog.hiddenChartIds,
+    showPicker: options.showPicker ?? catalog.chartIds.length > 1,
     legacyTimeFilter: normalizeTimeFilter(
       options.timeFilter,
       legacySmoothingToTimeFilter(options.curveSmoothing)

@@ -2,6 +2,7 @@ import { useEffectiveCharts } from '@riviamigo/hooks';
 import type { ChartRecord } from '@riviamigo/types';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import {
+  getChartDefinition,
   getChartDefinitions,
   getChartOptions,
   type DashboardChartPage,
@@ -32,12 +33,11 @@ export interface ChartSectionCatalog {
   /** The Default chart as saved, which can be a personal chart `chartId` cannot name. */
   configuredChartId?: string;
   /**
-   * Slugs an assigned section was narrowed to, or null while it lists its whole
-   * group. Only a list saved with `chartIdsNarrowed` counts: sections saved
-   * before Available charts applied to groups hold partial `chartIds` that never
-   * hid anything, and must keep listing everything.
+   * Charts unticked in a section with a Group, by `hiddenChartKey`. A Group's
+   * `chartIds` never hid anything and are still ignored: many saved sections
+   * hold a partial list.
    */
-  narrowedTo: string[] | null;
+  hiddenChartIds: string[];
   /** Slugs an assigned section shows even while the chart is disabled. */
   requiredChartSlugs: string[];
 }
@@ -82,7 +82,7 @@ export function isChartSectionWidget(widget: WidgetInstance): boolean {
 interface RawChartSectionOptions {
   chartId?: unknown;
   chartIds?: unknown;
-  chartIdsNarrowed?: unknown;
+  hiddenChartIds?: unknown;
   page?: unknown;
   managed?: unknown;
   catalogMode?: unknown;
@@ -133,18 +133,16 @@ export function readChartSectionCatalog(instance: WidgetInstance): ChartSectionC
   const chartId =
     configuredChartId && validIds.has(configuredChartId) ? configuredChartId : fallbackChartId;
 
-  const narrowedTo =
-    catalogMode === 'assigned' && options.chartIdsNarrowed === true && Array.isArray(options.chartIds)
-      ? [...new Set(options.chartIds.filter((id): id is string => typeof id === 'string'))]
-      : [];
-
   return {
     ...(page ? { page } : {}),
     catalogMode,
     chartIds: fallbackIds,
     chartId,
-    ...(typeof options.chartId === 'string' ? { configuredChartId: options.chartId } : {}),
-    narrowedTo: narrowedTo.length > 0 ? narrowedTo : null,
+    ...(page && typeof options.chartId === 'string' ? { configuredChartId: options.chartId } : {}),
+    hiddenChartIds:
+      page && catalogMode === 'assigned' && Array.isArray(options.hiddenChartIds)
+        ? options.hiddenChartIds.filter((id): id is string => typeof id === 'string')
+        : [],
     requiredChartSlugs: Array.isArray(options.requiredChartSlugs)
       ? options.requiredChartSlugs.filter((slug): slug is string => typeof slug === 'string')
       : [],
@@ -170,18 +168,25 @@ export function availableAssignedCharts(
 }
 
 /**
- * The available records an assigned section lists in its dropdown: all of them,
- * or the ones it was narrowed to. A section whose chosen charts are all gone,
- * disabled, or someone else's lists its whole group rather than nothing.
+ * How `hiddenChartIds` names a chart: its slug, or `slug@id` for a personal
+ * chart. Slugs are only unique per owner, so a personal chart's slug alone could
+ * also hide someone else's. A personal version of a bundled chart is still that
+ * chart, and `@` cannot appear in a slug.
+ */
+export function hiddenChartKey(chart: Pick<ChartRecord, 'id' | 'ownerId' | 'slug'>): string {
+  return !chart.ownerId || getChartDefinition(chart.slug) ? chart.slug : `${chart.slug}@${chart.id}`;
+}
+
+/**
+ * The available records an assigned section lists in its dropdown: all but the
+ * hidden ones. A viewer left with none gets the whole group rather than nothing.
  */
 export function listedAssignedCharts(
   records: readonly ChartRecord[],
-  catalog: Pick<ChartSectionCatalog, 'narrowedTo' | 'requiredChartSlugs'>
+  catalog: Pick<ChartSectionCatalog, 'hiddenChartIds' | 'requiredChartSlugs'>
 ): ChartRecord[] {
   const available = availableAssignedCharts(records, catalog.requiredChartSlugs);
-  const { narrowedTo } = catalog;
-  if (!narrowedTo) return available;
-  const listed = available.filter((chart) => narrowedTo.includes(chart.slug));
+  const listed = available.filter((chart) => !catalog.hiddenChartIds.includes(hiddenChartKey(chart)));
   return listed.length > 0 ? listed : available;
 }
 
@@ -194,18 +199,11 @@ export function assignedDefaultChartId(
   return preferred.find((slug) => slug !== undefined && listedSlugs.includes(slug)) ?? listedSlugs[0] ?? '';
 }
 
-/** Options with no Available charts choice, so the section lists its whole group. */
-export function clearAvailableCharts(options: Record<string, unknown>): Record<string, unknown> {
-  const next = { ...options };
-  delete next.chartIds;
-  delete next.chartIdsNarrowed;
-  return next;
-}
-
 /**
- * An assigned section's options after ticking or unticking one of its
- * Available charts. Ticking every chart goes back to following the group, so
- * charts added later are listed again. The last ticked chart stays ticked.
+ * A grouped section's options after ticking or unticking one of its Available
+ * charts. Only what is unticked is saved, so charts this editor cannot see
+ * (someone else's, disabled here, or added later) are never hidden by it. The
+ * last ticked chart stays ticked.
  */
 export function toggleAssignedChart(
   options: Record<string, unknown>,
@@ -213,17 +211,24 @@ export function toggleAssignedChart(
   records: readonly ChartRecord[],
   slug: string
 ): Record<string, unknown> {
-  const available = availableAssignedCharts(records, catalog.requiredChartSlugs).map((chart) => chart.slug);
+  const available = availableAssignedCharts(records, catalog.requiredChartSlugs);
   const listed = listedAssignedCharts(records, catalog).map((chart) => chart.slug);
-  const next = available.filter((id) => (id === slug ? !listed.includes(id) : listed.includes(id)));
-  if (next.length === 0) return options;
+  const ticked = available.filter((chart) => (chart.slug === slug) !== listed.includes(chart.slug));
+  if (ticked.length === 0) return options;
 
+  const next = { ...options };
   const defaultChartId = assignedDefaultChartId(catalog, listed);
-  const base = next.includes(defaultChartId) ? options : { ...options, chartId: next[0] };
-  if (next.length === available.length) return clearAvailableCharts(base);
-  // Keep choices this editor cannot see, such as a chart that is disabled for now.
-  const unseen = (catalog.narrowedTo ?? []).filter((id) => !available.includes(id));
-  return { ...base, chartIds: [...next, ...unseen], chartIdsNarrowed: true };
+  if (!ticked.some((chart) => chart.slug === defaultChartId)) next.chartId = ticked[0]!.slug;
+
+  // Keep unticked charts this editor cannot see.
+  const availableKeys = available.map(hiddenChartKey);
+  const hidden = [
+    ...catalog.hiddenChartIds.filter((key) => !availableKeys.includes(key)),
+    ...available.filter((chart) => !ticked.includes(chart)).map(hiddenChartKey),
+  ];
+  if (hidden.length > 0) next.hiddenChartIds = hidden;
+  else delete next.hiddenChartIds;
+  return next;
 }
 
 /** Bundled chart options a fixed or legacy section lists. */
@@ -237,8 +242,8 @@ export function fixedChartSectionOptions(
 /**
  * The charts a Charts section offers in its dropdown. An assigned section reads
  * the signed-in user's effective charts for its placement (bundled charts and
- * personal charts from Settings > Charts assigned to that group), narrowed to
- * its Available charts, and shares the section's own query.
+ * personal charts from Settings > Charts assigned to that group), minus the
+ * ones unticked in Available charts, and shares the section's own query.
  */
 export function useChartSectionCharts(
   section: WidgetInstance | null,

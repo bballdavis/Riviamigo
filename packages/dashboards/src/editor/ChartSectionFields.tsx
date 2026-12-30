@@ -9,7 +9,6 @@ import {
   assignedDefaultChartId,
   availableAssignedCharts,
   chartSectionPlacement,
-  clearAvailableCharts,
   listedAssignedCharts,
   readChartSectionCatalog,
   toggleAssignedChart,
@@ -34,12 +33,13 @@ interface ChartSectionFieldsProps {
 /**
  * The Chart settings of a Charts section. With a Group, the choices are the
  * charts assigned to it, read the way the section reads them, so personal
- * charts are listed too. Without one, they are the bundled charts.
+ * charts are listed too, and only ticked ones can be the default. Without one,
+ * they are the bundled charts.
  */
 export function ChartSectionFields({ widget, dashboardSlug, onChange, children }: ChartSectionFieldsProps) {
   const options = (widget.options ?? {}) as Record<string, unknown>;
   const catalog = readChartSectionCatalog(widget);
-  const assigned = catalog.catalogMode === 'assigned';
+  const assigned = catalog.catalogMode === 'assigned' && catalog.page !== undefined;
   const effective = useEffectiveCharts(assigned ? chartSectionPlacement(catalog, dashboardSlug) : null);
   // Chart names can carry the distance unit.
   useUnitPreferencesVersion();
@@ -53,19 +53,29 @@ export function ChartSectionFields({ widget, dashboardSlug, onChange, children }
         description: chart.description,
       }))
     : getChartDefinitions(catalog.page);
+  const savedIds = Array.isArray(options.chartIds)
+    ? options.chartIds.filter(
+        (id): id is string => typeof id === 'string' && choices.some((choice) => choice.id === id)
+      )
+    : [];
   const tickedIds = assigned
     ? listedAssignedCharts(records ?? [], catalog).map((chart) => chart.slug)
-    : catalog.chartIds;
+    : savedIds.length > 0
+      ? savedIds
+      : choices.map((choice) => choice.id);
   const defaultChartId = assigned
     ? assignedDefaultChartId(catalog, tickedIds)
-    : tickedIds.includes(catalog.chartId)
-      ? catalog.chartId
+    : typeof options.chartId === 'string' && tickedIds.includes(options.chartId)
+      ? options.chartId
       : tickedIds[0] ?? '';
   const ready = !assigned || records !== undefined;
 
   function selectGroup(value: string) {
-    if (value === (catalog.page ?? '')) return;
-    const next = clearAvailableCharts(options);
+    // Picking the same Group again keeps what was unticked in it.
+    if (value && value === catalog.page) return;
+    const next = { ...options };
+    delete next.chartIds;
+    delete next.hiddenChartIds;
     if (value) next.page = value;
     else delete next.page;
     onChange(next);
@@ -114,7 +124,7 @@ export function ChartSectionFields({ widget, dashboardSlug, onChange, children }
             aria-label="Default chart"
             disabled={!ready}
             options={choices
-              .filter((choice) => tickedIds.includes(choice.id))
+              .filter((choice) => !assigned || tickedIds.includes(choice.id))
               .map((choice) => ({ value: choice.id, label: choice.title }))}
           />
         </Labeled>
