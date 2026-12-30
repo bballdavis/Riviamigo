@@ -5881,6 +5881,52 @@ mod software_version_tests {
 
     #[tokio::test]
     #[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
+    async fn text_heat_levels_are_stored_and_off_replaces_a_level() {
+        let (_database, pool) = migrated_pool("riviamigo_heat_level_test").await;
+        let vehicle_id = seed_vehicle(&pool).await;
+        let t0 = Utc.with_ymd_and_hms(2026, 12, 1, 10, 0, 0).unwrap();
+
+        for (minutes, seat, wheel) in [(0, "Level_2", "Level_1"), (1, "Off", "Off")] {
+            let msg = serde_json::json!({
+                "type": "next",
+                "payload": { "data": { "vehicleState": {
+                    "seatFrontLeftHeat": { "value": seat },
+                    "steeringWheelHeat": { "value": wheel }
+                }}}
+            })
+            .to_string();
+            let mut event = crate::ingestion::parser::parse_ws_message(&msg, vehicle_id)
+                .unwrap()
+                .unwrap();
+            event.ts = t0 + Duration::minutes(minutes);
+            write_telemetry(&pool, &event, None, None).await.unwrap();
+            upsert_latest_status(&pool, &event).await.unwrap();
+
+            let latest: (Option<i16>, Option<i16>) = sqlx::query_as(
+                "SELECT seat_fl_heat, steering_wheel_heat
+                 FROM riviamigo.vehicle_latest_status WHERE vehicle_id = $1",
+            )
+            .bind(vehicle_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            let expected = (event.seat_fl_heat, event.steering_wheel_heat);
+            assert_eq!((latest.0.map(i32::from), latest.1.map(i32::from)), expected);
+            assert_eq!(expected.0, Some(if minutes == 0 { 2 } else { 0 }));
+        }
+        let history: Vec<(Option<i16>,)> = sqlx::query_as(
+            "SELECT seat_fl_heat FROM timeseries.telemetry WHERE vehicle_id = $1 ORDER BY ts",
+        )
+        .bind(vehicle_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(history, vec![(Some(2),), (Some(0),)]);
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a disposable TimescaleDB DATABASE_URL with CREATEDB permission"]
     async fn ota_progress_fields_are_stored_and_kept_until_replaced() {
         let (_database, pool) = migrated_pool("riviamigo_ota_progress_test").await;
         let vehicle_id = seed_vehicle(&pool).await;

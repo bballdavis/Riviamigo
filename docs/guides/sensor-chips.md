@@ -81,8 +81,9 @@ The **Sensor** section decides which number the chip shows. Start with a
 | **Charging summary** | Charging totals for the dashboard's selected dates | A **value path** or a **formula** |
 | **Vehicle status** | The vehicle's latest live status | A **value path** or a **formula** |
 
-The built-in **Cost per Mile** chip works out its own figure, so it has no
-**Sensor** section. See [Cost per Mile](./trips.md#cost-per-mile).
+The built-in **Energy Cost per Mile** chip works out its own figure, so it has
+no **Sensor** section. See
+[Energy Cost per Mile](./trips.md#energy-cost-per-mile).
 
 ### Metric catalog
 
@@ -93,8 +94,8 @@ Average, or Count) is saved with the chip but doesn't currently change the
 value shown.
 
 The metrics are Total Distance, Trip Distance, Total Trips, Energy Charged, Charging
-Sessions, Total Cost, Avg Session Energy, Avg Efficiency, Avg Gross
-Efficiency, Avg Outside (estimated), Avg Trip Duration, Avg Trip Speed,
+Sessions, Total Cost, Avg Session Energy, Avg Efficiency, Efficiency Without
+Regen, Avg Outside (estimated), Avg Trip Duration, Avg Trip Speed,
 Battery Level, Estimated Range, Odometer, Outside Temp, Speed, Power, and the
 pressure of each tire.
 
@@ -202,7 +203,10 @@ have no series to draw.
   - **Daily delta (per-day change)** draws one bar per day for how much the
     value changed that day. It suits running totals: on Total Distance, each bar
     is the miles driven that day. **Show last N days** sets how many days to
-    draw, from 1 to 365.
+    draw, from 1 to 365. On Total Distance, Total Trips, Energy Charged, and
+    Total Cost, the usual 30 draws the dashboard's selected date range instead,
+    so the graph covers the same dates as the number. A long range puts several
+    days in each bar. Any other number draws that many days.
 - **Smoothing** (Line and Area): goes from **Off** (readings joined by
   straight lines) and **Curve** (a rounded line through the same readings)
   through time windows from 15 minutes to 7 days, which average the readings

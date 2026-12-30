@@ -20,13 +20,13 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
 
 ## What the page shows
 
-- **Summary chips** for the period: **Avg Consumption (net)**, **Overall
-  Efficiency (incl. parked)**, **Avg Consumption (gross)**, **Miles Driven**,
-  **Avg Speed**, and **Avg Outside Temp**. Net
-  consumption is the battery energy a drive used per distance, after
-  regenerative braking put some back. Gross consumption adds that regenerated
-  energy back, so it shows what the driving itself took: see
-  [Gross consumption](#gross-consumption). The outside
+- **Summary chips** for the period: **Avg Efficiency**, **Overall
+  Efficiency (incl. parked)**, **Efficiency Without Regen**, **Miles Driven**,
+  **Avg Speed**, and **Avg Outside Temp**. Avg
+  Efficiency counts the battery energy a drive used per distance, after
+  regenerative braking put some back. Efficiency Without Regen adds that
+  regenerated energy back, so it shows what the driving itself took: see
+  [Efficiency without regen](#efficiency-without-regen). The outside
   temperature is an estimate along each trip's route.
 - **Efficiency Charts**, with a dropdown to switch between **Efficiency
   Trend** (each trip's efficiency with a rolling trend), **Efficiency by
@@ -41,10 +41,10 @@ miles are behind it.
 ### Trips with a trailer
 
 Towing can double what a drive uses, so trips with a trailer connected are left
-out of the average, gross, and net efficiency, the trend, and the temperature,
+out of Avg Efficiency, Efficiency Without Regen, the trend, and the temperature,
 speed, and trip length charts. They still count in **Miles Driven**,
 **Avg Speed**, and **Overall Efficiency**, which covers all the energy used. When a period has
-towing trips, the popup on **Avg Consumption (net)** says how many miles were
+towing trips, the popup on **Avg Efficiency** says how many miles were
 left out and what they averaged. In **Efficiency by Drive Mode**, the
 **Towing** row keeps its trips.
 
@@ -57,9 +57,9 @@ wrong, such as a bike rack with plugged-in lights, correct the trip on
 Every chart follows the page's date range, trip tag filter, and units. The info
 icon beside the chart dropdown explains how to read the chart you have open.
 
-### Gross consumption
+### Efficiency without regen
 
-**Avg Consumption (gross)** covers the same trips as **Avg Consumption (net)**,
+**Efficiency Without Regen** covers the same trips as **Avg Efficiency**,
 so the gap between the two is the energy that braking put back. A trip without
 a regen reading counts with nothing added.
 
@@ -82,7 +82,7 @@ parked)** counts all the energy that left the battery in the period: driving,
 heating or cooling before a drive, Gear Guard, and the slow drain while parked.
 It is the number to use for what your miles really took.
 
-It looks worse than **Avg Consumption (net)**, and the less you drive the bigger
+It looks worse than **Avg Efficiency**, and the less you drive the bigger
 the gap, because parked energy is spread over fewer miles. Hover over the card,
 or tap it, for the energy used and the miles behind the figure.
 

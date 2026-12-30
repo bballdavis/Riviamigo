@@ -52,6 +52,17 @@ Open a session and go back, with the orange arrow or your browser's back button,
 and the page is as you left it: the days, the search, and the table's page.
 Opening **Charging** from the menu starts with every session.
 
+**Total Cost** adds up what the sessions cost. Its second line is the average
+price per kWh for the date range, for example **$0.42/kWh avg**. It is worked
+out the same way as the price below each bar in the **Charging Cost** chart:
+total cost divided by energy, session fees included, counting only sessions that
+have both a cost and an energy reading. With no such session, the line is left
+off.
+
+**Charging Connection** lists the charging status, **State of Charge** (the
+battery level, as in the sidebar), and the other charging figures over a picture
+of the vehicle.
+
 **Total Energy** adds up the energy Rivian reports the charger delivered. Its
 second line gives the part of it that went into the battery, for example
 **Into battery 105.1 kWh**: Rivian's figure where it reported one, and the

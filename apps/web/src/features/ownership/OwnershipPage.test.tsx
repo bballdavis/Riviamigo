@@ -72,6 +72,22 @@ describe('Ownership dashboard', () => {
     expect(document.body.textContent).not.toMatch(/NaN|undefined/);
   });
 
+  it('swaps the slider hint for Back to today, and keeps the slider named', () => {
+    ownership.data = response();
+    render(<OwnershipDashboard vehicleId="vehicle-1" ownLabel="Your R1T" />);
+    const slider = screen.getByRole('slider', { name: 'Drag to see costs for any month' });
+    const hint = screen.getByText('Drag to see costs for any month');
+    expect(hint).not.toHaveClass('sr-only');
+    expect(screen.queryByRole('button', { name: 'Back to today' })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(slider, { key: 'Home' });
+    expect(screen.getByText('Drag to see costs for any month')).toHaveClass('sr-only');
+    expect(screen.getByRole('slider', { name: 'Drag to see costs for any month' })).toBe(slider);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to today' }));
+    expect(screen.getByText('Drag to see costs for any month')).not.toHaveClass('sr-only');
+  });
+
   it('asks for the purchase price before showing anything else', () => {
     const data = response();
     data.settings.purchase_price_usd = null;

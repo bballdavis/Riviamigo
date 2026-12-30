@@ -138,7 +138,7 @@ export function AppSidebarFooter({
   const collapsedFooterCell = 'flex h-8 w-6 items-center justify-center';
   if (mobile) {
     return (
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2">
         {renewalNotice ? (
           <CredentialRenewalNotice
             notice={renewalNotice}
@@ -176,20 +176,19 @@ export function AppSidebarFooter({
             currentVersion={release.currentVersion}
             latestVersion={release.latestVersion}
           />
+          <button
+            type="button"
+            onClick={async () => {
+              closeMobileNavigation(false);
+              await onSignOut();
+            }}
+            aria-label="Sign out"
+            className="flex h-12 shrink-0 items-center gap-3 rounded-lg px-4 text-sm font-medium text-fg-secondary transition-colors hover:bg-bg-elevated hover:text-fg"
+          >
+            <LogOut className="h-5 w-5 shrink-0" />
+            <span>Sign out</span>
+          </button>
         </div>
-
-        <button
-          type="button"
-          onClick={async () => {
-            closeMobileNavigation(false);
-            await onSignOut();
-          }}
-          aria-label="Sign out"
-          className="flex h-12 w-full items-center gap-3 rounded-lg px-4 text-sm font-medium text-fg-secondary transition-colors hover:bg-bg-elevated hover:text-fg"
-        >
-          <LogOut className="h-5 w-5 shrink-0" />
-          <span>Sign out</span>
-        </button>
       </div>
     );
   }

@@ -101,14 +101,14 @@ export function buildPhantomDrainSummaryCards(summary: PhantomDrainSummary): Pha
     },
     {
       key: 'total-energy-drained',
-      title: 'Total energy drained',
+      title: 'Energy drained',
       value: formatKwh(summary.totalEnergyDrainedKwh),
       icon: 'lucide:bolt',
       dataAccent: 'series-01',
     },
     {
       key: 'avg-drain-per-hour',
-      title: 'Avg drain per hour',
+      title: 'Avg drain rate',
       value: summary.avgDrainPctPerHour == null ? '-' : `${formatPercent(summary.avgDrainPctPerHour, 2)} / h`,
       icon: 'lucide:timer',
       dataAccent: 'series-04',

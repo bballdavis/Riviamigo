@@ -376,7 +376,7 @@
   },
   {
     "slug": "cost-per-mile",
-    "name": "Cost per Mile",
+    "name": "Energy Cost per Mile",
     "description": "What the energy for driving cost per mile, with parked energy on top.",
     "enabled": true,
     "definition": {

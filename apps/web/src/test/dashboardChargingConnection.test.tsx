@@ -368,6 +368,24 @@ describe('charging connection custom widget', () => {
     expect(screen.queryByTestId('sensor-chip')).toBeNull();
   });
 
+  it('shows the state of charge under Status, plugged in or charging', () => {
+    for (const state of ['Connected', 'Charging'] as const) {
+      chargingMocks.forcePluggedState = state;
+      const view = render(
+        <DashboardRenderer
+          config={swappedConfig}
+          ctx={{ vehicleId: 'vehicle-1', from: '2026-05-01', to: '2026-05-12' }}
+        />
+      );
+      const rows = screen.getByText('State of Charge').closest('[data-info-popup]') ?? screen.getByText('State of Charge').parentElement!.parentElement!;
+      expect(rows).toHaveTextContent('64%');
+      const text = screen.getByTestId('charging-connection-chip').textContent ?? '';
+      expect(text.indexOf('State of Charge')).toBeGreaterThan(text.indexOf('Status'));
+      expect(text.indexOf('State of Charge')).toBeLessThan(text.indexOf('Charge Efficiency'));
+      view.unmount();
+    }
+  });
+
   it('previews both conditional layouts in edit mode without changing live vehicle state', async () => {
     render(
       <DashboardRenderer

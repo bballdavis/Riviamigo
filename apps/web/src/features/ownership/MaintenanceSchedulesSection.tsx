@@ -30,7 +30,7 @@ export function MaintenanceSchedulesCard(props: VehicleSchedulesProps) {
         </SettingsCardTitle>
         <p className="text-sm text-fg-secondary">
           What each vehicle on the Ownership page needs and how often. Each item is due at its mileage or its time
-          interval, whichever comes first, counting from the purchase date. The built-in schedules follow the
+          interval, whichever comes first, counting from the delivery date. The built-in schedules follow the
           manufacturers&apos; published intervals and typical U.S. prices. Only items that have fallen due count
           toward To Date; the rest show up in Project.
         </p>

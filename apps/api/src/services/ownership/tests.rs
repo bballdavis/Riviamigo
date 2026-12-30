@@ -293,6 +293,25 @@ fn stored_settings_skip_only_the_entries_this_build_cannot_read() {
 }
 
 #[test]
+fn fuel_price_download_and_connection_test_send_a_user_agent() {
+    use super::fuel_prices::{fuel_price_endpoint, fuel_price_get, fuel_price_request};
+    let client = reqwest::Client::new();
+    let endpoint = fuel_price_endpoint(None, 1).unwrap();
+    for request in [
+        // The Settings connection test.
+        fuel_price_get(&client, endpoint.clone()),
+        fuel_price_request(&client, endpoint.clone()),
+    ] {
+        let request = request.build().unwrap();
+        let user_agent = request.headers()[reqwest::header::USER_AGENT]
+            .to_str()
+            .unwrap();
+        assert!(user_agent.starts_with("Riviamigo/"));
+        assert!(user_agent.ends_with(" (+https://github.com/bballdavis/Riviamigo)"));
+    }
+}
+
+#[test]
 fn fuel_price_download_sets_a_timeout_longer_than_the_outbound_client_limit() {
     use super::fuel_prices::{fuel_price_endpoint, fuel_price_request, FUEL_PRICE_FETCH_TIMEOUT};
     // The shared outbound client stops every request at 20 s; the download

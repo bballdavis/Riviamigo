@@ -1,4 +1,4 @@
-//! The parts behind the Cost per Mile card and chart, against the migrated
+//! The parts behind the Energy Cost per Mile card and chart, against the migrated
 //! schema: which trips and charges count, on which local day, and which price
 //! applies when the range has none. Needs the local TimescaleDB.
 

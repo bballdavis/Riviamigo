@@ -287,7 +287,7 @@ const METRICS: &[MetricDef] = &[
     },
     MetricDef {
         id: "avg_gross_efficiency",
-        label: "Avg Gross Efficiency",
+        label: "Efficiency Without Regen",
         unit: Some("Wh/mi"),
         kind: "number",
         source_label: "trips",

@@ -208,7 +208,7 @@ export function ScheduleEditor({
               </div>
               {item ? (
                 <p className="mt-2 text-sm text-fg-secondary">
-                  Every {describeInterval(item)}, whichever comes first: about{' '}
+                  Every {describeInterval(item)}{item.interval_mi && item.interval_months ? ', whichever comes first' : ''}: about{' '}
                   {pace >= 1 ? `${pace.toFixed(pace >= 10 ? 0 : 1)}× a year` : `once every ${(1 / Math.max(pace, 1e-6)).toFixed(1)} years`}
                   {' · '}
                   <span className="font-mono tabular-nums">{formatUsd(pace * item.cost_usd)}</span> a year

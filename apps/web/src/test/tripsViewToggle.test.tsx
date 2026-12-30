@@ -147,20 +147,20 @@ describe('Trips view toggle', () => {
     expect(row(TABLE_ID)).toBe('13 / span 14');
   });
 
-  it('shows the Cost per Mile chart from its card once added', async () => {
+  it('shows the Energy Cost per Mile chart from its card once added', async () => {
     mocks.preferences = { data: { trips_view: 'map' } };
     // The default page has no such card, so add one the way a person would.
     const card = {
       ...trips.widgets[0]!,
       id: 'cost-card',
       definitionId: 'cost_per_mile',
-      title: 'Cost per Mile',
+      title: 'Energy Cost per Mile',
       options: { linkedChart: { sectionWidgetId: CHARTS_ID, chartSlug: 'cost-per-mile' } },
     };
     render(<DashboardRenderer config={{ ...trips, widgets: [...trips.widgets, card] }} ctx={ctx} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Show Cost per Mile chart in Trip Charts' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Show Energy Cost per Mile chart in Trip Charts' }));
     expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent('Cost per Mile'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent('Energy Cost per Mile'));
   });
 
   it('opens on the saved map, without mounting or fetching the charts', () => {

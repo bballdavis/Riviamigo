@@ -987,9 +987,8 @@ async fn test_connection(
                     settings.api_key_encrypted.as_deref(),
                 )?);
             let endpoint = crate::services::ownership::fuel_price_endpoint(api_key.as_deref(), 1)?;
-            outbound_client_for_url(&endpoint, &private_network_allowlist)
-                .await?
-                .get(endpoint)
+            let client = outbound_client_for_url(&endpoint, &private_network_allowlist).await?;
+            crate::services::ownership::fuel_price_get(&client, endpoint)
                 .send()
                 .await
         }

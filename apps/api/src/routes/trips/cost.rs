@@ -1,4 +1,4 @@
-//! What driving cost, per local day, for the Cost per Mile card and chart.
+//! What driving cost, per local day, for the Energy Cost per Mile card and chart.
 //!
 //! The figures are the parts a price is worked out from, not the price itself:
 //! a week's average price is not the average of its days', so the app adds the
