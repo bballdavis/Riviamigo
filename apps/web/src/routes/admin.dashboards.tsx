@@ -26,6 +26,7 @@ function AdminDashboardsPage() {
   const qc = useQueryClient();
 
   const toggleLock = useMutation({
+    meta: { dashboardsChanged: true },
     mutationFn: ({ id, locked }: { id: string; locked: boolean }) =>
       api.apiFetch('POST', `/v1/admin/dashboards/${id}/lock`, { locked }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['dashboards'] }),

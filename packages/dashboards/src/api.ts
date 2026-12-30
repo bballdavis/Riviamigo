@@ -7,7 +7,11 @@ import { migrateLegacyWidgetVisibility } from './dashboardVisibility';
 import { upgradeStockTitles } from './stockTitles';
 
 const BASE = '/v1/dashboards';
+// For moving around in the app. The web app's `queryClient.ts` also checks the
+// server once per page load, whatever the age of the copy saved in the browser.
 const DASHBOARD_QUERY_STALE_TIME_MS = 60 * 60 * 1000;
+/** Marks a mutation that changes saved dashboards, so the web app tells its other open tabs. */
+const DASHBOARDS_CHANGED_META = { dashboardsChanged: true };
 
 interface DashboardRecord {
   id?: string;
@@ -241,6 +245,7 @@ export function useDashboardById(id: string | null) {
 export function useCreateDashboard() {
   const qc = useQueryClient();
   return useMutation({
+    meta: DASHBOARDS_CHANGED_META,
     mutationFn: (config: DashboardConfig) =>
       api.apiFetch<unknown>('POST', BASE, dashboardMutationBody(config))
         .then(normalizeDashboardConfig),
@@ -255,6 +260,7 @@ export function useCreateDashboard() {
 export function useUpdateDashboard() {
   const qc = useQueryClient();
   return useMutation({
+    meta: DASHBOARDS_CHANGED_META,
     mutationFn: (config: DashboardConfig) =>
       api.apiFetch<unknown>('PUT', `${BASE}/${config.id}`, dashboardMutationBody(config))
         .then(normalizeDashboardConfig),
@@ -269,6 +275,7 @@ export function useUpdateDashboard() {
 export function useUpdateAdminDashboard() {
   const qc = useQueryClient();
   return useMutation({
+    meta: DASHBOARDS_CHANGED_META,
     mutationFn: (config: DashboardConfig) => {
       const sanitized = sanitizeDashboardConfig(config);
       return api.apiFetch<unknown>('PUT', `/v1/admin/dashboards/${sanitized.id}`, {
@@ -288,6 +295,7 @@ export function useUpdateAdminDashboard() {
 export function useSetAdminDashboardLock() {
   const qc = useQueryClient();
   return useMutation({
+    meta: DASHBOARDS_CHANGED_META,
     mutationFn: ({ id, locked }: { id: string; locked: boolean }) =>
       api.apiFetch<unknown>('POST', `/v1/admin/dashboards/${id}/lock`, { locked })
         .then(normalizeDashboardConfig),
@@ -304,6 +312,7 @@ export function useRestoreAdminDashboardDefault() {
   const userId = useAuth((state) => state.userId);
   const updateChartFavorite = useUpdateDashboardChartFavorite();
   return useMutation({
+    meta: DASHBOARDS_CHANGED_META,
     mutationFn: async (id: string) => {
       if (!DashboardConfigSchema.shape.id.safeParse(id).success) {
         throw new Error('Invalid dashboard ID');
@@ -355,6 +364,7 @@ export function useRestoreAdminDashboardDefault() {
 export function useDeleteDashboard() {
   const qc = useQueryClient();
   return useMutation({
+    meta: DASHBOARDS_CHANGED_META,
     mutationFn: (id: string) => api.apiFetch<void>('DELETE', `${BASE}/${id}`),
     onSuccess: (_data, id) => {
       removeDashboardFromCache(qc, id);
@@ -366,6 +376,7 @@ export function useDeleteDashboard() {
 export function useCloneDashboard() {
   const qc = useQueryClient();
   return useMutation({
+    meta: DASHBOARDS_CHANGED_META,
     mutationFn: (id: string) =>
       api.apiFetch<unknown>('POST', `${BASE}/${id}/clone`).then(normalizeDashboardConfig),
     onSuccess: (data) => {
