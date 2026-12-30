@@ -163,7 +163,7 @@ function LiveChargingWidget({
           />
           <LiveStat
             session={sessionLoad}
-            label="Time Left"
+            label="Charged In"
             value={formatTimeRemaining(session?.time_remaining_min ?? status?.time_to_end_of_charge_min ?? null)}
             icon={<Clock className="h-4 w-4" />}
           />

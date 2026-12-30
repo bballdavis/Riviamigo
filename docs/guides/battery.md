@@ -27,12 +27,17 @@ rearrange it like the others: see [Edit a dashboard](./dashboard-editing.md).
   Rivian reported both (see [Charging](./charging.md#where-the-energy-figures-come-from));
   without such a session it shows a dash.
 
+  **Charges** counts charging sessions that added more than 0.01 kWh, over
+  all time. Sessions that added none are left out, but still appear
+  in the **Charging Sessions** table on [Charging](./charging.md#what-counts-as-a-charge).
+
   One charge cycle is one full battery's worth of energy. For example, four
-  charges of 25% each make one cycle. **Charging Cycles** counts every recorded
-  charge and shows whole cycles. To see part cycles, set
+  charges of 25% each make one cycle. **Charging Cycles** adds up those
+  charges and shows whole cycles. To see part cycles, set
   [Decimals](./sensor-chips.md#decimals) on the chip.
-- **Battery Charts**, with a dropdown to switch between **Daily Phantom Drain**,
-  **Battery Capacity by Mileage**, and **Projected Range by Mileage**.
+- **Battery Charts**, with a dropdown to switch between **Battery Capacity by
+  Mileage**, **Battery Health**, **Daily Phantom Drain**, **Projected Range by
+  Mileage**, and **State of Charge**.
 
 **Battery Health**, **Estimated Degradation**, **Usable Capacity**, and **Max
 Range** are linked to their charts: click or tap one to show its trend in

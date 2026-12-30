@@ -137,6 +137,12 @@ that cache; it does not add a second store.
    use therefore never extends the 24-hour limit, and another tab's sign-in
    cannot redirect one account's data to another's key. Offline browsing ends,
    and the saved data is removed, when that data reaches its 24-hour limit.
+7. All tabs share one saved copy, so dashboards get extra care. One read from
+   the saved copy shows at once but is checked with the server the first time a
+   page load uses it. A tab never writes an older dashboard over one another tab
+   stored more recently, and a failed check keeps the last good copy. A mutation
+   marked `meta: { dashboardsChanged: true }` tells the same user's other tabs
+   over a `BroadcastChannel` to refetch. The message never holds a layout.
 
 Offline browsing persists the account context the shell needs (`me`, theme,
 time zone, unit preferences) alongside the existing history roots. Full-density

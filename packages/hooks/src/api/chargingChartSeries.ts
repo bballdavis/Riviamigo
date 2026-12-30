@@ -33,6 +33,7 @@ export function normalizeChargingChartSeries(response: RawChargingChartSeries): 
       day_start: typeof row.day_start === 'string' ? row.day_start : new Date().toISOString(),
       started_at: typeof row.started_at === 'string' ? row.started_at : new Date().toISOString(),
       energy_added_kwh: finiteNumber(row.energy_added_kwh) ?? null,
+      counts_as_charge: row.counts_as_charge !== false,
       cost_usd: finiteNumber(row.cost_usd) ?? null,
       session_fee_usd: finiteNumber(row.session_fee_usd) ?? null,
       charger_type:

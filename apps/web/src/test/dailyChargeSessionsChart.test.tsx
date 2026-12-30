@@ -163,6 +163,25 @@ describe('DailyChargeSessionsChart', () => {
     expect(tooltip.textContent ?? '').toContain('2 sessions');
   });
 
+  it('leaves a session that added nothing out of the count, and keeps its cost', () => {
+    const at = { day_local: '2024-01-01', day_start: '2024-01-01T00:00:00Z', location_name: null };
+    render(
+      <DailyChargeSessionsChart
+        daily={[{ ...at, total_energy_kwh: 24, session_count: 1 }]}
+        dailySessions={[
+          { ...at, session_id: 's1', started_at: '2024-01-01T10:00:00Z', energy_added_kwh: 24, cost_usd: null, charger_type: 'ac' },
+          { ...at, session_id: 's2', started_at: '2024-01-01T17:00:00Z', energy_added_kwh: 0, counts_as_charge: false, cost_usd: 5.6, charger_type: 'dc' },
+        ]}
+      />,
+    );
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: /24 kWh across 1 session$/i }));
+
+    const tooltip = screen.getByRole('tooltip');
+    expect(tooltip.textContent ?? '').toContain('0 sessions');
+    expect(tooltip.textContent ?? '').toContain('$5.60');
+  });
+
   it('renders total-energy bars with the shared filled treatment and hover copy', () => {
     const { container } = render(
       <DailyEnergyBarChart
@@ -231,7 +250,7 @@ describe('DailyChargeSessionsChart', () => {
               },
             ]}
             selectedDayLocal={selectedDay}
-            onDayClick={setSelectedDay}
+            onDayClick={(day) => setSelectedDay((current) => (current === day ? null : day))}
           />
           <p data-testid="selected-day">{selectedDay ?? 'none'}</p>
         </>
@@ -272,10 +291,10 @@ describe('DailyChargeSessionsChart', () => {
     pointerEvent('pointermove', 700);
     pointerEvent('pointerup', 700);
 
-    const reset = screen.getByRole('button', { name: 'Return to full chart view' });
+    const reset = screen.getByRole('button', { name: 'Reset zoom' });
     expect(reset.querySelector('svg')).toBeTruthy();
     fireEvent.click(reset);
-    expect(screen.queryByRole('button', { name: 'Return to full chart view' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset zoom' })).toBeNull();
   });
 
   it('leaves a press uncaptured until the drag reaches a second day, so a click reaches its bar', () => {
@@ -322,7 +341,7 @@ describe('DailyChargeSessionsChart', () => {
     expect(capture).toHaveBeenCalledWith(3);
     pointerEvent('pointerup', 700);
     expect(onDayClick).not.toHaveBeenCalled();
-    expect(screen.getByRole('button', { name: 'Return to full chart view' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reset zoom' })).toBeTruthy();
 
     // The drag's click went to the svg; the next click on a bar still counts.
     const zoomedBar = screen.getByRole('button', { name: /^Jan 2:/ });
@@ -401,7 +420,7 @@ describe('DailyChargeSessionsChart', () => {
       screen.getAllByTestId('daily-energy-bar').length,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Return to full chart view' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset zoom' }));
     expect(screen.getAllByTestId('daily-charge-axis-label')).toHaveLength(fullLabelCount);
   });
 

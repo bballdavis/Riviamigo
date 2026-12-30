@@ -112,7 +112,8 @@ pub const GROUPS: &[MetricGroup] = &[
     MetricGroup {
         id: "battery",
         label: "Battery and range",
-        description: "State of charge, charge limit, capacity, range and time to full.",
+        description:
+            "State of charge, charge limit, capacity, range and time left to the charge limit.",
         default_selected: true,
     },
     MetricGroup {

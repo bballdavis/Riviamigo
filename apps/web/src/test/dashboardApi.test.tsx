@@ -5,10 +5,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuth } from '@riviamigo/hooks';
 import {
   normalizeDashboardConfig,
+  useCloneDashboard,
+  useCreateDashboard,
   useDashboardById,
   useDashboardBySlug,
   useDashboards,
+  useDeleteDashboard,
   useRestoreAdminDashboardDefault,
+  useSetAdminDashboardLock,
+  useUpdateAdminDashboard,
   useUpdateDashboard,
 } from '@riviamigo/dashboards';
 import type { DashboardConfig } from '@riviamigo/dashboards';
@@ -226,6 +231,27 @@ describe('dashboard API wiring', () => {
     });
     expect(body.config.widgets).toHaveLength(1);
     expect(body.config.widgets[0].options.timeFilter).toBe('24h');
+  });
+
+  it.each([
+    ['create', useCreateDashboard, dashboardConfig],
+    ['update', useUpdateDashboard, dashboardConfig],
+    ['admin update', useUpdateAdminDashboard, dashboardConfig],
+    ['lock', useSetAdminDashboardLock, { id: dashboardConfig.id, locked: true }],
+    ['restore', useRestoreAdminDashboardDefault, dashboardConfig.id],
+    ['delete', useDeleteDashboard, dashboardConfig.id],
+    ['clone', useCloneDashboard, dashboardConfig.id],
+  ] as const)('marks a %s as a dashboard change for the other tabs', async (_name, useChange, variables) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(dashboardRecord()), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useChange() as { mutateAsync: (input: unknown) => Promise<unknown> }, {
+      wrapper: wrapper(queryClient),
+    });
+    await act(async () => { await result.current.mutateAsync(variables); });
+    expect(queryClient.getMutationCache().getAll()[0]?.meta).toEqual({ dashboardsChanged: true });
   });
 
   it('rejects a malformed restore ID before it reaches the API', async () => {

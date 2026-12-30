@@ -76,7 +76,7 @@ export function formToSettings(
     } else if (purchaseDate < '2000-01-01') {
       errors.purchaseDate = 'Enter a date in 2000 or later.';
     } else if (purchaseDate > todayIso(now)) {
-      errors.purchaseDate = 'The purchase date cannot be in the future.';
+      errors.purchaseDate = 'The delivery date cannot be in the future.';
     }
   }
 
@@ -170,21 +170,21 @@ export function OwnershipCostsFields({
         })}
         placeholder="e.g. 84000" required {...money} {...field('purchasePrice')} />
     ),
-    purchaseDate: <Input label="Purchase date"
+    purchaseDate: <Input label="Delivery date"
     {...settingsTarget('ownership-purchaseDate', {
-      label: 'Purchase date',
-      description: 'When you bought the vehicle.',
-      keywords: ['bought', 'delivery', 'date', 'since'],
+      label: 'Delivery date',
+      description: 'The day you took delivery, new or used.',
+      keywords: ['purchase date', 'bought', 'date', 'since'],
       fallback: 'ownership-enabled',
     })}
     type="date" max={todayIso(new Date())} {...field('purchaseDate')} />,
     purchaseOdometer: (
       <Input
-        label={`Odometer at purchase (${distanceUnit()})`}
+        label={`Odometer at delivery (${distanceUnit()})`}
         {...settingsTarget('ownership-purchaseOdometer', {
-          label: 'Odometer at purchase',
-          description: 'The odometer reading when you bought it, for used vehicles.',
-          keywords: ['miles at purchase', 'used', 'starting miles', 'mileage'],
+          label: 'Odometer at delivery',
+          description: 'The odometer reading when you took delivery, for used vehicles.',
+          keywords: ['odometer at purchase', 'miles at purchase', 'bought', 'used', 'starting miles', 'mileage'],
           fallback: 'ownership-enabled',
         })}
         placeholder="0 when blank"
@@ -259,12 +259,12 @@ export function OwnershipCostsFields({
         label="Projected ownership (years)"
         {...settingsTarget('ownership-projectionYears', {
           label: 'Projected ownership years',
-          description: 'How long the Project view runs from the purchase date.',
+          description: 'How long the Project view runs from the delivery date.',
           keywords: ['projection', 'forecast', 'future', 'years', 'horizon'],
           fallback: 'ownership-enabled',
         })}
         placeholder={`${DEFAULT_PROJECTION_YEARS} when blank`}
-        hint="How long the Project view runs from the purchase date."
+        hint="How long the Project view runs from the delivery date."
         inputMode="numeric"
         autoComplete="off"
         {...field('projectionYears')}

@@ -29,7 +29,7 @@ const FIELD_DEFINITIONS: FieldDefinition[] = [
   { key: 'power_state', label: 'Power state', group: 'Battery and charging' },
   { key: 'charger_state', label: 'Charger state', group: 'Battery and charging' },
   { key: 'charger_status', label: 'Charger status', group: 'Battery and charging' },
-  { key: 'time_to_end_of_charge_min', label: 'Time to limit', group: 'Battery and charging', unit: 'min' },
+  { key: 'time_to_end_of_charge_min', label: 'Charged In', group: 'Battery and charging', unit: 'min' },
   { key: 'power_kw', label: 'Power', group: 'Battery and charging', unit: 'kW' },
   { key: 'regen_power_kw', label: 'Regen power', group: 'Battery and charging', unit: 'kW' },
   { key: 'speed_mph', label: 'Speed', group: 'Drive and location', unit: 'mph' },

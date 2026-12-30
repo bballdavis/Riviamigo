@@ -1,5 +1,16 @@
 import React from 'react';
-import { DashboardChartWidget, SensorChipSummary, usePageForSort, useTableView, type WidgetInstance } from '@riviamigo/dashboards';
+import {
+  DashboardChartWidget,
+  DrainFilterChip,
+  SensorChipSummary,
+  chartBarFilterKey,
+  overlapsBarFilter,
+  usePageForSort,
+  useTableView,
+  type ChartBarFilter,
+  type WidgetInstance,
+} from '@riviamigo/dashboards';
+import { useVisitState, visitContext } from '@riviamigo/dashboards/pageVisit';
 import { usePhantomDrainPeriods, useVehicleHealth } from '@riviamigo/hooks';
 import type { PhantomDrainPeriod } from '@riviamigo/types';
 import {
@@ -58,7 +69,16 @@ function formatPeriodSearchText(period: PhantomDrainPeriod) {
 }
 
 function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }) {
-  const { vehicleId, ctx } = state;
+  const { vehicleId, ctx: pageCtx } = state;
+  // Dragging across the chart narrows the list below it, and nothing else.
+  const [drainBarFilter, setDrainBarFilter] = useVisitState<ChartBarFilter | null>(
+    pageCtx.visitId, 'drain-bars', visitContext(pageCtx), null,
+  );
+  const ctx = React.useMemo(
+    () => ({ ...pageCtx, drainBarFilter, setDrainBarFilter }),
+    [pageCtx, drainBarFilter, setDrainBarFilter],
+  );
+  const barFilterKey = chartBarFilterKey(drainBarFilter);
   // The search text includes formatted distances; re-filter when the units change.
   const unitsVersion = useUnitPreferencesVersion();
   const { data: health } = useVehicleHealth(vehicleId);
@@ -77,13 +97,13 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
 
   React.useEffect(() => {
     setPage(1);
-  }, [ctx.from, ctx.to, ctx.vehicleId, pageSize, deferredSearch]);
+  }, [ctx.from, ctx.to, ctx.vehicleId, pageSize, deferredSearch, barFilterKey]);
 
   const filteredPeriods = React.useMemo(() => {
     const query = deferredSearch.trim().toLowerCase();
-    if (!query) return periods;
-    return periods.filter((period) => formatPeriodSearchText(period).includes(query));
-  }, [deferredSearch, periods, unitsVersion]);
+    return periods.filter((period) => overlapsBarFilter(drainBarFilter, period.period_start, period.period_end)
+      && (!query || formatPeriodSearchText(period).includes(query)));
+  }, [deferredSearch, drainBarFilter, periods, unitsVersion]);
 
   const totalPages = Math.max(1, Math.ceil(filteredPeriods.length / pageSize));
 
@@ -111,7 +131,7 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
   return (
     <div className="grid gap-4 min-w-0">
       {parallaxCollectorRunning ? (
-        <ParkedEnergyPanel vehicleId={vehicleId} from={ctx.from} to={ctx.to} />
+        <ParkedEnergyPanel key={vehicleId} vehicleId={vehicleId} from={ctx.from} to={ctx.to} />
       ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -123,7 +143,7 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
         </div>
       </div>
 
-      <ChipRow>
+      <ChipRow twoOnPhones>
         {summaryCards.map((card) => (
           <SensorChipSummary
             key={card.key}
@@ -162,6 +182,7 @@ function PhantomDrainContent({ state }: { state: DashboardPageShellRenderState }
           totalPages={totalPages}
           totalItems={filteredPeriods.length}
           itemLabel="period"
+          filter={<DrainFilterChip ctx={ctx} />}
         />
 
         <div ref={periodsRef} className="@container/periods min-w-0">

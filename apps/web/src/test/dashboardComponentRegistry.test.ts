@@ -33,19 +33,18 @@ describe('dashboard component registry', () => {
     expect(dashboard).toBeTruthy();
 
     const topStats = dashboard?.widgets.filter((widget) => widget.componentType === 'sensor') ?? [];
-    expect(topStats).toHaveLength(5);
+    expect(topStats).toHaveLength(4);
     expect(topStats.every((widget) => widget.options?.['tripSelectionAware'] === true)).toBe(true);
     expect(topStats.map((widget) => widget.definitionId)).toEqual([
       'trip_miles',
       'total_trips',
-      'avg_trip_duration',
       'avg_efficiency',
-      'cost_per_mile',
+      'avg_trip_duration',
     ]);
-    // Three over two, each row filling the width.
-    expect(topStats.map(({ layout: { x, y, w } }) => [x, y, w])).toEqual([[0, 0, 4], [4, 0, 4], [8, 0, 4], [0, 2, 6], [6, 2, 6]]);
+    // One full row. Cost per Mile is there to add, not a default.
+    expect(topStats.map(({ layout: { x, y, w } }) => [x, y, w])).toEqual([[0, 0, 3], [3, 0, 3], [6, 0, 3], [9, 0, 3]]);
     const below = dashboard?.widgets.filter((widget) => widget.componentType !== 'sensor') ?? [];
-    expect(Math.min(...below.map((widget) => widget.layout.y))).toBe(4);
+    expect(Math.min(...below.map((widget) => widget.layout.y))).toBe(2);
     expect(topStats.some((widget) => widget.definitionId === 'trips.stat')).toBe(false);
   });
 
@@ -186,9 +185,9 @@ describe('dashboard component registry', () => {
       componentType: 'chart',
     });
     expect(trips?.widgets.some((widget) => widget.managedKey === 'trips.tire-pressure-timeline')).toBe(false);
-    expect(trips?.widgets.find((widget) => widget.componentType === 'chart')?.layout).toEqual({ x: 0, y: 4, w: 12, h: 10 });
-    expect(trips?.widgets.find((widget) => widget.definitionId === 'trips.map')?.layout).toEqual({ x: 0, y: 14, w: 12, h: 10 });
-    expect(trips?.widgets.find((widget) => widget.definitionId === 'trips.table')?.layout).toEqual({ x: 0, y: 24, w: 12, h: 14 });
+    expect(trips?.widgets.find((widget) => widget.componentType === 'chart')?.layout).toEqual({ x: 0, y: 2, w: 12, h: 10 });
+    expect(trips?.widgets.find((widget) => widget.definitionId === 'trips.map')?.layout).toEqual({ x: 0, y: 12, w: 12, h: 10 });
+    expect(trips?.widgets.find((widget) => widget.definitionId === 'trips.table')?.layout).toEqual({ x: 0, y: 22, w: 12, h: 14 });
   });
 
   it('reshapes the charging summary around the connected charging custom chip', () => {

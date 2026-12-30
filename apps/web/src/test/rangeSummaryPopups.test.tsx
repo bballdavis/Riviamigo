@@ -55,7 +55,8 @@ const charging: ChargingSummaryDetails = {
   max_charge_rate: { rate_kw: 187.4, current_type: 'dc', session },
   sessions: {
     session_count: 4,
-    energy_session_count: 3,
+    energy_session_count: 4,
+    empty_session_count: 1,
     total_energy_kwh: 60,
     average_kwh: 15,
     smallest: { energy_kwh: 8, session },
@@ -72,7 +73,7 @@ const emptyCharging: ChargingSummaryDetails = {
   current_charge_limit: null,
   charge_efficiency: null,
   max_charge_rate: null,
-  sessions: { session_count: 0, energy_session_count: 0, total_energy_kwh: 0, average_kwh: null, smallest: null, largest: null },
+  sessions: { session_count: 0, energy_session_count: 0, empty_session_count: 0, total_energy_kwh: 0, average_kwh: null, smallest: null, largest: null },
 };
 
 const fullSummary = {
@@ -261,7 +262,7 @@ describe('charging card popups', () => {
     leave('Max Charge Rate');
 
     hover('Avg / Session');
-    for (const text of ['15.0 kWh', 'Sessions4', 'Smallest8.0 kWhHome, Dec 19, 2026', 'Largest40.0 kWhHome, Dec 19, 2026', '1 of 4 sessions had no energy recorded']) {
+    for (const text of ['15.0 kWh', 'Sessions4', 'Smallest8.0 kWhHome, Dec 19, 2026', 'Largest40.0 kWhHome, Dec 19, 2026', '1 session added no energy and is left out of the average.']) {
       expect(popup()).toHaveTextContent(text);
     }
     expect(requests('summary/details')).toBe(1);
@@ -274,7 +275,7 @@ describe('charging card popups', () => {
     renderDashboard(chargingConfig('sensor', SENSOR_IDS));
     hover('Max Charge Limit');
     await waitFor(() => expect(popup()).toHaveTextContent('Your current limit is 70%.'));
-    expect(popup()).toHaveTextContent('There are no charging sessions in the selected date range.');
+    expect(popup()).toHaveTextContent('There are no charging sessions that added energy in the selected date range.');
     expect(within(popup()).queryByTestId('info-range')).toBeNull();
   });
 

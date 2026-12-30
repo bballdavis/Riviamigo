@@ -28,7 +28,8 @@ vi.mock('@riviamigo/dashboards', () => ({
   CHART_SOURCE_MANIFESTS: [{ id: 'vehicle', label: 'Vehicle' }],
   exportChartJson: () => '{}',
   importChartJson: vi.fn(),
-  useDashboards: () => ({ data: [{ slug: 'overview', name: 'Overview' }, { slug: 'trips', name: 'Trips' }] }),
+  // The Overview dashboard is saved as `dashboard`; charts are placed on it as `overview`.
+  useDashboards: () => ({ data: [{ slug: 'dashboard', name: 'Overview' }, { slug: 'trips', name: 'Trips' }] }),
 }));
 
 vi.mock('@riviamigo/hooks', () => ({
@@ -216,5 +217,62 @@ describe('ChartManagerSection staged draft', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to update Energy.');
     expect(bar()).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Enable Energy' })).toHaveAttribute('aria-checked', 'false');
+  });
+});
+
+describe('ChartManagerSection Overview placement', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocks.setEnabled.mockResolvedValue({});
+    mocks.setPlacements.mockResolvedValue({});
+  });
+
+  const openAssignments = () => fireEvent.click(screen.getByRole('button', { name: 'Edit dashboard assignments for Energy' }));
+  const overviewBox = () => screen.getByRole('checkbox', { name: /Overview/ });
+  const done = () => fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+  it.each(['overview', 'dashboard'])('shows a chart saved with %s as one assigned Overview, and clears it', async (slug) => {
+    mocks.entries = [chartEntry({ id: 'chart-1', name: 'Energy', placements: [slug] })];
+    renderSection();
+    expect(screen.getAllByText('Overview')).toHaveLength(1);
+    expect(screen.queryByText(slug)).not.toBeInTheDocument();
+    expect(bar()).not.toBeInTheDocument();
+
+    openAssignments();
+    expect(overviewBox()).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(overviewBox());
+    done();
+    expect(screen.getByText('None assigned')).toBeInTheDocument();
+
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mocks.setPlacements).toHaveBeenCalledWith({ id: 'chart-1', placements: [] }));
+  });
+
+  it('selecting Overview saves the placement the Overview page reads', async () => {
+    mocks.entries = [chartEntry({ id: 'chart-1', name: 'Energy', placements: [] })];
+    renderSection();
+    openAssignments();
+    expect(overviewBox()).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(overviewBox());
+    done();
+    expect(screen.getAllByText('Overview')).toHaveLength(1);
+
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(mocks.setPlacements).toHaveBeenCalledWith({
+      id: 'chart-1',
+      placements: [{ dashboardSlug: 'overview' }],
+    }));
+  });
+
+  it('rewrites an old dashboard placement when the chart is saved for another change', async () => {
+    mocks.entries = [chartEntry({ id: 'chart-1', name: 'Energy', placements: ['dashboard'] })];
+    renderSection();
+    fireEvent.click(screen.getByRole('switch', { name: 'Disable Energy' }));
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(mocks.setPlacements).toHaveBeenCalledWith({
+      id: 'chart-1',
+      placements: [{ dashboardSlug: 'overview' }],
+    }));
   });
 });

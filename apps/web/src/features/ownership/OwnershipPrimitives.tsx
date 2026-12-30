@@ -109,8 +109,8 @@ export function Segmented<TValue extends string>({
       value={value}
       options={options}
       onChange={onChange}
-      className={`gap-0 rounded-lg p-0.5 ${CONTROL_HEIGHT}`}
-      optionClassName="h-full rounded-md text-base"
+      className="gap-0 rounded-lg p-0.5 sm:h-9"
+      optionClassName="rounded-md text-base sm:h-full"
     />
   );
 }

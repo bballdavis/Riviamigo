@@ -5,6 +5,7 @@ import type { BasemapStyleDescriptor, MapStylePreference } from '@riviamigo/type
 import { CHART_COLORS } from './ChartProvider';
 import { cn } from '../lib/utils';
 import { MapLoadingState } from './MapLoadingState';
+import { createMapRecovery } from './mapRecovery';
 import { useDocumentPalette } from '../hooks/useDocumentPalette';
 import { useDocumentTheme } from '../hooks/useDocumentTheme';
 import { resolveBasemapThemeColors, themeBasemapStyle, type BasemapStyleLike } from '../lib/basemapTheme';
@@ -188,6 +189,7 @@ interface MapApi {
   getCanvas(): HTMLCanvasElement;
   setStyle(style: unknown, options?: BasemapStyleOptions): void;
   triggerRepaint?(): void;
+  refreshTiles?(sourceId: string, tiles: Array<{ x: number; y: number; z: number }>): void;
   setPitch?(pitch: number): void;
   setBearing?(bearing: number): void;
   dragRotate?: { enable(): void; disable(): void };
@@ -363,6 +365,12 @@ function repaintThemedBasemap(
   }
 }
 
+/** Where the tiles come from. Vector styles of one provider share their tiles. */
+function basemapTileSource(basemap: BasemapConfig, mode: MapStyleMode, preference: MapStylePreference) {
+  const { descriptor, url } = resolveStyleDescriptor(basemap, preference, mode);
+  return descriptor?.kind === 'style' ? `style|${basemap.resolved_provider ?? ''}` : `raster|${url}`;
+}
+
 function basemapSignature(basemap: BasemapConfig, mode: MapStyleMode, preference: MapStylePreference, documentMode: MapStyleMode) {
   const resolved = resolveStyleDescriptor(basemap, preference, mode);
   const themed = isThemedBasemap(basemap, preference, mode, documentMode) ? 'themed' : 'stock';
@@ -467,6 +475,8 @@ export function TripMapChart({
   const mapStyleRef = React.useRef<MapStyleMode>(mapStyle);
   const mapStylePreferenceRef = React.useRef<MapStylePreference>(mapStylePreference);
   const appliedBasemapSignatureRef = React.useRef('');
+  const tileSource = basemapTileSource(basemap, mapStyle, mapStylePreference);
+  const tileSourceRef = React.useRef(tileSource);
   const [mapError, setMapError] = React.useState<string | null>(null);
   const [mapRetryVersion, setMapRetryVersion] = React.useState(0);
   // Tiles are "loading" from map creation (and every style swap or retry)
@@ -562,14 +572,20 @@ export function TripMapChart({
     tilesLoadingRef.current = true;
     setTilesLoading(true);
     setMapError(null);
-    tileLoadTimeoutRef.current = setTimeout(() => {
+    const giveUp = () => {
       tileLoadTimeoutRef.current = null;
       if (!tilesLoadingRef.current) return;
+      // A hidden page draws nothing, so time spent hidden says nothing about the tiles.
+      if (document.visibilityState === 'hidden') {
+        tileLoadTimeoutRef.current = setTimeout(giveUp, MAP_TILE_LOAD_TIMEOUT_MS);
+        return;
+      }
       tilesLoadingRef.current = false;
       setTilesLoading(false);
       setLoadingCarried(false);
       setMapError(MAP_TILES_UNAVAILABLE);
-    }, MAP_TILE_LOAD_TIMEOUT_MS);
+    };
+    tileLoadTimeoutRef.current = setTimeout(giveUp, MAP_TILE_LOAD_TIMEOUT_MS);
   }, [clearTileLoadTimeout]);
 
   const finishTileLoad = React.useCallback(() => {
@@ -592,6 +608,12 @@ export function TripMapChart({
   }, [clearTileLoadTimeout]);
 
   React.useEffect(() => clearTileLoadTimeout, [clearTileLoadTimeout]);
+
+  const recovery = React.useMemo(() => createMapRecovery({
+    rebuild: () => setMapRetryVersion((version) => version + 1),
+    onWaiting: beginTileLoad,
+    onGiveUp: failTileLoad,
+  }), [beginTileLoad, failTileLoad]);
 
   React.useEffect(() => {
     if (!tilesLoading) {
@@ -697,12 +719,54 @@ export function TripMapChart({
           // While the style and its first tiles are still loading, a single
           // slow or failed resource is not an outage. Keep the loading state;
           // the load timeout decides if the map never becomes usable.
-          if (tilesLoadingRef.current) return;
+          const loading = tilesLoadingRef.current;
+          if (loading || recovery.retriedRecently()) {
+            if (recovery.resourceFailed(map, details) || loading) return;
+          }
           if (basemapRef.current.enabled) setMapError(MAP_TILES_UNAVAILABLE);
         });
 
+        map.on('sourcedata', (event) => {
+          if (!isRecord(event) || !isRecord(event.tile) || event.tile.state !== 'loaded') return;
+          if (event.sourceId === ROUTE_SOURCE_ID || event.sourceId === ACTIVE_POINT_SOURCE_ID) return;
+          if (recovery.tileDrawn()) setMapError(null);
+        });
+
         map.on('idle', () => {
+          if (recovery.rebuildPending()) return;
           finishTileLoad();
+          if (recovery.gaveUp() && basemapRef.current.enabled) setMapError(MAP_TILES_UNAVAILABLE);
+        });
+
+        // A map without its context has no style to update until it is back.
+        let completeWhenLost = false;
+        let cameraWhenLost = cameraRef.current;
+        map.on('webglcontextlost', () => {
+          completeWhenLost = isLoadedRef.current && !tilesLoadingRef.current && !recovery.rebuildPending();
+          cameraWhenLost = cameraRef.current;
+          isLoadedRef.current = false;
+          recovery.contextLost();
+        });
+        map.on('webglcontextrestored', () => {
+          const signature = basemapSignature(basemapRef.current, mapStyleRef.current, mapStylePreferenceRef.current, documentModeRef.current);
+          // MapLibre can only give back what it had finished loading.
+          const usable = completeWhenLost
+            && signature === appliedBasemapSignatureRef.current
+            && cameraWhenLost === cameraRef.current;
+          recovery.contextRestored(usable);
+          if (!usable) return;
+          // MapLibre puts the map back as it was; catch up on what changed meanwhile.
+          const onRestored = () => {
+            map.off('style.load', onRestored);
+            isLoadedRef.current = true;
+            syncRoutes(map, latestRoutesRef.current, latestSelectedRouteIdsRef.current, onRouteClickRef, latestVisibleRouteSignatureRef.current);
+            lastActivePointRef.current = null;
+            syncActivePoint(map, latestActivePointRef.current, lastActivePointRef);
+            repaintThemedBasemap(map, stockBasemapRef.current, basemapRef.current, mapStylePreferenceRef.current, mapStyleRef.current, documentModeRef.current);
+            const point = focusPointRef.current;
+            if (cameraRef.current === 'follow-focus' && point) map.jumpTo?.({ center: [point.lng, point.lat] });
+          };
+          map.on('style.load', onRestored);
         });
 
         map.on('render', () => {
@@ -777,6 +841,7 @@ export function TripMapChart({
 
     return () => {
       cancelled = true;
+      recovery.stop();
       clearTileLoadTimeout();
       isLoadedRef.current = false;
       setMapLoaded(false);
@@ -876,12 +941,24 @@ export function TripMapChart({
     marker.setRotation(focusRotationRef.current);
   }, [customFocusMarkerShown, focusLat, focusLng, focusRotation]);
 
+  React.useEffect(() => {
+    if (tileSourceRef.current === tileSource) return;
+    tileSourceRef.current = tileSource;
+    recovery.basemapReplaced();
+  }, [recovery, tileSource]);
+
   // ── Style swap — update tiles in place without destroying the map ─────────
   // setStyle() clears all sources/layers, so we re-sync routes once the new
   // style has loaded.  We register the handler here and clean it up if the
   // effect re-fires (rapid dark/light toggle) before it fires.
   React.useEffect(() => {
     if (!isLoadedRef.current || !mapRef.current) return;
+    // Two styles can share a source, and MapLibre keeps one that failed.
+    if (recovery.gaveUp() || recovery.rebuildPending()) {
+      recovery.reset();
+      setMapRetryVersion((version) => version + 1);
+      return;
+    }
 
     const map = mapRef.current;
 
@@ -913,7 +990,7 @@ export function TripMapChart({
     return () => {
       map.off('style.load', onStyleLoad);
     };
-  }, [basemap, beginTileLoad, mapStyle, mapStylePreference, rememberStockBasemap, themedAppearance]);
+  }, [basemap, beginTileLoad, mapStyle, mapStylePreference, recovery, rememberStockBasemap, themedAppearance]);
 
   // Palette and custom-theme changes repaint a themed basemap in place.
   React.useEffect(() => {
@@ -921,18 +998,13 @@ export function TripMapChart({
     repaintThemedBasemap(mapRef.current, stockBasemapRef.current, basemapRef.current, mapStylePreferenceRef.current, mapStyleRef.current, documentModeRef.current);
   }, [palette, themeRevision]);
 
+  // A new map, because MapLibre skips a style it already has and so would not
+  // ask again for whatever failed.
   const retryMap = React.useCallback(() => {
-    const map = mapRef.current;
-    if (!map) {
-      setMapError(null);
-      setMapRetryVersion((version) => version + 1);
-      return;
-    }
-    appliedBasemapSignatureRef.current = '';
-    beginTileLoad();
-    applyBasemapStyle(map, mapStyleRef.current, basemapRef.current, mapStylePreferenceRef.current, documentModeRef.current, rememberStockBasemap);
-    map.triggerRepaint?.();
-  }, [beginTileLoad, rememberStockBasemap]);
+    recovery.reset();
+    setMapError(null);
+    setMapRetryVersion((version) => version + 1);
+  }, [recovery]);
 
   // Sync routes whenever routes or selection changes
   React.useEffect(() => {
@@ -1232,6 +1304,7 @@ function mapLibreErrorDetails(event: unknown): {
   resourceKind?: string | undefined;
   sourceId?: string | undefined;
   url?: string | undefined;
+  tile?: { x: number; y: number; z: number } | undefined;
 } {
   if (!isRecord(event)) return { error: event };
 
@@ -1240,6 +1313,7 @@ function mapLibreErrorDetails(event: unknown): {
   const url = firstString(event.url, nestedError?.url, event.resource, event.source);
   const sourceId = firstString(event.sourceId, nestedError?.sourceId);
   const resourceKind = firstString(event.resourceType, nestedError?.resourceType, event.type);
+  const tileId = isRecord(event.tile) && isRecord(event.tile.tileID) ? event.tile.tileID.canonical : undefined;
 
   return {
     error: nestedError ?? event.error ?? event,
@@ -1247,6 +1321,7 @@ function mapLibreErrorDetails(event: unknown): {
     resourceKind,
     sourceId,
     url,
+    tile: isRecord(tileId) ? { x: Number(tileId.x), y: Number(tileId.y), z: Number(tileId.z) } : undefined,
   };
 }
 

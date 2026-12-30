@@ -59,9 +59,9 @@ function text(value: SensorInfoInput) {
 describe('efficiency popups follow the selected unit', () => {
   it.each([
     ['miles', 'distance_per_energy', 'Miles driven ÷ estimated battery energy used, across all trips in this range.', 'Miles driven for all the energy', 'Share of miles', 'average efficiency.', '57 mi'],
-    ['miles', 'energy_per_distance', 'Estimated battery energy used ÷ miles driven, across all trips in this range.', '÷ miles driven.', 'Share of miles', 'average consumption.', '57 mi'],
+    ['miles', 'energy_per_distance', 'Estimated battery energy used ÷ miles driven, across all trips in this range.', '÷ miles driven.', 'Share of miles', 'average efficiency.', '57 mi'],
     ['kilometers', 'distance_per_energy', 'Kilometers driven ÷ estimated battery energy used, across all trips in this range.', 'Kilometers driven for all the energy', 'Share of kilometers', 'average efficiency.', '91.7 km'],
-    ['kilometers', 'energy_per_distance', 'Estimated battery energy used ÷ kilometers driven, across all trips in this range.', '÷ kilometers driven.', 'Share of kilometers', 'average consumption.', '91.7 km'],
+    ['kilometers', 'energy_per_distance', 'Estimated battery energy used ÷ kilometers driven, across all trips in this range.', '÷ kilometers driven.', 'Share of kilometers', 'average efficiency.', '91.7 km'],
   ] as const)('%s, %s', (distance_unit, efficiency_display, average, overall, share, named, miles) => {
     setUnitPreferences({ ...initialUnits, distance_unit, efficiency_display });
     const avg = text(input('avg_efficiency', 'avg_efficiency'));

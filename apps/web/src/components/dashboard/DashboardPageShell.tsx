@@ -1,16 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth, useMe, useResolvedVehicleSelection } from '@riviamigo/hooks';
 import { DateRangePicker, EfficiencyDisplayToggle, PageLayout, SelectPicker } from '@riviamigo/ui/primitives';
 import { getUnitPreferences } from '@riviamigo/ui/lib/utils';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
+import { useAppTimezone } from '@riviamigo/ui/lib/useAppTimezone';
 import {
   DashboardRenderer,
-  findOwnedDashboardBySlug,
   getDefaultBySlug,
-  isSystemDefaultDashboard,
-  materializeSystemDashboardDraft,
-  materializeUserDashboardDraft,
   useCreateDashboard,
   useDashboardById,
   useDashboardBySlug,
@@ -19,6 +16,7 @@ import {
 } from '@riviamigo/dashboards';
 import type { DashboardConfig, WidgetCtx } from '@riviamigo/dashboards';
 import { useChartBarFilters } from './useChartBarFilters';
+import { usePageScroll, usePageVisit } from './usePageVisit';
 import { useTripsViewVisit } from './useTripsViewVisit';
 import { Edit2, Save, Trash2 } from 'lucide-react';
 import { AppLayout } from '../layout/AppLayout';
@@ -34,14 +32,20 @@ import {
 } from '../../lib/dates';
 import { useDashboardEditDraft } from './useDashboardEditDraft';
 import { useDashboardEditButtonPreference } from './useDashboardEditButtonPreference';
+import { DashboardDraftNotice } from './DashboardDraftNotice';
 import { DashboardLeaveGuard } from './DashboardLeaveGuard';
+import { httpStatusOf, saveDashboardDraft, type DashboardEditMutations } from './saveDashboardDraft';
 import type { HelpPageId } from '../../lib/helpLinks';
+
+export type { DashboardEditMutations } from './saveDashboardDraft';
 
 export interface DashboardPageShellRenderState {
   activeConfig: DashboardConfig | undefined;
   savedConfig: DashboardConfig | undefined;
   localConfig: DashboardConfig | null;
   setLocalConfig: React.Dispatch<React.SetStateAction<DashboardConfig | null>>;
+  /** Opens edit mode with an imported layout as the unsaved draft. False when the dashboard has not loaded. */
+  importLayout: (imported: DashboardConfig) => boolean;
   isEditMode: boolean;
   isDirty: boolean;
   isLoading: boolean;
@@ -51,8 +55,6 @@ export interface DashboardPageShellRenderState {
   ctx: WidgetCtx;
   timeframe: DashboardTimeframe;
   range: DateRange | null;
-  chargeSessionDayLocal?: string | null;
-  setChargeSessionDayLocal?: (dayLocal: string | null) => void;
   setTimeframe: React.Dispatch<React.SetStateAction<DashboardTimeframe>>;
   enterEdit: () => void;
   exitEdit: () => void;
@@ -67,6 +69,8 @@ export interface DashboardPageShellProps {
   title?: string | undefined;
   isEditMode?: boolean;
   onEditModeChange?: (isEditMode: boolean) => void;
+  /** Edits to a dashboard opened by id were saved as a new one, because it no longer exists. */
+  onSavedAsNew?: (created: DashboardConfig) => void;
   renderTitleAction?: (state: DashboardPageShellRenderState) => React.ReactNode;
   /** Optional compact action rendered before the vehicle selector. */
   renderLeadingActions?: (state: DashboardPageShellRenderState) => React.ReactNode;
@@ -79,66 +83,8 @@ export interface DashboardPageShellProps {
   widgetCtx?: Pick<WidgetCtx, 'tripTagFilter' | 'canManageTripTags'>;
 }
 
-export interface DashboardEditMutations {
-  updateDashboard: ReturnType<typeof useUpdateDashboard>;
-  updateAdminDashboard: ReturnType<typeof useUpdateAdminDashboard>;
-  createDashboard: ReturnType<typeof useCreateDashboard>;
-  qc: ReturnType<typeof useQueryClient>;
-  isAdmin: boolean;
-}
-
 export function canManageSystemDashboards(role: string | null | undefined) {
   return role === 'admin' || role === 'super_user';
-}
-
-/**
- * Saves the open draft through the same routing the Save button uses: update an
- * owned copy, create one on first save, or update the system default for an
- * admin. Resolves true when the draft was saved (and edit mode closed); on a
- * failure it records the page's save error, keeps the edits open, and resolves
- * false. The leave prompt awaits this so a failed save keeps the user on the page.
- */
-export async function saveDashboardDraft(
-  { localConfig, savedConfig, exitEdit, setSaveError }: Pick<
-    DashboardPageShellRenderState,
-    'localConfig' | 'savedConfig' | 'exitEdit' | 'setSaveError'
-  >,
-  { updateDashboard, updateAdminDashboard, createDashboard, qc, isAdmin }: DashboardEditMutations,
-): Promise<boolean> {
-  setSaveError(null);
-  if (!localConfig || !savedConfig) { exitEdit(); return true; }
-  try {
-    const isSystemDefault = isSystemDefaultDashboard(savedConfig);
-
-    if (isSystemDefault && isAdmin) {
-      await updateAdminDashboard.mutateAsync(materializeSystemDashboardDraft(localConfig, savedConfig));
-    } else {
-      const ownedCopy = savedConfig?.ownerId != null
-        ? savedConfig
-        : findOwnedDashboardBySlug(qc.getQueryData<DashboardConfig[]>(['dashboards']), localConfig.slug) ?? null;
-      if (ownedCopy) {
-        await updateDashboard.mutateAsync(materializeUserDashboardDraft(localConfig, ownedCopy));
-      } else {
-        try {
-          await createDashboard.mutateAsync(materializeUserDashboardDraft(localConfig));
-        } catch {
-          await qc.refetchQueries({ queryKey: ['dashboards', 'slug', localConfig.slug] });
-          const refreshedBySlug = qc.getQueryData<DashboardConfig>(['dashboards', 'slug', localConfig.slug]);
-          const refreshedOwned =
-            refreshedBySlug?.ownerId != null
-              ? refreshedBySlug
-              : findOwnedDashboardBySlug(qc.getQueryData<DashboardConfig[]>(['dashboards']), localConfig.slug);
-          if (!refreshedOwned) throw new Error('Could not find owned dashboard after refetch');
-          await updateDashboard.mutateAsync(materializeUserDashboardDraft(localConfig, refreshedOwned));
-        }
-      }
-    }
-    exitEdit();
-    return true;
-  } catch (error) {
-    setSaveError(dashboardSaveErrorMessage(error));
-    return false;
-  }
 }
 
 export function createDefaultDashboardEditActions(mutations: DashboardEditMutations) {
@@ -179,13 +125,6 @@ export function createDefaultDashboardEditActions(mutations: DashboardEditMutati
   };
 }
 
-function dashboardSaveErrorMessage(error: unknown) {
-  if (error instanceof Error && error.message) {
-    return `Dashboard save failed: ${error.message}`;
-  }
-  return 'Dashboard save failed. Your unsaved edits are still open.';
-}
-
 export function DashboardPageShell(props: DashboardPageShellProps) {
   return <DashboardPageShellContent {...props} />;
 }
@@ -198,6 +137,7 @@ function DashboardPageShellContent({
   title,
   isEditMode: controlledEditMode,
   onEditModeChange,
+  onSavedAsNew,
   renderTitleAction,
   renderLeadingActions,
   renderActions,
@@ -229,27 +169,41 @@ function DashboardPageShellContent({
   const [unitMode, setUnitMode] = useState(() => getUnitPreferences().mode);
   // Widgets format numbers at render time; re-render on any unit change.
   const unitsVersion = useUnitPreferencesVersion();
-  const range = useMemo(() => getTimeframeRange(timeframe), [timeframe]);
-  const { from, to } = useMemo(() => timeframeToQuery(timeframe), [timeframe]);
+  // "Today" is a day in this timezone, so the range follows it.
+  const appTimezone = useAppTimezone();
+  const range = useMemo(() => getTimeframeRange(timeframe), [timeframe, appTimezone]);
+  const { from, to } = useMemo(() => timeframeToQuery(timeframe), [timeframe, appTimezone]);
 
   const hasVehicleChoices = availableVehicles.length > 1;
   const bySlug = useDashboardBySlug(dashboardId ? null : slug);
   const byId = useDashboardById(dashboardId ?? null);
-  const apiConfig = dashboardId ? byId.data : bySlug.data;
+  // While another id loads, the query still holds the previous dashboard.
+  const exactConfig = byId.isPlaceholderData ? undefined : byId.data;
+  const apiConfig = dashboardId ? exactConfig : bySlug.data;
   const apiConfigForSlug = apiConfig?.slug === slug ? apiConfig : undefined;
   const localDefault = getDefaultBySlug(slug);
   const savedConfig: DashboardConfig | undefined = dashboardId
     ? apiConfigForSlug
     : apiConfigForSlug ?? localDefault;
-  const dashboardIsLoading = dashboardId ? byId.isLoading : bySlug.isLoading;
-  const exactDashboardUnavailable = Boolean(
-    dashboardId && !dashboardIsLoading && (byId.isError || !apiConfigForSlug),
-  );
+  // A failed check on a dashboard we hold a copy of keeps showing the copy,
+  // unless the server said it is gone or off limits.
+  const check = dashboardId ? byId : bySlug;
+  const dashboardIsLoading = check.isLoading || Boolean(check.isPlaceholderData);
+  // Until the server answers, the bundled default only stands in for the page:
+  // edits made on it could be saved over the default instead of a personal copy.
+  const editableConfig = dashboardIsLoading && !apiConfigForSlug ? undefined : savedConfig;
+  const checkStatus = check.isError ? httpStatusOf(check.error) : null;
+  // The bundled default is being shown because the person's own page could not load.
+  const notLoaded = check.isError && !apiConfigForSlug && Boolean(localDefault) && !dashboardId;
+  const refused = checkStatus === 404 ? 'deleted' : checkStatus === 403 ? 'forbidden' : null;
 
   const {
-    activeConfig,
     localConfig,
     setLocalConfig,
+    changeConfig,
+    updateWidgetLayout,
+    importLayout,
+    savedLayoutChanged,
     isEditMode: currentEditMode,
     isDirty,
     saveError,
@@ -257,46 +211,17 @@ function DashboardPageShellContent({
     enterEdit,
     exitEdit,
   } = useDashboardEditDraft({
-    savedConfig,
+    savedConfig: editableConfig,
     slug,
+    dashboardId,
     controlledEditMode,
     onEditModeChange,
   });
-
-  const updateWidgetLayout = useCallback((widgetId: string, nextHeight: number) => {
-    const normalizedHeight = Number.isFinite(nextHeight)
-      ? Math.max(1, Math.min(20, Math.round(nextHeight)))
-      : null;
-
-    if (normalizedHeight == null) return;
-
-    setLocalConfig((current) => {
-      const currentConfig = current ?? savedConfig;
-      if (!currentConfig) return current;
-
-      const widgets = currentConfig.widgets;
-      const widgetIndex = widgets.findIndex((widget) => widget.id === widgetId);
-      if (widgetIndex === -1) return current;
-
-      const widget = widgets[widgetIndex];
-      if (!widget) return current;
-      if (widget.layout.h === normalizedHeight) return current;
-
-      const nextWidgets = [...widgets];
-      nextWidgets[widgetIndex] = {
-        ...widget,
-        layout: {
-          ...widget.layout,
-          h: normalizedHeight,
-        },
-      };
-
-      return {
-        ...currentConfig,
-        widgets: nextWidgets,
-      };
-    });
-  }, [setLocalConfig, savedConfig]);
+  const activeConfig = localConfig ?? savedConfig;
+  // Unsaved edits stay in the editor even when their dashboard is gone.
+  const exactDashboardUnavailable = Boolean(
+    dashboardId && !dashboardIsLoading && !isDirty && (refused || !apiConfigForSlug),
+  );
 
   useEffect(() => {
     const handleUnits = () => {
@@ -311,13 +236,15 @@ function DashboardPageShellContent({
   }, []);
 
   const dashboardConfigId = activeConfig?.id ?? savedConfig?.id;
-  const barFilters = useChartBarFilters(effectiveVehicleId, timeframe, slug, activeConfig?.widgets);
-  const tripsViewVisit = useTripsViewVisit(userId, slug);
-  const { chargeSessionDayLocal, setChargeSessionDayLocal } = barFilters;
+  const visitId = usePageVisit(slug);
+  usePageScroll(visitId);
+  const barFilters = useChartBarFilters(visitId, effectiveVehicleId, timeframe, activeConfig?.widgets);
+  const tripsViewVisit = useTripsViewVisit(visitId, userId);
   const ctx = useMemo<WidgetCtx>(
     () => ({
       vehicleId: effectiveVehicleId,
       dashboardSlug: slug,
+      visitId,
       ...(dashboardConfigId === undefined ? {} : { dashboardConfigId }),
       timeframe,
       from,
@@ -330,6 +257,7 @@ function DashboardPageShellContent({
     [
       effectiveVehicleId,
       slug,
+      visitId,
       dashboardConfigId,
       timeframe,
       activeConfig?.id,
@@ -352,6 +280,7 @@ function DashboardPageShellContent({
     savedConfig,
     localConfig,
     setLocalConfig,
+    importLayout,
     isEditMode: currentEditMode,
     isDirty,
     isLoading: dashboardIsLoading,
@@ -361,8 +290,6 @@ function DashboardPageShellContent({
     ctx,
     timeframe,
     range,
-    chargeSessionDayLocal,
-    setChargeSessionDayLocal,
     setTimeframe,
     enterEdit,
     exitEdit,
@@ -370,7 +297,7 @@ function DashboardPageShellContent({
   const shouldRenderDashboard = renderDashboard?.(shellState) ?? true;
   const canEditDashboard = enableDashboardEditing
     && shouldRenderDashboard
-    && Boolean(activeConfig)
+    && Boolean(localConfig ?? editableConfig)
     && Boolean(effectiveVehicleId);
 
   const dateRangeAction = activeConfig?.controls?.dateRange && !currentEditMode ? (
@@ -396,7 +323,7 @@ function DashboardPageShellContent({
   const efficiencyDisplayAction = showEfficiencyDisplayToggle && !currentEditMode && unitMode !== 'custom' ? (
     <EfficiencyDisplayToggle />
   ) : null;
-  const editMutations: DashboardEditMutations = { updateDashboard, updateAdminDashboard, createDashboard, qc, isAdmin };
+  const editMutations: DashboardEditMutations = { updateDashboard, updateAdminDashboard, createDashboard, qc, isAdmin, onSavedAsNew };
   const dashboardEditActions = currentEditMode && canEditDashboard
     ? createDefaultDashboardEditActions(editMutations)(shellState)
     : undefined;
@@ -461,13 +388,16 @@ function DashboardPageShellContent({
                 {saveError}
               </div>
             ) : null}
+            {localConfig && (savedLayoutChanged || notLoaded || (isDirty && refused)) ? (
+              <DashboardDraftNotice draft={localConfig} saved={savedConfig} refused={refused} notLoaded={notLoaded} isAdmin={isAdmin} />
+            ) : null}
             {shouldRenderDashboard ? (
               <DashboardRenderer
                 key={unitsVersion}
                 config={activeConfig}
                 ctx={ctx}
-                mode={currentEditMode ? 'edit' : 'view'}
-                onConfigChange={setLocalConfig}
+                mode={currentEditMode && localConfig ? 'edit' : 'view'}
+                onConfigChange={changeConfig}
                 editActions={dashboardEditActions}
               />
             ) : null}

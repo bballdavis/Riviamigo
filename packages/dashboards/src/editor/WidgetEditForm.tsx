@@ -27,7 +27,6 @@ import {
   getWidgetVisibilityRules,
   setVehicleConnectionVisibility,
 } from '../dashboardVisibility';
-import { getChartDefinitions, type DashboardChartPage } from '../charts/catalog';
 import {
   getSensorDefinition,
   getSensorDataAccent,
@@ -49,11 +48,12 @@ import {
 } from '../widgets/custom/overviewMap';
 import { DECIMAL_CHOICES, readDecimals } from '../widgets/decimals';
 import { IconPicker } from './IconPicker';
+import { ChartSectionFields } from './ChartSectionFields';
 import { LinkedChartField } from './LinkedChartField';
 import { LinkedTableField, offersLinkedTable } from './LinkedTableField';
 import { resolveIconId } from './iconMigration';
+import { DEFAULT_WINDOW_DAYS, followsDateRange } from './dailyDelta';
 
-const DEFAULT_WINDOW_DAYS = 30;
 
 /** Drawer background color — matches EditorDrawer's --rm-bg. Fields stack on top. */
 const FIELD_BG = 'bg-bg-elevated';
@@ -104,6 +104,7 @@ export function WidgetEditForm({
   const palette = useDocumentPalette();
   const automaticCurveColor = getChartColor(resolveSensorColorToken(metric, sensorDefinition, palette));
   const chartType = typeof options.chartType === 'string' ? options.chartType : sensorDefinition?.chartType ?? 'line';
+  const timeframeScope = typeof options.timeframeScope === 'string' ? options.timeframeScope : sensorDefinition?.timeframeScope ?? 'range';
   const curveColor = normalizeChartColor(options.curveColor);
   const timeFilterSupported = supportsSpriteTimeFilter(chartType);
   const timeFilter = normalizeTimeFilter(
@@ -147,27 +148,11 @@ export function WidgetEditForm({
       ? Math.max(1, Math.min(365, Math.round(options.windowDays)))
       : DEFAULT_WINDOW_DAYS;
 
-  const chartPage = isDashboardChartPage(options.page) ? options.page : undefined;
-  const chartDefinitions = getChartDefinitions(chartPage);
   const metricOptions = catalog.length > 0
     ? catalog.map((entry) => ({ value: entry.id, label: entry.label }))
     : SENSOR_DEFINITIONS
       .filter((entry) => (entry.dataSource ?? 'metric') === 'metric')
       .map((entry) => ({ value: entry.metric ?? entry.id, label: entry.title }));
-  const configuredChartIds = Array.isArray(options.chartIds)
-    ? options.chartIds.filter(
-        (id): id is string =>
-          typeof id === 'string' && chartDefinitions.some((d) => d.id === id)
-      )
-    : [];
-  const selectedChartIds =
-    configuredChartIds.length > 0 ? configuredChartIds : chartDefinitions.map((d) => d.id);
-  const selectedChartIdSet = new Set(selectedChartIds);
-  const selectedChartId =
-    typeof options.chartId === 'string' && selectedChartIdSet.has(options.chartId)
-      ? options.chartId
-      : selectedChartIds[0] ?? chartDefinitions[0]?.id ?? '';
-  const showPicker = options.showPicker !== false;
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [advancedText, setAdvancedText] = useState(() => JSON.stringify(options, null, 2));
   const [advancedError, setAdvancedError] = useState<string | null>(null);
@@ -229,17 +214,6 @@ export function WidgetEditForm({
       smoothness: nextType === 'line' || nextType === 'area'
         ? smoothnessSupported ? smoothness : DEFAULT_CURVE_SMOOTHNESS
         : 'straight',
-    });
-  }
-
-  function toggleChartDefinition(id: string) {
-    const nextIds = selectedChartIdSet.has(id)
-      ? selectedChartIds.filter((cid) => cid !== id)
-      : [...selectedChartIds, id];
-    const safeIds = nextIds.length > 0 ? nextIds : [id];
-    patch({
-      chartIds: safeIds,
-      chartId: safeIds.includes(selectedChartId) ? selectedChartId : safeIds[0],
     });
   }
 
@@ -532,7 +506,11 @@ export function WidgetEditForm({
                   />
                 </Field>
                 {chartType === 'daily_delta' ? (
-                  <Field label={`Show last ${windowDays} day${windowDays === 1 ? '' : 's'}`}>
+                  <Field
+                    label={dataSource === 'metric' && followsDateRange(metric, timeframeScope, windowDays)
+                      ? `Show last N days (${DEFAULT_WINDOW_DAYS} = the selected date range)`
+                      : `Show last ${windowDays} day${windowDays === 1 ? '' : 's'}`}
+                  >
                     <input
                       type="number"
                       min={1}
@@ -650,69 +628,17 @@ export function WidgetEditForm({
 
         {chartMode ? (
           <Section title="Chart">
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Group">
-                <SelectPicker
-                  className="w-full"
-                  value={chartPage ?? ''}
-                  onChange={(value) =>
-                    patch({ page: value || undefined, chartIds: undefined })
-                  }
-                  aria-label="Chart group"
-                  options={[
-                    { value: '', label: 'All charts' },
-                    { value: 'overview', label: 'Overview' },
-                    { value: 'battery', label: 'Battery' },
-                    { value: 'charging', label: 'Charging' },
-                    { value: 'efficiency', label: 'Efficiency' },
-                    { value: 'trips', label: 'Trips' },
-                  ]}
-                />
-              </Field>
-              <Field label="Default chart">
-                <SelectPicker
-                  className="w-full"
-                  value={selectedChartId}
-                  onChange={(value) => patch({ chartId: value })}
-                  aria-label="Default chart"
-                  options={chartDefinitions.map((definition) => ({ value: definition.id, label: definition.title }))}
-                />
-              </Field>
-            </div>
-            <ToggleSwitch
-              label="Show chart dropdown inside widget"
-              checked={showPicker}
-              onChange={(c) => patch({ showPicker: c })}
-            />
-            <div className={`rounded-lg border border-border ${FIELD_BG} p-2`}>
-              <div className="mb-1 flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-fg-secondary">Available charts</span>
-                <span className="text-[10px] text-fg-tertiary">
-                  {selectedChartIds.length} selected
-                </span>
-              </div>
-              <div className="grid max-h-44 gap-1 overflow-y-auto pr-1">
-                {chartDefinitions.map((d) => (
-                  <label
-                    key={d.id}
-                    className="flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1.5 text-xs text-fg-secondary hover:bg-bg-surface/30"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedChartIdSet.has(d.id)}
-                      onChange={() => toggleChartDefinition(d.id)}
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--rm-accent)]"
-                    />
-                    <span className="grid gap-0.5">
-                      <span className="font-medium text-fg">{d.title}</span>
-                      {d.description ? (
-                        <span className="text-[11px] text-fg-tertiary">{d.description}</span>
-                      ) : null}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </div>
+            <ChartSectionFields
+              widget={widget}
+              dashboardSlug={dashboardSlug}
+              onChange={(next) => onChange({ ...widget, options: next })}
+            >
+              <ToggleSwitch
+                label="Show chart dropdown inside widget"
+                checked={options.showPicker !== false}
+                onChange={(c) => patch({ showPicker: c })}
+              />
+            </ChartSectionFields>
           </Section>
         ) : null}
 
@@ -914,16 +840,6 @@ function ToggleSwitch({
 }
 
 /* ── Helpers ── */
-
-function isDashboardChartPage(value: unknown): value is DashboardChartPage {
-  return (
-    value === 'overview' ||
-    value === 'battery' ||
-    value === 'charging' ||
-    value === 'efficiency' ||
-    value === 'trips'
-  );
-}
 
 function normalizeChartColor(value: unknown): ChartColorDefinition {
   if (isChartColorToken(value)) return { mode: 'token', token: value };

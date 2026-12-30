@@ -2,6 +2,7 @@
 import './widgets/index';
 
 export { DashboardRenderer } from './DashboardRenderer';
+export type { DashboardConfigChange } from './DashboardRenderer';
 export { DashboardGrid } from './DashboardGrid';
 export { WidgetHost } from './WidgetHost';
 export { WidgetChrome } from './WidgetChrome';
@@ -40,7 +41,8 @@ export {
   getWidgetEditorMeta,
 } from './registry';
 export type { WidgetDef, WidgetCtx, WidgetEditorMeta } from './registry';
-export type { TripPeriodSelection } from './widgets/table/tripPeriodFilter';
+export { chartBarFilterKey, overlapsBarFilter, type ChartBarFilter } from './widgets/table/chartBarFilter';
+export { DrainFilterChip } from './widgets/table/BarFilterChip';
 export * from './schema';
 export * from './api';
 export * from './dashboardModel';
@@ -144,7 +146,7 @@ export type {
   DashboardChartXDomainSource,
 } from './charts/catalog';
 export { sanitizeDashboardConfig, sanitizeWidgetInstance, sanitizeWidgetLayout } from './layout';
-export { exportDashboardYaml, downloadDashboardYaml, importDashboardYaml } from './yaml';
+export { applyImportedDashboard, exportDashboardYaml, downloadDashboardYaml, importDashboardYaml } from './yaml';
 export { DEFAULT_DASHBOARDS, getDefaultBySlug } from './defaults/index';
 export {
   DashboardDataProvider,

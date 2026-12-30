@@ -108,7 +108,7 @@ describe('RichTimeSeriesChart with a single point', () => {
     await waitFor(() => expect(instances.length).toBe(1));
     await waitFor(() => expect(xScale()).toEqual([TRIP - DAY / 2, TRIP + DAY / 2]));
     act(() => instances[0]!.setScale('x', { min: TRIP + 600, max: TRIP + 1800 }));
-    const back = await screen.findByRole('button', { name: /return to full chart view/i });
+    const back = await screen.findByRole('button', { name: /reset zoom/i });
     act(() => back.click());
     await waitFor(() => expect(xScale()).toEqual([TRIP - DAY / 2, TRIP + DAY / 2]));
   });

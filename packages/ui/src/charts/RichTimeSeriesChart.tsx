@@ -8,8 +8,16 @@ import { ChartSkeleton } from '../primitives/Skeleton';
 import { CHART_BAR_STYLE, CHART_COLORS, CHART_FONT, resolveChartColor } from './ChartProvider';
 import { measureChartText } from './chartLabelLayout';
 import { formatNumber, formatSmartNumber } from '../lib/utils';
-import { formatAppDate, formatAppDateTime, formatAppTime } from '../lib/dateTime';
+import {
+  formatAxisDateForSpan,
+  formatAxisDateValuesForScale,
+  formatDateForSpan,
+  getCalendarDateSplits,
+  keepCalendarSplitsInside,
+} from './calendarAxis';
 import { filterTimeSeriesValues, type TimeFilterWindow } from './timeFilter';
+import { getStackedBarExtent, hasStackedBars, sharesBarStack } from './stackedBars';
+import { barZoomOptions, type BarZoom } from './barZoom';
 import { DEFAULT_CURVE_SMOOTHNESS, normalizeCurveSmoothness, type CurveSmoothness } from './curveSmoothness';
 import { useDocumentPalette } from '../hooks/useDocumentPalette';
 import { useDocumentTheme } from '../hooks/useDocumentTheme';
@@ -54,7 +62,7 @@ export interface RichSeries {
   filterable?: boolean;
   /** Opt out supporting/derived line series from display curve shaping. */
   smoothable?: boolean;
-  /** Stack bar values with other bar series carrying the same ID. */
+  /** Stack bar values with other bar series carrying the same ID on the same Y axis. */
   stackId?: string;
 }
 
@@ -182,6 +190,8 @@ export interface RichTimeSeriesChartProps {
   className?: string | undefined;
   mode?: 'line' | 'area' | 'bar' | 'scatter' | undefined;
   xTime?: boolean;
+  /** The x values are calendar days at UTC midnight, not moments: name them in UTC. */
+  xCalendarDays?: boolean | undefined;
   xUnit?: string | undefined;
   xValueFormatter?: ((value: number) => string) | undefined;
   /** Secondary X axis shown at the top of the chart (same scale as primary X, different label format). */
@@ -213,6 +223,10 @@ export interface RichTimeSeriesChartProps {
   onIntervalClick?: ((interval: PackedRichTimeInterval) => void) | undefined;
   /** Fraction of the plot reserved for interval lanes at the bottom. */
   intervalBandRatio?: number | undefined;
+  /** The bars a bar chart is zoomed to, by x value in seconds. Its owner keeps this; pass `onBarZoom` with it. */
+  barZoom?: BarZoom | null | undefined;
+  /** A drag then zooms to whole bars and reports them; null when the zoom is reset. */
+  onBarZoom?: ((bars: BarZoom | null) => void) | undefined;
   /** Optional horizontal reference lines on the primary Y axis. */
   referenceLines?: RichReferenceLine[] | undefined;
 }
@@ -429,22 +443,6 @@ function toSeconds(value: string | number | Date) {
   return Math.floor(new Date(value).getTime() / 1000);
 }
 
-function formatDateForSpan(seconds: number, spanSeconds: number) {
-  const d = new Date(seconds * 1000);
-  if (spanSeconds <= 24 * 3600) {
-    // Sub-24h: time only with minutes — e.g. "9:30 PM"
-    return formatAppTime(d);
-  }
-  if (spanSeconds <= 3 * 86400) {
-    // Sub-3d: date + time with minutes — e.g. "May 9, 9:30 PM"
-    return formatAppDateTime(d, { month: 'short', day: 'numeric' });
-  }
-  if (spanSeconds <= 90 * 86400) {
-    return formatAppDate(d, { month: 'short', day: 'numeric' });
-  }
-  return formatAppDate(d, { month: 'short', year: '2-digit' });
-}
-
 export function getAdaptiveDecimalPrecision(values: number[], maxPrecision = 4) {
   const finiteValues = values
     .filter((value) => Number.isFinite(value))
@@ -471,17 +469,6 @@ export function getAdaptiveDecimalPrecision(values: number[], maxPrecision = 4) 
   }
 
   return precision;
-}
-
-/** Axis labels intentionally become calendar dates for multi-day views. */
-export function formatAxisDateForSpan(seconds: number, spanSeconds: number) {
-  if (spanSeconds <= 24 * 3600) return formatDateForSpan(seconds, spanSeconds);
-  const d = new Date(seconds * 1000);
-  // `formatAppDate` adds the year and the day unless told otherwise. That made
-  // every multi-day tick ("Dec 15, 2026", "Feb 1, 27") wide enough to clip at
-  // the plot's edge, and the long-range one read as a day of the month.
-  if (spanSeconds <= 90 * 86400) return formatAppDate(d, { month: 'short', day: 'numeric', year: undefined });
-  return formatAppDate(d, { month: 'short', year: 'numeric', day: undefined });
 }
 
 /** A bar slot this wide or wider is a calendar day (or more), not a point in time. */
@@ -601,82 +588,7 @@ export function getBarDateSplits(xs: ArrayLike<number>, scaleMin: number, scaleM
   return picked.reverse();
 }
 
-/** Avoid repeated date labels from uPlot's hourly automatic splits. */
-export function getCalendarDateSplits(startSeconds: number, endSeconds: number, maximum = 7) {
-  if (endSeconds - startSeconds <= 24 * 3600) return undefined;
-  const spanDays = Math.ceil((endSeconds - startSeconds) / 86400);
-  const safeMaximum = Math.max(2, Math.floor(maximum));
-  const stepDays = Math.max(1, Math.ceil(spanDays / (safeMaximum - 1)));
-  const cursor = new Date(startSeconds * 1000);
-  cursor.setHours(0, 0, 0, 0);
-  if (cursor.getTime() / 1000 < startSeconds) cursor.setDate(cursor.getDate() + 1);
-  const splits: number[] = [];
-  while (cursor.getTime() / 1000 <= endSeconds) {
-    splits.push(cursor.getTime() / 1000);
-    cursor.setDate(cursor.getDate() + stepDays);
-  }
-  if (splits.length === 1 && safeMaximum >= 2 && endSeconds > splits[0]!) {
-    splits.push(endSeconds);
-  }
-  return splits.length ? splits : undefined;
-}
-
-/**
- * Keep the last date label inside the chart. A tick label is centered on its
- * tick, so one within half a label of the right edge is cut off; that is
- * common on a phone, where only two ticks fit and the second sits at the end
- * of the range. Such a trailing tick is dropped, and when that leaves fewer
- * than two, the latest midnight whose label fits (and clears the first label)
- * takes its place. `edgeRoom` is the CSS width right of the plot.
- */
-export function keepCalendarSplitsInside(
-  splits: number[],
-  scaleMin: number,
-  scaleMax: number,
-  plotWidth: number,
-  edgeRoom: number,
-  labelWidth: (seconds: number) => number,
-): number[] {
-  const span = scaleMax - scaleMin;
-  if (!(span > 0) || !(plotWidth > 0) || splits.length === 0) return splits;
-  const pxPerSecond = plotWidth / span;
-  // A few pixels of margin so a label never sits flush against the card's edge.
-  const fits = (seconds: number) => (scaleMax - seconds) * pxPerSecond + edgeRoom >= labelWidth(seconds) / 2 + 4;
-  const kept = [...splits];
-  while (kept.length > 0 && !fits(kept[kept.length - 1]!)) kept.pop();
-  if (kept.length >= 2 || kept.length === 0) return kept;
-  const first = kept[0]!;
-  const cursor = new Date(scaleMax * 1000);
-  cursor.setHours(0, 0, 0, 0);
-  while (cursor.getTime() / 1000 > first) {
-    const candidate = cursor.getTime() / 1000;
-    const gap = (candidate - first) * pxPerSecond;
-    if (gap < (labelWidth(first) + labelWidth(candidate)) / 2 + 8) break;
-    if (fits(candidate)) return [first, candidate];
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  return kept;
-}
-
-export function formatAxisDateValuesForScale(
-  values: number[],
-  scaleMin: number | undefined,
-  scaleMax: number | undefined,
-  fallbackSpan: number,
-  /** Label every tick as a calendar date, even when one day or less is in view (a chart of daily bars). */
-  dateOnly = false
-) {
-  const visibleSpan =
-    scaleMin != null &&
-    scaleMax != null &&
-    Number.isFinite(scaleMin) &&
-    Number.isFinite(scaleMax) &&
-    scaleMax > scaleMin
-      ? scaleMax - scaleMin
-      : fallbackSpan;
-  const labelSpan = dateOnly ? Math.max(visibleSpan, 24 * 3600 + 1) : visibleSpan;
-  return values.map((value) => formatAxisDateForSpan(value, labelSpan));
-}
+export { formatAxisDateForSpan, formatAxisDateValuesForScale, getCalendarDateSplits, keepCalendarSplitsInside };
 
 /** Keep calendar labels readable as the plot narrows or gains a second Y axis. */
 export function getResponsiveCalendarTickMaximum(plotWidth: number) {
@@ -859,20 +771,12 @@ export function buildRichTimeSeriesUPlotSeries(
       if (seriesMode === 'bar') {
         const maxBarPx = barCount > 30 ? 40 : barCount > 15 ? 60 : CHART_BAR_STYLE.maxWidth;
         next.fill = color;
-        const priorStackIndices = item.stackId
-          ? items.flatMap((candidate, candidateIndex) => (
-            candidateIndex < index && candidate.stackId === item.stackId && (candidate.mode ?? mode) === 'bar'
-              ? [candidateIndex + 1]
-              : []
-          ))
-          : [];
-        const followingStackIndices = item.stackId
-          ? items.flatMap((candidate, candidateIndex) => (
-            candidateIndex > index && candidate.stackId === item.stackId && (candidate.mode ?? mode) === 'bar'
-              ? [candidateIndex + 1]
-              : []
-          ))
-          : [];
+        const priorStackIndices = items.flatMap((candidate, candidateIndex) => (
+          candidateIndex < index && sharesBarStack(item, candidate, mode) ? [candidateIndex + 1] : []
+        ));
+        const followingStackIndices = items.flatMap((candidate, candidateIndex) => (
+          candidateIndex > index && sharesBarStack(item, candidate, mode) ? [candidateIndex + 1] : []
+        ));
         const stackBaseAt = (self: uPlot, seriesIndex: number, pointIndex: number) => {
           const ownValue = (self.data[seriesIndex] as Array<number | null | undefined>)[pointIndex];
           if (ownValue == null || !Number.isFinite(ownValue)) return null;
@@ -939,6 +843,7 @@ export function RichTimeSeriesChart({
   className,
   mode = 'line',
   xTime = true,
+  xCalendarDays = false,
   xUnit,
   xValueFormatter,
   xSecondaryFormatter,
@@ -960,6 +865,8 @@ export function RichTimeSeriesChart({
   intervals = [],
   onIntervalClick,
   intervalBandRatio = 0.3,
+  barZoom = null,
+  onBarZoom,
   referenceLines = [],
   emptyDescription,
   xAxisLabel,
@@ -998,6 +905,7 @@ export function RichTimeSeriesChart({
   const onCursorIndexChangeRef = React.useRef(onCursorIndexChange);
   const onResolvedAxisRangesRef = React.useRef(onResolvedAxisRanges);
   const onIntervalClickRef = React.useRef(onIntervalClick);
+  const onBarZoomRef = React.useRef(onBarZoom);
   const tooltipValuesRef = React.useRef<Array<Array<number | null>>>([]);
   const tooltipDetailsRef = React.useRef<Array<Array<string | null | undefined>>>([]);
   const yPrecisionRef = React.useRef(0);
@@ -1017,6 +925,8 @@ export function RichTimeSeriesChart({
   onCursorIndexChangeRef.current = onCursorIndexChange;
   onResolvedAxisRangesRef.current = onResolvedAxisRanges;
   onIntervalClickRef.current = onIntervalClick;
+  onBarZoomRef.current = onBarZoom;
+  const zoomsToBars = onBarZoom != null && interactionMode !== 'touch-explore';
 
   const packedIntervals = React.useMemo(() => packRichTimeIntervals(intervals), [intervals]);
   const laneCount = packedIntervals.reduce((max, interval) => Math.max(max, interval.lane + 1), 0);
@@ -1060,16 +970,16 @@ export function RichTimeSeriesChart({
 
   const structureKey = React.useMemo(
     () =>
-      `${chartHeight}|${xTime}|${xUnit ?? ''}|${mode}|${timeFilter}|${smoothness}|${stepInterpolation}|` +
+      `${chartHeight}|${xTime}|${xCalendarDays}|${xUnit ?? ''}|${mode}|${timeFilter}|${smoothness}|${stepInterpolation}|` +
       `${xRange ? xRange.join(',') : ''}|${yRange ? yRange.join(',') : ''}|${yRightRange ? yRightRange.join(',') : ''}|${xSplits ? xSplits.join(',') : ''}|` +
       `${xSecondaryFormatter ? '1' : '0'}|${yRightUnit ?? ''}|${xAxisLabel ?? ''}|${yAxisLabel ?? ''}|${yRightAxisLabel ?? ''}|${showLegend ? '1' : '0'}|${showGrid ? '1' : '0'}|${showTooltip ? '1' : '0'}|${showPoints ? '1' : '0'}|` +
       `${cursorSyncKey ?? ''}|${connectGaps ? 'connect-gaps' : ''}|` +
-      `${interactionMode}|${intervalBandRatio}|` +
+      `${interactionMode}|${zoomsToBars ? 'bar-zoom' : ''}|${intervalBandRatio}|` +
       `${packedIntervals.map((item) => `${item.id}:${item.start}:${item.end}:${item.lane}`).join('|')}|` +
       `${referenceLines.map((line) => `${line.value}:${line.color ?? ''}`).join('|')}|` +
       series.map((s) => `${s.key}:${s.label}:${s.mode ?? ''}:${s.color ?? ''}:${s.strokeWidth ?? ''}:${s.yScale ?? ''}:${s.stackId ?? ''}:${s.tooltipOnly ? 'tooltip' : ''}`).join('|') +
       `|${hiddenKeySignature}|${xLayoutKey}|${isDark ? 'dark' : 'light'}|${palette}|${themeRevision}`,
-    [chartHeight, xTime, xUnit, mode, timeFilter, smoothness, stepInterpolation, xRange, yRange, yRightRange, xSplits, xSecondaryFormatter, yRightUnit, xAxisLabel, yAxisLabel, yRightAxisLabel, showLegend, showGrid, showTooltip, showPoints, cursorSyncKey, connectGaps, interactionMode, intervalBandRatio, series, hiddenKeySignature, xLayoutKey, packedIntervals, referenceLines, isDark, palette, themeRevision],
+    [chartHeight, xTime, xCalendarDays, xUnit, mode, timeFilter, smoothness, stepInterpolation, xRange, yRange, yRightRange, xSplits, xSecondaryFormatter, yRightUnit, xAxisLabel, yAxisLabel, yRightAxisLabel, showLegend, showGrid, showTooltip, showPoints, cursorSyncKey, connectGaps, interactionMode, zoomsToBars, intervalBandRatio, series, hiddenKeySignature, xLayoutKey, packedIntervals, referenceLines, isDark, palette, themeRevision],
   );
 
   React.useEffect(() => {
@@ -1094,14 +1004,31 @@ export function RichTimeSeriesChart({
     const builtLayout = xLayoutRef.current!;
     const { isBarChart, calendarBars, usesCalendarDateSplits, lonePoint } = builtLayout;
     // A lone bar or point is labeled with its day, not with hours of the day around it.
-    const dayTicks = calendarBars || (lonePoint && xTime && !xRange);
+    const calendarDays = xTime && xCalendarDays;
+    // Days a day or less apart are ticked one by one; uPlot would tick their hours.
+    const dayTicks = calendarBars || (lonePoint && xTime && !xRange) || (calendarDays && builtLayout.xSpan <= 24 * 3600);
     const currentLayout = () => xLayoutRef.current ?? builtLayout;
     const hasRightDataAxis = seriesRef.current.some((s) => !s.tooltipOnly && s.yScale === 'y2');
+
+    // uPlot's data range covers single values, so stacked bars add their totals.
+    const stackExtent = (u: uPlot, scale: 'y' | 'y2') => {
+      const [from, to] = u.series[0]?.idxs ?? [0, (u.data[0]?.length ?? 0) - 1];
+      return getStackedBarExtent(u.data as ArrayLike<ArrayLike<number | null | undefined>>, seriesRef.current, {
+        scale, chartMode: mode, hiddenKeys, from, to,
+      });
+    };
 
     const yScaleConfig: uPlot.Scale = yRange
       ? getExplicitScaleConfig(yRange)
       : isBarChart
-        ? { auto: true, range: (_u: uPlot, dmin: number, dmax: number) => [Math.min(0, dmin), Math.max(0, dmax)] as [number, number] }
+        ? {
+            auto: true,
+            range: (u: uPlot, dmin: number, dmax: number) => {
+              const [low, high] = stackExtent(u, 'y') ?? [0, 0];
+              // Leave a little room past the tallest stack.
+              return [Math.min(0, dmin, low * 1.05), Math.max(0, dmax, high * 1.05)] as [number, number];
+            },
+          }
         : { auto: true };
 
     const xScaleConfig: uPlot.Scale = builtLayout.autoXRange
@@ -1126,9 +1053,19 @@ export function RichTimeSeriesChart({
         }
       : getExplicitScaleConfig(xRange, { time: xTime });
 
-    const rightYScaleConfig: uPlot.Scale | undefined = hasRightDataAxis
-      ? getExplicitScaleConfig(yRightRange)
-      : undefined;
+    const rightYScaleConfig: uPlot.Scale | undefined = !hasRightDataAxis
+      ? undefined
+      : !yRightRange && hasStackedBars(seriesRef.current, 'y2', mode)
+        ? {
+            auto: true,
+            range: (u: uPlot, dmin: number, dmax: number) => {
+              if (dmin == null) return [null, null];
+              const [low, high] = stackExtent(u, 'y2') ?? [dmin, dmax];
+              // uPlot's own padding for an automatic scale.
+              return uPlot.rangeNum(Math.min(dmin, low), Math.max(dmax, high), 0.1, true);
+            },
+          }
+        : getExplicitScaleConfig(yRightRange);
 
     const xAxisConfig: uPlot.Axis = {
       stroke: chartMuted,
@@ -1158,14 +1095,15 @@ export function RichTimeSeriesChart({
                   scaleMin,
                   scaleMax,
                   // The plot's width in CSS pixels; `bbox` is in device pixels.
-                  getResponsiveCalendarTickMaximum(u.bbox.width / (window.devicePixelRatio || 1))
+                  getResponsiveCalendarTickMaximum(u.bbox.width / (window.devicePixelRatio || 1)),
+                  calendarDays
                 ) ?? [];
                 // `bbox` is in device pixels; label widths are CSS pixels.
                 const ratio = window.devicePixelRatio || 1;
                 const plotRight = (u.bbox.left + u.bbox.width) / ratio;
                 const label = (seconds: number) => xValueFormatterRef.current
                   ? xValueFormatterRef.current(seconds)
-                  : formatAxisDateValuesForScale([seconds], scaleMin, scaleMax, currentLayout().xSpan)[0]!;
+                  : formatAxisDateValuesForScale([seconds], scaleMin, scaleMax, currentLayout().xSpan, false, calendarDays)[0]!;
                 return keepCalendarSplitsInside(
                   splits,
                   scaleMin,
@@ -1173,6 +1111,7 @@ export function RichTimeSeriesChart({
                   u.bbox.width / ratio,
                   Math.max(0, u.width - plotRight),
                   (seconds) => measureChartText(label(seconds)),
+                  calendarDays,
                 );
               },
             }
@@ -1187,7 +1126,8 @@ export function RichTimeSeriesChart({
             u.scales.x?.min,
             u.scales.x?.max,
             currentLayout().xSpan,
-            dayTicks
+            dayTicks,
+            calendarDays
           );
         }
         return vals.map((v) => formatChartNumber(v, xUnitRef.current, 0));
@@ -1284,7 +1224,7 @@ export function RichTimeSeriesChart({
       const lastBarLabel = calendarBars && barXRange && last != null
         ? (xValueFormatterRef.current
             ? xValueFormatterRef.current(last)
-            : formatAxisDateValuesForScale([last], barXRange[0], barXRange[1], xSpan, true)[0])
+            : formatAxisDateValuesForScale([last], barXRange[0], barXRange[1], xSpan, true, calendarDays)[0])
         : undefined;
       return Math.max(
         hasRightDataAxis ? 10 : 14,
@@ -1343,6 +1283,7 @@ export function RichTimeSeriesChart({
       });
     };
 
+    const barZooming = zoomsToBars ? barZoomOptions(() => currentLayout().barSlot, () => onBarZoomRef.current) : null;
     const opts: Options = {
       width,
       height: chartHeight,
@@ -1350,7 +1291,8 @@ export function RichTimeSeriesChart({
       // Matching gutters on both sides, so a right axis mirrors the left one.
       padding: [topPadding, rightPadding, 0, 10],
       cursor: {
-        drag: { x: interactionMode !== 'touch-explore', y: false },
+        drag: barZooming?.drag ?? { x: interactionMode !== 'touch-explore', y: false },
+        ...(barZooming ? { bind: barZooming.bind } : {}),
         points: { size: 6 },
         ...(cursorSyncKey ? { sync: { key: cursorSyncKey, scales: ['x', null] } } : {}),
       },
@@ -1375,6 +1317,7 @@ export function RichTimeSeriesChart({
         resolveColor,
       }),
       hooks: {
+        ...(barZooming ? { destroy: [barZooming.destroy] } : {}),
         setScale: [
           (u, key) => {
             if (key !== 'x') return;
@@ -1432,7 +1375,7 @@ export function RichTimeSeriesChart({
                 // Use actual data span so tooltip granularity matches axis labels.
                 const xs = u.data[0] as number[]; 
                 const span = xs.length > 1 ? xs[xs.length - 1]! - xs[0]! : 86400;
-                tooltipHeader = formatDateForSpan(timestamp as number, span);
+                tooltipHeader = formatDateForSpan(timestamp as number, span, calendarDays);
               } else {
                 tooltipHeader = formatChartNumber(timestamp as number, xUnitRef.current, 0);
               }
@@ -1498,6 +1441,17 @@ export function RichTimeSeriesChart({
     }
   }, [alignedData, loading, hasData]);
 
+  // After the effects above: both a rebuild and new data show every bar again.
+  const [zoomFirst, zoomLast] = (zoomsToBars && barZoom) || [null, null];
+  React.useEffect(() => {
+    const chart = chartRef.current;
+    const layout = xLayoutRef.current;
+    if (!chart || !layout || !zoomsToBars) return;
+    const half = layout.barSlot / 2;
+    const [min, max] = zoomFirst == null || zoomLast == null ? layout.fullXRange : [zoomFirst - half, zoomLast + half];
+    chart.setScale('x', { min, max });
+  }, [zoomFirst, zoomLast, zoomsToBars, alignedData, structureKey, loading, hasData]);
+
   if (loading) return <ChartSkeleton height={height} />;
 
   if (!hasData) {
@@ -1550,7 +1504,11 @@ export function RichTimeSeriesChart({
         })}
         <div
           ref={rootRef}
-          className="relative z-10 rich-uplot-chart h-full w-full"
+          className={cn(
+            'relative z-10 rich-uplot-chart h-full w-full',
+            // The tint of the other charts whose bars are dragged across.
+            zoomsToBars && '[&_.u-select]:!bg-accent/15 [&_.u-select]:shadow-[inset_0_0_0_1px_var(--rm-accent)]',
+          )}
           data-chart-smoothness={smoothness}
         />
         {overlay.lines.map((line) => (
@@ -1628,18 +1586,22 @@ export function RichTimeSeriesChart({
           );
         })() : null}
       </div>
-      {isZoomed ? (
+      {isZoomed || zoomFirst != null ? (
         <button
           type="button"
           onClick={() => {
+            if (zoomsToBars) {
+              onBarZoomRef.current?.(null);
+              return;
+            }
             const chart = chartRef.current;
             const values = alignedDataRef.current[0] as number[];
             if (!chart || values.length === 0) return;
             chart.setScale('x', { min: xRange?.[0] ?? values[0]!, max: xRange?.[1] ?? values[values.length - 1]! });
           }}
           className="absolute right-3 top-3 z-20 flex h-8 w-8 items-center justify-center rounded-md border border-border bg-bg-surface/95 text-fg-secondary shadow-sm transition-colors hover:border-border-strong hover:text-fg focus:outline-none focus:ring-1 focus:ring-accent"
-          aria-label="Return to full chart view"
-          title="Return to full chart view"
+          aria-label="Reset zoom"
+          title="Reset zoom"
         >
           <RotateCcw className="h-4 w-4" aria-hidden="true" />
         </button>

@@ -23,7 +23,8 @@ The cluster view has three areas, left to right:
   the charge limit, and the plug's state in words: **Unplugged**, then while
   plugged in **Standby** (waiting, such as for a charging schedule),
   **Connected** or **Complete** once the charge has finished, all in a soft
-  green, or **Charging** in a brighter green. While it charges, the time to full appears here too.
+  green, or **Charging** in a brighter green. While it charges, **Charged In**, the time left until the charge limit, appears
+  here too.
   Until the vehicle has reported its plug, the row shows a dash.
 - **Vehicle.** An overhead image of your vehicle with the state of its doors,
   locks, windows, and tires around it. You choose how they look; see

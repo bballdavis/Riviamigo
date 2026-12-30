@@ -64,8 +64,13 @@ const CHIPS_PER_ROW = {
  * itself spans the whole row and no row ends in a gap.
  *
  * `layout="even"` keeps the columns in line instead: the last of an odd number
- * of chips takes all the space left over, and chips on a row are as tall as the
- * tallest. Give its chips `evenRow` so their titles line up too.
+ * of chips takes all the space left over. Give its chips `evenRow` so their
+ * titles line up.
+ *
+ * Chips on a row are as tall as the tallest. They get that from the row
+ * stretching them, never from a percentage height: once the chips wrap, WebKit
+ * and Chromium read `h-full` as the height of every row together, so each chip
+ * covered whatever came below.
  */
 export function ChipRow({
   perRow = 4,
@@ -78,12 +83,12 @@ export function ChipRow({
   return (
     <div
       className={cn(
-        'flex min-w-0 flex-wrap gap-3 [&>*]:min-w-0 [&>*]:grow',
+        'flex min-w-0 flex-wrap gap-3 [&>*]:h-auto [&>*]:min-w-0 [&>*]:grow',
         twoOnPhones
           ? '[&>*]:basis-[calc(50%-0.375rem-1px)]'
           : '[&>*]:basis-full sm:[&>*]:basis-[calc(50%-0.375rem-1px)]',
         CHIPS_PER_ROW[perRow],
-        layout === 'even' && '[&>*]:h-auto [&>*:last-child:nth-child(odd)]:grow-[999]',
+        layout === 'even' && '[&>*:last-child:nth-child(odd)]:grow-[999]',
         className,
       )}
       {...rest}

@@ -3,7 +3,7 @@ import type { DashboardTimeframe } from '@riviamigo/types';
 import type { TripTagMatch, TripsViewPreference } from '@riviamigo/types';
 import type { DashboardVisibilityState } from './dashboardVisibility';
 import type { DashboardComponentType, WidgetInstance } from './schema';
-import type { TripPeriodSelection } from './widgets/table/tripPeriodFilter';
+import type { ChartBarFilter } from './widgets/table/chartBarFilter';
 
 export type { WidgetInstance };
 
@@ -22,11 +22,16 @@ export interface WidgetCtx {
   timeframe?: DashboardTimeframe;
   from: string | null;
   to: string | null;
-  chargeSessionDayLocal?: string | null;
-  setChargeSessionDayLocal?: (dayLocal: string | null) => void;
-  tripPeriodSelection?: TripPeriodSelection | null;
+  /** Names this visit to the page; what `useVisitState` keeps under it comes back with the browser's back button. */
+  visitId?: string;
+  chargeBarFilter?: ChartBarFilter | null;
+  setChargeBarFilter?: (next: ChartBarFilter | null) => void;
+  tripBarFilter?: ChartBarFilter | null;
   /** Absent on a dashboard with neither Trip History nor Trip Map. */
-  setTripPeriodSelection?: (next: TripPeriodSelection | null) => void;
+  setTripBarFilter?: (next: ChartBarFilter | null) => void;
+  /** The days dragged across in Daily Phantom Drain. Set only where its list of parked periods is. */
+  drainBarFilter?: ChartBarFilter | null;
+  setDrainBarFilter?: (next: ChartBarFilter | null) => void;
   /** The view the Trips page is on for this visit; null until it opens on the saved one. */
   tripsView?: TripsViewPreference | null;
   setTripsView?: (view: TripsViewPreference) => void;

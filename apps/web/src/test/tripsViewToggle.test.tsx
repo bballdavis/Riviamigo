@@ -104,7 +104,7 @@ const ctx = {
   dashboardSlug: 'trips',
   from: '2026-12-01T00:00:00Z',
   to: '2026-12-25T00:00:00Z',
-  setTripPeriodSelection: vi.fn(),
+  setTripBarFilter: vi.fn(),
 };
 
 function render(ui: React.ReactElement) {
@@ -143,16 +143,24 @@ describe('Trips view toggle', () => {
     expect(cell(CHARTS_ID)).not.toBeNull();
     expect(cell(MAP_ID)).toBeNull();
     expect(mocks.mapRoutes).not.toHaveBeenCalled();
-    expect(row(CHARTS_ID)).toBe('5 / span 10');
-    expect(row(TABLE_ID)).toBe('15 / span 14');
+    expect(row(CHARTS_ID)).toBe('3 / span 10');
+    expect(row(TABLE_ID)).toBe('13 / span 14');
   });
 
-  it('shows the Cost per Mile chart from its card', async () => {
+  it('shows the Energy Cost per Mile chart from its card once added', async () => {
     mocks.preferences = { data: { trips_view: 'map' } };
-    render(<DashboardRenderer config={trips} ctx={ctx} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Show Cost per Mile chart in Trip Charts' }));
+    // The default page has no such card, so add one the way a person would.
+    const card = {
+      ...trips.widgets[0]!,
+      id: 'cost-card',
+      definitionId: 'cost_per_mile',
+      title: 'Energy Cost per Mile',
+      options: { linkedChart: { sectionWidgetId: CHARTS_ID, chartSlug: 'cost-per-mile' } },
+    };
+    render(<DashboardRenderer config={{ ...trips, widgets: [...trips.widgets, card] }} ctx={ctx} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Show Energy Cost per Mile chart in Trip Charts' }));
     expect(option('Charts')).toHaveAttribute('aria-pressed', 'true');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent('Cost per Mile'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Chart' })).toHaveTextContent('Energy Cost per Mile'));
   });
 
   it('opens on the saved map, without mounting or fetching the charts', () => {
@@ -161,8 +169,8 @@ describe('Trips view toggle', () => {
     expect(option('Map')).toHaveAttribute('aria-pressed', 'true');
     expect(cell(CHARTS_ID)).toBeNull();
     expect(mocks.drivingDays).not.toHaveBeenCalled();
-    expect(row(MAP_ID)).toBe('5 / span 10');
-    expect(row(TABLE_ID)).toBe('15 / span 14');
+    expect(row(MAP_ID)).toBe('3 / span 10');
+    expect(row(TABLE_ID)).toBe('13 / span 14');
   });
 
   it.each([
@@ -250,8 +258,8 @@ describe('Trips view toggle', () => {
 
   it('gives the map the picked bar and still drops the selected trips on a new date range', () => {
     mocks.preferences = { data: { trips_view: 'map' } };
-    const tripPeriodSelection = { period: 'day' as const, start: '2026-12-19' };
-    const { rerender } = render(<DashboardRenderer config={trips} ctx={{ ...ctx, tripPeriodSelection }} />);
+    const tripBarFilter = { period: 'day' as const, picked: '2026-12-19', zoom: null };
+    const { rerender } = render(<DashboardRenderer config={trips} ctx={{ ...ctx, tripBarFilter }} />);
     expect(mocks.mapRoutes.mock.lastCall?.[1]).toMatch(/^2026-12-19T/);
     // Once: Trip History already names it.
     expect(screen.getAllByRole('button', { name: /^Clear .+ filter$/ })).toHaveLength(1);
@@ -265,11 +273,13 @@ describe('Trips view toggle', () => {
     render(
       <DashboardRenderer
         config={without(TABLE_ID)}
-        ctx={{ ...ctx, tripPeriodSelection: { period: 'day', start: '2026-12-19' } }}
+        ctx={{ ...ctx, tripBarFilter: { period: 'day', picked: '2026-12-19', zoom: null } }}
       />,
     );
-    await userEvent.click(screen.getByRole('button', { name: /^Clear .+ filter$/ }));
-    expect(ctx.setTripPeriodSelection).toHaveBeenCalledWith(null);
+    expect(screen.getByTestId('bar-filter-label')).toHaveTextContent('Dec 19');
+    // One reset: the chart's, or the label's while the map is in its place.
+    await userEvent.click(screen.getByRole('button', { name: /^Clear / }));
+    expect(ctx.setTripBarFilter).toHaveBeenCalledWith(null);
   });
 
   it('switches to a linked chart for the visit only, and scrolls to it', async () => {

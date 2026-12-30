@@ -12,7 +12,8 @@ import {
 import { usePeriodBarLayout, usePlotSize } from './usePeriodBarLayout';
 import { usePeriodZoom } from './usePeriodZoom';
 import { ChartSkeleton } from '../primitives/Skeleton';
-import { periodLabel, type ChartPeriod } from '../lib/chartPeriods';
+import { holdTextSelection } from '../lib/holdTextSelection';
+import { periodLabel, type ChartPeriod, type ChartZoom } from '../lib/chartPeriods';
 import { cn, formatSmartNumber } from '../lib/utils';
 
 export type { PeriodBarDatum, PeriodBarPiece, PeriodBarSegment, PeriodBarTooltipRow };
@@ -34,6 +35,10 @@ export interface PeriodBarChartProps {
   markedLabel?: string | undefined;
   /** Makes bars clickable and keyboard-operable. Called with the period's first day. */
   onSelectPeriod?: ((start: string) => void) | undefined;
+  /** The bars zoomed to, when the page keeps them. Without `onZoomChange` the chart does. */
+  zoom?: ChartZoom | null | undefined;
+  /** Called with the bars dragged across, or null to show all again and let go of a picked one. */
+  onZoomChange?: ((zoom: ChartZoom | null) => void) | undefined;
   axisLabel: string;
   formatAxis?: (value: number) => string;
   height?: number;
@@ -64,6 +69,8 @@ export function PeriodBarChart({
   markedStarts,
   markedLabel,
   onSelectPeriod,
+  zoom: pageZoom = null,
+  onZoomChange,
   axisLabel,
   formatAxis = formatAxisValue,
   height = 280,
@@ -72,12 +79,15 @@ export function PeriodBarChart({
   yRange,
   interactionMode = 'standard',
 }: PeriodBarChartProps) {
-  const showPlot = !loading && data.some(hasContent);
-  const { plotRef, controlRef, size } = usePlotSize(height, showPlot);
-  const zoom = usePeriodZoom(data, period);
+  const zoom = usePeriodZoom(data, period, onZoomChange && { zoom: pageZoom, onZoomChange });
   const { visible } = zoom;
+  // Another filter can leave the bars zoomed to with nothing in them.
+  const showPlot = !loading && visible.some(hasContent);
+  const { plotRef, controlRef, size } = usePlotSize(height, showPlot);
   const layout = usePeriodBarLayout({ visible, period, size, yMax: yRange?.[1], formatAxis });
   const columnsLeft = PLOT_MARGIN.left + layout.axisWidth;
+
+  const clearPick = selectedStart && onSelectPeriod ? () => onSelectPeriod(selectedStart) : undefined;
 
   // In the same place with bars, while loading, and with nothing to show.
   const control = (
@@ -85,7 +95,9 @@ export function PeriodBarChart({
       ref={controlRef}
       period={period}
       onPeriodChange={onPeriodChange}
-      onResetZoom={zoom.zoomed ? zoom.resetZoom : undefined}
+      onReset={zoom.zoomed ? zoom.resetZoom : clearPick}
+      besideClose={interactionMode === 'touch-explore'}
+      resetLabel={zoom.zoomed ? 'Reset zoom' : 'Clear selection'}
     />
   );
 
@@ -136,7 +148,10 @@ export function PeriodBarChart({
           className={cn('relative min-h-[120px] flex-1 select-none', onSelectPeriod && 'cursor-pointer', interactionMode === 'touch-explore' && 'touch-none')}
           role="group"
           aria-label={`${label} by ${period}. ${summary}`}
-          onPointerDown={(event) => zoom.startPress(event.clientX)}
+          onPointerDown={(event) => {
+            if (event.pointerType === 'mouse') holdTextSelection();
+            zoom.startPress(event.clientX);
+          }}
           onClick={selectColumnAt}
         >
           {/* A tint behind the whole column, so a day with a very short bar is found too. */}

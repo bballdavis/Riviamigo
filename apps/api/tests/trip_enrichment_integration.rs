@@ -22,7 +22,7 @@ use riviamigo_api::{
         backfill_charge_session_coordinates, backfill_charge_session_locations,
         backfill_trip_coordinates, backfill_trip_outside_temps_with_lookup,
         enrich_trip_history_for_vehicle_with_lookup, nearest_telemetry_fix, parked_fix_floor,
-        report_trip_enrichment_gaps,
+        report_trip_enrichment_gaps, run_catch_up_pass,
     },
 };
 use serde_json::{json, Value};
@@ -857,4 +857,82 @@ async fn a_trip_with_no_fixes_does_not_end_where_the_car_was_parked_before_it() 
     .expect("trip");
     assert_eq!(start, Some(7.0), "the start is where the car was parked");
     assert_eq!(end, None, "the end is not the spot from before the trip");
+}
+
+#[tokio::test]
+async fn catch_up_result_reports_each_new_saved_place_match_once() {
+    let app = TestApp::new().await;
+    let email = "catch-up-result@example.com";
+    register_and_login(&app, email).await;
+    let user_id = lookup_user_id(&app.pool, email).await;
+    let vehicle_id = insert_vehicle(
+        &app.pool,
+        user_id,
+        "catch-up-result-vehicle",
+        "Result Truck",
+    )
+    .await;
+    let address_id = insert_address(
+        &app.pool,
+        "1 Sample Street, Sampletown",
+        10.0,
+        10.0,
+        Some("Sample Street"),
+        Some("Sampletown"),
+    )
+    .await;
+    insert_geofence(
+        &app.pool,
+        user_id,
+        "Sample Place",
+        10.0,
+        10.0,
+        100.0,
+        address_id,
+    )
+    .await;
+
+    // Both ends at the new place, and one trip that starts there and ends
+    // somewhere unsaved. Addresses are already filled, so nothing is looked up.
+    for (started, ended, end_lat) in [
+        ("2026-09-01T10:00:00Z", "2026-09-01T10:20:00Z", 10.0),
+        ("2026-09-02T10:00:00Z", "2026-09-02T10:20:00Z", 20.0),
+    ] {
+        let trip_id = insert_trip(
+            &app.pool, vehicle_id, started, ended, 10.0, 10.0, end_lat, 10.0, 300.0,
+        )
+        .await;
+        sqlx::query(
+            "UPDATE riviamigo.trips SET start_address_id = $2, end_address_id = $2 WHERE id = $1",
+        )
+        .bind(trip_id)
+        .bind(address_id)
+        .execute(&app.pool)
+        .await
+        .expect("fill trip addresses");
+    }
+    sqlx::query(
+        "INSERT INTO riviamigo.charge_sessions
+             (vehicle_id, started_at, ended_at, source, location_lat, location_lng)
+         VALUES ($1, '2026-09-01T12:00:00Z', '2026-09-01T13:00:00Z', 'telemetry', 10.0, 10.0)",
+    )
+    .bind(vehicle_id)
+    .execute(&app.pool)
+    .await
+    .expect("insert charge session");
+
+    let first = run_catch_up_pass(&app.pool).await.expect("first pass");
+    assert_eq!(
+        first.summary,
+        "2 trips and 1 charging session matched to saved places · 0 addresses filled \
+         · 2 weather lookups queued"
+    );
+
+    // The second trip still has an unmatched end, and its matched start is
+    // not reported again.
+    let second = run_catch_up_pass(&app.pool).await.expect("second pass");
+    assert_eq!(
+        second.summary,
+        "0 trips matched to saved places · 0 addresses filled · 0 weather lookups queued"
+    );
 }

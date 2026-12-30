@@ -374,6 +374,9 @@ fn resolve_time_bounds(
 #[derive(Debug, sqlx::FromRow)]
 struct SummaryAggRow {
     total_kwh: Option<f64>,
+    /// Every session, whether or not it counts as a charge.
+    recorded_session_count: i64,
+    /// Sessions that count as a charge; see `charging_sql::COUNTS_AS_CHARGE`.
     session_count: i64,
     home_kwh: Option<f64>,
     away_kwh: Option<f64>,
@@ -446,6 +449,7 @@ struct ChartSeriesSessionSourceRow {
     #[sqlx(default)]
     session_day_local: Option<String>,
     energy_kwh: Option<f64>,
+    counts_as_charge: bool,
     cost_usd: Option<f64>,
     session_fee_usd: Option<f64>,
     location_name: Option<String>,
@@ -469,6 +473,7 @@ struct ChargeChartSeriesSession {
     day_start: DateTime<Utc>,
     started_at: DateTime<Utc>,
     energy_added_kwh: Option<f64>,
+    counts_as_charge: bool,
     cost_usd: Option<f64>,
     session_fee_usd: Option<f64>,
     charger_type: Option<String>,
@@ -508,6 +513,7 @@ struct ChargeChartSeriesDay {
     day_local: String,
     day_start: DateTime<Utc>,
     total_energy_kwh: f64,
+    /// Sessions that count as a charge.
     session_count: i64,
     /// Known costs only; a session without one adds nothing.
     home_cost_usd: f64,
@@ -519,7 +525,7 @@ struct ChargeChartSeriesDay {
 impl ChargeChartSeriesDay {
     fn add(&mut self, session: &ChargeChartSeriesSession) {
         self.total_energy_kwh += session.energy_added_kwh.unwrap_or(0.0).max(0.0);
-        self.session_count += 1;
+        self.session_count += i64::from(session.counts_as_charge);
         let cost = session.cost_usd.unwrap_or(0.0);
         match session.cost_group {
             ChargeCostGroup::Home => self.home_cost_usd += cost,
@@ -1212,6 +1218,7 @@ async fn get_chart_series_response(
             cs.started_at,
             TO_CHAR((cs.started_at AT TIME ZONE COALESCE((SELECT value FROM riviamigo.system_config WHERE key = 'app_timezone'), 'UTC'))::date, 'YYYY-MM-DD') AS session_day_local,
             COALESCE(cs.kwh_added, cs.energy_added_wh / 1000.0) AS energy_kwh,
+            {counts} AS counts_as_charge,
             cs.cost_usd,
             cs.session_fee_usd,
             {location} AS location_name,
@@ -1231,7 +1238,7 @@ async fn get_chart_series_response(
          LEFT JOIN riviamigo.geofences g ON g.id = cs.geofence_id
          LEFT JOIN riviamigo.addresses a ON a.id = cs.address_id
          WHERE cs.vehicle_id=$1 AND cs.started_at>=$2 AND cs.started_at<=$3
-         ORDER BY cs.started_at ASC, cs.id ASC", location = c::LOCATION_NAME))
+         ORDER BY cs.started_at ASC, cs.id ASC", location = c::LOCATION_NAME, counts = c::COUNTS_AS_CHARGE))
     )
     .bind(vehicle_id)
     .bind(from)
@@ -1258,6 +1265,7 @@ async fn get_chart_series_response(
             "day_start": session.day_start,
             "started_at": session.started_at,
             "energy_added_kwh": session.energy_added_kwh,
+            "counts_as_charge": session.counts_as_charge,
             "cost_usd": session.cost_usd,
             "session_fee_usd": session.session_fee_usd,
             "charger_type": session.charger_type,
@@ -1292,6 +1300,7 @@ fn build_charge_chart_series(
                 day_local,
                 started_at: row.started_at,
                 energy_added_kwh: row.energy_kwh,
+                counts_as_charge: row.counts_as_charge,
                 cost_usd: row.cost_usd,
                 session_fee_usd: row.session_fee_usd,
                 cost_group: ChargeCostGroup::of(row.is_home, charger_type.as_deref()),
@@ -1499,29 +1508,30 @@ async fn get_summary_response(
     let agg = sqlx::query_as::<_, SummaryAggRow>(
         sqlx::AssertSqlSafe(format!("{}
         SELECT COALESCE(SUM(energy_kwh),0) AS total_kwh,
-            COUNT(*) AS session_count,
+            COUNT(*) AS recorded_session_count,
+            COUNT(*) FILTER (WHERE counts) AS session_count,
             COALESCE(SUM(CASE WHEN is_home THEN energy_kwh ELSE 0 END),0) AS home_kwh,
             COALESCE(SUM(CASE WHEN is_home = false THEN energy_kwh ELSE 0 END),0) AS away_kwh,
             COALESCE(SUM(CASE WHEN is_home IS NULL THEN energy_kwh ELSE 0 END),0) AS unknown_location_kwh,
             COALESCE(SUM(CASE WHEN derived_type='ac' THEN energy_kwh ELSE 0 END),0) AS ac_kwh,
             COALESCE(SUM(CASE WHEN derived_type='ac_l2' THEN energy_kwh ELSE 0 END),0) AS ac_l2_kwh,
             COALESCE(SUM(CASE WHEN derived_type='dc' THEN energy_kwh ELSE 0 END),0) AS dc_kwh,
-            COUNT(derived_type) AS typed_session_count,
+            COUNT(derived_type) FILTER (WHERE counts) AS typed_session_count,
             MAX(charge_limit) AS max_charge_limit_pct,
             MAX(rate_kw) AS max_charge_rate_kw,
             SUM(COALESCE(delivered_energy_kwh, GREATEST(energy_kwh, COALESCE(energy_used_wh / 1000.0, 0)))) AS total_energy_used_kwh,
             SUM(delivered_energy_kwh) AS total_delivered_kwh,
-            COUNT(delivered_energy_kwh) AS delivered_session_count,
+            COUNT(delivered_energy_kwh) FILTER (WHERE counts) AS delivered_session_count,
             SUM(COALESCE(energy_into_battery_kwh, estimate_kwh)) AS total_into_battery_kwh,
             NULLIF(SUM(estimate_kwh) FILTER (WHERE energy_into_battery_kwh IS NULL), 0) AS estimated_into_battery_kwh,
-            COUNT(energy_into_battery_kwh) AS into_battery_session_count,
+            COUNT(energy_into_battery_kwh) FILTER (WHERE counts) AS into_battery_session_count,
             SUM(COALESCE(energy_into_battery_kwh, estimate_kwh, energy_kwh)) AS battery_kwh,
             SUM(delivered_energy_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_delivered_kwh,
             SUM(energy_into_battery_kwh) FILTER (WHERE energy_into_battery_kwh IS NOT NULL AND delivered_energy_kwh > 0) AS efficiency_into_battery_kwh,
             SUM(cost_usd) AS total_cost_usd,
-            COUNT(cost_usd) AS known_cost_session_count,
-            COUNT(*) FILTER (WHERE cost_usd IS NULL) AS unknown_cost_session_count,
-            COUNT(*) FILTER (WHERE is_free_session) AS free_session_count,
+            COUNT(cost_usd) FILTER (WHERE counts) AS known_cost_session_count,
+            COUNT(*) FILTER (WHERE counts AND cost_usd IS NULL) AS unknown_cost_session_count,
+            COUNT(*) FILTER (WHERE counts AND is_free_session) AS free_session_count,
             SUM(range_added_km) AS total_range_added_km,
             SUM(rivian_paid_total) AS rivian_paid_total_usd
          FROM typed", c::SUMMARY_SESSIONS))
@@ -1564,22 +1574,23 @@ async fn get_summary_response(
                 .and_then(normalize_capacity_kwh)
         });
 
-    let weekly = sqlx::query_as::<_, WeeklySummaryRow>(
+    let weekly = sqlx::query_as::<_, WeeklySummaryRow>(sqlx::AssertSqlSafe(format!(
         "SELECT date_trunc('week', started_at) AS week_start,
             COALESCE(SUM(COALESCE(kwh_added, energy_added_wh / 1000.0)),0) AS kwh,
             SUM(cost_usd) AS cost_usd,
-            COUNT(*) AS sessions
+            COUNT(*) FILTER (WHERE {counts}) AS sessions
          FROM riviamigo.charge_sessions
          WHERE vehicle_id=$1 AND started_at>=$2 AND started_at<=$3
          GROUP BY 1 ORDER BY 1",
-    )
+        counts = c::COUNTS_AS_CHARGE
+    )))
     .bind(vehicle_id)
     .bind(from)
     .bind(to)
     .fetch_all(&state.pool)
     .await?;
 
-    let network_breakdown = sqlx::query_as::<_, NetworkBreakdownRow>(
+    let network_breakdown = sqlx::query_as::<_, NetworkBreakdownRow>(sqlx::AssertSqlSafe(format!(
         "SELECT
                 CASE
                     WHEN is_home = true THEN 'Home Charging'
@@ -1587,10 +1598,10 @@ async fn get_summary_response(
                     WHEN charger_type IN ('ac', 'ac_l2') THEN 'Other AC'
                     ELSE NULL
                 END AS network_vendor,
-                COUNT(*) AS session_count,
+                COUNT(*) FILTER (WHERE {counts}) AS session_count,
                 SUM(COALESCE(kwh_added, energy_added_wh / 1000.0)) AS energy_kwh,
                 SUM(cost_usd) AS cost_usd,
-                COUNT(*) FILTER (WHERE is_free_session) AS free_sessions
+                COUNT(*) FILTER (WHERE is_free_session AND {counts}) AS free_sessions
          FROM riviamigo.charge_sessions
          WHERE vehicle_id=$1 AND started_at>=$2 AND started_at<=$3
            AND (
@@ -1600,7 +1611,8 @@ async fn get_summary_response(
            )
          GROUP BY 1
          ORDER BY energy_kwh DESC NULLS LAST",
-    )
+        counts = c::COUNTS_AS_CHARGE
+    )))
     .bind(vehicle_id)
     .bind(from)
     .bind(to)
@@ -1645,7 +1657,7 @@ async fn get_summary_response(
     Ok(Json(serde_json::json!({
         "total_kwh":       total_kwh,
         "total_energy_kwh": total_kwh,
-        "total_cost_usd":  if agg.session_count == 0 { Some(0.0) } else { agg.total_cost_usd },
+        "total_cost_usd":  if agg.recorded_session_count == 0 { Some(0.0) } else { agg.total_cost_usd },
         "session_count":   agg.session_count,
         "home_kwh":        agg.home_kwh,
         "away_kwh":        agg.away_kwh,
@@ -1850,6 +1862,7 @@ mod tests {
                 started_at: Utc.with_ymd_and_hms(2026, 6, 20, 18, 0, 0).unwrap(),
                 session_day_local: Some("2026-06-20".into()),
                 energy_kwh: Some(18.5),
+                counts_as_charge: true,
                 cost_usd: Some(2.25),
                 session_fee_usd: None,
                 location_name: Some("Home".into()),
@@ -1866,6 +1879,7 @@ mod tests {
                 started_at: Utc.with_ymd_and_hms(2026, 6, 20, 22, 30, 0).unwrap(),
                 session_day_local: Some("2026-06-20".into()),
                 energy_kwh: Some(24.0),
+                counts_as_charge: true,
                 cost_usd: Some(6.50),
                 session_fee_usd: None,
                 location_name: Some("Office".into()),
@@ -1912,6 +1926,7 @@ mod tests {
             started_at: Utc.with_ymd_and_hms(2026, 6, 21, 6, 0, 0).unwrap(),
             session_day_local: Some("2026-06-20".into()),
             energy_kwh: Some(12.0),
+            counts_as_charge: true,
             cost_usd: None,
             session_fee_usd: None,
             location_name: Some("Road Trip".into()),
@@ -1939,6 +1954,7 @@ mod tests {
                     .unwrap(),
                 session_day_local: Some(format!("2026-06-{:02}", 1 + (index / 10))),
                 energy_kwh: Some(1.0),
+                counts_as_charge: true,
                 cost_usd: None,
                 session_fee_usd: None,
                 location_name: None,

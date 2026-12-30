@@ -20,21 +20,29 @@ import { useTripPageState } from './widgets/table/useTripPageState';
 
 const GridEditor = lazy(() => import('./GridEditor'));
 
+export interface DashboardConfigChange {
+  /** The grid moved cards by itself, such as closing a gap. The user did not change anything. */
+  automatic?: boolean;
+}
+
 export interface DashboardRendererProps {
   config: DashboardConfig;
   ctx: WidgetCtx;
   mode?: 'view' | 'edit';
-  onConfigChange?: (next: DashboardConfig) => void;
+  onConfigChange?: (next: DashboardConfig, change?: DashboardConfigChange) => void;
   editActions?: React.ReactNode;
 }
 
 export function DashboardRenderer({
   config,
-  ctx,
+  ctx: pageCtx,
   mode = 'view',
   onConfigChange,
   editActions,
 }: DashboardRendererProps) {
+  const ownVisitId = React.useId();
+  // Widgets that share a table's state need one name for it, with or without a page around them.
+  const ctx = React.useMemo(() => (pageCtx.visitId ? pageCtx : { ...pageCtx, visitId: ownVisitId }), [ownVisitId, pageCtx]);
   const widgets = Array.isArray(config.widgets) ? config.widgets : [];
   const {
     liveWidgets,

@@ -162,7 +162,20 @@ switch between related charts. In its settings:
   group of its own. Its chart uses the Battery group.
 - **Default chart** is the chart the widget opens on.
 - **Show chart dropdown inside widget** turns the dropdown on or off.
-- **Available charts** picks exactly which charts the dropdown lists.
+- **Available charts** picks exactly which charts the dropdown lists. With a
+  **Group**, you choose from the charts assigned to it, including your own from
+  **Settings > Charts**. Every chart starts ticked.
+
+With a **Group**, unticking a chart hides just that one. Charts added to the
+group later show up in the dropdown by themselves. At least one chart always
+stays ticked, and with only one the dropdown is hidden. Changing the **Group**
+ticks every chart in the new one. If you untick the **Default chart**, the first
+ticked chart takes its place.
+
+When an administrator changes a default page, the change applies to everyone who
+hasn't customized that page. It can't hide other people's personal charts, even
+one that shares a name with the administrator's own. A built-in chart is hidden
+for everyone, including people who made their own version of it.
 
 Outside edit mode, you can also hover a chart in the dropdown and click its
 star to make it your default for that widget. The choice is saved to your
@@ -205,9 +218,9 @@ ones, or add links yourself:
    none, the setting is unavailable and says "Add a Charts widget to this
    dashboard to link a chart."
 3. Pick the **Chart**. The list holds only the charts that section's dropdown
-   offers for its **Group**, including your own charts from **Settings >
-   Charts** assigned to that group. Choose another section and the list
-   changes with it.
+   lists: the ones ticked in its **Available charts**, including your own charts
+   from **Settings > Charts** assigned to its **Group**. Choose another section
+   and the list changes with it.
 4. Press **Save** in the drawer's top bar.
 
 Outside edit mode, a linked chip shows a small chart icon after its title and a
@@ -238,8 +251,8 @@ or to a table, so choosing one removes the other.
 
 ### When a link stops working
 
-If the chart widget is later removed or hidden, or the chart is disabled or
-no longer assigned to the widget's group, the chip goes back to a plain chip
+If the chart widget is later removed or hidden, or the chart is disabled,
+unticked in **Available charts**, or no longer assigned to the widget's group, the chip goes back to a plain chip
 with no link and no error. Your own charts are only on your account, so a
 chip linked to one acts as a plain chip for everyone else. The chip's settings
 show a link like this as **Missing section** or **Missing chart**, with
@@ -256,6 +269,17 @@ The drawer's top bar has two buttons:
 
 If a save fails, your edits stay open and an error explains why, so nothing is
 lost.
+
+A saved layout also shows up in your other open tabs. If you are editing the
+same dashboard in one of them, your unsaved edits stay and a note above the
+cards says that the saved layout changed. **Save** then replaces the newer
+layout with yours, and **Discard** shows the newer one.
+
+**Save** goes to the dashboard you started from. If you edit a default and are
+not an administrator, it goes to your personal copy of that page instead. If your
+personal copy was reset or deleted in another tab, **Save** makes a new one and
+the default stays as it is. If you have made a newer copy since, it is not
+replaced without telling you first.
 
 ### Leaving with unsaved changes
 

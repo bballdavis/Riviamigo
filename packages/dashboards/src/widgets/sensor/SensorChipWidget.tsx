@@ -32,7 +32,14 @@ import {
   useDashboardMetric,
   type DashboardDataRequirements,
 } from '../../dashboardData';
-import { seriesToDailyDeltas, seriesToDailyTotals } from '../../editor/dailyDelta';
+import {
+  DEFAULT_WINDOW_DAYS,
+  followsDateRange,
+  isEventTotalMetric,
+  seriesToDailyDeltas,
+  seriesToDailyTotals,
+  seriesToRangeTotals,
+} from '../../editor/dailyDelta';
 import type { TripRow } from '@riviamigo/ui/tables';
 import { useTripSelection } from '../table/tripSelectionStore';
 import {
@@ -53,6 +60,7 @@ import {
   type SensorValueColor,
 } from './sensorDefinitions';
 import { SensorChipCard, SensorChipValue, type SensorChipInfo } from './SensorChipCard';
+import { ChargingAveragePrice } from './ChargingAveragePrice';
 import { CostPerMileData, costPerMileInfo, type CostPerMileCardOf } from './CostPerMileData';
 import { loadStateOf } from './missingValueReasons';
 import { buildSensorInfo } from './sensorInfo';
@@ -102,7 +110,6 @@ interface SensorChipOptions {
   tripSelectionAware?: boolean;
 }
 
-const DEFAULT_WINDOW_DAYS = 30;
 
 /** The longest title that fits a narrow chip beside both its "i" and a Lifetime badge. */
 const SHORT_TITLE_CHARS = 12;
@@ -138,8 +145,10 @@ function readOptions(instance: WidgetInstance, automaticColor: ChartColorToken =
     inlineSecondaryUnit: options.inlineSecondaryUnit ?? definition.inlineSecondaryUnit ?? null,
     inlineSecondaryPrefix: options.inlineSecondaryPrefix ?? definition.inlineSecondaryPrefix ?? '',
     secondaryTemplate: options.secondaryTemplate ?? definition.secondaryTemplate ?? '',
-    // Cards added before their definition had help text stored it empty.
-    helpText: options.helpText || definition.helpText || '',
+    // Cards added before their definition had help text stored it empty, and
+    // ones added since may store an earlier wording of it.
+    helpText: (definition.pastHelpText?.includes(options.helpText ?? '') ? '' : options.helpText)
+      || definition.helpText || '',
     labelSuffix: options.labelSuffix ?? definition.labelSuffix ?? '',
     showSprite: options.showSprite ?? true,
     showSubtitle: options.showSubtitle ?? false,
@@ -361,9 +370,11 @@ function SensorChip({ instance, ctx, costOf }: { instance: WidgetInstance; ctx: 
     ? 'bar'
     : (options.chartType as MiniSparklineType);
   const spriteData = isDailyDelta
-    ? isEventTotalMetric(metric ?? '')
-      ? seriesToDailyTotals(series, options.windowDays)
-      : seriesToDailyDeltas(series, options.windowDays)
+    ? followsDateRange(metric ?? '', timeframeScope, options.windowDays)
+      ? seriesToRangeTotals(series, ctx.from, ctx.to)
+      : isEventTotalMetric(metric ?? '')
+        ? seriesToDailyTotals(series, options.windowDays)
+        : seriesToDailyDeltas(series, options.windowDays)
     : deriveSpriteData(
         series,
         allowLatestFallback ? resolvedValue : null,
@@ -383,6 +394,7 @@ function SensorChip({ instance, ctx, costOf }: { instance: WidgetInstance; ctx: 
     chartLink: ResolvedChartLink | null,
     details?: ChargingCardDetails,
     onInfoOpenChange?: (open: boolean) => void,
+    extraLine?: string | null,
   ) => (
     <SensorChipCard
       title={title}
@@ -439,11 +451,27 @@ function SensorChip({ instance, ctx, costOf }: { instance: WidgetInstance; ctx: 
           </p>
         ) : null
       }
-      secondary={lastUpdatedLabel ? null : secondary || null}
+      secondary={lastUpdatedLabel ? null : secondary || extraLine || null}
       {...(chartLink ? { link: { target: chartLink.target, label: chartLink.label, openLabel: chartLink.openLabel, onActivate: chartLink.activate } } : {})}
     />
   );
 
+  // A card pointed at another figure keeps its id, and the average is not about that figure.
+  const showsTotalCost = instance.definitionId === 'charging_total_cost'
+    && options.dataSource === 'chargingSummary'
+    && options.valuePath === 'total_cost_usd'
+    && !options.valueFormula;
+  if (showsTotalCost) {
+    return (
+      <ChargingAveragePrice ctx={ctx}>
+        {(line) => (
+          <ChartLinkResolver instance={instance}>
+            {(chartLink) => renderCard(chartLink, undefined, undefined, line)}
+          </ChartLinkResolver>
+        )}
+      </ChargingAveragePrice>
+    );
+  }
   if (!chargingKind) return <ChartLinkResolver instance={instance}>{renderCard}</ChartLinkResolver>;
   return (
     <ChargingDetails kind={chargingKind} ctx={ctx} hasReason={Boolean(info?.reasons?.length)}>
@@ -549,13 +577,6 @@ function deriveSpriteData(
     return [{ ts: currentTs, value: currentValue }];
   }
   return [];
-}
-
-function isEventTotalMetric(metric: string) {
-  return metric === 'total_miles'
-    || metric === 'total_trips'
-    || metric === 'energy_charged'
-    || metric === 'total_cost';
 }
 
 function renderStatusValue({

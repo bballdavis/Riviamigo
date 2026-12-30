@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { authenticationSection, backupSection, baseSections, type SettingsSection } from '../settingsSections';
 import { SETTINGS_SEARCH_INDEX } from './settingsSearchIndex';
+import { flattenGroups, searchSettings } from './settingsSearchMatcher';
 
 /** `vitest` runs with apps/web as the working directory. */
 const WEB = process.cwd();
@@ -30,6 +31,14 @@ describe('settings search index', () => {
   it('is exactly what the Settings controls declare', () => {
     // Fails when a control was added or changed without `pnpm settings:index`, or when a form control has no target.
     expect(() => execFileSync('node', ['scripts/generate-settings-search-index.mjs', '--check'], { cwd: REPO_ROOT, stdio: 'pipe' })).not.toThrow();
+  });
+
+  it('still finds the delivery fields by their old purchase wording', () => {
+    for (const [query, id] of [['purchase date', 'ownership-purchaseDate'], ['odometer at purchase', 'ownership-purchaseOdometer']] as const) {
+      const sections = allSections.filter((section) => section.id === 'ownership');
+      const found = flattenGroups(searchSettings(query, SETTINGS_SEARCH_INDEX, sections, { backups: false, authentication: false, systemAdmin: false, passwordLogin: true }));
+      expect(found.map((item) => item.id), query).toContain(id);
+    }
   });
 
   it('has unique ids and no empty text', () => {

@@ -7,6 +7,7 @@ import {
   TripMapChart,
   type TripMapRoute,
 } from '../../../../packages/ui/src/charts/TripMapChart';
+import { MAP_CONTEXT_RESTORE_WAIT_MS, MAP_RETRY_DELAYS_MS } from '../../../../packages/ui/src/charts/mapRecovery';
 import { applyThemeRuntime } from '@riviamigo/ui/lib/theme';
 
 type MapHandler = (event?: unknown) => void;
@@ -119,7 +120,8 @@ describe('TripMapChart', () => {
   });
 
   it('shows a loading indicator instead of tile errors while the first tiles load', async () => {
-    const mockMap = new MockMap();
+    const mockMap = Object.assign(new MockMap(), { refreshTiles: vi.fn() });
+    mockMap.sources.set('planet', { type: 'vector', setData: vi.fn() } as never);
     const mapLoader = vi.fn(async () => ({ Map: vi.fn(function Map() { return mockMap; }) }));
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -136,7 +138,7 @@ describe('TripMapChart', () => {
     // The tile load already waited before showing it, so it fades in at once.
     expect(screen.getByTestId('map-loading')).toHaveClass('animate-assistant-wave-in-now');
     await act(async () => {
-      mockMap.emit('error', { error: new Error('tile timed out'), status: 504, sourceId: 'planet', resourceType: 'Tile' });
+      mockMap.emit('error', { error: new Error('tile timed out'), status: 504, sourceId: 'planet', tile: { tileID: { canonical: { x: 1, y: 2, z: 3 } } } });
       mockMap.emit('load');
     });
 
@@ -260,14 +262,14 @@ describe('TripMapChart', () => {
         await vi.advanceTimersByTimeAsync(MAP_TILE_LOADING_INDICATOR_DELAY_MS);
       });
       expect(screen.getByRole('status')).toHaveTextContent('Loading map');
-      expect(mockMap.triggerRepaint).toHaveBeenCalled();
+      expect(mapLoader).toHaveBeenCalledTimes(2);
       consoleError.mockRestore();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('logs MapLibre failures after loading and retries the active style', async () => {
+  it('logs MapLibre failures after loading and retries with a new map', async () => {
     applyThemeRuntime({ mode: 'light', palette: 'classic' });
     const mockMap = new MockMap();
     const mapLoader = vi.fn(async () => ({ Map: vi.fn(function Map() { return mockMap; }) }));
@@ -322,8 +324,12 @@ describe('TripMapChart', () => {
     );
     expect(screen.getByText('Map tiles unavailable')).toBeInTheDocument();
 
+    // MapLibre skips a style it already has, so only a new map asks again.
     mockMap.setStyle.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+    await waitFor(() => expect(mapLoader).toHaveBeenCalledTimes(2));
+    expect(mockMap.remove).toHaveBeenCalledTimes(1);
     expect(mockMap.setStyle).toHaveBeenCalledWith('/v1/external/basemap/openfreemap/styles/positron?v=1', THEMED_STYLE_OPTIONS);
     consoleError.mockRestore();
   });
@@ -1244,5 +1250,349 @@ describe('TripMapChart touch gestures', () => {
 
   it('keeps the usual drag and wheel zoom with a mouse or trackpad', async () => {
     expect((await mapOptionsFor(false)).cooperativeGestures).toBe(false);
+  });
+});
+
+describe('TripMapChart recovery from a blank map', () => {
+  const setup = () => {
+    vi.useFakeTimers();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const maps: Array<MockMap & { refreshTiles: ReturnType<typeof vi.fn> }> = [];
+    const mapLoader = vi.fn(async () => ({
+      Map: vi.fn(function Map() {
+        const map = Object.assign(new MockMap(), { refreshTiles: vi.fn() });
+        map.sources.set('openmaptiles', { type: 'vector', setData: vi.fn() } as never);
+        maps.push(map);
+        return map;
+      }),
+    }));
+    const view = render(<TripMapChart routes={buildRoutes(1)} track={[]} basemapConfig={VECTOR_CONFIG} mapLoader={mapLoader as never} />);
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const emit = (event: string, payload?: unknown) => act(async () => { maps.at(-1)!.emit(event, payload); });
+    const update = (props: Partial<React.ComponentProps<typeof TripMapChart>>) => view.rerender(<TripMapChart routes={buildRoutes(1)} track={[]} basemapConfig={VECTOR_CONFIG} mapLoader={mapLoader as never} {...props} />);
+    const addRoutes = () => update({ routes: buildRoutes(2) });
+    return { maps, advance, emit, update, addRoutes, consoleError, unmount: view.unmount };
+  };
+  const setVisibility = (state: 'hidden' | 'visible') => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const SOURCE_FAILURE = { error: Object.assign(new Error('Too Many Requests'), { status: 429, url: '/v1/external/basemap/openfreemap/planet' }), sourceId: 'openmaptiles' };
+  const tileFailure = (x: number) => ({ error: Object.assign(new Error('Bad Gateway'), { status: 502 }), sourceId: 'openmaptiles', tile: { tileID: { canonical: { x, y: 2, z: 3 } } } });
+
+  afterEach(() => {
+    setVisibility('visible');
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('builds the map again when a source failed while it loaded, and keeps showing that it loads', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('error', SOURCE_FAILURE);
+    await emit('load');
+    await emit('idle');
+    await advance(MAP_TILE_LOADING_INDICATOR_DELAY_MS);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading map');
+
+    await advance(MAP_RETRY_DELAYS_MS[0]);
+    expect(maps).toHaveLength(2);
+    expect(maps[0]!.remove).toHaveBeenCalledTimes(1);
+    await emit('load');
+    await emit('idle');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+    await advance(60_000);
+    expect(maps).toHaveLength(2);
+  });
+
+  it('says the map is unavailable after the last retry, and starts over on Retry', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    for (const delay of MAP_RETRY_DELAYS_MS) {
+      await emit('error', SOURCE_FAILURE);
+      await emit('load');
+      await emit('idle');
+      expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+      await advance(delay);
+    }
+    expect(maps).toHaveLength(4);
+    await emit('error', SOURCE_FAILURE);
+    await emit('load');
+    await emit('idle');
+    expect(screen.getByText('Map tiles unavailable')).toBeInTheDocument();
+    await advance(60_000);
+    expect(maps).toHaveLength(4);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await advance(0);
+    expect(maps).toHaveLength(5);
+    await emit('error', SOURCE_FAILURE);
+    await advance(MAP_RETRY_DELAYS_MS[0]);
+    expect(maps).toHaveLength(6);
+  });
+
+  it('asks again for just the vector tiles that failed, and leaves a hole when they stay missing', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('sourcedata', { sourceId: 'openmaptiles', tile: { state: 'loaded' } });
+    await emit('error', tileFailure(1));
+    await emit('error', tileFailure(2));
+    await emit('load');
+    await emit('idle');
+    for (const delay of MAP_RETRY_DELAYS_MS) {
+      await advance(delay);
+      await emit('error', tileFailure(1));
+    }
+    expect(maps).toHaveLength(1);
+    expect(maps[0]!.refreshTiles).toHaveBeenCalledTimes(3);
+    expect(maps[0]!.refreshTiles).toHaveBeenNthCalledWith(1, 'openmaptiles', [{ x: 1, y: 2, z: 3 }, { x: 2, y: 2, z: 3 }]);
+    expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+  });
+
+  it('builds the map again for a failed raster tile, which MapLibre cannot refresh', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    maps[0]!.sources.set('carto-base', { type: 'raster', setData: vi.fn() } as never);
+    await emit('error', { ...tileFailure(1), sourceId: 'carto-base' });
+    await advance(MAP_RETRY_DELAYS_MS[0]);
+    expect(maps[0]!.refreshTiles).not.toHaveBeenCalled();
+    expect(maps).toHaveLength(2);
+  });
+
+  it('retries a source whose answer could not be read', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('error', { error: new SyntaxError('Unexpected token <'), sourceId: 'openmaptiles' });
+    await emit('load');
+    await emit('idle');
+    await advance(MAP_RETRY_DELAYS_MS[0]);
+    expect(maps).toHaveLength(2);
+  });
+
+  it('ignores a complaint about the style itself', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('error', { error: new Error('Unknown source layer') });
+    await emit('load');
+    await emit('idle');
+    await advance(60_000);
+    expect(maps).toHaveLength(1);
+    expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+  });
+
+  it('takes the error down when a tile arrives after all, and starts fresh on a new style', async () => {
+    const { maps, advance, emit, update } = setup();
+    await advance(0);
+    const failEveryTime = async () => {
+      await emit('error', tileFailure(1));
+      await emit('load');
+      await emit('idle');
+      for (const delay of MAP_RETRY_DELAYS_MS) {
+        await advance(delay);
+        await emit('error', tileFailure(1));
+      }
+      expect(screen.getByText('Map tiles unavailable')).toBeInTheDocument();
+    };
+    await failEveryTime();
+    await emit('sourcedata', { sourceId: 'openmaptiles', tile: { state: 'loaded' } });
+    await emit('idle');
+    expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+
+    await advance(60_000);
+    update({ mapStylePreference: 'positron' });
+    await advance(0);
+    expect(maps).toHaveLength(1);
+    await emit('error', { error: Object.assign(new Error('Forbidden'), { status: 403 }), sourceId: 'openmaptiles' });
+    await emit('idle');
+    expect(screen.getByText('Map tiles unavailable')).toBeInTheDocument();
+    update({ mapStylePreference: 'follow-theme' });
+    await advance(0);
+    expect(maps).toHaveLength(2);
+    expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+  });
+
+  it('centers on where the vehicle is now when the context comes back', async () => {
+    const { maps, advance, emit, update } = setup();
+    const at = (lat: number) => ({ routes: [], focusPoint: { lat, lng: 2 }, camera: 'follow-focus' as const });
+    await advance(0);
+    update(at(1));
+    await advance(0);
+    const map = Object.assign(maps.at(-1)!, { jumpTo: vi.fn() });
+    await emit('load');
+    await emit('idle');
+    await emit('webglcontextlost');
+    update(at(5));
+    expect(map.jumpTo).not.toHaveBeenCalled();
+    await emit('webglcontextrestored');
+    await emit('style.load');
+    expect(map.jumpTo).toHaveBeenLastCalledWith({ center: [2, 5] });
+  });
+
+  it('says the map is unavailable when no tile ever arrived, even with a dot on it', async () => {
+    const { advance, emit } = setup();
+    await advance(0);
+    await emit('sourcedata', { sourceId: 'trip-active-point', tile: { state: 'loaded' } });
+    await emit('sourcedata', { sourceId: 'trip-routes', tile: { state: 'loaded' } });
+    await emit('error', tileFailure(1));
+    await emit('load');
+    await emit('idle');
+    for (const delay of MAP_RETRY_DELAYS_MS) {
+      await advance(delay);
+      await emit('error', tileFailure(1));
+    }
+    expect(screen.getByText('Map tiles unavailable')).toBeInTheDocument();
+  });
+
+  it('builds the map again when the browser does not give its context back', async () => {
+    const { maps, advance, emit, addRoutes } = setup();
+    await advance(0);
+    await emit('load');
+    await emit('idle');
+    await emit('webglcontextlost');
+    // The map has no style now, so new routes must not be drawn on it.
+    maps[0]!.getSource.mockImplementation(() => { throw new Error('no style'); });
+    maps[0]!.getLayer.mockImplementation(() => { throw new Error('no style'); });
+    addRoutes();
+    await advance(MAP_CONTEXT_RESTORE_WAIT_MS);
+    expect(maps).toHaveLength(2);
+    await emit('load');
+    await emit('idle');
+    expect(maps[1]!.sources.has('trip-routes')).toBe(true);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('waits for a hidden page to be looked at before building the map again', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('load');
+    await emit('idle');
+    setVisibility('hidden');
+    await emit('webglcontextlost');
+    await advance(3 * MAP_TILE_LOAD_TIMEOUT_MS);
+    expect(maps).toHaveLength(1);
+    expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+    await act(async () => setVisibility('visible'));
+    await advance(MAP_CONTEXT_RESTORE_WAIT_MS);
+    expect(maps).toHaveLength(2);
+  });
+
+  it('keeps the map when its context comes back, and draws routes that arrived meanwhile', async () => {
+    const { maps, advance, emit, addRoutes } = setup();
+    await advance(0);
+    await emit('load');
+    await emit('idle');
+    const source = maps[0]!.sources.get('trip-routes')!;
+    await emit('webglcontextlost');
+    addRoutes();
+    source.setData.mockClear();
+    await emit('webglcontextrestored');
+    await emit('style.load');
+    await emit('idle');
+    await advance(60_000);
+    expect(maps).toHaveLength(1);
+    expect(source.setData.mock.calls.at(-1)![0].features).toHaveLength(2);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('builds a new map when the context was lost before the first one loaded', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('webglcontextlost');
+    await emit('webglcontextrestored');
+    await advance(0);
+    expect(maps).toHaveLength(2);
+  });
+
+  it('leaves a tile retry that comes due without a context to the context', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('error', tileFailure(1));
+    await emit('load');
+    await emit('idle');
+    setVisibility('hidden');
+    await emit('webglcontextlost');
+    await advance(MAP_RETRY_DELAYS_MS[0]);
+    expect(maps[0]!.refreshTiles).not.toHaveBeenCalled();
+    expect(maps).toHaveLength(1);
+    await act(async () => setVisibility('visible'));
+    await advance(MAP_CONTEXT_RESTORE_WAIT_MS);
+    expect(maps).toHaveLength(2);
+  });
+
+  it('does not reuse a map that was about to be built again when its context went', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('error', tileFailure(1));
+    await emit('load');
+    await emit('idle');
+    await advance(MAP_RETRY_DELAYS_MS[0]);
+    await emit('error', { error: Object.assign(new Error('Bad gateway'), { status: 502 }), sourceId: 'openmaptiles' });
+    await emit('webglcontextlost');
+    await emit('webglcontextrestored');
+    await advance(MAP_CONTEXT_RESTORE_WAIT_MS);
+    expect(maps).toHaveLength(2);
+  });
+
+  it('leaves a hole for a raster tile that keeps failing beside tiles that loaded', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    maps[0]!.sources.set('carto-base', { type: 'raster', setData: vi.fn() } as never);
+    await emit('error', { ...tileFailure(1), sourceId: 'carto-base' });
+    await emit('sourcedata', { sourceId: 'carto-base', tile: { state: 'loaded' } });
+    await emit('load');
+    await emit('idle');
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    await advance(60_000);
+    expect(maps).toHaveLength(1);
+    expect(screen.queryByText('Map tiles unavailable')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['its context came back', async ({ emit }: ReturnType<typeof setup>) => {
+      await emit('webglcontextlost');
+      await emit('webglcontextrestored');
+      await emit('style.load');
+    }],
+    ['its basemap changed', async ({ update }: ReturnType<typeof setup>) => {
+      update({ basemapConfig: { ...VECTOR_CONFIG, resolved_provider: 'custom' as never, revision: 'other' } });
+    }],
+  ])('does not count tiles drawn before %s', async (_name, change) => {
+    const view = setup();
+    const { advance, emit } = view;
+    await advance(0);
+    await emit('sourcedata', { sourceId: 'openmaptiles', tile: { state: 'loaded' } });
+    await emit('load');
+    await emit('idle');
+    await change(view);
+    await emit('error', tileFailure(1));
+    await emit('idle');
+    for (const delay of MAP_RETRY_DELAYS_MS) {
+      await advance(delay);
+      await emit('error', tileFailure(1));
+    }
+    expect(screen.getByText('Map tiles unavailable')).toBeInTheDocument();
+  });
+
+  it('keeps a map whose failed tile belonged to a basemap that is gone', async () => {
+    const { maps, advance, emit } = setup();
+    await advance(0);
+    await emit('error', tileFailure(1));
+    await emit('load');
+    await emit('idle');
+    maps[0]!.sources.delete('openmaptiles');
+    await advance(60_000);
+    expect(maps).toHaveLength(1);
+    expect(maps[0]!.refreshTiles).not.toHaveBeenCalled();
+  });
+
+  it('plans nothing once the map is gone', async () => {
+    const { maps, advance, emit, unmount } = setup();
+    await advance(0);
+    await emit('error', SOURCE_FAILURE);
+    await emit('webglcontextlost');
+    unmount();
+    await advance(60_000);
+    expect(maps).toHaveLength(1);
   });
 });

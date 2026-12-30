@@ -30,6 +30,20 @@ export function downloadDashboardYaml(config: DashboardConfig) {
   URL.revokeObjectURL(url);
 }
 
+/**
+ * Puts an imported file's cards and controls on an existing dashboard. The
+ * dashboard keeps its own identity, so saving updates it and never the one the
+ * file came from.
+ */
+export function applyImportedDashboard(page: DashboardConfig, imported: DashboardConfig): DashboardConfig {
+  return {
+    ...page,
+    schemaVersion: imported.schemaVersion,
+    controls: imported.controls,
+    widgets: imported.widgets,
+  };
+}
+
 /** Parse YAML text → DashboardConfig ready to POST (new id, no owner). */
 export function importDashboardYaml(text: string): DashboardConfig {
   const raw = parse(text) as unknown;

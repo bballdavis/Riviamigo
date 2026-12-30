@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getAppTimezone, setAppTimezone } from '@riviamigo/ui/lib/dateTime';
-import { tripPeriodStarts } from '../../../../packages/dashboards/src/widgets/table/tripPeriodFilter';
+import { tripPeriodStarts } from '../../../../packages/dashboards/src/widgets/table/chartBarFilter';
 
 describe('tripPeriodStarts', () => {
   const before = getAppTimezone();

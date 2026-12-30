@@ -642,8 +642,9 @@ describe('AppLayout sidebar collapse', () => {
     expect(sheet).toHaveAttribute('data-mobile-navigation', 'true');
     expect(sheet).toHaveClass('inset-0');
     expect(overview).toHaveAttribute('aria-current', 'page');
-    expect(overview).toHaveClass('min-h-14');
-    expect(battery).toHaveClass('min-h-14');
+    expect(overview).toHaveClass('min-h-12');
+    expect(battery).toHaveClass('min-h-12');
+    expect(settings.parentElement).toBe(signOut.parentElement);
     expect(sheetControls.getByLabelText('Vehicle status: Online').parentElement).toHaveClass(
       'h-12'
     );

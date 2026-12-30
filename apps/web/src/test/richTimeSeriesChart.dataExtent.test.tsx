@@ -75,11 +75,11 @@ describe('RichTimeSeriesChart x window follows the data', () => {
 
     act(() => rerender(<Chart points={week} />));
     await waitFor(() => expect(latestXScale()).toEqual([week[0]!.ts, END]));
-    expect(screen.queryByRole('button', { name: /return to full chart view/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /reset zoom/i })).toBeNull();
 
     act(() => rerender(<Chart points={day} />));
     await waitFor(() => expect(latestXScale()).toEqual([day[0]!.ts, END]));
-    expect(screen.queryByRole('button', { name: /return to full chart view/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /reset zoom/i })).toBeNull();
   });
 
   it('keeps the chart when new data covers the same x extent', async () => {
@@ -101,7 +101,7 @@ describe('RichTimeSeriesChart x window follows the data', () => {
     await waitFor(() => expect(latestXScale()).toEqual([week[0]!.ts, later]));
     expect(instances.length).toBe(1);
     expect(setDataCalls.count).toBeGreaterThan(before);
-    expect(screen.queryByRole('button', { name: /return to full chart view/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /reset zoom/i })).toBeNull();
   });
 
   it('returns a zoomed chart to the full window when a point arrives, as a rebuild did', async () => {
@@ -110,13 +110,13 @@ describe('RichTimeSeriesChart x window follows the data', () => {
     await waitFor(() => expect(latestXScale()).toEqual([week[0]!.ts, END]));
 
     act(() => instances[0]!.setScale('x', { min: week[3]!.ts, max: week[6]!.ts }));
-    await screen.findByRole('button', { name: /return to full chart view/i });
+    await screen.findByRole('button', { name: /reset zoom/i });
 
     const later = END + HOUR;
     act(() => rerender(<Chart points={[...week, { ts: later }]} />));
     await waitFor(() => expect(latestXScale()).toEqual([week[0]!.ts, later]));
     expect(instances.length).toBe(1);
-    await waitFor(() => expect(screen.queryByRole('button', { name: /return to full chart view/i })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: /reset zoom/i })).toBeNull());
   });
 
   it('rebuilds when the data crosses into calendar-date ticks', async () => {

@@ -55,9 +55,9 @@ export function SourcesCard({
             {ledger.mileageAssumed
               ? `Every month assumes a typical ${formatWholeDistance(ledger.avgMonthlyMiles)}.`
               : ledger.mileageFromOdometer
-                ? `${formatWholeDistance(ledger.milesToDate)} since purchase, ${formatWholeDistance(ledger.avgMonthlyMiles)} a month on average.`
+                ? `${formatWholeDistance(ledger.milesToDate)} since delivery, ${formatWholeDistance(ledger.avgMonthlyMiles)} a month on average.`
                 : `Recorded drives since ${usage.tracked_from ? date(usage.tracked_from) : 'tracking began'}.`}
-            {ledger.startAssumed ? ' Add a purchase date to count from the odometer.' : ''}
+            {ledger.startAssumed ? ' Add a delivery date to count from the odometer.' : ''}
           </Source>
           <Source label="Projected pace" value={`${formatWholeDistance(ledger.projectedMonthlyMiles)}/mo`}>
             {ledger.paceSource === 'recent' && paceMonths != null
@@ -121,7 +121,7 @@ export function SourcesCard({
         {ledger.impliedPurchaseOdometerMi != null ? (
           <p className="rounded-lg border border-status-warning/30 bg-status-warning/10 p-3 text-sm text-fg">
             Your charging before tracking began covers fewer miles than the odometer moved. If it read about{' '}
-            {formatWholeDistance(ledger.impliedPurchaseOdometerMi)} when you bought it, enter that as the odometer at purchase in{' '}
+            {formatWholeDistance(ledger.impliedPurchaseOdometerMi)} when you took delivery, enter that as the odometer at delivery in{' '}
             {onOpenSettings ? (
               <button type="button" className="font-medium text-accent underline-offset-2 hover:underline" onClick={onOpenSettings}>
                 Ownership settings

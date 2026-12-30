@@ -9,6 +9,7 @@ import {
   type TableId,
   type TableSort,
 } from '@riviamigo/ui/tables';
+import { useVisitState } from '../pageVisit';
 import { setTableSort, useTableSort } from './tableSortStore';
 
 function applyUpdate<T>(update: Updater<T>, current: T): T {
@@ -18,9 +19,10 @@ function applyUpdate<T>(update: Updater<T>, current: T): T {
 /**
  * Everything a table page needs from the user's saved layout: columns, order
  * and sort. Spread `tableProps` onto `DataTable`. Column changes from the
- * right-click menu and sort changes from the headers stay on the page.
+ * right-click menu and sort changes from the headers stay on the page. With a
+ * `visitId`, going back to the page finds the sort again.
  */
-export function useTableView(tableId: TableId, instanceId?: string) {
+export function useTableView(tableId: TableId, instanceId?: string, visitId?: string) {
   const preferences = useUserPreferences();
   const saved = preferences.data?.table_layouts?.[tableId];
   const layout = React.useMemo(() => resolveTableLayout(tableId, saved), [saved, tableId]);
@@ -34,7 +36,18 @@ export function useTableView(tableId: TableId, instanceId?: string) {
   const columnVisibility = menuChoice?.basis === savedVisibility ? menuChoice.visibility : savedVisibility;
 
   const sortKey = instanceId ?? tableId;
-  const requested = useTableSort(sortKey);
+  const current = useTableSort(sortKey);
+  const [remembered, setRemembered] = useVisitState<TableSort | null>(visitId, `sort:${sortKey}`, '', null);
+  // The live sort belongs to the table, which can stay while the visit under it changes.
+  const [sortedVisit, setSortedVisit] = React.useState(visitId);
+  const fromOtherVisit = sortedVisit !== visitId;
+  React.useEffect(() => {
+    if (fromOtherVisit) {
+      setTableSort(sortKey, null);
+      setSortedVisit(visitId);
+    } else if (current) setRemembered(current);
+  }, [current, fromOtherVisit, setRemembered, sortKey, visitId]);
+  const requested = (fromOtherVisit ? null : current) ?? remembered;
   const known = requested !== null
     && getTableInfo(tableId).columns.some((column) => column.id === requested.columnId && column.sort);
   const sort: TableSort = known ? requested : layout.sort;
@@ -66,14 +79,17 @@ export function useTableView(tableId: TableId, instanceId?: string) {
   };
 }
 
-/** The page to show: back to the first as soon as the sort changes, without first asking for the old page in the new order. */
-export function usePageForSort(page: number, setPage: (page: number) => void, sortId: string): number {
-  const [pagedSortId, setPagedSortId] = React.useState(sortId);
-  const stale = pagedSortId !== sortId;
+/**
+ * The page to show: back to the first as soon as the sort changes, without first
+ * asking for the old page in the new order. Another visit has its own page and sort.
+ */
+export function usePageForSort(page: number, setPage: (page: number) => void, sortId: string, visitId?: string): number {
+  const [paged, setPaged] = React.useState({ sortId, visitId });
+  const otherVisit = paged.visitId !== visitId;
+  const stale = !otherVisit && paged.sortId !== sortId;
   React.useEffect(() => {
-    if (!stale) return;
-    setPage(1);
-    setPagedSortId(sortId);
-  }, [setPage, sortId, stale]);
+    if (stale) setPage(1);
+    if (stale || otherVisit) setPaged({ sortId, visitId });
+  }, [otherVisit, setPage, sortId, stale, visitId]);
   return stale ? 1 : page;
 }

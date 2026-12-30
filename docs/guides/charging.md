@@ -37,8 +37,31 @@ From top to bottom:
 - **Charging Sessions**, the table of sessions in the period.
 
 Select a day in **Daily Charge Sessions** to limit the table to that day. The
-other bars dim, and a label above the table names the day; select its **×**, or
-the same bar again, to show every session.
+other bars dim, and a label above the table names the day.
+
+Drag across several days to zoom in on them. The table then lists only those
+days, and the label names them, such as **Dec 14 to Dec 17**. Select a bar while
+zoomed to limit the table to that day, and select it again to go back to the
+days you dragged across.
+
+To show every session again, select the circle arrow in the chart's top right
+corner. It clears both the zoom and the day. With another chart open, the circle
+arrow is on the label instead.
+
+Open a session and go back, with the orange arrow or your browser's back button,
+and the page is as you left it: the days, the search, and the table's page.
+Opening **Charging** from the menu starts with every session.
+
+**Total Cost** adds up what the sessions cost. Its second line is the average
+price per kWh for the date range, for example **$0.42/kWh avg**. It is worked
+out the same way as the price below each bar in the **Charging Cost** chart:
+total cost divided by energy, session fees included, counting only sessions that
+have both a cost and an energy reading. With no such session, the line is left
+off.
+
+**Charging Connection** lists the charging status, **State of Charge** (the
+battery level, as in the sidebar), and the other charging figures over a picture
+of the vehicle.
 
 **Total Energy** adds up the energy Rivian reports the charger delivered. Its
 second line gives the part of it that went into the battery, for example
@@ -47,8 +70,10 @@ estimate from the battery level for the other sessions. When any of that is
 estimated, the line adds how much in kWh, for example **Into battery 105.1
 kWh · 24.1 est.** When Rivian reported no delivered energy in the period,
 **Total Energy** shows the estimate from the battery level instead.
-**Charges** counts the sessions, with the battery cycles they add up to (the
-energy into the battery divided by the pack's capacity). The cycles are whole
+**Charges** counts the sessions that added energy (see
+[What counts as a charge](#what-counts-as-a-charge)), with the battery cycles the
+period's energy adds up to (the energy into the battery divided by the pack's
+capacity). The cycles are whole
 numbers unless you set [Decimals](./sensor-chips.md#decimals) on the chip.
 **Charge Efficiency**
 is the energy that went into the battery divided by the energy delivered, over
@@ -62,6 +87,15 @@ card picker when you edit it, if you want the two figures as their own cards.
 a matching chart in **Charging Charts** when you select them. **DC Fast
 Charging** opens **DC Charging Curve Trend**. You can change or remove those links:
 see [Link a card to a chart](./dashboard-editing.md#link-a-card-to-a-chart).
+
+### What counts as a charge
+
+A session counts when it added more than 0.01 kWh. A plug-in that
+added nothing is left out of **Sessions**, **Charges**, **Avg / Session**, the
+session counts in **Network Breakdown** and in the charts, and **Free
+Sessions**. It still appears in the **Charging Sessions** table, and its cost and
+energy stay in the totals. **Battery** counts charges the same way. A session
+that has only just started is counted once it has added energy.
 
 ### What the four cards mean
 
@@ -78,8 +112,8 @@ where the number came from:
 
 **Max Charge Limit** is not the limit set on the vehicle now: lowering the limit
 does not change the card until the range holds no session that used a higher
-one. If some sessions had no energy recorded, **Avg / Session** counts them as
-0 kWh, and its popup says how many.
+one. **Avg / Session** leaves out sessions that added no energy, and its popup
+says how many.
 
 ## Charging charts
 

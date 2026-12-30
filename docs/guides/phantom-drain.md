@@ -38,21 +38,29 @@ running for the vehicle. See
 [Extended Vehicle Telemetry](./extended-vehicle-telemetry.md). Without it, the
 page starts at the estimate tiles.
 
-Use the switch at the top right to choose **Since parked**, **8 hours**, or
-**24 hours**. A window Rivian has not reported yet is greyed out. The panel
-shows:
+Select the title row to open or close the panel, with a click, a tap, Enter, or
+Space. The arrow at its right end points down while the panel is closed and up
+while it is open, and you can close the panel whatever it is showing.
+
+The panel starts closed when Rivian reports no energy used and no range impact,
+and open otherwise. Once you have opened or closed it, your browser remembers
+that for your account and uses it the next time. Picking another window never
+opens or closes it. While it is closed, the title row says what was used in the
+window you last picked, that nothing was used, or that there is no Rivian data
+yet.
+
+Inside, use the switch to choose **Since parked**, **8 hours**, or **24 hours**.
+A window Rivian has not reported yet is greyed out. The panel shows:
 
 - **Energy used**, **Duration**, and **Range impact** for the window.
 - A bar split into **Vehicle systems**, **Climate**, **Gear Guard**, and
   **Outlets**, with the energy for each.
-- When Rivian last updated it, and when the vehicle parked.
+- When Rivian last updated it, and when the vehicle parked. The parked time
+  comes from the **Since parked** reading, so it is the same in every window. It
+  is left out when that reading did not arrive with the one shown.
 
-When Rivian reports no energy used and no range impact for the selected
-window, the panel rests as a thin strip that says nothing was used. Click the
-strip to open the full panel, and use the arrow beside the title to fold it
-again. Once any energy or range impact is reported, the panel stays open. If the
-collector has not received a reading yet, the strip says so, and opening it
-explains how to start the collector.
+If the collector has not received a reading yet, opening the panel explains how
+to start the collector.
 
 ### Riviamigo battery-change estimate
 
@@ -62,8 +70,8 @@ Four tiles summarize the parked periods in the date range:
 | --- | --- |
 | **Max drain rate** | The fastest loss in any one period, in percent per hour. |
 | **Avg sleep** | How much of the parked time the vehicle spent asleep, with the **State coverage** behind that number. |
-| **Total energy drained** | Energy lost across all periods, in kWh. |
-| **Avg drain per hour** | Total battery percent lost divided by total parked hours. |
+| **Energy drained** | Energy lost across all periods, in kWh. |
+| **Avg drain rate** | Total battery percent lost divided by total parked hours. |
 
 ### Chart
 
@@ -93,6 +101,11 @@ default, so each park is easy to tell apart. To pick your own pair, open
 **Park color B** under **Curves**. See
 [Phantom drain park colors](./chart-customization.md#phantom-drain-park-colors).
 The hover tooltip's color swatches follow your choice.
+
+With a mouse, drag across several days to zoom in on them. The parked-periods
+table below then lists only the parks that touch those days, and a label beside
+the row count names them. The circle arrow on the chart shows every day again.
+The four tiles keep covering the whole date range.
 
 Days split at midnight in the Riviamigo time zone (an administrator sets it
 under **Settings > Units > Time zone**), not your browser's. A park that runs past midnight is divided

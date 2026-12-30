@@ -45,6 +45,7 @@ import { ChartPicker, Switch } from '@riviamigo/ui/primitives';
 import { useDocumentTheme } from '@riviamigo/ui/hooks';
 import { cn } from '@riviamigo/ui/lib/utils';
 import { formatDriveMode } from '@riviamigo/ui/lib/driveMode';
+import type { ChartZoom } from '@riviamigo/ui/lib/chartPeriods';
 import { formatMiles } from '@riviamigo/ui/lib/utils';
 import { DEFAULT_TARGET_TIRE_PRESSURE_PSI } from '@riviamigo/ui/lib/vehicleTires';
 import type { ChargeCurveAnalysisPoint } from '@riviamigo/types';
@@ -70,6 +71,9 @@ import {
 import { chartViewOf, supportsChartView } from '../../charts/chartView';
 import { registerWidget } from '../../registry';
 import type { WidgetCtx, WidgetInstance } from '../../registry';
+import { openTrip } from '../openDetail';
+import { togglePickedBar } from '../table/chartBarFilter';
+import { useShowsChartReset } from '../table/chartResetStore';
 import { useMeasuredWidgetHeight } from '../useMeasuredWidgetHeight';
 import { PhantomDrainChart, configuredPhantomDrainParkColors } from './PhantomDrainChart';
 import { convertFromDisplay, resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
@@ -79,10 +83,11 @@ import { MobileChartViewer } from './MobileChartViewer';
 import { ChargeSessionTraceChart } from './ChargeSessionTraceChart';
 import { useFavoriteChartSelection } from './useFavoriteChartSelection';
 import {
-  availableAssignedCharts,
+  assignedDefaultChartId,
   chartSectionPlacement,
   fixedChartSectionOptions,
   normalizeChartId,
+  listedAssignedCharts,
   readChartSectionCatalog,
 } from './chartSectionCatalog';
 import { useLinkedChartRequest } from './chartLinks';
@@ -101,6 +106,8 @@ export { buildPhantomDrainDailySeries } from './PhantomDrainChart';
 interface DashboardChartOptions {
   chartId?: string;
   chartIds?: string[];
+  /** Charts unticked in Available charts while a Group is set. */
+  hiddenChartIds?: string[];
   page?: DashboardChartPage;
   showPicker?: boolean;
   /** The widget keeps its layout, but its available charts come from the page catalog. */
@@ -137,7 +144,9 @@ interface DashboardChartDisplaySettings {
 
 interface ResolvedDashboardChartOptions {
   chartId: string;
+  configuredChartId?: string;
   chartIds: string[];
+  hiddenChartIds: string[];
   page?: DashboardChartPage;
   showPicker: boolean;
   legacyTimeFilter: TimeFilterWindow;
@@ -160,7 +169,9 @@ function readOptions(instance: WidgetInstance): ResolvedDashboardChartOptions {
 
   return {
     chartId: catalog.chartId,
+    ...(catalog.configuredChartId ? { configuredChartId: catalog.configuredChartId } : {}),
     chartIds: catalog.chartIds,
+    hiddenChartIds: catalog.hiddenChartIds,
     showPicker: options.showPicker ?? catalog.chartIds.length > 1,
     legacyTimeFilter: normalizeTimeFilter(
       options.timeFilter,
@@ -598,13 +609,10 @@ function AssignedChartRuntime({
   options: ResolvedDashboardChartOptions;
   charts: ChartRecord[];
 }) {
-  const available = availableAssignedCharts(charts, options.requiredChartSlugs);
+  const available = listedAssignedCharts(charts, options);
   const availableIds = available.map((chart) => chart.slug);
   const chartOptions = available.map((chart) => ({ value: chart.slug, label: unitAwareTitle(chart.name) }));
-  const fallbackChartId =
-    options.chartId && availableIds.includes(options.chartId)
-      ? options.chartId
-      : (availableIds[0] ?? '');
+  const fallbackChartId = assignedDefaultChartId(options, availableIds);
   const [search, setSearch] = React.useState('');
   const [draftChartSettings, setDraftChartSettings] = React.useState(options.chartSettings);
   const [activeAxisRanges, setActiveAxisRanges] = React.useState<DashboardChartResolvedAxisRanges>(
@@ -1227,6 +1235,10 @@ function ChargingSeriesSource({
   const isDark = useDocumentTheme();
   const { data, isLoading } = useChargingChartSeries(ctx.vehicleId, ctx.from, ctx.to);
   const daily = data?.daily ?? [];
+  const select = ctx.setChargeBarFilter;
+  const filter = ctx.chargeBarFilter;
+  // Without days there is no chart, only a message.
+  useShowsChartReset('charging', Boolean(select && filter && daily.length));
   const seriesColor = editedSeriesColor(chartDefinition, 'accent', isDark);
   const configuredYRange =
     sourceAxisRanges(settings).yRange ?? fixedDefinitionRange(chartDefinition.axes.y);
@@ -1238,8 +1250,12 @@ function ChargingSeriesSource({
       loading={isLoading}
       height={height}
       interactionMode={chartInteractionMode(presentation)}
-      selectedDayLocal={ctx.chargeSessionDayLocal ?? null}
-      {...(ctx.setChargeSessionDayLocal ? { onDayClick: ctx.setChargeSessionDayLocal } : {})}
+      {...(select ? {
+        selectedDayLocal: filter?.picked ?? null,
+        onDayClick: (day: string) => select(togglePickedBar(filter, 'day', day)),
+        zoom: filter?.zoom ?? null,
+        onZoomChange: (zoom: ChartZoom | null) => select(zoom && { period: 'day', picked: null, zoom }),
+      } : {})}
       {...(seriesColor ? { seriesColor } : {})}
       {...(configuredYRange ? { yRange: configuredYRange } : {})}
     />
@@ -1453,8 +1469,16 @@ function PhantomDrainSource({
     chartDefinition.series[0],
     isDark
   );
+  const { drainBarFilter, setDrainBarFilter } = ctx;
+  const onDayZoom = React.useMemo(
+    () => setDrainBarFilter && ((zoom: ChartZoom | null) => setDrainBarFilter(zoom && { period: 'day', picked: null, zoom })),
+    [setDrainBarFilter]
+  );
+  useShowsChartReset('drain', drainBarFilter != null && !isLoading && presentation !== 'mobile-viewer');
   return (
     <PhantomDrainChart
+      dayZoom={drainBarFilter?.zoom}
+      onDayZoom={onDayZoom}
       periods={data?.periods ?? []}
       loading={isLoading}
       height={height}
@@ -1639,7 +1663,7 @@ function TirePressureTripsSource({
       showTooltip={chartDefinition.display.tooltip}
       showPoints={chartDefinition.display.showPoints ?? false}
       {...(chartDefinition.axes.y.label ? { yAxisLabel: chartDefinition.axes.y.label } : {})}
-      onTripClick={(tripId) => void navigate({ to: '/trips/$tripId', params: { tripId } })}
+      onTripClick={(tripId) => openTrip(navigate, ctx, tripId)}
     />
   );
 }
@@ -1768,6 +1792,8 @@ function ChargingSessionsChart({
   height,
   selectedDayLocal,
   onDayClick,
+  zoom,
+  onZoomChange,
   interactionMode,
   seriesColor,
   yRange,
@@ -1792,7 +1818,9 @@ function ChargingSessionsChart({
   loading: boolean;
   height: number;
   selectedDayLocal?: string | null;
-  onDayClick?: (dayLocal: string | null) => void;
+  onDayClick?: (dayLocal: string) => void;
+  zoom?: ChartZoom | null;
+  onZoomChange?: (zoom: ChartZoom | null) => void;
   interactionMode: 'standard' | 'touch-explore';
   seriesColor?: string;
   yRange?: [number, number];
@@ -1807,6 +1835,8 @@ function ChargingSessionsChart({
       interactionMode={interactionMode}
       {...(selectedDayLocal !== undefined ? { selectedDayLocal } : {})}
       {...(onDayClick ? { onDayClick } : {})}
+      {...(zoom !== undefined ? { zoom } : {})}
+      {...(onZoomChange ? { onZoomChange } : {})}
       {...(seriesColor ? { seriesColor } : {})}
       {...(yRange ? { yRange } : {})}
     />

@@ -6,6 +6,7 @@ import type { RichSeries } from '@riviamigo/ui/charts';
 import { resolveDisplayUnit, type DisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import { chartAxisStoredUnit } from '../../charts/axisUnit';
+import { getChartSourceManifest } from '../../charts/sources';
 
 export interface ChartDefinitionRendererProps {
   definition: ChartDefinitionV1;
@@ -52,6 +53,12 @@ function numericValuesForDomain(dataset: ChartDataset, fieldName: string, domain
     const candidate = byX.get(domainKey(value, dataset.domain.kind));
     return typeof candidate === 'number' && Number.isFinite(candidate) ? display.convert(candidate) : null;
   });
+}
+
+/** Whether every source's x values are days without a time of day, as its manifest says. */
+function hasCalendarDayDomain(datasets: ChartDataset[]) {
+  return datasets.length > 0 && datasets.every((dataset) => getChartSourceManifest(dataset.meta.sourceId)
+    ?.fields.some((field) => field.id === dataset.domain.field && field.calendarDay));
 }
 
 export function ChartDefinitionRenderer({ definition, datasets, height, loading = false, partial = false, refreshing = false, error = false, presentation = 'embedded' }: ChartDefinitionRendererProps) {
@@ -110,6 +117,7 @@ export function ChartDefinitionRenderer({ definition, datasets, height, loading 
     loading={loading}
     mode="line"
     xTime={definition.x.kind === 'time'}
+    xCalendarDays={hasCalendarDayDomain(datasets)}
     xUnit={definition.axes.x.unit || axisDisplay.x.quantity ? axisDisplay.x.unit : undefined}
     xAxisLabel={definition.axes.x.label}
     yAxisLabel={definition.axes.y.label}

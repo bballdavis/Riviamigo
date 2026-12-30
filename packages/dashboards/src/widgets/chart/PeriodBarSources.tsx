@@ -11,7 +11,7 @@ import {
 } from '@riviamigo/ui/charts';
 import { useDocumentPalette, useDocumentTheme } from '@riviamigo/ui/hooks';
 import { splitSessionFee } from '@riviamigo/ui/lib/chargeCost';
-import { groupByPeriod, type ChartPeriod } from '@riviamigo/ui/lib/chartPeriods';
+import { groupByPeriod, type ChartPeriod, type ChartZoom } from '@riviamigo/ui/lib/chartPeriods';
 import { formatAppTime } from '@riviamigo/ui/lib/dateTime';
 import { resolveDisplayUnit } from '@riviamigo/ui/lib/unitConversion';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
@@ -19,8 +19,10 @@ import { formatCurrency, formatDuration, formatKwh, formatMph, formatNumber, for
 import type { DashboardChartDefinition } from '../../charts/catalog';
 import { periodGroupingOf } from '../../charts/periodGrouping';
 import type { WidgetCtx } from '../../registry';
-import { tripPeriodStarts } from '../table/tripPeriodFilter';
+import { togglePickedBar, tripPeriodStarts } from '../table/chartBarFilter';
+import { useShowsChartReset } from '../table/chartResetStore';
 import { useTripSelection } from '../table/tripSelectionStore';
+import { pricePerKwh } from './pricePerKwh';
 import { useViewerPick } from './viewerPick';
 
 export interface PeriodBarSourceProps {
@@ -84,6 +86,11 @@ const ENERGY_LABELS: Record<keyof EnergyParts, string> = {
   unsplit: 'Not split',
 };
 
+/** The sessions that count: those that added energy. Sums keep them all. */
+function charges(sessions: readonly ChargingChartSessionPoint[]) {
+  return sessions.filter((session) => session.counts_as_charge !== false);
+}
+
 export function buildEnergyBars(
   sessions: readonly ChargingChartSessionPoint[],
   period: ChartPeriod,
@@ -121,7 +128,7 @@ export function buildEnergyBars(
         summary: items.length > 0
           ? [
               { label: 'Delivered', value: formatKwh(total), cells: [total > 0 ? '100%' : '—'] },
-              { label: 'Sessions', value: String(items.length) },
+              { label: 'Sessions', value: String(charges(items).length) },
               ...(efficiency != null ? [{ label: 'Charge efficiency', value: formatPercent(efficiency, 0) }] : []),
             ]
           : [],
@@ -179,16 +186,6 @@ const COST_GROUPS = [
 type CostGroupKey = (typeof COST_GROUPS)[number]['key'];
 
 /**
- * Only sessions with both a cost and an energy reading count: one without a cost
- * would make the rest look cheap, and one without energy would make it look dear.
- */
-function pricePerKwh(sessions: readonly ChargingChartSessionPoint[]) {
-  const priced = sessions.filter((session) => session.cost_usd != null && (session.energy_added_kwh ?? 0) > 0);
-  const energy = sum(priced, (session) => session.energy_added_kwh);
-  return energy > 0 ? sum(priced, (session) => session.cost_usd) / energy : null;
-}
-
-/**
  * The session fees inside a period's total. A fee is charged once per plug-in,
  * to one of its sessions, so the sessions with a fee are the plug-ins.
  */
@@ -204,7 +201,7 @@ function costCells(sessions: readonly ChargingChartSessionPoint[]) {
   return [
     formatNumber(sum(sessions, (session) => session.energy_added_kwh), 1),
     perKwh != null ? formatCurrency(perKwh) : '—',
-    String(sessions.length),
+    String(charges(sessions).length),
   ];
 }
 
@@ -218,7 +215,7 @@ export function buildCostBars(
     const priced = items.filter((item) => item.cost_usd != null);
     const total = sum(priced, (item) => item.cost_usd);
     const perKwh = pricePerKwh(items);
-    const missing = items.length - priced.length;
+    const missing = charges(items).filter((item) => item.cost_usd == null).length;
     const rows: PeriodBarTooltipRow[] = [];
     const values: Record<string, number> = {};
     for (const group of COST_GROUPS) {
@@ -387,18 +384,17 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
   const unitsVersion = useUnitPreferencesVersion();
   const isDark = useDocumentTheme();
   const [period, setPeriod] = usePeriod(definition.id, chartDefinition);
-  const select = ctx.setTripPeriodSelection;
-  const selectedStart = ctx.tripPeriodSelection?.period === period ? ctx.tripPeriodSelection.start : null;
+  const select = ctx.setTripBarFilter;
+  // Another grouping has other bars, so a pick made in one means nothing in the next.
+  const filter = ctx.tripBarFilter?.period === period ? ctx.tripBarFilter : null;
+  useShowsChartReset('trips', Boolean(select && filter));
   const { selectedIds, tripStarts } = useTripSelection();
   // Only a dashboard with Trip History or Trip Map has trips to select.
   const markedStarts = select ? tripPeriodStarts(selectedIds.map((id) => tripStarts[id]), period) : [];
-  // Another grouping has other bars, so the picked one no longer applies.
-  const previousPeriod = React.useRef(period);
-  React.useEffect(() => {
-    if (previousPeriod.current === period) return;
-    previousPeriod.current = period;
-    select?.(null);
-  }, [period, select]);
+  const changePeriod = (next: ChartPeriod) => {
+    if (next !== period) select?.(null);
+    setPeriod(next);
+  };
   const { data, isLoading } = useDrivingDays(ctx.vehicleId, ctx.from, ctx.to, ctx.tripTagFilter);
   const color = seriesColor(chartDefinition, 'distance_miles', isDark);
   const palette = useDocumentPalette();
@@ -414,11 +410,15 @@ export function DailyDrivingSource({ definition, chartDefinition, ctx, height, y
       label="Distance driven"
       {...bars}
       period={period}
-      onPeriodChange={setPeriod}
-      selectedStart={selectedStart}
+      onPeriodChange={changePeriod}
+      selectedStart={filter?.picked ?? null}
       markedStarts={markedStarts}
       markedLabel={selectedIds.length === 1 ? 'includes the selected trip' : 'includes a selected trip'}
-      onSelectPeriod={select ? (start) => select(start === selectedStart ? null : { period, start }) : undefined}
+      onSelectPeriod={select ? (start) => select(togglePickedBar(filter, period, start)) : undefined}
+      {...(select ? {
+        zoom: filter?.zoom ?? null,
+        onZoomChange: (zoom: ChartZoom | null) => select(zoom && { period, picked: null, zoom }),
+      } : {})}
       axisLabel={distance.unit ?? 'mi'}
       height={height}
       loading={isLoading}

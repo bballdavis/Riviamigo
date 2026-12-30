@@ -39,7 +39,8 @@ export function usePlotSize(height: number, showPlot: boolean) {
         width: plot.clientWidth || current.width,
         height: plot.clientHeight || current.height,
         control: {
-          width: control?.offsetWidth || current.control.width,
+          // From its left edge to the plot's right one: in the expanded viewer it stands in from the corner.
+          width: (control?.offsetWidth && Math.round(plot.getBoundingClientRect().right - control.getBoundingClientRect().left)) || current.control.width,
           height: control?.offsetHeight || current.control.height,
         },
       };

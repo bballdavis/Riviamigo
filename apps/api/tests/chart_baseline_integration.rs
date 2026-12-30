@@ -108,5 +108,5 @@ async fn an_existing_installation_gains_cost_per_mile_and_keeps_its_edited_chart
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(names, ["Cost per Mile", "My chart"]);
+    assert_eq!(names, ["Energy Cost per Mile", "My chart"]);
 }
