@@ -2,6 +2,8 @@ import * as React from 'react';
 import type { ChartColorDefinition, ChartSeriesDefinition, PhantomDrainPeriod } from '@riviamigo/types';
 import { CHART_COLORS, getChartColor, resolveChartColor, RichTimeSeriesChart } from '@riviamigo/ui/charts';
 import { useDocumentTheme, useThemeRevision } from '@riviamigo/ui/hooks';
+import type { ChartZoom } from '@riviamigo/ui/lib/chartPeriods';
+import { appDayOf } from '../table/chartBarFilter';
 import { formatRgba, mixRgba, parseRgba } from '@riviamigo/ui/lib/color';
 import { formatPercent } from '@riviamigo/ui/lib/utils';
 import {
@@ -117,6 +119,9 @@ export interface PhantomDrainChartProps {
   emptyTitle?: string | undefined;
   yRange?: [number, number] | undefined;
   interactionMode?: 'standard' | 'touch-explore' | undefined;
+  /** The days zoomed to. With `onDayZoom`, a drag picks whole days and its owner keeps them. */
+  dayZoom?: ChartZoom | null | undefined;
+  onDayZoom?: ((zoom: ChartZoom | null) => void) | undefined;
   /** Optional definition-driven color of the first park. Omitted preserves the established violet. */
   seriesColor?: string | undefined;
   /** Optional definition-driven color of the second park. Omitted preserves sky, or a shade of `seriesColor`. */
@@ -212,6 +217,8 @@ export function PhantomDrainChart({
   emptyTitle = 'No phantom drain data for this period',
   yRange,
   interactionMode = 'standard',
+  dayZoom,
+  onDayZoom,
   seriesColor,
   alternateColor,
 }: PhantomDrainChartProps) {
@@ -235,6 +242,23 @@ export function PhantomDrainChart({
     () => buildPhantomDrainDailySeries(periods),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- appTimezone is read inside the build
     [periods, appTimezone]
+  );
+  const barZoom = React.useMemo<[number, number] | null>(() => {
+    if (!dayZoom) return null;
+    const bars = data.filter(({ ts }) => {
+      const day = appDayOf(ts);
+      return day != null && day >= dayZoom.from && day <= dayZoom.to;
+    });
+    if (bars.length === 0) return null;
+    return [Date.parse(bars[0]!.ts) / 1000, Date.parse(bars[bars.length - 1]!.ts) / 1000];
+  }, [data, dayZoom]);
+  const onBarZoom = React.useMemo(
+    () => onDayZoom && ((bars: readonly [number, number] | null) => {
+      const from = bars && appDayOf(bars[0] * 1000);
+      const to = bars && appDayOf(bars[1] * 1000);
+      onDayZoom(from && to ? { from, to } : null);
+    }),
+    [onDayZoom]
   );
   const dailyYRange = React.useMemo<[number, number] | undefined>(() => {
     if (yRange) return yRange;
@@ -295,6 +319,8 @@ export function PhantomDrainChart({
       yUnit={PHANTOM_DRAIN_AXIS_UNIT}
       {...(dailyYRange ? { yRange: dailyYRange } : {})}
       mode="bar"
+      barZoom={barZoom}
+      onBarZoom={onBarZoom}
       interactionMode={interactionMode}
     />
   );

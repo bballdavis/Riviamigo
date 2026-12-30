@@ -5,7 +5,7 @@ import { useChartResetShown } from './chartResetStore';
 
 /** Names the chart bars that narrow a list, and resets them while the chart is not there to do it. */
 function BarFilterChip({ list, filter, title, onClear }: {
-  list: 'trips' | 'charging';
+  list: 'trips' | 'charging' | 'drain';
   filter: ChartBarFilter;
   title: string;
   onClear: () => void;
@@ -55,6 +55,19 @@ export function TripFilterChip({ ctx }: { ctx: WidgetCtx }) {
       filter={ctx.tripBarFilter}
       title="Show all trips in the date range"
       onClear={() => ctx.setTripBarFilter?.(null)}
+    />
+  );
+}
+
+/** The Daily Phantom Drain days shown; nothing while every day is. */
+export function DrainFilterChip({ ctx }: { ctx: WidgetCtx }) {
+  if (!ctx.drainBarFilter) return null;
+  return (
+    <BarFilterChip
+      list="drain"
+      filter={ctx.drainBarFilter}
+      title="Show all parked periods in the date range"
+      onClear={() => ctx.setDrainBarFilter?.(null)}
     />
   );
 }

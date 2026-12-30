@@ -107,6 +107,8 @@ vi.mock('@riviamigo/hooks', async (importOriginal) => {
 
 vi.mock('@riviamigo/dashboards', async () => ({
   ...(await import('../../../../../packages/dashboards/src/tables/useTableView')),
+  ...(await import('../../../../../packages/dashboards/src/widgets/table/chartBarFilter')),
+  ...(await import('../../../../../packages/dashboards/src/widgets/table/BarFilterChip')),
   dashboardKey: (config: { id?: string; slug?: string } | undefined, fallbackSlug: string) =>
     config ? `${config.id}:${config.slug}` : `pending:${fallbackSlug}`,
   findOwnedDashboardBySlug: () => undefined,

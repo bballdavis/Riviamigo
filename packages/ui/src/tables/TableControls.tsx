@@ -14,6 +14,8 @@ export interface TableControlsProps {
   totalItems: number;
   itemLabel: string;
   searchLabel?: string;
+  /** What else narrows the list, shown beside the row count. */
+  filter?: React.ReactNode;
   className?: string;
 }
 
@@ -29,6 +31,7 @@ export function TableControls({
   totalItems,
   itemLabel,
   searchLabel,
+  filter,
   className,
 }: TableControlsProps) {
   const itemLabelPlural = totalItems === 1 ? itemLabel : `${itemLabel}s`;
@@ -46,7 +49,8 @@ export function TableControls({
         />
       </label>
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        {filter}
         <label className="flex items-center gap-2 text-xs text-fg-tertiary shrink-0">
           Rows
           <SelectPicker

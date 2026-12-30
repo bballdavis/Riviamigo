@@ -51,6 +51,9 @@ test('a mouse click on a charging bar filters the sessions, and a drag filters t
   await page.mouse.move(from.x + from.width / 2, from.y + from.height - 4);
   await page.mouse.down();
   await page.mouse.move(to.x + to.width / 2, to.y + to.height - 4, { steps: 8 });
+  // Down past the dates and into the table, which a drag must not select as text.
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height + 160, { steps: 6 });
+  expect(await page.evaluate(() => String(window.getSelection()))).toBe('');
   await page.mouse.up();
   // Zoomed to the two days, and the table with them.
   await expect(bars).toHaveCount(2);

@@ -29,6 +29,9 @@ export interface WidgetCtx {
   tripBarFilter?: ChartBarFilter | null;
   /** Absent on a dashboard with neither Trip History nor Trip Map. */
   setTripBarFilter?: (next: ChartBarFilter | null) => void;
+  /** The days dragged across in Daily Phantom Drain. Set only where its list of parked periods is. */
+  drainBarFilter?: ChartBarFilter | null;
+  setDrainBarFilter?: (next: ChartBarFilter | null) => void;
   /** The view the Trips page is on for this visit; null until it opens on the saved one. */
   tripsView?: TripsViewPreference | null;
   setTripsView?: (view: TripsViewPreference) => void;

@@ -2,6 +2,7 @@ import * as React from 'react';
 import { RotateCcw } from 'lucide-react';
 import { ChartSkeleton } from '../primitives/Skeleton';
 import { CHART_BAR_STYLE, CHART_COLORS, CHART_FONT } from './ChartProvider';
+import { holdTextSelection } from '../lib/holdTextSelection';
 import { cn, formatCurrency, formatSmartNumber } from '../lib/utils';
 import { formatAppCalendarDate } from '../lib/dateTime';
 import type { ChartZoom } from '../lib/chartPeriods';
@@ -410,6 +411,7 @@ export function DailyChargingBarChart({
     if (visibleDays.length < 2) return;
     const index = getDayIndexFromEvent(event);
     if (index == null) return;
+    if (event.pointerType === 'mouse') holdTextSelection();
     // The box waits for a second day: a press alone may be a click.
     selectionRef.current = { pointerId: event.pointerId, start: index, current: index };
   };
@@ -556,7 +558,8 @@ export function DailyChargingBarChart({
         width="100%"
         height={chartHeight}
         data-testid={variant === 'stacked' ? 'daily-charge-sessions-chart' : 'daily-energy-chart'}
-        className={interactionMode === 'touch-explore' ? 'touch-none' : undefined}
+        // A drag picks days; it must not select the labels as text.
+        className={cn('select-none', interactionMode === 'touch-explore' && 'touch-none')}
         onPointerDown={onChartPointerDown}
         onPointerMove={onChartPointerMove}
         onPointerLeave={onChartPointerLeave}

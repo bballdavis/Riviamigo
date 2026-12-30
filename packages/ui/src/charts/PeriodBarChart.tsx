@@ -12,6 +12,7 @@ import {
 import { usePeriodBarLayout, usePlotSize } from './usePeriodBarLayout';
 import { usePeriodZoom } from './usePeriodZoom';
 import { ChartSkeleton } from '../primitives/Skeleton';
+import { holdTextSelection } from '../lib/holdTextSelection';
 import { periodLabel, type ChartPeriod, type ChartZoom } from '../lib/chartPeriods';
 import { cn, formatSmartNumber } from '../lib/utils';
 
@@ -147,7 +148,10 @@ export function PeriodBarChart({
           className={cn('relative min-h-[120px] flex-1 select-none', onSelectPeriod && 'cursor-pointer', interactionMode === 'touch-explore' && 'touch-none')}
           role="group"
           aria-label={`${label} by ${period}. ${summary}`}
-          onPointerDown={(event) => zoom.startPress(event.clientX)}
+          onPointerDown={(event) => {
+            if (event.pointerType === 'mouse') holdTextSelection();
+            zoom.startPress(event.clientX);
+          }}
           onClick={selectColumnAt}
         >
           {/* A tint behind the whole column, so a day with a very short bar is found too. */}
