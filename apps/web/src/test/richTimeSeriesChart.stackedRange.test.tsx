@@ -42,6 +42,9 @@ const range = (scale = 'y') => {
   return [current?.min, current?.max];
 };
 
+/** The range for these totals, with the room left past the tallest stack. */
+const withRoom = (low: number, high: number) => [low * 1.05, high * 1.05];
+
 afterEach(() => {
   instances.length = 0;
 });
@@ -49,31 +52,31 @@ afterEach(() => {
 describe('RichTimeSeriesChart automatic range for stacked bars', () => {
   it('fits the tallest stack rather than its tallest piece', async () => {
     render(<Chart series={[bar('driving', [0.92, 0.5, null]), bar('parked', [0.39, null, 0.2])]} />);
-    await waitFor(() => expect(range()).toEqual([0, 0.92 + 0.39]));
+    await waitFor(() => expect(range()).toEqual(withRoom(0, 0.92 + 0.39)));
   });
 
   it('adds negative pieces separately from positive ones', async () => {
     render(<Chart series={[bar('a', [4, -2]), bar('b', [-1, -3]), bar('c', [5, null])]} />);
-    await waitFor(() => expect(range()).toEqual([-5, 9]));
+    await waitFor(() => expect(range()).toEqual(withRoom(-5, 9)));
   });
 
   it('keeps separate stacks apart', async () => {
     render(<Chart series={[bar('a', [4, 1]), bar('b', [3, 1], { stackId: 'other' }), bar('c', [2, 1])]} />);
-    await waitFor(() => expect(range()).toEqual([0, 6]));
+    await waitFor(() => expect(range()).toEqual(withRoom(0, 6)));
   });
 
   it('follows the totals when the data changes in place', async () => {
     const view = render(<Chart series={[bar('a', [1, 1]), bar('b', [1, 1])]} />);
-    await waitFor(() => expect(range()).toEqual([0, 2]));
+    await waitFor(() => expect(range()).toEqual(withRoom(0, 2)));
     view.rerender(<Chart series={[bar('a', [1, 5]), bar('b', [1, 2])]} />);
-    await waitFor(() => expect(range()).toEqual([0, 7]));
+    await waitFor(() => expect(range()).toEqual(withRoom(0, 7)));
   });
 
   it('keeps the usual room above a stack on the right axis', async () => {
     render(<Chart series={[bar('a', [80, 10], { yScale: 'y2' }), bar('b', [60, 10], { yScale: 'y2' }), bar('c', [1, 2], { stackId: 'left' })]} />);
     await waitFor(() => expect(range('y2')[1]).toBeGreaterThan(140));
     expect(range('y2')[0]).toBeLessThanOrEqual(0);
-    expect(range()).toEqual([0, 2]);
+    expect(range()).toEqual(withRoom(0, 2));
   });
 
   it('leaves an explicit range alone', async () => {

@@ -1015,7 +1015,8 @@ export function RichTimeSeriesChart({
             auto: true,
             range: (u: uPlot, dmin: number, dmax: number) => {
               const [low, high] = stackExtent(u, 'y') ?? [0, 0];
-              return [Math.min(0, dmin, low), Math.max(0, dmax, high)] as [number, number];
+              // Leave a little room past the tallest stack.
+              return [Math.min(0, dmin, low * 1.05), Math.max(0, dmax, high * 1.05)] as [number, number];
             },
           }
         : { auto: true };
