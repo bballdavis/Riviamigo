@@ -1,10 +1,11 @@
 import { exportChartJson } from '@riviamigo/dashboards';
+import { normalizeChartPlacements } from '@riviamigo/ui/lib/chartPlacement';
 import type { ChartManagerEntry, ChartRecord } from '@riviamigo/types';
 
 /** Pure helpers for the Charts settings section: staged draft shape, comparison and file download. */
 export type ChartFilter = 'all' | 'defaults' | 'mine' | 'customized' | 'disabled' | 'unassigned';
 
-/** Staged state for one chart: whether it is enabled, and the dashboards it is assigned to (slugs, sorted). */
+/** Staged state for one chart: whether it is enabled, and the dashboards it is assigned to (placement slugs, sorted). */
 export interface ChartDraftEntry {
   enabled: boolean;
   placements: string[];
@@ -30,8 +31,13 @@ export function sortedSlugs(placements: Array<{ dashboardSlug: string }>) {
   return placements.map((placement) => placement.dashboardSlug).sort();
 }
 
+/** Whether the saved record spells its placements differently from what would be saved now. */
+export function hasOldPlacements(entry: ChartManagerEntry, placements: string[]) {
+  return sortedSlugs(entry.effective.config.placements).join('\n') !== placements.join('\n');
+}
+
 export function savedEntryDraft(entry: ChartManagerEntry): ChartDraftEntry {
-  return { enabled: entry.effective.isEnabled, placements: sortedSlugs(entry.effective.config.placements) };
+  return { enabled: entry.effective.isEnabled, placements: sortedSlugs(normalizeChartPlacements(entry.effective.config.placements)) };
 }
 
 export function sameEntryDraft(left: ChartDraftEntry, right: ChartDraftEntry) {

@@ -1,5 +1,6 @@
 import { useEffectiveCharts } from '@riviamigo/hooks';
 import type { ChartRecord } from '@riviamigo/types';
+import { chartPlacementSlug } from '@riviamigo/ui/lib/chartPlacement';
 import { useUnitPreferencesVersion } from '@riviamigo/ui/lib/useUnitPreferencesVersion';
 import {
   getChartDefinitions,
@@ -139,7 +140,8 @@ export function chartSectionPlacement(
   catalog: Pick<ChartSectionCatalog, 'page'>,
   dashboardSlug: string | null | undefined
 ): string | null {
-  return catalog.page ?? dashboardSlug ?? null;
+  const slug = catalog.page ?? dashboardSlug;
+  return slug ? chartPlacementSlug(slug) : null;
 }
 
 /** Assigned records the section lists: enabled ones, plus any it requires. */
