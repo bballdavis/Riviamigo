@@ -58,6 +58,7 @@ if (!globalThis.Path2D) {
     moveTo() {}
     lineTo() {}
     arc() {}
+    arcTo() {}
     rect() {}
     bezierCurveTo() {}
     quadraticCurveTo() {}

@@ -10,6 +10,7 @@ import { measureChartText } from './chartLabelLayout';
 import { formatNumber, formatSmartNumber } from '../lib/utils';
 import { formatAppDate, formatAppDateTime, formatAppTime } from '../lib/dateTime';
 import { filterTimeSeriesValues, type TimeFilterWindow } from './timeFilter';
+import { getStackedBarExtent, hasStackedBars, sharesBarStack } from './stackedBars';
 import { DEFAULT_CURVE_SMOOTHNESS, normalizeCurveSmoothness, type CurveSmoothness } from './curveSmoothness';
 import { useDocumentPalette } from '../hooks/useDocumentPalette';
 import { useDocumentTheme } from '../hooks/useDocumentTheme';
@@ -54,7 +55,7 @@ export interface RichSeries {
   filterable?: boolean;
   /** Opt out supporting/derived line series from display curve shaping. */
   smoothable?: boolean;
-  /** Stack bar values with other bar series carrying the same ID. */
+  /** Stack bar values with other bar series carrying the same ID on the same Y axis. */
   stackId?: string;
 }
 
@@ -859,20 +860,12 @@ export function buildRichTimeSeriesUPlotSeries(
       if (seriesMode === 'bar') {
         const maxBarPx = barCount > 30 ? 40 : barCount > 15 ? 60 : CHART_BAR_STYLE.maxWidth;
         next.fill = color;
-        const priorStackIndices = item.stackId
-          ? items.flatMap((candidate, candidateIndex) => (
-            candidateIndex < index && candidate.stackId === item.stackId && (candidate.mode ?? mode) === 'bar'
-              ? [candidateIndex + 1]
-              : []
-          ))
-          : [];
-        const followingStackIndices = item.stackId
-          ? items.flatMap((candidate, candidateIndex) => (
-            candidateIndex > index && candidate.stackId === item.stackId && (candidate.mode ?? mode) === 'bar'
-              ? [candidateIndex + 1]
-              : []
-          ))
-          : [];
+        const priorStackIndices = items.flatMap((candidate, candidateIndex) => (
+          candidateIndex < index && sharesBarStack(item, candidate, mode) ? [candidateIndex + 1] : []
+        ));
+        const followingStackIndices = items.flatMap((candidate, candidateIndex) => (
+          candidateIndex > index && sharesBarStack(item, candidate, mode) ? [candidateIndex + 1] : []
+        ));
         const stackBaseAt = (self: uPlot, seriesIndex: number, pointIndex: number) => {
           const ownValue = (self.data[seriesIndex] as Array<number | null | undefined>)[pointIndex];
           if (ownValue == null || !Number.isFinite(ownValue)) return null;
@@ -1098,10 +1091,24 @@ export function RichTimeSeriesChart({
     const currentLayout = () => xLayoutRef.current ?? builtLayout;
     const hasRightDataAxis = seriesRef.current.some((s) => !s.tooltipOnly && s.yScale === 'y2');
 
+    // uPlot's data range covers single values, so stacked bars add their totals.
+    const stackExtent = (u: uPlot, scale: 'y' | 'y2') => {
+      const [from, to] = u.series[0]?.idxs ?? [0, (u.data[0]?.length ?? 0) - 1];
+      return getStackedBarExtent(u.data as ArrayLike<ArrayLike<number | null | undefined>>, seriesRef.current, {
+        scale, chartMode: mode, hiddenKeys, from, to,
+      });
+    };
+
     const yScaleConfig: uPlot.Scale = yRange
       ? getExplicitScaleConfig(yRange)
       : isBarChart
-        ? { auto: true, range: (_u: uPlot, dmin: number, dmax: number) => [Math.min(0, dmin), Math.max(0, dmax)] as [number, number] }
+        ? {
+            auto: true,
+            range: (u: uPlot, dmin: number, dmax: number) => {
+              const [low, high] = stackExtent(u, 'y') ?? [0, 0];
+              return [Math.min(0, dmin, low), Math.max(0, dmax, high)] as [number, number];
+            },
+          }
         : { auto: true };
 
     const xScaleConfig: uPlot.Scale = builtLayout.autoXRange
@@ -1126,9 +1133,19 @@ export function RichTimeSeriesChart({
         }
       : getExplicitScaleConfig(xRange, { time: xTime });
 
-    const rightYScaleConfig: uPlot.Scale | undefined = hasRightDataAxis
-      ? getExplicitScaleConfig(yRightRange)
-      : undefined;
+    const rightYScaleConfig: uPlot.Scale | undefined = !hasRightDataAxis
+      ? undefined
+      : !yRightRange && hasStackedBars(seriesRef.current, 'y2', mode)
+        ? {
+            auto: true,
+            range: (u: uPlot, dmin: number, dmax: number) => {
+              if (dmin == null) return [null, null];
+              const [low, high] = stackExtent(u, 'y2') ?? [dmin, dmax];
+              // uPlot's own padding for an automatic scale.
+              return uPlot.rangeNum(Math.min(dmin, low), Math.max(dmax, high), 0.1, true);
+            },
+          }
+        : getExplicitScaleConfig(yRightRange);
 
     const xAxisConfig: uPlot.Axis = {
       stroke: chartMuted,
